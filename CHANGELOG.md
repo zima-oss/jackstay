@@ -19,6 +19,13 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
+- The test cache's store: a node's hash over path-free material
+  (inputs as blob ids at HEAD, extra files, the machine and toolchain, refs, the `{base}` tip,
+  deps' hashes), so two copies of one commit share it; entries stored as one file per hash under
+  `JACKSTAY_CACHE` (default `~/.jackstay/cache`), written whole or not at all, at most 10,000;
+  failure markers that block a hash's passes for `max_age_hours` and a day; the cache-clean check
+  of a checkout; toolchain commands run once per command, folder and environment in a run.
+  [#147](https://github.com/zima-oss/jackstay/issues/147)
 - `jst cache show` prints the test cache's files and bytes by kind and each project's run-state
   folders; `jst cache show HASH` prints what is stored for a hash, the material it covered
   included; `jst cache prune` removes `test/` entries untouched for 30 days and run-state folders
@@ -32,13 +39,6 @@ What changed in each jackstay release, newest first. The form follows
   the same commit can resume. It is never set in a checkout or in the pinned gate. Each run owns an
   `owners/<run id>` file in it; a folder with a live owner is kept, and a project keeps at most 20
   commit folders. The run log's lines of such a run carry `run_state`.
-  [#147](https://github.com/zima-oss/jackstay/issues/147)
-- The core of the test cache, not yet used by `jst test`: a node's hash over path-free material
-  (inputs as blob ids at HEAD, extra files, the machine and toolchain, refs, the `{base}` tip,
-  deps' hashes), so two copies of one commit share it; entries stored as one file per hash under
-  `JACKSTAY_CACHE` (default `~/.jackstay/cache`), written whole or not at all, at most 10,000;
-  failure markers that block a hash's passes for `max_age_hours` and a day; the cache-clean check
-  of a checkout; toolchain commands run once per command, folder and environment in a run.
   [#147](https://github.com/zima-oss/jackstay/issues/147)
 - `jst test` uses the test cache for the nodes of a run with deps (a gate, `jst test changed`,
   `jst test uncovered`, `jst test ci`, the pinned gate), on a clean tree, in a checkout or a clean

@@ -18,6 +18,8 @@ Install `jst` and bring one project under it.
 The commands an agent or a person runs while changing code.
 
 - [Tests](tests.md): scopes, counted evidence, receipts and the gate.
+- [The test cache and restartable gates](test-cache.md): skipped nodes, `cache: false`, `toolchain`,
+  `jst cache`, and the run-state folder for a script.
 - [The guard, discard and trash](guard.md): what is refused, and where discarded edits go.
 - [Branches and GitHub](branches-and-github.md): a worktree per task, CI checks, landing a change
   with `jst land`, tidying up.
