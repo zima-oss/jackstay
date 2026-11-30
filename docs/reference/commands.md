@@ -1505,6 +1505,8 @@ Every commit in A..B has valid Card lines.
 ```text
 usage: jst lint range A..B
 
+A merge commit whose second parent is on cards.branch (what jst sync makes) is not judged.
+
 exit: 0 every commit is valid; 1 problems, each named; 2 the request, jackstay.json, the card
 files or git cannot be used; 5 git log gave a record of another shape.
 
@@ -1519,6 +1521,8 @@ The tree's rules (numbers, new cards, snapshots, records)
 usage: jst lint tree [--rev REV]
 
   --rev REV   judge that commit's tree instead of the working tree
+
+A new card (cards.first_new on) keeps "commits": []; its commits are found by its Card: lines.
 
 exit: 0 no problem; 1 problems, each named; 2 the request, jackstay.json or git cannot be used.
 

@@ -27,6 +27,8 @@ example: jst cards W-012 W-013
 
 const rangeHelp = `usage: jst lint range A..B
 
+A merge commit whose second parent is on cards.branch (what jst sync makes) is not judged.
+
 exit: 0 every commit is valid; 1 problems, each named; 2 the request, jackstay.json, the card
 files or git cannot be used; 5 git log gave a record of another shape.
 

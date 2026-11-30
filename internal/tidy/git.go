@@ -82,6 +82,22 @@ func (here repo) holds(ctx context.Context, head, tip string) bool {
 	return here.succeeds(ctx, "merge-base", "--is-ancestor", tip, head)
 }
 
+// fetchPull makes the head of a pull request present here when it is not: GitHub keeps
+// refs/pull/N/head of a merged pull request, whatever became of its branch. Only objects are
+// fetched, no ref and no FETCH_HEAD is written.
+func (here repo) fetchPull(ctx context.Context, remote string, number int, head string) bool {
+	if remote == "" || head == "" || number <= 0 || strings.HasPrefix(remote, "-") {
+		return false
+	}
+	if here.succeeds(ctx, "cat-file", "-e", head+"^{commit}") {
+		return false
+	}
+	if !here.succeeds(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remote, "refs/pull/"+strconv.Itoa(number)+"/head") {
+		return false
+	}
+	return here.succeeds(ctx, "cat-file", "-e", head+"^{commit}")
+}
+
 // addsNothing is the guard's test (docs/design/guard.md section 0, "A branch that adds nothing"),
 // asked of a given default ref and the tip tidy judged; any doubt is false.
 func (here repo) addsNothing(_ context.Context, base, tip string) bool {

@@ -1,5 +1,10 @@
 package lint
 
+// newCardNote is the rule about a new card's commits, in `jst lint --help`.
+const newCardNote = `A new card (cards.first_new on) keeps "commits": []: its commits are the ones whose message or
+pull request carries its Card: line, and nothing writes hashes into the card. A project that
+requires commits on a done card must not require them of a new one.`
+
 // pullRequestHelp is `jst lint pr --help`.
 const pullRequestHelp = `usage: jst lint pr (--event FILE | --pr N | --body-file F) [--rev REV] [--base B] [--head H] [--head-branch NAME]
 
@@ -23,6 +28,8 @@ example: jst lint pr --body-file pr-body.md --base origin/main --head HEAD
 const treeHelp = `usage: jst lint tree [--rev REV]
 
   --rev REV   judge that commit's tree instead of the working tree
+
+A new card (cards.first_new on) keeps "commits": []; its commits are found by its Card: lines.
 
 exit: 0 no problem; 1 problems, each named; 2 the request, jackstay.json or git cannot be used.
 
