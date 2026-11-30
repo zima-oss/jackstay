@@ -42,7 +42,8 @@ otherwise the run says cache=off (why). "cache": false keeps a scope and its dep
 failure keeps its hash out of the cache for max_age_hours and a day. --no-reuse,
 JACKSTAY_NO_REUSE and a head on receipts.no_reuse_branches skip the lookups; passes are still
 written. The cache is JACKSTAY_CACHE, else ~/.jackstay/cache. A toolchain changed during a run is
-seen only by the next one. A scope run alone, without deps, is not cached.
+seen only by the next one. A scope run alone, without deps, is not cached. --resume was removed
+in 0.6.0.
 
 exit: 0 passed (or exited 0 uncounted); 1 failed; 2 not started or refused, nothing ran;
 75 gave up waiting for the lock; 76 no test ran (the last line says

@@ -8,9 +8,9 @@ the open issues by the part of jackstay they change. When an issue closes, its r
 
 jackstay 1 is the next major version. What the specifications already name for it:
 
-- **A test cache by input hash**: a scope that passed with the same inputs is not run again
-  ([land.md section 7.3](../design/land.md#73-the-cache-not-in-060-later)). 0.6.0 removed
-  `--resume` and its marks until then.
+- **One reuse path**: the test cache by input hash, built for the nodes of a graph run in 0.6.2
+  ([land.md section 7.3](../design/land.md#73-the-cache)), takes over receipts reuse for a scope
+  run alone.
 - **The rest of the agent chat**: the Codex bridge's push into a running turn, events to a whole
   channel, the `related` key, the review round's mailbox, among others
   ([chat.md section 14](../design/chat.md#14-deferred-after-060)).
