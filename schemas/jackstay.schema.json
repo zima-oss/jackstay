@@ -1087,6 +1087,10 @@
                 "pattern": "\\S",
                 "type": "string"
               },
+              "cache": {
+                "description": "`false` keeps the scope, and every scope that depends on it, out of the test cache: it runs every time (default true). Set it on a build whose files other scopes use, and on a scope that reads the network.",
+                "type": "boolean"
+              },
               "ci": {
                 "description": "Lists the systems (`linux`, `darwin`) whose CI job, `jst test ci (SYSTEM)`, runs this scope and what it depends on; CI is the gate for them.",
                 "items": {
@@ -1269,6 +1273,17 @@
                 "exclusiveMinimum": 0,
                 "type": "number"
               },
+              "toolchain": {
+                "description": "Adds what each of these commands prints (`[[\"swift\", \"--version\"]]`) to this scope's cache hash, and so to its dependants'; a command that fails turns the cache off for them.",
+                "items": {
+                  "items": {
+                    "pattern": "\\S",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
               "veto": {
                 "description": "Fails a run when a line of its output matches this pattern (RE2), whatever its status. Go RE2 regular expression; validate with jst check.",
                 "minLength": 1,
@@ -1336,6 +1351,9 @@
               "base": {
                 "pattern": "\\S",
                 "type": "string"
+              },
+              "cache": {
+                "type": "boolean"
               },
               "cwd": {
                 "pattern": "\\S",
@@ -1467,6 +1485,16 @@
               "timeout": {
                 "exclusiveMinimum": 0,
                 "type": "number"
+              },
+              "toolchain": {
+                "items": {
+                  "items": {
+                    "pattern": "\\S",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
               },
               "veto": {
                 "description": "Go RE2 regular expression; validate with jst check.",

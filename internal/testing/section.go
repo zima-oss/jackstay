@@ -214,7 +214,7 @@ func expectProblems(values []string, where string) []string {
 
 // listOnlyKeys are the keys that belong to a step running a command, never to a list of steps.
 var listOnlyKeys = []string{"judge", "evidence", "veto", "env", "base", "slow", "expect", "cwd", "durations", "timeout", "report", "reports", "empty_exit",
-	"lock_wait", "lock", "selector", "xcresult_bundles"}
+	"lock_wait", "lock", "selector", "xcresult_bundles", "cache", "toolchain"}
 
 func definitionProblems(section map[string]any, kind, name string, entry map[string]any) []string {
 	here := fmt.Sprintf("test.%s.%s", kind, name)
@@ -295,6 +295,11 @@ func definitionProblems(section map[string]any, kind, name string, entry map[str
 		found = append(found, expectProblems(textsOf(expect), here+".expect")...)
 		if judgeName != "swift-test" {
 			found = append(found, fmt.Sprintf("`%s.expect` is for the `swift-test` judge", here))
+		}
+	}
+	for index, command := range items(entry["toolchain"]) {
+		if len(textsOf(command)) == 0 {
+			found = append(found, fmt.Sprintf("`%s.toolchain[%d]` is an empty command: each is a list of words, such as [\"swift\", \"--version\"]", here, index))
 		}
 	}
 	if cwd, present := entry["cwd"]; present {

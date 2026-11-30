@@ -23,6 +23,8 @@ const (
 	EventReused   = "reused"
 	EventWouldHit = "would-hit"
 	EventGate     = "gate"
+	// EventCached is a node of a graph run that the test cache stood in for: nothing ran.
+	EventCached = "cached"
 )
 
 // Kinds of not_stored (the run line's not_stored_kind; not_stored says the same in words).

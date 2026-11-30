@@ -293,7 +293,8 @@ func TestChangedSplitsBetweenHereCIAndElsewhere(t *testing.T) {
 	}
 	// needs-other-system comes only after here passed: a failure here is the outcome.
 	section := with(whereSection(), "scopes", "gate", map[string]any{"deps": argv("x-docs", "x-go", "x-ios", "x-lint")})
-	section = with(section, "scopes", "x-lint", counting("x-lint", nil))
+	// x-lint reads a flag outside the checkout, which no hash covers: it stays out of the cache.
+	section = with(section, "scopes", "x-lint", counting("x-lint", map[string]any{"cache": false}))
 	linux.configure(section, nil)
 	linux.commit()
 	linux.expectStatus(linux.jst("changed", "--base", "main"), statusNeedsOtherSystem)

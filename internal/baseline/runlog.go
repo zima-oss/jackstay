@@ -21,6 +21,7 @@ const (
 
 // LogKind is one kind's executed, reused and would-hit records.
 type LogKind struct {
+	Cached         int   `json:"cached"`
 	Executed       int   `json:"executed"`
 	Passed         int   `json:"passed"`
 	Reused         int   `json:"reused"`
@@ -71,6 +72,7 @@ const (
 // LogReport is the project's records in jackstay's run log for the span.
 type LogReport struct {
 	ByOutcome          map[string]int       `json:"by_outcome"`
+	Cached             int                  `json:"cached"`
 	Executed           int                  `json:"executed"`
 	ExecutedOverlapped int                  `json:"executed_overlapped"`
 	GaveUp             int                  `json:"gave_up"`
@@ -185,7 +187,7 @@ func readLog(paths []string, given bool, spec Definition, span Span) LogReport {
 			everyone = append(everyone, executedRun{begin: begin, end: end, project: projectOf(record)})
 		}
 		if projectOf(record) != spec.Project || !span.holds(moment) ||
-			(event != receipts.EventRun && event != receipts.EventReused && event != receipts.EventWouldHit) {
+			(event != receipts.EventRun && event != receipts.EventReused && event != receipts.EventWouldHit && event != receipts.EventCached) {
 			continue
 		}
 		report.Records++
@@ -205,6 +207,10 @@ func readLog(paths []string, given bool, spec Definition, span Span) LogReport {
 		case event == receipts.EventWouldHit:
 			report.WouldHit++
 			tally.WouldHit++
+		case event == receipts.EventCached:
+			// A node of a graph run that the test cache stood in for: nothing ran.
+			report.Cached++
+			tally.Cached++
 		case executed:
 			if scopeName := record.Text("scope"); scopeName != "" {
 				// `jst test <scope>`: how often each scope runs, how long, how often it fails.

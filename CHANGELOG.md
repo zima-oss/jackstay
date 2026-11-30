@@ -40,6 +40,18 @@ What changed in each jackstay release, newest first. The form follows
   failure markers that block a hash's passes for `max_age_hours` and a day; the cache-clean check
   of a checkout; toolchain commands run once per command, folder and environment in a run.
   [#147](https://github.com/zima-oss/jackstay/issues/147)
+- `jst test` uses the test cache for the nodes of a run with deps (a gate, `jst test changed`,
+  `jst test uncovered`, `jst test ci`, the pinned gate), on a clean tree, in a checkout or a clean
+  copy: a node whose hash passed before is not run; its step keeps the stored outcome and adds
+  `cached` and `saved_seconds`, and the run log gets a `cached` line, which `jst baseline` counts.
+  A run whose nodes were cached passes as any run does, for `land.changed_pass` and the pinned
+  gate. A scope may say `"cache": false` (itself and its dependants always run) and `"toolchain"`:
+  commands whose output keys only it and its dependants. A failure marks its hash, so a rerun that
+  passes is not cached until the marker expires. `--no-reuse`, `JACKSTAY_NO_REUSE` and a head on
+  `receipts.no_reuse_branches` skip lookups but still write. The cache is opt-in through the
+  `receipts` section: a project without one, or without `receipts.inputs`, `receipts.toolchain`
+  and `receipts.env` written out, has none; so does a tree that is not clean, or a node whose
+  toolchain command fails. Each says `cache=off (why)`. [#147](https://github.com/zima-oss/jackstay/issues/147)
 
 ### Fixed
 

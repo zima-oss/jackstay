@@ -200,7 +200,7 @@ func canCreateIn(folder string) bool {
 }
 
 // ResumeRemoved is what `jst test … --resume` gets: it went in 0.6.0 with the gate's marks and bars.
-const ResumeRemoved = "--resume was removed in jackstay 0.6.0: a gate runs every node each time; reuse of passes comes with the cache of jackstay 1"
+const ResumeRemoved = "--resume was removed in jackstay 0.6.0: on a clean tree the test cache skips the nodes whose hash passed (land.md section 7.3)"
 
 // asksResume says whether a scope run's words carry `--resume` among its options (before `--`).
 func asksResume(args []string) bool {

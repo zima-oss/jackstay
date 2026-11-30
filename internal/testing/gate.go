@@ -130,6 +130,7 @@ func (proj *project) gate(label string, asked []string, split *partition) int {
 			return proj.gateLine(label, gateID, began, state, split)
 		}
 	}
+	cache := proj.openCache()
 	outcomes := map[string]string{}
 	// uncounted says a node ended exited-0 or has such a dep anywhere below it.
 	uncounted := map[string]bool{}
@@ -152,9 +153,10 @@ func (proj *project) gate(label string, asked []string, split *partition) int {
 				outcome = receipts.OutcomeExited0
 			}
 			line = step{"step": name, "outcome": outcome, "seconds": 0, "composite": true}
+			cache.composite(name, entry, outcomes)
 		default:
 			var signalled *int
-			if line, signalled = proj.gateStep(name, kind, entry, gateID); signalled != nil {
+			if line, signalled = proj.gateStep(name, kind, entry, gateID, cache); signalled != nil {
 				return *signalled
 			}
 		}
@@ -222,9 +224,9 @@ func nonNil(names []string) []string {
 	return names
 }
 
-// gateStep runs one node with `run`: its `requires`, then the command. signalled is set when
-// jackstay was asked to stop: the status it ends with.
-func (proj *project) gateStep(name, kind string, entry map[string]any, gateID string) (step, *int) {
+// gateStep runs one node with `run`: its `requires`, then the command, unless the test cache holds
+// a pass of its hash. signalled is set when jackstay was asked to stop: the status it ends with.
+func (proj *project) gateStep(name, kind string, entry map[string]any, gateID string, cache *nodeCache) (step, *int) {
 	chosen := resolve(proj.section, name, kind, entry)
 	found, err := proj.wordsOf(chosen, proj.argumentsOf(name))
 	if err != nil {
@@ -252,12 +254,25 @@ func (proj *project) gateStep(name, kind string, entry map[string]any, gateID st
 		return step{"step": name, "outcome": receipts.OutcomeNotStarted, "seconds": 0, "why": whyNot, "status": statusRefused}, nil
 	}
 	proj.say("step %s: %s", name, shellWords(found.argv))
-	ended := proj.runLeaf(chosen, proj.argumentsOf(name), gateID, true)
+	node, cacheOff := cache.node(name, chosen, found, entry, withEnv(proj.commandEnv(), chosen.env))
+	if cacheOff != "" && cacheOff != cache.off {
+		proj.say("step %s: cache=off (%s)", name, cacheOff)
+	}
+	ended := proj.runNode(chosen, proj.argumentsOf(name), gateID, true, node)
 	if ended.signalled {
 		return nil, &ended.status
 	}
-	return step{"step": name, "outcome": ended.outcome, "seconds": ended.seconds, "run_id": nullableText(ended.runID),
-		"status": ended.status}, nil
+	line := step{"step": name, "outcome": ended.outcome, "seconds": ended.seconds, "run_id": nullableText(ended.runID),
+		"status": ended.status}
+	switch {
+	case ended.cached != "":
+		line["cached"], line["saved_seconds"] = ended.cached, ended.savedSeconds
+	case cacheOff != "":
+		line["cache"] = "off: " + cacheOff
+	case ended.cacheNote != "":
+		line["cache"] = ended.cacheNote
+	}
+	return line, nil
 }
 
 // stoppedResult is the result of a check during which jackstay was asked to stop.

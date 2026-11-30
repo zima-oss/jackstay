@@ -69,7 +69,9 @@ func init() {
 
 // options are the words after the scope.
 type options struct {
-	noReuse   bool
+	noReuse bool
+	// noLookups is --no-reuse as asked: the cache reads nothing (a clean copy sets noReuse alone).
+	noLookups bool
 	lock      *bool
 	keepGoing bool
 	project   string
@@ -97,7 +99,7 @@ func parse(args []string) (scope string, rest []string, chosen options, err erro
 			rest = append(rest, args[index+1:]...)
 			return scope, rest, chosen, nil
 		case word == "--no-reuse":
-			chosen.noReuse = true
+			chosen.noReuse, chosen.noLookups = true, true
 		case word == "--lock" || word == "--no-lock":
 			locked := word == "--lock"
 			chosen.lock = &locked

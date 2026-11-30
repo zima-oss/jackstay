@@ -11,7 +11,8 @@ func runStateSection() map[string]any {
 	section := cleanSection()
 	section = with(section, "scopes", "x-state", map[string]any{"steps": argv("state")})
 	section = with(section, "scopes", "x-gate-state", map[string]any{"steps": argv("state")})
-	return with(section, "steps", "state", map[string]any{"run": argv("sh", "-c",
+	// The step reports what it saw outside the checkout, which no cache hash covers.
+	return with(section, "steps", "state", map[string]any{"cache": false, "run": argv("sh", "-c",
 		`echo "${JACKSTAY_RUN_STATE-unset}" >> "$SIDE/state"`)})
 }
 
