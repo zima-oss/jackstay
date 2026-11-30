@@ -144,7 +144,7 @@ branch merged a newer base in (`jst sync`; the chain's base, the new base and th
 commit are all in `REV`'s history), the chain moves to the new base and the round's delta is read
 from the last reviewed commit merged with it, so what the base brought is not the branch's own
 change. A merge that conflicts, a base not merged, or a base on the branch's own first-parent
-line refuses ([W-113](../decisions/W-113-a-review-chain-follows-a-merged-base.md)).
+line refuses.
 Uncommitted changes in the session's checkout are never reviewed; jackstay says so on standard error when
 the checkout has any (`git status --porcelain`), and goes on.
 
