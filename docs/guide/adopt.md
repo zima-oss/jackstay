@@ -145,6 +145,12 @@ moving the pin takes two pull requests:
 
 Between the two, `jst adopt --plan` lists the files still to write.
 
+Take the stages in this order: the pin first (a settings-only pull request), then the workflows
+(`jst adopt --apply`), then any keys the new version adds to `jackstay.json`. Until the workflows
+pull request lands, CI still runs the old release, which rejects a key it does not know, so a
+key the new version adds waits for the workflows. jackstay's own self-adoption test accepts the
+one pending rewrite that changes only the pinned version, so the pin can move alone.
+
 The upgrade from 0.5.x to 0.6.0 takes three stages, landed in pull requests a person merges; the plan holds
 only the one that is due, and a blocker names what waits on you:
 [Upgrading from 0.5.x](upgrading.md#2-each-project-one-pull-request-at-a-time). The exception

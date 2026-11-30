@@ -5,6 +5,15 @@ What changed in each jackstay release, newest first. The form follows
 [Semantic Versioning](https://semver.org/). Releases before 0.6.0 are on the
 [releases page](https://github.com/zima-oss/jackstay/releases).
 
+## Unreleased
+
+### Changed
+
+- The self-adoption test accepts a pending workflow rewrite whose only change is the pinned
+  version (the `JACKSTAY_VERSION` value and adopt's header hash), so the repository's own pin
+  moves in a settings-only pull request and the workflows follow in the next. Any other pending
+  change still fails. [#167](https://github.com/zima-oss/jackstay/issues/167)
+
 ## 0.6.2 — 2026-11-30
 
 ### Changed
