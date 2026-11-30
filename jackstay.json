@@ -68,6 +68,7 @@
         "when": "before an install: govulncheck and gosec; no test",
         "judge": "exit",
         "kind": "check",
+        "cache": false,
         "ci": [
           "linux"
         ]
