@@ -7,6 +7,16 @@ What changed in each jackstay release, newest first. The form follows
 
 ## Unreleased
 
+### Changed
+
+- `jst test changed BASE..HEAD` counts for `jst land` when BASE is the default branch's commit
+  the change merges onto and HEAD is the checkout's head: the run log line gets `asked:
+  changed`, `base` and `merge_base` as a plain `jst test changed` run records them. A range with
+  any other base stays narrowed. [#153](https://github.com/zima-oss/jackstay/issues/153)
+- `jst check` and `jst doctor` note when the installed release differs from the project's
+  `adopt.pin`: behaviour follows the installed release, and the pin governs what `jst adopt`
+  writes. It is a note, not a failure. [#155](https://github.com/zima-oss/jackstay/issues/155)
+
 ### Added
 
 - A run on a clean copy (`jst test SCOPE --commit REV`, `jst test changed BASE..REV`) sets
