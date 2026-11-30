@@ -9,6 +9,13 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Fixed
 
+- `jst test focused Class/test` matches that test of the class in any target; before, the name
+  was anchored whole and, as the runner prints names with their module, matched nothing. `jst test
+  --help` says what the names after a scope are: one literal name per argument, never a pattern.
+  [#142](https://github.com/zima-oss/jackstay/issues/142)
+- When a runner's filter selects no test (SwiftPM "No matching test cases", `go test` "no tests to
+  run", Jest "No tests found"), `jst test` ends `nothing-run` (76) saying "nothing matched the
+  filter", not `failed`. [#143](https://github.com/zima-oss/jackstay/issues/143)
 - `jst install` orders versions by Semantic Versioning precedence: a release installs over its own
   pre-release (`0.6.0` over `0.6.0-dev.4`), which it refused as older.
   [#137](https://github.com/zima-oss/jackstay/pull/137)

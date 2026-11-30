@@ -96,6 +96,10 @@ type Options struct {
 	EmptyExit int
 }
 
+// noMatchLine is what the runners print when their filter selects no test: SwiftPM and XCTest
+// ("No matching test cases"), go test ("no tests to run") and Jest ("No tests found").
+var noMatchLine = regexp.MustCompile(`(?i)\bno (matching test cases|tests to run|tests found)`)
+
 // A Reader hears the output (supervise.Sink) and gives the verdict. Its methods may be called from
 // several goroutines.
 type Reader struct {
@@ -121,6 +125,7 @@ type Reader struct {
 	evidenceCount int
 	uncounted     string
 	notNumber     bool
+	noMatch       bool
 
 	stopping      bool
 	failureAtStop string
@@ -226,6 +231,9 @@ func (reader *Reader) Line(stream supervise.Stream, text string) error {
 	}
 	if reader.goJSON != nil && stream == supervise.Stdout {
 		reader.goJSON.line(text)
+	}
+	if !reader.noMatch && noMatchLine.MatchString(text) {
+		reader.noMatch = true
 	}
 	if !reader.vetoed {
 		for _, veto := range reader.vetoes {

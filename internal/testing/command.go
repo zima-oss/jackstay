@@ -332,8 +332,12 @@ func (did *ran) judged(launchedRun launched, reader *judge.Reader, seen *leftove
 			fmt.Sprintf("outcome=passed-on-retry (exit %d: %s, not a clean pass; %s s; %s; no receipt)",
 				receipts.StatusPassedOnRetry, verdict.Why, took, detail))
 	}
+	reason := "no test was counted"
+	if verdict.Why == judge.NothingMatched {
+		reason = judge.NothingMatched + ": the runner found no test for the names given, which is not a failure and not a pass"
+	}
 	return did.finish(receipts.OutcomeNothingRun, receipts.StatusNothingRun, more,
-		fmt.Sprintf("outcome=nothing-run (exit %d: no test was counted; %s s; %s)", receipts.StatusNothingRun, took, detail))
+		fmt.Sprintf("outcome=nothing-run (exit %d: %s; %s s; %s)", receipts.StatusNothingRun, reason, took, detail))
 }
 
 func orNothing(text string) string {
