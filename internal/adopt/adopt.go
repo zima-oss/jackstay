@@ -157,6 +157,16 @@ type Plan struct {
 	asksChoices bool
 }
 
+// PlannedText is the text the plan would write to path, and whether it writes there at all.
+func (plan *Plan) PlannedText(path string) (string, bool) {
+	for _, pending := range plan.writes {
+		if pending.path == path && !pending.remove {
+			return string(pending.data), true
+		}
+	}
+	return "", false
+}
+
 // Choice is one question's answer for the project.
 type Choice struct {
 	ID    string `json:"id"`
