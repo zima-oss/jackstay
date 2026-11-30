@@ -19,7 +19,9 @@ jst review last --task parser-fix
   branch named like a subcommand is reviewed as `jst review -- list`.
 - `--task NAME`: the rounds belong to a task (default: the branch's name). A task's rounds form a
   chain: each later round reviews what changed since the round before, and re-examines every
-  finding still open. `--fresh` starts a new chain, a full review from `BASE`.
+  finding still open. `--fresh` starts a new chain, a full review from `BASE`. After `jst sync`
+  merges the default branch in, name the new base (`origin/main..HEAD`): the chain follows it and
+  reviews only the branch's own new changes.
 - `--reviewer codex`, `--reviewer claude-code` or `--reviewer codex,claude-code` chooses the
   reviewers for this round. Without it, `review.use` chooses, and without that, Codex reviews.
 - `--focus TEXT` says where to look hardest; it never narrows the round.

@@ -23,6 +23,12 @@ What changed in each jackstay release, newest first. The form follows
 
 - `jst land --card` on an open change request replaces the `Card:` line of its description
   instead of being refused. [#145](https://github.com/zima-oss/jackstay/issues/145)
+- `jst review` follows a base the branch merged in: after `jst sync`, a round given the default
+  branch as `BASE` continues its chain and reviews only the branch's own new changes, instead of
+  refusing or reporting the default branch's newer commits as reverts; a base that was not merged
+  still refuses, now naming the `--fresh` command. [#144](https://github.com/zima-oss/jackstay/issues/144)
+- `TestStoppedBySignal` always ends its child, even after a failed run.
+  [#132](https://github.com/zima-oss/jackstay/issues/132)
 - `jst lint range` no longer flags the merge commits `jst sync` makes from the default branch: a
   merge whose second parent is on `cards.branch` is not judged.
   [#146](https://github.com/zima-oss/jackstay/issues/146)
