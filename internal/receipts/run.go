@@ -570,7 +570,21 @@ func (run *session) command(evidenceJudge *Evidence, key Key, keyErr error, held
 
 func (run *session) adapterKind() judge.Kind {
 	kind, _ := run.entry["judge"].(string)
+	if kind == "" && run.entry["evidence"] == nil && RunnerKind(run.asked.argv) != "" {
+		return RunnerKind(run.asked.argv)
+	}
 	return judge.Kind(kind)
+}
+
+// RunnerKind is the judge of the first known runner in the words of a command, wherever it stands
+// (`swift test` after a wrapper's `--` counts as much as one at the start); "" when there is none.
+func RunnerKind(command []string) judge.Kind {
+	for index := range command {
+		if command[index] == "swift" && index+1 < len(command) && command[index+1] == "test" {
+			return judge.SwiftTest
+		}
+	}
+	return ""
 }
 
 func (did *ran) keyValue() string {
