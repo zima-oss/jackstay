@@ -108,6 +108,31 @@ func Hash(material Material, root string) (string, Material, error) {
 	return hex.EncodeToString(digest[:]), material, nil
 }
 
+// InputsSummary is a material's inputs as an entry keeps them: their count and a digest.
+type InputsSummary struct {
+	Count  int    `json:"count"`
+	Digest string `json:"digest"`
+}
+
+// Explanation is a material as an entry keeps it, so the entry stays small whatever the number
+// of inputs: every field but the inputs, which are summarised.
+type Explanation struct {
+	Material
+	Inputs InputsSummary `json:"inputs"`
+}
+
+// Explain is material as an entry keeps it (Explanation).
+func Explain(material Material) *Explanation {
+	blobs := slices.Clone(material.Inputs)
+	slices.SortFunc(blobs, func(left, right Blob) int { return strings.Compare(left.Path, right.Path) })
+	digest := sha256.New()
+	for _, blob := range blobs {
+		fmt.Fprintf(digest, "%s %s %s\x00", blob.Mode, blob.ID, blob.Path)
+	}
+	material.Inputs = nil
+	return &Explanation{Material: material, Inputs: InputsSummary{Count: len(blobs), Digest: hex.EncodeToString(digest.Sum(nil))}}
+}
+
 // rootSpellings are the ways root may be written: as given and with its links resolved.
 func rootSpellings(root string) []string {
 	if root == "" || root == "/" {

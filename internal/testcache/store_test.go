@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -381,5 +382,56 @@ func TestCacheRoot(t *testing.T) {
 	t.Setenv("JACKSTAY_CACHE", "relative/cache")
 	if _, err := homedir.CacheRoot(); err == nil {
 		t.Fatal("a relative JACKSTAY_CACHE was taken")
+	}
+}
+
+func TestEntryWithManyInputsIsSmall(t *testing.T) {
+	store, at := newStore(t)
+	material := Material{Jackstay: "1.0.0", Definition: map[string]any{"words": []string{"swift", "test"}}}
+	for index := range 20000 {
+		material.Inputs = append(material.Inputs, Blob{Mode: "100644", ID: fmt.Sprintf("%040x", index), Path: fmt.Sprintf("Sources/file%05d.swift", index)})
+	}
+	hash, hashed, err := Hash(material, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := entryOf(hash, at.now)
+	entry.Material = Explain(hashed)
+	if err := store.Write(entry); err != nil {
+		t.Fatalf("an entry of 20,000 inputs: %v", err)
+	}
+	got, ok, why := store.Lookup(hash, "1.0.0")
+	if !ok || got.Material.Inputs.Count != 20000 || got.Material.Inputs.Digest == "" || got.Material.Material.Inputs != nil {
+		t.Fatalf("lookup: ok=%v why=%q material=%+v", ok, why, got.Material.Inputs)
+	}
+	info, err := os.Stat(store.entryPath(hash))
+	if err != nil || info.Size() > 4096 {
+		t.Fatalf("the entry takes %d bytes: %v", info.Size(), err)
+	}
+	reordered := slices.Clone(hashed.Inputs)
+	slices.Reverse(reordered)
+	hashed.Inputs = reordered
+	if Explain(hashed).Inputs != got.Material.Inputs {
+		t.Fatal("the inputs' summary depends on their order")
+	}
+}
+
+func TestToolchainForgetsACancelledRun(t *testing.T) {
+	runs := 0
+	fake := func(ctx context.Context, _ []string, _ string, _ []string) (string, error) {
+		runs++
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		return "v1", nil
+	}
+	toolchain := NewToolchain(fake)
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := toolchain.Say(cancelled, []string{"swift", "--version"}, "a", nil); err == nil {
+		t.Fatal("a cancelled run gave an answer")
+	}
+	if said, err := toolchain.Say(context.Background(), []string{"swift", "--version"}, "a", nil); err != nil || said != "v1" || runs != 2 {
+		t.Fatalf("after a cancelled run: %q, %v, %d runs", said, err, runs)
 	}
 }

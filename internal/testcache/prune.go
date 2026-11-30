@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	// Bound is the most entries a `test/` folder holds: a write that finds more removes the oldest
-	// (by mtime, which a hit touches) down to BoundAfter, so the bound costs one folder read.
+	// Bound is the most entries a `test/` folder holds, for every project of the machine: a write
+	// that finds more removes the oldest (by mtime, which a hit touches) down to BoundAfter.
 	Bound = 10000
 	// BoundAfter is how many entries are left when a write finds more than Bound.
 	BoundAfter = 9000
@@ -26,9 +26,9 @@ type aged struct {
 	modified time.Time
 }
 
-// listed are the folder's files of one kind: entries (".json"), markers (".failed") or the
-// temporary files a write left behind (".partial").
-func (store *Store) listed(suffix string) ([]aged, error) {
+// named are the folder's regular files of one kind: entries (".json"), markers (".failed") or
+// the temporary files a write left behind (".partial"). One folder read, no stat.
+func (store *Store) named(suffix string) ([]os.DirEntry, error) {
 	names, err := os.ReadDir(store.Dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -36,29 +36,50 @@ func (store *Store) listed(suffix string) ([]aged, error) {
 	if err != nil {
 		return nil, err
 	}
+	var found []os.DirEntry
+	for _, name := range names {
+		if name.Type().IsRegular() && strings.HasSuffix(name.Name(), suffix) {
+			found = append(found, name)
+		}
+	}
+	return found, nil
+}
+
+// listed are the files of one kind (named) with their mtimes.
+func (store *Store) listed(suffix string) ([]aged, error) {
+	names, err := store.named(suffix)
+	if err != nil {
+		return nil, err
+	}
+	return store.aged(names), nil
+}
+
+func (store *Store) aged(names []os.DirEntry) []aged {
 	var found []aged
 	for _, name := range names {
-		if !name.Type().IsRegular() || !strings.HasSuffix(name.Name(), suffix) {
-			continue
-		}
 		info, err := name.Info()
 		if err != nil {
 			continue
 		}
 		found = append(found, aged{path: filepath.Join(store.Dir, name.Name()), modified: info.ModTime()})
 	}
-	return found, nil
+	return found
 }
 
-// bound removes the oldest entries down to BoundAfter when the folder holds more than Bound.
+// bound removes the oldest entries down to BoundAfter when the folder holds more than Bound. Under
+// the bound it costs one folder read; the entries are stat'ed only past it.
 func (store *Store) bound() (removed int, err error) {
 	most, after := Bound, BoundAfter
 	if store.scaledBound > 0 {
 		most, after = store.scaledBound, store.scaledBound*BoundAfter/Bound
 	}
-	entries, err := store.listed(".json")
-	if err != nil || len(entries) <= most {
+	names, err := store.named(".json")
+	if err != nil || len(names) <= most {
 		return 0, err
+	}
+	entries := store.aged(names)
+	if len(entries) <= after {
+		return 0, nil
 	}
 	slices.SortFunc(entries, func(left, right aged) int {
 		if order := left.modified.Compare(right.modified); order != 0 {

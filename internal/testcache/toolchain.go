@@ -55,7 +55,18 @@ func (toolchain *Toolchain) Say(ctx context.Context, argv []string, dir string, 
 		toolchain.said[key] = answer
 	}
 	toolchain.mutex.Unlock()
-	answer.once.Do(func() { answer.said, answer.err = toolchain.run(ctx, slices.Clone(argv), dir, slices.Clone(environ)) })
+	answer.once.Do(func() {
+		answer.said, answer.err = toolchain.run(ctx, slices.Clone(argv), dir, slices.Clone(environ))
+		// An answer cut short by this caller's own end says nothing of the toolchain: the next
+		// caller runs the command again.
+		if answer.err != nil && ctx.Err() != nil {
+			toolchain.mutex.Lock()
+			if toolchain.said[key] == answer {
+				delete(toolchain.said, key)
+			}
+			toolchain.mutex.Unlock()
+		}
+	})
 	return answer.said, answer.err
 }
 

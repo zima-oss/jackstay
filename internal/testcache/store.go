@@ -39,8 +39,8 @@ type Entry struct {
 	// Started and Ended are when the node ran; a failure marker blocks an entry started before it.
 	Started time.Time `json:"started"`
 	Ended   time.Time `json:"ended"`
-	// Material is what the hash covered, so the entry can be explained.
-	Material *Material `json:"material,omitempty"`
+	// Material is what the hash covered (Explain), so the entry can be explained.
+	Material *Explanation `json:"material,omitempty"`
 }
 
 // marker is a failure of a hash, stored as `<hash>.failed`.
@@ -180,15 +180,17 @@ func (store *Store) Fail(hash, runID string) error {
 	if err := durable.MakeFolder(store.Dir, 0o700); err != nil {
 		return &NotWritten{Hash: hash, Err: err}
 	}
-	if err := os.Remove(store.entryPath(hash)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return &NotWritten{Hash: hash, Err: err}
-	}
+	// The marker first: an entry removed with no marker could be written back by a run that
+	// started before the failure.
 	data, err := json.Marshal(marker{Hash: hash, Failed: store.now(), RunID: runID})
 	if err != nil {
 		return &NotWritten{Hash: hash, Err: err}
 	}
 	if err := durable.WriteAtomic(store.markerPath(hash), append(data, '\n'), 0o600, entryLimit); err != nil &&
 		!errors.Is(err, durable.ErrNotSynced) {
+		return &NotWritten{Hash: hash, Err: err}
+	}
+	if err := os.Remove(store.entryPath(hash)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return &NotWritten{Hash: hash, Err: err}
 	}
 	return nil
