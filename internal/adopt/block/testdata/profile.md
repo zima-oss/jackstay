@@ -34,6 +34,8 @@
   checks and merges. It stops at `jst land: ready for a person` for `jackstay.json`, CI workflows,
   `.claude/settings.json` and `land.human_paths`: say so and stop; never merge on the host
   (`gh pr merge` is refused), never run `--confirm`.
+  It merges only after a passing `jst test changed`, run from a clean tree after the last commit;
+  when it says `base moved`, fetch and run `jst test changed` again.
 - **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`; check with
   `jst lint range origin/trunk..HEAD` before pushing; `jst cards ID` shows what landed per card.
 - **Numbers** come from `jst id next SERIES`, never by hand; `jst new SERIES --slug S` makes a

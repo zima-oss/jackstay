@@ -34,6 +34,8 @@
   checks and merges. It stops at `jst land: ready for a person` for `jackstay.json`, CI workflows,
   `.claude/settings.json` and `land.human_paths`: say so and stop; never merge on the host
   (`gh pr merge` is refused), never run `--confirm`.
+  It merges only after a passing `jst test changed`, run from a clean tree after the last commit;
+  when it says `base moved`, fetch and run `jst test changed` again.
 - **Review**, outside the agent sandbox (it records the round): `jst review BASE..REV --task NAME`
   (the project's reviewers; `--reviewer claude-code` or `codex,claude-code` for others);
   `--background` returns at once and the result comes as a chat

@@ -389,8 +389,15 @@ func (work *session) run() (int, error) {
 		if err != nil {
 			return 0, failf(exitRefused, "%s cannot be read: %v", baseTip, err)
 		}
-		if err := work.requireChangedPass(head, work.base, tip); err != nil {
+		// A change only a person may land is handed over, and a hand-over needs no pass.
+		touched, err := work.humanPathsTouched(basePolicy, baseHasPolicy, tip, head)
+		if err != nil {
 			return 0, err
+		}
+		if len(touched) == 0 {
+			if err := work.requireChangedPass(head, work.base, tip); err != nil {
+				return 0, err
+			}
 		}
 	}
 
@@ -503,7 +510,7 @@ func (work *session) mayMerge(basePolicy config.Land, rules hosting.Rules) bool 
 	if work.options.confirm {
 		return true
 	}
-	return !work.options.prepare && basePolicy.Autonomy == config.AutonomyMergeWhenGreen && !(rules.QueueRead && rules.Queue)
+	return !work.options.prepare && basePolicy.Autonomy == config.AutonomyMergeWhenGreen && (!rules.QueueRead || !rules.Queue)
 }
 
 func (work *session) printPlan(open bool, ahead int, rules hosting.Rules, basePolicy config.Land, baseHasPolicy, needsPass, setCard bool) {

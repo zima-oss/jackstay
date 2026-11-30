@@ -1165,7 +1165,7 @@ So on `main` the command always runs. `jst receipts list` lists stored receipts.
 (observability.md section 9). Every line has `at`, `epoch`, `event`, `project`, `command`, `key`,
 `version`, `worktree`, `head`, `branch`, `clean` (`git status --porcelain` was empty when the run
 began), `base` and `merge_base` (the commit of `refs/remotes/origin/HEAD` and HEAD's merge base
-with it; null without one), `asked` (`changed`) for a scope `jst test changed` selected, and
+with it; null without one), `asked` (`changed`) for a run of a whole `jst test changed` (no `--base`, range or test names), and
 `inside` (the outer run's id) for a run nested in a `jst test` of the same project, which every
 count skips. `jst land` reads `clean`, `base`, `merge_base` and `asked` (land.md section 3.4). A started command writes two lines joined
 by `run_id` (`<nanoseconds hex>-<pid>`):

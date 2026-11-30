@@ -349,8 +349,11 @@ func (base *tester) scope(args []string) int {
 		proj, err = base.open(chosen)
 	}
 	if err == nil && name == "changed" {
-		// The record says `changed` was asked for, whichever scope it selects: `jst land` counts it.
-		proj.runLog.Asked = "changed"
+		// The record says a whole `changed` was asked for, whichever scope it selects: `jst land`
+		// counts it. One narrowed by a base, a range or test names is not the change's pass.
+		if !selectedRange && chosen.base == "" && len(rest) == 0 {
+			proj.runLog.Asked = "changed"
+		}
 		selectChanged = has(proj.section, "selection")
 		if selectedRange && !selectChanged {
 			rest = []string{rangeArgument}

@@ -193,7 +193,8 @@ base's file; unset, on when its `test` section has `selection` or a `changed` sc
 
 - is the last line of a whole run of the project (a `run` outside any gate, or a `gate`), not
   nested in another run;
-- asked for `changed` (`asked`, or `scope` for the split run), or ran `gate`, the stricter scope;
+- asked for a whole `changed` (`asked`, or `scope` for the split run: no `--base`, range or test
+  names, which narrow it to part of the change), or ran `gate`, the stricter scope;
 - ended `passed`, `reused` or `left-to-ci`;
 - began with a clean tree (`clean`) at exactly the change's head (`head`);
 - knew the default branch at the commit the change merges onto (`base`), and so the same merge
@@ -202,7 +203,8 @@ base's file; unset, on when its `test` section has `selection` or a `changed` sc
 It is looked for before the push (at the local head and the fetched base) and again in the local
 checks before the recheck (at the head and base the merge is bound to). A pass at the head on
 another base is refused as "base moved, rerun jst test changed", never re-checked silently. Every
-refusal names the head, base and merge base it looked for. A hand-over to a person needs no pass.
+refusal names the head, base and merge base it looked for. A hand-over to a person needs no pass, so the check before the push is skipped for a change that
+touches a human path.
 Nothing is stored for it and nothing is posted to the host: no token, no status, no ordering of a
 push before a post.
 

@@ -915,3 +915,12 @@ func TestABadCardOnAnOpenChangeChangesNothing(t *testing.T) {
 		t.Fatalf("the description was changed: %q", land.host.descriptions)
 	}
 }
+
+// A change only a person may land is handed over without a pass: jst land does not merge it.
+func TestAHumanPathChangeIsHandedOverWithoutAPass(t *testing.T) {
+	settings := strings.Replace(passSettings, `"changed_pass": true`, `"changed_pass": true, "human_paths": ["deploy/**"]`, 1)
+	land := newLandRepo(t, settings, nil, map[string]string{"deploy/app.yaml": "x\n"})
+	out := land.expect(6, "ready for a person", "--title", "a deploy change")
+	contains(t, out, "deploy/app.yaml")
+	land.noMerge()
+}

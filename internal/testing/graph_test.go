@@ -504,3 +504,24 @@ func TestACheckIgnoresOutputPatterns(t *testing.T) {
 	w.expectStatus(w.jst("x-lint"), 0)
 	w.expectLast("outcome=passed (a check: it ended 0")
 }
+
+// A whole `jst test changed` says so in its record, with the default branch it knew, for
+// `jst land`; one narrowed by --base does not.
+func TestAWholeChangedRunIsMarkedForLand(t *testing.T) {
+	docs := newWhereWorld(t, "linux")
+	main := docs.repo.Git("rev-parse", "main")
+	docs.repo.Git("update-ref", "refs/remotes/origin/main", main)
+	docs.repo.Git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	docs.repo.Commit("change", map[string]string{"docs/a.md": "a\n"})
+	head := docs.repo.Git("rev-parse", "HEAD")
+	docs.expectStatus(docs.jst("changed"), 0)
+	record := docs.lastRecord(receipts.EventGate)
+	if record.Text("asked") != "changed" || record.Text("outcome") != "left-to-ci" || record["clean"] != true ||
+		record.Text("head") != head || record.Text("base") != main || record.Text("merge_base") != main {
+		t.Fatalf("the record of a whole changed run: %v", record)
+	}
+	docs.expectStatus(docs.jst("changed", "--base", "main"), 0)
+	if record := docs.lastRecord(receipts.EventGate); record.Text("asked") != "" {
+		t.Fatalf("a changed run narrowed by --base is marked whole: %v", record)
+	}
+}
