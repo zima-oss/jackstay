@@ -56,6 +56,14 @@ PACKAGE::TestName[/subtest] or FILE::full test name. Other scopes take no names.
   --keep-going    a scope with deps: after a failure, run the steps that do not depend on it
   --commit REV    run on a clean copy of REV that jackstay makes and then removes
 
+A run on a clean copy (--commit, or changed BASE..REV) gives its commands $JACKSTAY_RUN_STATE: a
+folder kept per project and commit, outside the copy and the same on every copy of that commit, for a
+script's own resume state. jackstay writes only owner files in it, keeps the 20 newest commit
+folders of a project that have no live owner, and records the path as run_state on the run's log
+lines. It is never set in a checkout or the pinned gate. A script that resumes from it should compare
+its steps' commands with the checkout root removed, include the toolchain in its proof, and reuse
+only on the exact commit and a clean tree.
+
 A scope with deps runs every node each time: --resume was removed in 0.6.0, and reuse of passes
 comes with the cache of jackstay 1.
 
