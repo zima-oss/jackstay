@@ -41,9 +41,10 @@ What changed in each jackstay release, newest first. The form follows
   gate. A scope may say `"cache": false` (itself and its dependants always run) and `"toolchain"`:
   commands whose output keys only it and its dependants. A failure marks its hash, so a rerun that
   passes is not cached until the marker expires. `--no-reuse`, `JACKSTAY_NO_REUSE` and a head on
-  `receipts.no_reuse_branches` skip lookups but still write. A tree that is not clean, a project
-  without `receipts.toolchain` and `receipts.env` written out, or a failing toolchain command says
-  `cache=off (why)`. [#147](https://github.com/zima-oss/jackstay/issues/147)
+  `receipts.no_reuse_branches` skip lookups but still write. The cache is opt-in through the
+  `receipts` section: a project without one, or without `receipts.inputs`, `receipts.toolchain`
+  and `receipts.env` written out, has none; so does a tree that is not clean, or a node whose
+  toolchain command fails. Each says `cache=off (why)`. [#147](https://github.com/zima-oss/jackstay/issues/147)
 
 ### Fixed
 

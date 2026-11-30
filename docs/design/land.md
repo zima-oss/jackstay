@@ -453,9 +453,9 @@ A node with `run` has a **hash**: SHA-256 over
   the command starts and stay as tokens; `cwd` relative to the checkout; `env` names and values;
   `kind`; the judge with its `evidence`, `veto`, report settings and adapter version; `timeout`;
   `leftovers` of the section; `requires`; and its `toolchain` commands;
-- its inputs at HEAD: each tracked file under `receipts.inputs` (all of them when it is not set),
-  less `receipts.exclude`, by path, mode and blob id, from one `git ls-tree` per run, so no file is
-  read; plus the content of `receipts.extra_files`;
+- its inputs at HEAD: each tracked file under `receipts.inputs`, less `receipts.exclude`, by path,
+  mode and blob id, from one `git ls-tree` per run, so no file is read; plus the content of
+  `receipts.extra_files`;
 - what the receipts key reads of the machine (implementation.md section 9.2): the output of each
   `receipts.toolchain` command, the variables matching `receipts.env`, the system's version and
   build, the machine kind; and jackstay's version;
@@ -489,7 +489,7 @@ do that.
 
 **No hash**, so no cache for the node and every node that depends on it, said as `cache=off (why)`
 once for the run or on the node's `step` line, and kept as the step's `cache` field: no `receipts`
-section; `receipts.toolchain` or `receipts.env` not written out (each may be `[]`); a checkout that
+section (the cache is opted into through it); no `receipts.inputs`; `receipts.toolchain` or `receipts.env` not written out (each may be `[]`); a checkout that
 is not cache-clean; a toolchain command that fails; a ref that cannot be resolved; git failing; a
 cache folder that cannot be named; `"cache": false` on the node or a dep.
 

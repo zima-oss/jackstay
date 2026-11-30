@@ -1,6 +1,7 @@
 package scopes
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -266,5 +267,38 @@ func TestThePinnedGateCountsCachedNodes(t *testing.T) {
 	w.expectCounters("a b", 1, 1)
 	if gate := w.lastRecord("gate"); gate.Text("pinned_candidate") != commit || textOf(w.stepOf("x-b")["cached"]) == "" {
 		t.Fatalf("the pinned gate's line: %v", gate)
+	}
+}
+
+func TestTheCacheIsOptedIntoThroughTheReceiptsSection(t *testing.T) {
+	for _, each := range []struct {
+		receipts any
+		why      string
+	}{
+		{nil, "cache=off (jackstay.json has no receipts section)"},
+		{map[string]any{"toolchain": []any{}, "env": []any{"DEMO_*"}}, "cache=off (jackstay.json names no receipts.inputs)"},
+	} {
+		w := newWorld(t, cacheSection(), nil)
+		more := map[string]any{"receipts": each.receipts}
+		if each.receipts == nil {
+			// configText always writes a receipts section; a test section alone has none.
+			config := map[string]any{"jackstay_schema": 3, "project": "demo", "test": cacheSection()}
+			data, err := json.MarshalIndent(config, "", " ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.repo.Write(map[string]string{"jackstay.json": string(data)})
+		} else {
+			w.configure(cacheSection(), more)
+		}
+		w.commit()
+		for range 2 {
+			w.expectStatus(w.jst("x-b", "--commit", "HEAD"), 0)
+		}
+		w.expectCounters("a b", 2, 2)
+		w.expectSaid(each.why)
+		if entries := w.cacheEntries(); len(entries) != 0 {
+			t.Fatalf("entries written: %v", entries)
+		}
 	}
 }

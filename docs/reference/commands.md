@@ -67,10 +67,11 @@ The test cache stands in for a node of a run with deps whose hash passed before:
 the stored outcome and adds cached (the run that passed) and saved_seconds. The hash covers the
 node's words and settings, receipts.inputs at HEAD (blob ids), receipts.extra_files, the machine,
 receipts.toolchain and receipts.env, refs, {base}'s tip, the scope's own toolchain commands and its
-deps' hashes; never the checkout's path, so every copy of a commit shares it. It needs a receipts
-section with toolchain and env written out and a clean tree (no change, no untracked file);
-otherwise the run says cache=off (why). "cache": false keeps a scope and its dependants out. A
-failure keeps its hash out of the cache for max_age_hours and a day. --no-reuse,
+deps' hashes; never the checkout's path, so every copy of a commit shares it. It is opted into
+through the receipts section: it needs inputs, toolchain and env written out, and a clean tree
+(no change, no untracked file); otherwise the run says cache=off (why). "cache": false keeps a
+scope and its dependants out. A failure keeps its hash out of the cache for max_age_hours and a
+day. --no-reuse,
 JACKSTAY_NO_REUSE and a head on receipts.no_reuse_branches skip the lookups; passes are still
 written. The cache is JACKSTAY_CACHE, else ~/.jackstay/cache. A toolchain changed during a run is
 seen only by the next one. A scope run alone, without deps, is not cached. --resume was removed

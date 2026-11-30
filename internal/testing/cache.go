@@ -55,11 +55,15 @@ func (proj *project) openCache() *nodeCache {
 	return cache
 }
 
-// runRefusal is why no node of the run has a hash, or "".
+// runRefusal is why no node of the run has a hash, or "". The cache is opted into through the
+// receipts section: without it, or without its inputs, there is none.
 func (cache *nodeCache) runRefusal() string {
 	section := cache.proj.receipts
 	if len(section) == 0 {
 		return "jackstay.json has no receipts section"
+	}
+	if len(textsOf(section["inputs"])) == 0 {
+		return "jackstay.json names no receipts.inputs"
 	}
 	for _, key := range []string{"toolchain", "env"} {
 		if _, written := section[key].([]any); !written {
@@ -221,11 +225,7 @@ func (node *cacheNode) materialNow(deps []string) (testcache.Material, []string,
 	definitionOf["leftovers"] = items(proj.section["leftovers"])
 	definitionOf["requires"] = node.entry["requires"]
 	definitionOf["toolchain"] = node.entry["toolchain"]
-	inputs := textsOf(section["inputs"])
-	if len(inputs) == 0 {
-		inputs = []string{"."}
-	}
-	blobs := testcache.Select(cache.tree, inputs, textsOf(section["exclude"]))
+	blobs := testcache.Select(cache.tree, textsOf(section["inputs"]), textsOf(section["exclude"]))
 	extra := textsOf(section["extra_files"])
 	extraDigests, err := testcache.ExtraFiles(proj.root, extra)
 	if err != nil {
