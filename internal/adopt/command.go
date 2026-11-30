@@ -373,6 +373,12 @@ func Check(dir string) (inProject bool, problems, notes []string) {
 	for _, exception := range plan.Exceptions {
 		notes = append(notes, fmt.Sprintf("%s keeps %s: %s", plan.Project, exception.ID, exception.Why))
 	}
+	if _, loaded, err := config.Load(dir, nil); err == nil {
+		pin, _ := loaded.Section("adopt")["pin"].(string)
+		if note := version.PinNote(runningVersion, pin); note != "" {
+			notes = append(notes, note)
+		}
+	}
 	return true, problems, notes
 }
 

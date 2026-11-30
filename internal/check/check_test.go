@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/zima-oss/jackstay/internal/homedir"
+	"github.com/zima-oss/jackstay/internal/version"
 )
 
 func TestCheck(t *testing.T) {
@@ -56,6 +57,30 @@ func TestCheck(t *testing.T) {
 	}
 	if _, _, code := call(folder, folder); code != 2 {
 		t.Error("two folders")
+	}
+}
+
+// A pin that differs from the installed release is a note; the file stays usable (exit 0).
+func TestCheckNotesAPinThatDiffersFromTheInstalledRelease(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	folder := t.TempDir()
+	for pin, want := range map[string]string{
+		"v0.0.1": "jst check: note: installed " + version.Version + ", pinned v0.0.1: behaviour follows the installed release; " +
+			"the pin governs what jst adopt writes",
+		"v" + version.Version: "",
+	} {
+		text := `{"jackstay_schema": 2, "adopt": {"pin": "` + pin + `"}}`
+		if err := os.WriteFile(filepath.Join(folder, "jackstay.json"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var out, errs bytes.Buffer
+		if code := run([]string{folder}, nil, &out, &errs); code != 0 {
+			t.Fatalf("pin %s: exit %d: %s", pin, code, errs.String())
+		}
+		if got := strings.Contains(out.String(), "note: installed"); got != (want != "") ||
+			want != "" && !strings.Contains(out.String(), want) {
+			t.Errorf("pin %s: %q, want note %q", pin, out.String(), want)
+		}
 	}
 }
 

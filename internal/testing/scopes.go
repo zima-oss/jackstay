@@ -317,6 +317,12 @@ func (base *tester) scope(args []string) int {
 	if err == nil && name == "" {
 		err = refused("which scope? " + Usage)
 	}
+	// Judged in the checkout, before a clean copy of the range's head is made.
+	var wholeBase, wholeMergeBase string
+	wholeRange := false
+	if err == nil && selectedRange {
+		wholeBase, wholeMergeBase, wholeRange = base.wholeChangeRange(rangeArgument)
+	}
 	var signals *supervise.Signals
 	if err == nil && chosen.commit != "" {
 		chosen.noReuse = true
@@ -350,9 +356,13 @@ func (base *tester) scope(args []string) int {
 	}
 	if err == nil && name == "changed" {
 		// The record says a whole `changed` was asked for, whichever scope it selects: `jst land`
-		// counts it. One narrowed by a base, a range or test names is not the change's pass.
+		// counts it. One narrowed by a base or test names is not the change's pass; nor is a range,
+		// unless it is the whole change: from the default branch's commit to the checkout's head.
 		if !selectedRange && chosen.base == "" && len(rest) == 0 {
 			proj.runLog.Asked = "changed"
+		} else if wholeRange {
+			proj.runLog.Asked = "changed"
+			proj.runLog.Where.Base, proj.runLog.Where.MergeBase = wholeBase, wholeMergeBase
 		}
 		selectChanged = has(proj.section, "selection")
 		if selectedRange && !selectChanged {
@@ -425,6 +435,31 @@ func (base *tester) scope(args []string) int {
 		return proj.gate(name, []string{name}, nil)
 	}
 	return proj.runLeaf(resolve(proj.section, name, kindScope, entry), rest, "", false).status
+}
+
+// wholeChangeRange says whether a BASE..REV range is the whole change `jst land` merges: BASE is
+// the commit of the default branch (receipts.DefaultRef) and REV the checkout's HEAD. It returns
+// that commit and its merge base with HEAD, for the run log. Any other range, or a ref that does
+// not resolve, is not the whole change.
+func (base *tester) wholeChangeRange(word string) (defaultCommit, mergeBase string, whole bool) {
+	from, revision, err := selectionRange(word)
+	if err != nil {
+		return "", "", false
+	}
+	resolve := func(args ...string) string {
+		out, err := runGit(context.Background(), base.here, args...)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(out))
+	}
+	commit := func(name string) string { return resolve("rev-parse", "--verify", "--quiet", name+"^{commit}") }
+	defaultCommit, head := commit(receipts.DefaultRef), commit("HEAD")
+	if defaultCommit == "" || head == "" || commit(from) != defaultCommit || commit(revision) != head {
+		return "", "", false
+	}
+	mergeBase = resolve("merge-base", defaultCommit, head)
+	return defaultCommit, mergeBase, mergeBase != ""
 }
 
 // namesRefusal is why a scope refuses the test names given, or nil: a composite takes none, nor
