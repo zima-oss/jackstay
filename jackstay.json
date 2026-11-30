@@ -114,6 +114,6 @@
     "human_paths": []
   },
   "adopt": {
-    "pin": "v0.6.0"
+    "pin": "v0.6.2"
   }
 }
