@@ -72,6 +72,9 @@ var items = []item{
 	{id: "evidence", commands: []string{"receipts export", "receipts verify"}, wanted: hasSection("receipts"), text: fixed(
 		"- **Share a counted pass**: `jst receipts export KEY`. Check one with `jst receipts verify`, taking\n" +
 			"  the expected digest, revision and key from a trusted source, never from the receipt.")},
+	{id: "cache", commands: []string{"cache"}, wanted: hasSection("receipts"), text: fixed(
+		"- **A step that says `cached`** reused a pass: `jst cache show HASH` shows what it covered;\n" +
+			"  `jst cache prune` clears old entries.")},
 	{id: "lock", commands: []string{"lock"}, wanted: func(config map[string]any) bool {
 		enabled, _ := section(config, "lock")["enabled"].(bool)
 		return enabled

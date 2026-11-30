@@ -27,6 +27,8 @@
 
 - **Share a counted pass**: `jst receipts export KEY`. Check one with `jst receipts verify`, taking
   the expected digest, revision and key from a trusted source, never from the receipt.
+- **A step that says `cached`** reused a pass: `jst cache show HASH` shows what it covered;
+  `jst cache prune` clears old entries.
 - **A heavy command** others on this machine must not overlap: `jst lock -- COMMAND`.
 - **When the guard refuses** a command, run what it names instead, never a workaround. Read a
   `jst guard let this command run, with a warning` line before going on. Its rules: `jackstay.json` (`guard`).
