@@ -334,3 +334,15 @@ func TestToolchainKeyUsesTheCommandsDirectoryAndEnvironment(t *testing.T) {
 		t.Fatalf("probed the wrong execution context: %+v", key.Material.Facts.Toolchain)
 	}
 }
+
+func TestTheRunStateFolderIsLeftOutOfTheKey(t *testing.T) {
+	f := newKeyFixture(t, `{"jackstay_schema": 3, "receipts": {"inputs": ["."], "toolchain": [], "env": ["JACKSTAY_*", "DEMO_*"]}}`,
+		map[string]string{"a": "x"})
+	f.environ = []string{"PATH=/bin", "DEMO_MODE=1"}
+	without := f.must()
+	f.environ = append(f.environ, "JACKSTAY_RUN_STATE=/cache/run-state/demo/abc")
+	with := f.must()
+	if without.Value != with.Value {
+		t.Fatalf("the variable changed the key: %s and %s", without.Value, with.Value)
+	}
+}
