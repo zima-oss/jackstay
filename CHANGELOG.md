@@ -9,9 +9,23 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Fixed
 
+- `jst lint range` no longer flags the merge commits `jst sync` makes from the default branch: a
+  merge whose second parent is on `cards.branch` is not judged.
+  [#146](https://github.com/zima-oss/jackstay/issues/146)
+- `jst tidy` recognises a branch whose pull request was merged after its head moved on the host
+  (a conflict fixed there): the head is fetched from `refs/pull/N/head` when it is not here, and the
+  branch counts as finished when it holds the local tip. Nothing unmerged is removed.
+  [#83](https://github.com/zima-oss/jackstay/issues/83)
 - `jst install` orders versions by Semantic Versioning precedence: a release installs over its own
   pre-release (`0.6.0` over `0.6.0-dev.4`), which it refused as older.
   [#137](https://github.com/zima-oss/jackstay/pull/137)
+
+### Changed
+
+- `jst lint --help` and `jst lint tree --help` state the new-card rule (a new card keeps
+  `"commits": []`; its commits are its `Card:` lines), and so does the adopted AGENTS block: run
+  `jst adopt --plan` to see the change in a project that has taken up the `Card:` line.
+  [#141](https://github.com/zima-oss/jackstay/issues/141)
 
 ## 0.6.0 — 2026-11-23
 

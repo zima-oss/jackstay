@@ -970,3 +970,47 @@ func TestALockedReviewTreeOutsideTheCheckoutIsKept(t *testing.T) {
 		t.Errorf("the review tree was removed: %v", err)
 	}
 }
+
+// The pull request was merged after its head moved on GitHub (a conflict fixed there): that head
+// was never fetched. The branch here is behind it, so its work is in the merged pull request.
+func TestMergedHeadMovedOnTheHostIsFetchedAndHoldsTheTip(t *testing.T) {
+	fix := newFixture(t)
+	tip := fix.branch("feature", map[string]string{"e.txt": "mine\n"}, "main")
+	fix.repo.Git("push", "-q", "origin", "feature")
+	other := filepath.Join(fix.base, "other-clone")
+	fix.repo.Git("clone", "-q", fix.origin, other)
+	fix.repo.GitIn(other, "checkout", "-q", "feature")
+	write(t, filepath.Join(other, "e.txt"), "mine, conflict fixed on the host\n")
+	fix.repo.GitIn(other, "commit", "-qam", "resolve on the host")
+	head := fix.repo.GitIn(other, "rev-parse", "HEAD")
+	fix.repo.GitIn(other, "push", "-q", "origin", "HEAD:refs/pull/7/head")
+	fix.repo.Git("push", "-q", "origin", ":refs/heads/feature")
+	fix.squashOntoMain(map[string]string{"e.txt": "mine, conflict fixed on the host\nand more\n"})
+	fix.repo.Git("fetch", "-q", "--prune", "origin")
+	if exec.Command("git", "-C", fix.root, "cat-file", "-e", head+"^{commit}").Run() == nil {
+		t.Fatal("the fixture must not have the moved head")
+	}
+	github := fix.hub(map[string][]githubapi.PullRequest{"feature": {merged(7, head, "")}}, nil, nil)
+	got := branchVerdicts(fix.survey(fix.tidier(github, nobody), scope{}))["feature"]
+	if !got.Remove || got.Why.ID != whyPullMerged || got.Tip != tip {
+		t.Errorf("feature: %+v", got)
+	}
+}
+
+// A branch checked out in a worktree is judged as one without (the worktree goes with it).
+func TestMergedPullRequestOfABranchInAWorktreeIsFinished(t *testing.T) {
+	fix := newFixture(t)
+	place := fix.add("feature", map[string]string{"e.txt": "mine\n"})
+	tip := fix.repo.Git("rev-parse", "feature")
+	fix.squashOntoMain(map[string]string{"e.txt": "rewritten on main\n"})
+	github := fix.hub(map[string][]githubapi.PullRequest{"feature": {merged(7, tip, "")}}, nil, nil)
+	found := fix.survey(fix.tidier(github, nobody), scope{})
+	for _, item := range found.Worktrees {
+		if item.Path == place && (!item.Remove || item.Why.ID != whyPullMerged) {
+			t.Errorf("worktree: %+v", item)
+		}
+	}
+	if got := branchVerdicts(found)["feature"]; got.Why.ID != whyPullMerged && got.Why.ID != whyCheckedOut {
+		t.Errorf("branch: %+v", got)
+	}
+}

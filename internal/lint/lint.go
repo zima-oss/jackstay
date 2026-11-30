@@ -30,6 +30,7 @@ import (
 )
 
 func init() {
+	cli.RegisterGroupNote("lint", newCardNote)
 	cli.Register(
 		cli.Command{Name: "lint pr", Summary: "a pull request's Card lines, its changelog entry and the tree's rules", Usage: pullRequestHelp, Run: runPullRequest},
 		cli.Command{Name: "lint tree", Summary: "the tree's rules (numbers, new cards, snapshots, records)", Usage: treeHelp, Run: runTree},

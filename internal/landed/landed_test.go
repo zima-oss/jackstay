@@ -181,3 +181,40 @@ func TestTruthy(t *testing.T) {
 		}
 	}
 }
+
+func runRangeInto(t *testing.T, out *bytes.Buffer, selection string) int {
+	t.Helper()
+	var errs bytes.Buffer
+	code := runRange([]string{selection}, nil, out, &errs)
+	if code == 2 {
+		t.Fatal(errs.String())
+	}
+	return code
+}
+
+// A merge of the default branch into a topic (what `jst sync` makes) is not judged; a merge of
+// another branch without a Card line still is.
+func TestRangeSkipsMergesFromTheDefaultBranch(t *testing.T) {
+	repo := testrepo.New(t, map[string]string{"jackstay.json": config("pr"), "docs/tasks/APP-150-a.md": card("open", "[]")})
+	t.Setenv("GIT_AUTHOR_DATE", "2026-03-02T00:00:00Z")
+	t.Setenv("GIT_COMMITTER_DATE", "2026-03-02T00:00:00Z")
+	repo.Git("checkout", "-q", "-b", "topic")
+	repo.Commit("topic work\n\nCard: APP-150", map[string]string{"t": "1"})
+	repo.Git("checkout", "-q", "main")
+	repo.Commit("main work\n\nCard: APP-150", map[string]string{"m": "1"})
+	repo.Git("checkout", "-q", "topic")
+	repo.Git("merge", "-q", "--no-ff", "-m", "Merge main into topic", "main")
+	var out bytes.Buffer
+	if code := runRangeInto(t, &out, "main..topic"); code != 0 {
+		t.Errorf("the sync merge is skipped, got %d: %s", code, out.String())
+	}
+
+	repo.Git("checkout", "-q", "-b", "other", "main~1")
+	repo.Commit("other work\n\nCard: APP-150", map[string]string{"o": "1"})
+	repo.Git("checkout", "-q", "topic")
+	repo.Git("merge", "-q", "--no-ff", "-m", "Merge other into topic", "other")
+	out.Reset()
+	if code := runRangeInto(t, &out, "main..topic"); code != 1 || !strings.Contains(out.String(), "Merge other into topic") {
+		t.Errorf("a merge of another branch is still judged, got %d: %s", code, out.String())
+	}
+}

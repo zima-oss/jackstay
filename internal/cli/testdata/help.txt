@@ -515,6 +515,10 @@ jst lint: these commands (each answers --help)
   jst lint range  every commit in A..B has valid Card lines
   jst lint tree   the tree's rules (numbers, new cards, snapshots, records)
 
+A new card (cards.first_new on) keeps "commits": []: its commits are the ones whose message or
+pull request carries its Card: line, and nothing writes hashes into the card. A project that
+requires commits on a done card must not require them of a new one.
+
 exit: 0 this list; 2 `jst lint` alone, or with a word that is no command under it (nothing
 is run); each command's --help names its own.
 
@@ -543,6 +547,8 @@ jst lint range: every commit in A..B has valid Card lines
 
 usage: jst lint range A..B
 
+A merge commit whose second parent is on cards.branch (what jst sync makes) is not judged.
+
 exit: 0 every commit is valid; 1 problems, each named; 2 the request, jackstay.json, the card
 files or git cannot be used; 5 git log gave a record of another shape.
 
@@ -554,6 +560,8 @@ jst lint tree: the tree's rules (numbers, new cards, snapshots, records)
 usage: jst lint tree [--rev REV]
 
   --rev REV   judge that commit's tree instead of the working tree
+
+A new card (cards.first_new on) keeps "commits": []; its commits are found by its Card: lines.
 
 exit: 0 no problem; 1 problems, each named; 2 the request, jackstay.json or git cannot be used.
 

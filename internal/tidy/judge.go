@@ -79,6 +79,10 @@ type ancestry interface {
 	addsNothing(ctx context.Context, base, tip string) bool
 	// holds says whether commit head is here and holds tip.
 	holds(ctx context.Context, head, tip string) bool
+	// fetchPull fetches the head of pull request number from remote when commit head is not here
+	// (a head GitHub moved on, by a conflict fix or an update of the branch there, and nobody
+	// fetched); it says whether head is here afterwards.
+	fetchPull(ctx context.Context, remote string, number int, head string) bool
 }
 
 // judge decides whether a branch is finished (docs/design/implementation.md section 8.4, the first table).
@@ -91,7 +95,9 @@ type judge struct {
 	// defaults are the refs a branch may be finished against: the default ref and the local branch
 	// of its name (merged into a local main that one session pushes later).
 	defaults []string
-	notes    []note
+	// remote is the remote the pull requests live on ("" when there is none).
+	remote string
+	notes  []note
 }
 
 type verdict struct {
@@ -199,7 +205,8 @@ func (judge *judge) mergedHolding(ctx context.Context, tip string, pulls []githu
 		if pull.HeadSHA == tip {
 			return finished(whyPullMerged, "pr-merged: #%d%s was merged with this very tip", pull.Number, source), true
 		}
-		if judge.git.holds(ctx, pull.HeadSHA, tip) {
+		if judge.git.holds(ctx, pull.HeadSHA, tip) ||
+			(judge.git.fetchPull(ctx, judge.remote, pull.Number, pull.HeadSHA) && judge.git.holds(ctx, pull.HeadSHA, tip)) {
 			return finished(whyPullMerged, "pr-merged: #%d%s was merged at %s, which holds this tip",
 				pull.Number, source, short(pull.HeadSHA)), true
 		}
