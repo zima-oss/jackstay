@@ -213,7 +213,7 @@ change that adds schema-3 keys: until then, CI still runs the older release.
 
 From 0.6.0, `$schema` names the [JSON Schema](https://github.com/zima-oss/jackstay/tree/main/schemas)
 of one release, at its tag, for example
-`https://raw.githubusercontent.com/zima-oss/jackstay/v0.6.1/schemas/jackstay.schema.json`, so your
+`https://raw.githubusercontent.com/zima-oss/jackstay/v0.6.2/schemas/jackstay.schema.json`, so your
 editor completes keys and flags wrong types and values. Move the tag in the URL when you move the
 pin. The schema cannot express rules about paths, other fields or Go regular expressions:
 `jst check` remains the authoritative check.
