@@ -74,7 +74,12 @@ type Facts struct {
 	// Retried is how many counted cases passed only on a retry after failing (a Surefire
 	// flakyFailure or flakyError, a Jest assertion invoked more than once).
 	Retried int
+	// NoMatch is set when the output says the runner's filter matched no test.
+	NoMatch bool
 }
+
+// NothingMatched is the reason of a nothing-run whose filter selected no test.
+const NothingMatched = "nothing matched the filter"
 
 // Policy preserves the direct command's historical stop precedence while scopes use the
 // documented failure-before-stop order.
@@ -129,6 +134,7 @@ func (reader *Reader) VerdictWithPolicy(end End, policy Policy) Verdict {
 		facts.Failure, vetoed, vetoLine = reader.failureAtStop, reader.vetoedAtStop, reader.vetoAtStop
 	}
 	facts.Vetoed, facts.VetoLine = vetoed, vetoLine
+	facts.NoMatch = reader.noMatch
 	if reader.notNumber {
 		facts.CountProblem = fmt.Sprintf("the evidence pattern matched a line whose group is not a number: '%s'", reader.uncounted)
 	}
@@ -161,7 +167,11 @@ func Evaluate(facts Facts, end End, policy Policy) Verdict {
 	if len(end.Leftovers.Failed) > 0 {
 		failures = append(failures, "left behind: "+strings.Join(firstThree(end.Leftovers.Failed), ", "))
 	}
+	// A runner that finds no test for its filter often ends non-zero: that alone is no failure.
+	onlyStatus := !stopped && end.Status != 0 && len(failures) == 1
 	switch {
+	case onlyStatus && facts.NoMatch && verdict.Counted <= 0:
+		return verdict.with(NothingRun, []string{NothingMatched})
 	case len(failures) > 0:
 		return verdict.with(Failed, failures)
 	case end.TimedOut:
@@ -196,6 +206,8 @@ func Evaluate(facts Facts, end End, policy Policy) Verdict {
 		return verdict.with(PassedOnRetry, []string{retriedWords(facts.Retried)})
 	case facts.Kind == Exit:
 		return verdict.with(ExitedZero, nil)
+	case verdict.Counted <= 0 && facts.NoMatch:
+		return verdict.with(NothingRun, []string{NothingMatched})
 	case verdict.Counted <= 0:
 		return verdict.with(NothingRun, nil)
 	}
