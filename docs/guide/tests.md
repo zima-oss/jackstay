@@ -239,8 +239,8 @@ jst test: outcome=passed (changed, 40 s; here: x-build=passed, x-ios=passed; ci:
   mark each linter and build `"kind": "check"`.
 - jackstay schedules each scope once but cannot see inside a command: scopes CI runs on one system
   must test disjoint sets, or a test runs twice.
-- There is no cache in 0.6.0: a scope with deps runs every step each time. `jst adopt` does not
-  write the CI workflow for these jobs: add the job yourself.
+- A project that opts in skips a node that passed on the same inputs: [the test cache](test-cache.md).
+- `jst adopt` does not write the CI workflow for these jobs: add the job yourself.
 
 ## Structured test reports
 
