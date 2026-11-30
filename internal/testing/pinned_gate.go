@@ -10,6 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/zima-oss/jackstay/internal/receipts"
+	"github.com/zima-oss/jackstay/internal/testcache"
 )
 
 // PinnedGate runs the gate in a clean copy of an exact commit for the merge queue.
@@ -66,18 +67,17 @@ func (proj *project) checkPinnedTree() string {
 	if listed == nil {
 		return "Git could not list the tracked files"
 	}
-	stamps := map[string]unix.Stat_t{}
+	var names []string
 	for _, entry := range zeroSeparated(listed) {
 		tag, name, ok := strings.Cut(entry, " ")
 		if !ok || tag != "H" || !filepath.IsLocal(name) {
 			return "Git did not verify every tracked entry"
 		}
-		var info unix.Stat_t
-		if err := unix.Lstat(filepath.Join(proj.root, name), &info); err != nil {
-			return fmt.Sprintf("tracked file %q could not be read", name)
-		}
-		// Store identity and change times only. Reading a file may update its access time.
-		stamps[name] = unix.Stat_t{Dev: info.Dev, Ino: info.Ino, Mode: info.Mode, Size: info.Size, Mtim: info.Mtim, Ctim: info.Ctim}
+		names = append(names, name)
+	}
+	stamps, err := testcache.Stamps(proj.root, names)
+	if err != nil {
+		return "tracked file " + err.Error()
 	}
 	if proj.pin.stamps == nil {
 		proj.pin.stamps = stamps
