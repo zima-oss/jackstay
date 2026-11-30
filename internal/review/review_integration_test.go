@@ -310,3 +310,25 @@ func TestAncestryAndMergedTreeWithRealGit(t *testing.T) {
 		t.Fatalf("a conflict was merged: %v %v", ok, err)
 	}
 }
+
+func TestOnBranchLineWithRealGit(t *testing.T) {
+	repo := testrepo.New(t, map[string]string{"a.txt": "one\n", "b.txt": "one\n"})
+	base := repo.Commit("base", nil)
+	repo.Git("switch", "-c", "feature")
+	own := repo.Commit("own", map[string]string{"a.txt": "feature\n"})
+	repo.Git("switch", "-c", "trunk", base)
+	moved := repo.Commit("trunk moves", map[string]string{"b.txt": "trunk\n"})
+	repo.Git("switch", "feature")
+	repo.Git("merge", "--no-ff", "-m", "sync", moved)
+	head := strings.TrimSpace(repo.Git("rev-parse", "HEAD"))
+	git := gitRepository{root: repo.Root}
+	ctx := context.Background()
+	for _, tc := range []struct {
+		candidate string
+		want      bool
+	}{{own, true}, {moved, false}} {
+		if got, err := git.OnBranchLine(ctx, head, base, tc.candidate); err != nil || got != tc.want {
+			t.Fatalf("OnBranchLine(%s) = %v, %v", tc.candidate, got, err)
+		}
+	}
+}

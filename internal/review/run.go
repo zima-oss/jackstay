@@ -347,6 +347,9 @@ func (round Round) plan(ctx context.Context, task, commit, givenBase string, set
 // baseMover is what a repository adds to let a chain follow the branch's merge of its base.
 type baseMover interface {
 	IsAncestor(ctx context.Context, ancestor, descendant string) (bool, error)
+	// OnBranchLine says whether candidate is on commit's first-parent line above stop: a commit of the
+	// branch itself, not one that came in by a merge.
+	OnBranchLine(ctx context.Context, commit, stop, candidate string) (bool, error)
 	MergedTree(ctx context.Context, first, second string) (tree string, ok bool, err error)
 }
 
@@ -364,6 +367,14 @@ func (round Round) followMergedBase(ctx context.Context, newest *RoundRecord, co
 		if found, err := repo.IsAncestor(ctx, step[0], step[1]); err != nil || !found {
 			return "", "", false
 		}
+	}
+	// A base that is the branch's own work, or that already holds the reviewed commit, is not the
+	// default branch moving on: refuse it, or reviewed and unreviewed commits would be skipped.
+	if onBranch, err := repo.OnBranchLine(ctx, commit, newest.Base, newBase); err != nil || onBranch {
+		return "", "", false
+	}
+	if holds, err := repo.IsAncestor(ctx, newest.Commit, newBase); err != nil || holds {
+		return "", "", false
 	}
 	if contained, err := repo.IsAncestor(ctx, newBase, newest.Commit); err != nil {
 		return "", "", false

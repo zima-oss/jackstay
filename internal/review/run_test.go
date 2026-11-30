@@ -26,6 +26,7 @@ type fakeRepo struct {
 	branch   string
 	ancestry map[string]bool   // "older>newer": older is in newer's history
 	merged   map[string]string // "first+second": the tree of merging them
+	onBranch map[string]bool   // "commit>candidate": candidate is a commit of the branch's own line
 	views    []sourceview.Revisions
 }
 
@@ -126,6 +127,9 @@ func (repo *fakeRepo) Exists(_ context.Context, commit, path string) bool {
 }
 func (repo *fakeRepo) IsAncestor(_ context.Context, ancestor, descendant string) (bool, error) {
 	return ancestor == descendant || repo.ancestry[ancestor+">"+descendant], nil
+}
+func (repo *fakeRepo) OnBranchLine(_ context.Context, commit, _, candidate string) (bool, error) {
+	return repo.onBranch[commit+">"+candidate], nil
 }
 func (repo *fakeRepo) MergedTree(_ context.Context, first, second string) (string, bool, error) {
 	tree, ok := repo.merged[first+"+"+second]
@@ -637,5 +641,23 @@ func TestChainRefusesABaseTheBranchDidNotMerge(t *testing.T) {
 	refused := h.round.Run(ctx, Options{Revision: "m1..c4"})
 	if refused.Status != ExitUsage || !strings.Contains(refused.Next, "jst review m1..c4 --task feature/x --fresh") {
 		t.Fatalf("%+v", refused)
+	}
+}
+
+// A BASE taken from the branch's own commits is not a merged base: the commits before it would go
+// unreviewed, so the round refuses.
+func TestChainRefusesABaseOnTheBranchItself(t *testing.T) {
+	h := newHarness(t, Answer{Verdict: "approve"})
+	h.repo.commits["c4"] = "c4"
+	h.repo.ancestry = map[string]bool{"c0>c3": true, "c3>c4": true, "c1>c4": true, "c0>c1": true, "c0>c4": true, "c1>c3": true}
+	h.repo.onBranch = map[string]bool{"c4>c3": true}
+	h.repo.merged = map[string]string{"c1+c3": "tree-of-c3"}
+	ctx := context.Background()
+	if first := h.round.Run(ctx, Options{Revision: "c0..c1"}); first.Status != ExitClear {
+		t.Fatalf("%+v", first)
+	}
+	refused := h.round.Run(ctx, Options{Revision: "c3..c4"})
+	if refused.Status != ExitUsage || !strings.Contains(refused.Next, "--fresh") {
+		t.Fatalf("a base on the branch moved the chain: %+v", refused)
 	}
 }

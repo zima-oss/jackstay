@@ -83,21 +83,22 @@ func TestOneTraceAcrossProcesses(t *testing.T) {
 // A stopped `jst test` ends its spans as stopped, and still dies by the signal.
 func TestStoppedBySignal(t *testing.T) {
 	folder, home, env := project(t)
-	// A child that says when it runs, then waits until a stop file exists. The cleanup writes the stop
-	// file whatever the outcome, so the child ends by itself even if it starts only after the test
-	// failed; no pid is read, so there is no race with the child writing it.
-	folderOfChild := t.TempDir()
-	ready, stop := filepath.Join(folderOfChild, "child.ready"), filepath.Join(folderOfChild, "child.stop")
+	// A child that says when it runs, then waits for as long as a keep file exists. The keep file is in
+	// the test's temporary folder, so the folder's removal at the end of the test, whatever the
+	// outcome, ends the child by itself, even one that starts only after the test failed. It reads no
+	// pid and nothing else is timed.
+	childFolder := t.TempDir()
+	ready, keep := filepath.Join(childFolder, "child.ready"), filepath.Join(childFolder, "child.keep")
+	if err := os.WriteFile(keep, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	command := exec.Command(binary, "test", "--", "sh", "-c",
-		`: > "$0.tmp" && mv "$0.tmp" "$0"; while [ ! -e "$1" ]; do sleep 0.05; done`, ready, stop)
+		`: > "$0.tmp" && mv "$0.tmp" "$0"; while [ -e "$1" ]; do sleep 0.05; done`, ready, keep)
 	command.Dir, command.Env = folder, env
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := os.WriteFile(stop, nil, 0o600); err != nil {
-			t.Error(err)
-		}
+	t.Cleanup(func() { // before the temporary folder goes: a run still alive is ended, then its child follows
 		_ = command.Process.Kill()
 		_ = command.Wait() // a second Wait after the test's own returns an error, which is ignored
 	})

@@ -122,6 +122,21 @@ func (repo gitRepository) IsAncestor(ctx context.Context, ancestor, descendant s
 	return false, err
 }
 
+// OnBranchLine says whether candidate is on commit's first-parent line above stop (a commit of the
+// branch's own, not one that came in by a merge).
+func (repo gitRepository) OnBranchLine(ctx context.Context, commit, stop, candidate string) (bool, error) {
+	out, err := repo.run(ctx, "rev-list", "--first-parent", commit, "--not", stop)
+	if err != nil {
+		return false, err
+	}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if line == candidate {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // MergedTree is the tree of merging two commits without a checkout; ok is false when they conflict.
 func (repo gitRepository) MergedTree(ctx context.Context, first, second string) (tree string, ok bool, err error) {
 	out, err := repo.run(ctx, "merge-tree", "--write-tree", "--no-messages", first, second)
