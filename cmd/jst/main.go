@@ -33,6 +33,7 @@ import (
 	_ "github.com/zima-oss/jackstay/internal/sessionchat"
 	_ "github.com/zima-oss/jackstay/internal/stats"
 	_ "github.com/zima-oss/jackstay/internal/status"
+	_ "github.com/zima-oss/jackstay/internal/testcache"
 	_ "github.com/zima-oss/jackstay/internal/testing"
 	_ "github.com/zima-oss/jackstay/internal/tidy"
 	_ "github.com/zima-oss/jackstay/internal/trash"

@@ -32,7 +32,7 @@ the same rules hold.
 - **Public evidence**: use synthetic fixture identities and neutral paths. Keep personal account
   identifiers and private pilot repository references out of tracked files and commit metadata.
 
-<!-- jackstay-adopt: begin agents-block sha256:06ebeca4ab3c — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
+<!-- jackstay-adopt: begin agents-block sha256:28be98b4d67f — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
 ## jst: the tools for working on this project
 
 `jst` is installed here; use it before a hand-written shell loop. `jst help` lists the commands,
@@ -61,6 +61,8 @@ the same rules hold.
 
 - **Share a counted pass**: `jst receipts export KEY`. Check one with `jst receipts verify`, taking
   the expected digest, revision and key from a trusted source, never from the receipt.
+- **A step that says `cached`** reused a pass: `jst cache show HASH` shows what it covered;
+  `jst cache prune` clears old entries.
 - **When the guard refuses** a command, run what it names instead, never a workaround. Read a
   `jst guard let this command run, with a warning` line before going on.
 - **Land a change**: `jst land --title T` pushes, opens the change request, waits for the required

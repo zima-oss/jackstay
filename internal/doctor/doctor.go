@@ -33,6 +33,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/telemetry"
 	"github.com/zima-oss/jackstay/internal/telemetry/journal"
 	"github.com/zima-oss/jackstay/internal/telemetry/query"
+	"github.com/zima-oss/jackstay/internal/testcache"
 )
 
 func init() {
@@ -40,7 +41,7 @@ func init() {
 	cli.Register(cli.Command{Name: "setup", Summary: "plan and apply selected machine setup repairs", Usage: setupHelp, Run: RunSetup})
 }
 
-const usage = "usage: jst doctor [--json] [--prefix DIR] | jst doctor --expect NAME | jst doctor --forget NAME"
+const usage = "usage: jst doctor [--json] [--fix] [--prefix DIR] | jst doctor --expect NAME | jst doctor --forget NAME"
 
 // The windows of the report.
 const (
@@ -113,6 +114,8 @@ type Inputs struct {
 	// Adoption is jst adopt's check of the project around the current folder (adopt.Check;
 	// docs/design/adopt.md section 10); nil, or inProject false, skips it.
 	Adoption func() (inProject bool, problems, notes []string)
+	// CacheTest is the cache root's `test/` folder, evidence the sandbox may only read ("" skips the check).
+	CacheTest string
 	// Land is the project around the current folder when it has a `land` section or a scope whose
 	// `ci` names a system (false: none); nil skips the land checks. Its Connect is the only network question doctor asks.
 	Land func() (LandProject, bool)
@@ -123,11 +126,13 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 2 && (args[0] == "--expect" || args[0] == "--forget") {
 		return change(args[0] == "--expect", args[1], stdout, stderr)
 	}
-	asJSON, prefix := false, ""
+	asJSON, fix, prefix := false, false, ""
 	for index := 0; index < len(args); index++ {
 		switch {
 		case args[index] == "--json" && !asJSON:
 			asJSON = true
+		case args[index] == "--fix" && !fix:
+			fix = true
 		case args[index] == "--prefix" && prefix == "" && index+1 < len(args):
 			index++
 			prefix, _ = filepath.Abs(args[index])
@@ -137,6 +142,15 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	report := Diagnose(RealInputs(prefix))
+	if fix {
+		fixCache(&report, func() (testcache.Pruned, error) {
+			machine, err := testcache.OpenMachine()
+			if err != nil {
+				return testcache.Pruned{}, err
+			}
+			return testcache.PruneMachine(machine)
+		})
+	}
 	if asJSON {
 		encoder := json.NewEncoder(stdout)
 		encoder.SetIndent("", "  ")
@@ -149,6 +163,23 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// fixCache is `jst doctor --fix`: it prunes the cache and says what it removed. A prune that fails
+// is a problem; a prune that leaves a project over its cap (live owners) is a note.
+func fixCache(report *Report, prune func() (testcache.Pruned, error)) {
+	pruned, err := prune()
+	report.Facts["cache_pruned"] = pruned
+	if err != nil {
+		report.problem("cache-prune-failed", fmt.Sprintf("the cache could not be pruned: %v", err),
+			"make the cache folder writable (JACKSTAY_CACHE, else ~/.jackstay/cache), then run `jst cache prune`")
+		return
+	}
+	report.note("cache-pruned", "pruned the cache: %d files of test/, %d run-state folders (%s)", pruned.Files,
+		pruned.RunState.Aged+pruned.RunState.Capped, testcache.Size(pruned.RunState.Bytes))
+	for _, project := range pruned.RunState.Over {
+		report.note("cache-over-cap", "run-state of %s is still over its cap: its remaining folders have a live owner", project)
+	}
 }
 
 // RealInputs are this machine's inputs; prefix "" is the running binary's own prefix, else ~/.local.
@@ -179,6 +210,9 @@ func RealInputs(prefix string) Inputs {
 		},
 		Land: realLandProject}
 	inputs.Home, _ = homedir.Home()
+	if root, err := homedir.CacheRoot(); err == nil {
+		inputs.CacheTest = filepath.Join(root, "test")
+	}
 	inputs.ActiveJst, _ = exec.LookPath("jst")
 	inputs.Mac = runtime.GOOS == "darwin"
 	inputs.CodesignIdentity, inputs.CodesignSetting, inputs.CodesignErr = install.SigningIdentity()
@@ -212,7 +246,11 @@ func Diagnose(inputs Inputs) Report {
 	if blocked, fix := SandboxBlocks(inputs.Settings, inputs.Home, projects); blocked != "" {
 		report.problem("sandbox-blocks-state", blocked, fix)
 	}
-	if exposed, fix, _ := SandboxWritesEvidence(inputs.Settings, inputs.Home, projects); exposed != "" {
+	var cache []string
+	if inputs.CacheTest != "" {
+		cache = append(cache, inputs.CacheTest)
+	}
+	if exposed, fix, _ := SandboxWritesEvidence(inputs.Settings, inputs.Home, projects, cache...); exposed != "" {
 		report.problem("sandbox-writes-evidence", exposed, fix)
 	}
 	checkLock(&report, inputs)

@@ -19,7 +19,7 @@ import (
 // (W-078), and every kind of problem is one of these.
 func TestEveryProblemNamesItsFix(t *testing.T) {
 	want := []string{
-		"adoption", "binary-not-signed", "checkout-moved", "codesign-identity-invalid",
+		"adoption", "binary-not-signed", "cache-prune-failed", "checkout-moved", "codesign-identity-invalid",
 		"codesign-setting-unreadable", "codesign-uninspected", "config-error", "expected-never-called",
 		"expected-unreadable", "failed-open", "folder-incomplete", "guard-does-not-refuse",
 		"guard-never-called", "land-account", "land-ci-job-not-required", "land-guard", "land-invalid", "land-lint-missing", "land-lint-not-required", "land-method",
