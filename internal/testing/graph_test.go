@@ -524,8 +524,34 @@ func TestAWholeChangedRunIsMarkedForLand(t *testing.T) {
 	if record := docs.lastRecord(receipts.EventGate); record.Text("asked") != "" || record.Text("scope") != "changed" {
 		t.Fatalf("a changed run narrowed by --base is marked whole: %v", record)
 	}
+}
+
+// A range from the default branch's commit to the checkout's head is the whole change: the record
+// says so, with the base and merge base a plain run records. A range from another commit, or to
+// another head, is narrowed.
+func TestAChangedRangeOfTheWholeChangeIsMarkedForLand(t *testing.T) {
+	docs := newWhereWorld(t, "linux")
+	main := docs.repo.Git("rev-parse", "main")
+	docs.repo.Git("update-ref", "refs/remotes/origin/main", main)
+	docs.repo.Git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	docs.repo.Commit("change", map[string]string{"docs/a.md": "a\n"})
+	first := docs.repo.Git("rev-parse", "HEAD")
+	docs.repo.Commit("more", map[string]string{"docs/b.md": "b\n"})
+	head := docs.repo.Git("rev-parse", "HEAD")
 	docs.expectStatus(docs.jst("changed", "main..HEAD"), 0)
-	if record := docs.lastRecord(receipts.EventGate); record.Text("asked") != "" {
-		t.Fatalf("a changed run narrowed by a range is marked whole: %v", record)
+	record := docs.lastRecord(receipts.EventGate)
+	if record.Text("asked") != "changed" || record.Text("head") != head || record["clean"] != true ||
+		record.Text("base") != main || record.Text("merge_base") != main {
+		t.Fatalf("the record of a changed run over the whole change: %v", record)
+	}
+	docs.expectStatus(docs.jst("changed", main+".."+head), 0)
+	if record := docs.lastRecord(receipts.EventGate); record.Text("asked") != "changed" {
+		t.Fatalf("the range spelled as commits is not marked whole: %v", record)
+	}
+	for _, narrowed := range []string{first + "..HEAD", "main.." + first} {
+		docs.expectStatus(docs.jst("changed", narrowed), 0)
+		if record := docs.lastRecord(receipts.EventGate); record.Text("asked") != "" {
+			t.Fatalf("%s is marked whole: %v", narrowed, record)
+		}
 	}
 }
