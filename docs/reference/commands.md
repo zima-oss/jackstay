@@ -541,10 +541,17 @@ are not required are reported, never waited for and never blocking. Autonomy and
 from the base's jackstay.json; human paths from the base's and the change's. This checkout is
 never switched, pulled or rebased.
 
+Where land.changed_pass is on (unset: when the base's test section has selection or a changed
+scope), a merge needs a passing `jst test changed` (or the gate) from a clean tree for exactly
+the change's head and the base commit it merges onto, read from the run log. It is looked for
+before the push and again before the merge; a pass on an older base is refused as "base moved",
+never re-checked, and the refusal names the head, base and merge base it looked for.
+
   --change N|URL   an existing open change request from this branch
   --title T        the new change request's title
   --body-file F    its description, from a file
-  --card ID        the card the change is for (repeatable), or none with --reason
+  --card ID        the card the change is for (repeatable), or none with --reason; on an open
+                   change request it replaces the Card line of the description
   --reason TEXT    why the change is no card's work (with --card none)
   --prepare        stop ready for a person, whatever land.autonomy says
   --confirm        a person at a terminal types the change's number to merge it; the policy and
@@ -560,7 +567,7 @@ never switched, pulled or rebased.
 The last line on standard error is "jst land: STATE".
 exit: 0 landed (merged; with --confirm on a base with a merge queue, merged by the host's queue
 within the wait), or planned (--plan); 1 refused (a required check failed or was cancelled, a draft,
-a conflict, an operation the host does not offer); 2 invalid (usage, configuration, no account, no
+a conflict, an operation the host does not offer, no passing jst test changed for the head and base); 2 invalid (usage, configuration, no account, no
 land section); 3 pending (checks or the queue still pending at the deadline); 4 moved (the head, the
 base, the test merge or the description moved: run it again); 5 unexpected (a host answer jackstay
 does not expect); 6 ready for a person (also every change on a base that requires the host's merge

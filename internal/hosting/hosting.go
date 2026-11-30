@@ -160,6 +160,8 @@ type Host interface {
 	// OpenChanges are the open changes from a head branch of this repository.
 	OpenChanges(ctx context.Context, head string) ([]Change, error)
 	Open(ctx context.Context, request NewChange) (Change, error)
+	// SetDescription replaces an open change's description; a write, never retried.
+	SetDescription(ctx context.Context, change Change, body string) error
 	// Checks are the change's checks on its head and, once the host has made one, on its test
 	// merge; a run superseded by a newer run of the same workflow, commit, event and change is
 	// replaced by the newer run's own job of the same name.

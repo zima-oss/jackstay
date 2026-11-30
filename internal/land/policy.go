@@ -84,31 +84,9 @@ func (work *session) judgePolicy(change hosting.Change) (policy, error) {
 	}
 	decision.baseFile = work.fileAt(change.BaseSHA)
 	decision.cards = cardsSectionOf(decision.baseFile)
-	changed, hasChanged, err := work.policyAt(change.HeadSHA)
+	touched, err := work.humanPathsTouched(decision.base, decision.hasBase, change.BaseSHA, change.HeadSHA)
 	if err != nil {
-		return policy{}, err
-	}
-	mergeBase, err := work.gitLine("merge-base", change.BaseSHA, change.HeadSHA)
-	if err != nil {
-		return policy{}, failf(exitRefused, "#%d: the merge base of %s and %s cannot be found: %v", change.Number,
-			short(change.BaseSHA, 10), short(change.HeadSHA, 10), err)
-	}
-	out, err := work.git.Run(work.ctx, "diff", "--name-only", "--no-renames", "-z", mergeBase, change.HeadSHA, "--")
-	if err != nil {
-		return policy{}, failf(exitRefused, "#%d: the paths it touches cannot be listed: %v", change.Number, err)
-	}
-	patterns := slices.Clone(config.FixedHumanPaths)
-	if decision.hasBase {
-		patterns = append(patterns, decision.base.HumanPaths...)
-	}
-	if hasChanged {
-		patterns = append(patterns, changed.HumanPaths...)
-	}
-	var touched []string
-	for _, file := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
-		if file != "" && slices.ContainsFunc(patterns, func(pattern string) bool { return humanPathMatches(pattern, file) }) {
-			touched = append(touched, file)
-		}
+		return policy{}, failf(exitRefused, "#%d: %v", change.Number, err)
 	}
 	switch {
 	case !decision.hasBase:
@@ -128,6 +106,37 @@ func (work *session) judgePolicy(change hosting.Change) (policy, error) {
 	}
 	decision.agentMay = len(decision.reasons) == 0
 	return decision, nil
+}
+
+// humanPathsTouched are the paths from the merge base of base and head to head that match the
+// fixed human paths and `human_paths` of the base's policy and of head's own file.
+func (work *session) humanPathsTouched(basePolicy config.Land, hasBase bool, base, head string) ([]string, error) {
+	changed, hasChanged, err := work.policyAt(head)
+	if err != nil {
+		return nil, err
+	}
+	mergeBase, err := work.gitLine("merge-base", base, head)
+	if err != nil {
+		return nil, failf(exitRefused, "the merge base of %s and %s cannot be found: %v", short(base, 10), short(head, 10), err)
+	}
+	out, err := work.git.Run(work.ctx, "diff", "--name-only", "--no-renames", "-z", mergeBase, head, "--")
+	if err != nil {
+		return nil, failf(exitRefused, "the paths %s touches cannot be listed: %v", short(head, 10), err)
+	}
+	patterns := slices.Clone(config.FixedHumanPaths)
+	if hasBase {
+		patterns = append(patterns, basePolicy.HumanPaths...)
+	}
+	if hasChanged {
+		patterns = append(patterns, changed.HumanPaths...)
+	}
+	var touched []string
+	for _, file := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
+		if file != "" && slices.ContainsFunc(patterns, func(pattern string) bool { return humanPathMatches(pattern, file) }) {
+			touched = append(touched, file)
+		}
+	}
+	return touched, nil
 }
 
 // humanPathMatches matches a path against a human-path glob: `**` is any number of whole path

@@ -50,6 +50,7 @@ its file.
 | `method` | `squash`, `merge`, `rebase` | `squash` | the merge method asked of the host |
 | `checks` | list of names | `[]` | checks required in addition to the base's branch rules (section 4); never fewer |
 | `human_paths` | glob list | `[]` | paths only a person lands, in addition to the fixed three: `jackstay.json`, `.github/workflows/**`, `.claude/settings.json` |
+| `changed_pass` | boolean | on when the base's `test` has `selection` or a `changed` scope | a merge needs a local `jst test changed` pass for the exact head and base (section 3.4) |
 
 `autonomy` and `checks` are always read from the base's file, never the change's, so a branch
 cannot keep a permission the base has withdrawn. `--prepare` lowers autonomy for one run. Nothing lets the agent merge in a `prepare` project; a
@@ -133,6 +134,10 @@ lands no description.
 7. **Clean up.** Delete the remote branch only under today's lease and checks (merged at that head,
    no other open change on it, push destinations verified). `jst tidy` removes the local branch.
 
+`--card` on a change that is open already replaces the `Card:` lines of its description with the
+new one, judged as at the opening, before anything is pushed; the description is then judged again
+before the merge like any other.
+
 ### 3.2 Exit status and the last line
 
 `jst land` ends with `jst land: STATE` on stderr, so `status` output stays clean. Only `landed`
@@ -177,6 +182,32 @@ Three things keep that true for an agent:
 
 The guard is against accidents ([W-017](../decisions/W-017-review-fixes-and-threat-model.md)): an
 agent calling the host's API directly is outside it.
+
+### 3.4 A local pass for the head and base
+
+The host's checks say nothing of the scopes that run only on a person's machine, so a commit pushed
+after a `jst test changed` could land untested. Where `land.changed_pass` is on (read from the
+base's file; unset, on when its `test` section has `selection` or a `changed` scope, where
+`jst test changed` is how a change is tested before a pull request), a merge by the agent or with
+`--confirm` needs a record in the run log (implementation.md section 9.5) that:
+
+- is the last line of a whole run of the project (a `run` outside any gate, or a `gate`), not
+  nested in another run;
+- asked for a whole `changed` (`asked`: no `--base`, range or test names, which narrow it to part
+  of the change; a split run's `scope` is `changed` either way, so it alone never counts), or ran
+  `gate`, the stricter scope;
+- ended `passed`, `reused` or `left-to-ci`;
+- began with a clean tree (`clean`) at exactly the change's head (`head`);
+- knew the default branch at the commit the change merges onto (`base`), and so the same merge
+  base (`merge_base`).
+
+It is looked for before the push (at the local head and the fetched base) and again in the local
+checks before the recheck (at the head and base the merge is bound to). A pass at the head on
+another base is refused as "base moved, rerun jst test changed", never re-checked silently. Every
+refusal names the head, base and merge base it looked for. A hand-over to a person needs no pass, so the check before the push is skipped for a change that
+touches a human path.
+Nothing is stored for it and nothing is posted to the host: no token, no status, no ordering of a
+push before a post.
 
 ## 4. Required checks
 

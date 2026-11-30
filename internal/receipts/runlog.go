@@ -102,7 +102,17 @@ type Where struct {
 	Worktree string
 	Head     string
 	Branch   string
+	// Clean says `git status --porcelain` was empty when the run began.
+	Clean bool
+	// Base is the commit of the default branch as the checkout knows it (DefaultRef), and
+	// MergeBase HEAD's merge base with it; both "" when there is none. `jst land` reads them to
+	// bind a `jst test changed` pass to the head and the base it merges onto.
+	Base, MergeBase string
 }
+
+// DefaultRef is the default branch as a checkout knows it, the ref `jst test changed` compares
+// with when no --base is given.
+const DefaultRef = "refs/remotes/origin/HEAD"
 
 // WhereOf is the checkout at root (an empty Where without one).
 func WhereOf(ctx context.Context, root string) Where {
@@ -114,11 +124,21 @@ func WhereOf(ctx context.Context, root string) Where {
 	defer cancel()
 	head, _ := git.Line(bounded, "rev-parse", "HEAD")
 	branch, _ := git.Line(bounded, "symbolic-ref", "--short", "-q", "HEAD")
-	return Where{Worktree: realPath(root), Head: strings.TrimSpace(head), Branch: strings.TrimSpace(branch)}
+	where := Where{Worktree: realPath(root), Head: strings.TrimSpace(head), Branch: strings.TrimSpace(branch)}
+	if status, err := git.Run(bounded, "status", "--porcelain"); err == nil {
+		where.Clean = strings.TrimSpace(string(status)) == ""
+	}
+	if base, err := git.Line(bounded, "rev-parse", "--verify", "--quiet", DefaultRef+"^{commit}"); err == nil && where.Head != "" {
+		if mergeBase, err := git.Line(bounded, "merge-base", base, where.Head); err == nil {
+			where.Base, where.MergeBase = strings.TrimSpace(base), strings.TrimSpace(mergeBase)
+		}
+	}
+	return where
 }
 
 // RunLog writes one run's lines: every line has at, epoch, event, project, command, key, version,
-// worktree, head, branch, and `inside` for a run nested in another of the same project.
+// worktree, head, branch, clean, base and merge_base, `inside` for a run nested in another of the
+// same project, and `asked` for a run asked for as another scope.
 type RunLog struct {
 	Path    string
 	Project string
@@ -126,7 +146,10 @@ type RunLog struct {
 	Where   Where
 	// Inside is the outer run's id ("" when this run is not nested in a run of its project).
 	Inside string
-	Clock  Clock
+	// Asked is the scope the person asked for when another runs for it (`changed` selects one);
+	// "" otherwise.
+	Asked string
+	Clock Clock
 }
 
 // ParentRun is the outer run's id when jst test runs inside a `jst test` of the same project.
@@ -147,7 +170,8 @@ func (log RunLog) Write(event, key string, fields map[string]any) bool {
 	now := log.Clock.Now()
 	record := map[string]any{"at": timeText(now), "epoch": epochOf(now), "event": event, "project": log.Project,
 		"command": slices.Clone(log.Command), "key": nullable(key), "version": version.Version,
-		"worktree": nullable(log.Where.Worktree), "head": log.Where.Head, "branch": log.Where.Branch}
+		"worktree": nullable(log.Where.Worktree), "head": log.Where.Head, "branch": log.Where.Branch,
+		"clean": log.Where.Clean, "base": nullable(log.Where.Base), "merge_base": nullable(log.Where.MergeBase)}
 	if record["command"] == nil {
 		record["command"] = []string{}
 	}
@@ -156,6 +180,9 @@ func (log RunLog) Write(event, key string, fields map[string]any) bool {
 	}
 	if log.Inside != "" {
 		record["inside"] = log.Inside
+	}
+	if log.Asked != "" {
+		record["asked"] = log.Asked
 	}
 	written := homedir.AppendLine(log.Path, record)
 	observe(log, event, key, fields)

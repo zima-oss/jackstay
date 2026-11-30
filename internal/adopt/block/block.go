@@ -258,14 +258,34 @@ func guardText(config map[string]any) string {
 // or none, is read as prepare.
 func landText(config map[string]any) string {
 	if autonomy, _ := section(config, "land")["autonomy"].(string); autonomy == "merge-when-green" {
-		return "- **Land a change**: `jst land --title T` pushes, opens the change request, waits for the required\n" +
+		text := "- **Land a change**: `jst land --title T` pushes, opens the change request, waits for the required\n" +
 			"  checks and merges. It stops at `jst land: ready for a person` for `jackstay.json`, CI workflows,\n" +
 			"  `.claude/settings.json` and `land.human_paths`: say so and stop; never merge on the host\n" +
 			"  (`gh pr merge` is refused), never run `--confirm`."
+		if changedPassOn(config) {
+			text += "\n  It merges only after a passing `jst test changed`, run from a clean tree after the last commit;\n" +
+				"  when it says `base moved`, fetch and run `jst test changed` again."
+		}
+		return text
 	}
 	return "- **Land a change**: `jst land --title T` pushes, opens the change request and waits for the\n" +
 		"  required checks; a person merges. At `jst land: ready for a person`, say so and stop; never merge\n" +
 		"  on the host (`gh pr merge` is refused), never run `--confirm`."
+}
+
+// changedPassOn says jst land needs a `jst test changed` pass: `land.changed_pass`, else whether
+// `test` has `selection` or a `changed` scope.
+func changedPassOn(config map[string]any) bool {
+	if set, ok := section(config, "land")["changed_pass"].(bool); ok {
+		return set
+	}
+	test := section(config, "test")
+	if _, found := test["selection"]; found {
+		return true
+	}
+	scopes, _ := test["scopes"].(map[string]any)
+	_, found := scopes["changed"]
+	return found
 }
 
 func cardsText(config map[string]any) string {

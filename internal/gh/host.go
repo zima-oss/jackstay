@@ -248,6 +248,11 @@ func refused(err error) bool {
 	return err != nil && (status == http.StatusForbidden || status == http.StatusNotFound)
 }
 
+// SetDescription replaces the pull request's description.
+func (adapter *host) SetDescription(ctx context.Context, change hosting.Change, body string) error {
+	return adapter.github.EditPullRequestBody(ctx, change.Number, body)
+}
+
 func (adapter *host) UpdateBranch(ctx context.Context, change hosting.Change, expectedHead string) error {
 	return adapter.github.UpdateBranch(ctx, change.Number, expectedHead)
 }

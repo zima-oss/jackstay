@@ -61,6 +61,8 @@ type GitHub interface {
 	JobLog(ctx context.Context, jobID int64) (string, error)
 	DefaultBranch(ctx context.Context) (string, error)
 	CreatePullRequest(ctx context.Context, request githubapi.NewPullRequest) (githubapi.PullRequest, error)
+	// EditPullRequestBody replaces a pull request's description; a write, never retried.
+	EditPullRequestBody(ctx context.Context, number int, body string) error
 	// Merge merges by method ("squash", "merge" or "rebase") while the head is headSHA; a write,
 	// never retried.
 	Merge(ctx context.Context, number int, method, headSHA, title, body string) (githubapi.MergeResult, error)

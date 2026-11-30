@@ -461,7 +461,8 @@ var Table = object(
 	// The repositories `jst status` reads when none are named.
 	"status", object("repos", texts()),
 	// docs/design/land.md, section 1: how `jst land` lands a change; the meaning checks are landProblems'.
-	"land", object("host", str(), "autonomy", str(), "method", str(), "checks", texts(), "human_paths", texts()),
+	"land", object("host", str(), "autonomy", str(), "method", str(), "checks", texts(), "human_paths", texts(),
+		"changed_pass", boolean()),
 	"guard", object(
 		"regenerable", texts(),
 		"deny", list(object("id", str(), "env", mapOf(regex()), "command", regex(), "unless", regex(), "why", str(), "instead", str())),
@@ -1444,6 +1445,9 @@ type Land struct {
 	Method     string // "squash" when not set
 	Checks     []string
 	HumanPaths []string
+	// ChangedPass is `land.changed_pass`; nil when not set (then on for a project whose `test` has
+	// `selection` or a `changed` scope).
+	ChangedPass *bool
 }
 
 // The two values of `land.autonomy`: the agent merges a green change, or a person merges.
@@ -1515,6 +1519,9 @@ func (config Config) Land() (Land, bool) {
 	}
 	settings := Land{Host: stringAt(section, "host"), Autonomy: stringAt(section, "autonomy"),
 		Method: stringAt(section, "method"), Checks: textsAt(section, "checks"), HumanPaths: textsAt(section, "human_paths")}
+	if value, ok := section["changed_pass"].(bool); ok {
+		settings.ChangedPass = &value
+	}
 	if settings.Method == "" {
 		settings.Method = landDefaultMethod
 	}

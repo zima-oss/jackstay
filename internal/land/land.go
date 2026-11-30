@@ -25,6 +25,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/gh"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/hosting"
+	"github.com/zima-oss/jackstay/internal/receipts"
 	"github.com/zima-oss/jackstay/internal/remote"
 	"github.com/zima-oss/jackstay/internal/telemetry"
 )
@@ -85,6 +86,9 @@ type Deps struct {
 	Clock   Clock
 	// Terminal says whether standard input is a terminal a person types at.
 	Terminal func() bool
+	// Records are the run log's records, where a `jst test changed` pass is looked for (nil: the
+	// run log of this machine).
+	Records func() []receipts.Record
 }
 
 // Run is `jst land` with the words after it.
@@ -363,16 +367,39 @@ func (work *session) run() (int, error) {
 	if err := cardsNeedAMergeCommit(methodOf(basePolicy), cardsSectionOf(baseFile) != nil); err != nil {
 		return 0, err
 	}
-	body, err := work.newDescription(open, line, baseFile, baseTip)
+	body, err := work.newDescription(open, line, baseFile, baseTip, change.Body)
 	if err != nil {
 		return 0, err
 	}
-	work.printPlan(open, ahead, rules, basePolicy, baseHasPolicy)
+	needsPass := baseHasPolicy && changedPassRequired(basePolicy, baseFile)
+	work.printPlan(open, ahead, rules, basePolicy, baseHasPolicy, needsPass, open && line != "")
 	if work.options.plan {
 		work.say("\n--plan: stopping here")
 		return exitPlanned, nil
 	}
 	work.say("")
+	if needsPass && work.mayMerge(basePolicy, rules) {
+		// Checked before the push, so a missing pass costs no wait; checked again before the merge,
+		// on the head and base the merge is bound to.
+		head, err := work.gitLine("rev-parse", "HEAD")
+		if err != nil {
+			return 0, failf(exitRefused, "HEAD cannot be read: %v", err)
+		}
+		tip, err := work.gitLine("rev-parse", baseTip)
+		if err != nil {
+			return 0, failf(exitRefused, "%s cannot be read: %v", baseTip, err)
+		}
+		// A change only a person may land is handed over, and a hand-over needs no pass.
+		touched, err := work.humanPathsTouched(basePolicy, baseHasPolicy, tip, head)
+		if err != nil {
+			return 0, err
+		}
+		if len(touched) == 0 {
+			if err := work.requireChangedPass(head, work.base, tip); err != nil {
+				return 0, err
+			}
+		}
+	}
 
 	// Step 1: push and open.
 	if ahead != 0 {
@@ -386,6 +413,12 @@ func (work *session) run() (int, error) {
 		}
 	} else {
 		work.say("change #%d already open into %s", change.Number, work.base)
+		if body != "" && body != change.Body {
+			if err := work.host.SetDescription(work.ctx, change, body); err != nil {
+				return 0, fmt.Errorf("the description of #%d could not be updated: %w", change.Number, err)
+			}
+			work.say("updated the Card line in the description of #%d", change.Number)
+		}
 	}
 	telemetry.Annotate(attribute.String(telemetry.AttrGitHubRepository, work.repository),
 		attribute.Int(telemetry.AttrGitHubPull, change.Number))
@@ -471,7 +504,16 @@ func (work *session) changeNumber(text string) (int, error) {
 	return number, nil
 }
 
-func (work *session) printPlan(open bool, ahead int, rules hosting.Rules, basePolicy config.Land, baseHasPolicy bool) {
+// mayMerge says the base's policy lets this run merge (the agent, or a person with --confirm): a
+// hand-over to a person needs no local pass from jst land.
+func (work *session) mayMerge(basePolicy config.Land, rules hosting.Rules) bool {
+	if work.options.confirm {
+		return true
+	}
+	return !work.options.prepare && basePolicy.Autonomy == config.AutonomyMergeWhenGreen && (!rules.QueueRead || !rules.Queue)
+}
+
+func (work *session) printPlan(open bool, ahead int, rules hosting.Rules, basePolicy config.Land, baseHasPolicy, needsPass, setCard bool) {
 	var plan []string
 	switch {
 	case ahead > 0:
@@ -481,6 +523,12 @@ func (work *session) printPlan(open bool, ahead int, rules hosting.Rules, basePo
 	}
 	if !open {
 		plan = append(plan, "open a change request into "+work.base)
+	} else if setCard {
+		plan = append(plan, "update the Card line in the description of the open change request")
+	}
+	if needsPass {
+		plan = append(plan, "before a merge, require a passing `jst test changed` from a clean tree for the head and "+work.base+
+			"'s commit it merges onto (`land.changed_pass`)")
 	}
 	plan = append(plan, "judge the paths it touches against the human paths of the base's and the change's jackstay.json")
 	required, gate := requiredChecks(rules, basePolicy)

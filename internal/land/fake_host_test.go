@@ -70,8 +70,9 @@ type fakeHost struct {
 	updates  []string
 	onUpdate func(host *fakeHost) error
 
-	opens []hosting.NewChange
-	calls []string
+	opens        []hosting.NewChange
+	descriptions []string
+	calls        []string
 }
 
 func newFakeHost(template hosting.Change, rules ...hosting.Rules) *fakeHost {
@@ -213,3 +214,10 @@ func (host *fakeHost) Enqueue(_ context.Context, change hosting.Change, expected
 }
 
 var _ hosting.Host = (*fakeHost)(nil)
+
+func (host *fakeHost) SetDescription(_ context.Context, change hosting.Change, body string) error {
+	host.record("set-description #%d", change.Number)
+	host.descriptions = append(host.descriptions, body)
+	host.change.Body = body
+	return nil
+}

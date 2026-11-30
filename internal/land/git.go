@@ -152,15 +152,25 @@ func (work *session) haveBase(change hosting.Change) error {
 // added; without either, one from the branch's commits. Its Card line (where the base's file puts
 // it in the description) and its changelog line (where the base has `changes`) are judged before
 // anything is pushed, on the merge with the base's tip.
-// --card is refused for an open change.
-func (work *session) newDescription(open bool, line string, baseFile []byte, baseTip string) (string, error) {
+// For an open change, --card gives its description with the Card line replaced ("" without
+// --card: the description stays as it is).
+func (work *session) newDescription(open bool, line string, baseFile []byte, baseTip string, current string) (string, error) {
 	cards := cardsSectionOf(baseFile)
 	if open {
-		if line != "" {
-			return "", failf(exitInvalid, "--card is for the description of a new change request; this one is open already: "+
-				"edit its description on the host (it is judged again before the merge)")
+		if line == "" {
+			return "", nil
 		}
-		return "", nil
+		if work.options.bodyFile != "" {
+			return "", failf(exitInvalid, "--body-file is for a new change request; this one is open already: "+
+				"--card alone replaces its Card line")
+		}
+		body := withLine(withoutCardLines(current), line)
+		if cards != nil && !cardExempt(cards, work.branch) {
+			if err := work.judgeDescription(cards, baseTip, "refs/heads/"+work.branch, body); err != nil {
+				return "", err
+			}
+		}
+		return body, nil
 	}
 	body, given := "", false
 	if work.options.bodyFile != "" {
