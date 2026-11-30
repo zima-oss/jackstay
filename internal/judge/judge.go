@@ -87,6 +87,9 @@ type Options struct {
 	JUnitDurations bool
 	// Expect are the engines a `swift-test` scope runs; none means XCTest.
 	Expect []Engine
+	// ExpectEither makes the `swift-test` judge accept a run that shows XCTest bundles or a Swift
+	// Testing run, whichever the package uses (a command nobody configured), instead of Expect.
+	ExpectEither bool
 	// Evidence holds one group for a number; the numbers are added over every matching line of
 	// both streams. Needed by `steps`.
 	Evidence string
@@ -183,6 +186,7 @@ func New(options Options) (*Reader, error) {
 			}
 		}
 		reader.swift = newSwiftTest(options.Expect)
+		reader.swift.either = options.ExpectEither
 	case Steps, Exit, GoJSON, JUnit, JestJSON, TRX, XCResultJSON:
 		if len(options.Expect) > 0 {
 			return nil, errors.New("judge: `expect` is for the swift-test judge")

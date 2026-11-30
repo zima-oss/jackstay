@@ -13,8 +13,9 @@ What changed in each jackstay release, newest first. The form follows
   (after a wrapper's `--` too) with the `swift-test` judge, which adds up the final `Executed N
   tests` line of every test bundle: a filtered run over several bundles, most at 0 tests, is
   `passed` with the real count instead of `exited-0 (no test count)`; a failure in any bundle
-  fails it, and a run where every bundle ran 0 tests stays `nothing-run`. A command with a
-  `receipts.commands` `judge` or `evidence` keeps it. [#154](https://github.com/zima-oss/jackstay/issues/154)
+  fails it, and a run where every bundle ran 0 tests stays `nothing-run`. A package that uses only Swift Testing is counted
+  from its `Test run with N tests` summary. A command with a `receipts.commands` `judge` or
+  `evidence` keeps it. [#154](https://github.com/zima-oss/jackstay/issues/154)
 
 ## 0.6.1 — 2026-11-30
 

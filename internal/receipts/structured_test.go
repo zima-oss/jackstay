@@ -126,6 +126,10 @@ func TestDirectRunnerAfterAWrapperIsJudgedBySwiftTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	swiftTesting, err := os.ReadFile("../../tests/fixtures/swift-test/pkg-swift-testing-two.log")
+	if err != nil {
+		t.Fatal(err)
+	}
 	world := newWorld(t, settings)
 	world.fake = &fakeRun{stdout: strings.Split(strings.TrimRight(string(recorded), "\n"), "\n")}
 	if status := world.test("--", "python3", "run-tests.py", "--lane", "heavy", "--", "swift", "test", "--filter", "^A"); status != 0 {
@@ -133,6 +137,13 @@ func TestDirectRunnerAfterAWrapperIsJudgedBySwiftTest(t *testing.T) {
 	}
 	if record := world.lastRecord(EventRun); record.Text("judge") != "swift-test" || record.Text("outcome") != OutcomePassed || record["evidence_count"] != 2.0 {
 		t.Fatalf("record %v: %s", record, world.stderr.String())
+	}
+	world.fake = &fakeRun{stdout: strings.Split(strings.TrimRight(string(swiftTesting), "\n"), "\n")}
+	if status := world.test("--", "swift", "test"); status != 0 {
+		t.Fatalf("a Swift Testing package: status %d: %s", status, world.stderr.String())
+	}
+	if record := world.lastRecord(EventRun); record.Text("outcome") != OutcomePassed || record["evidence_count"] != 2.0 {
+		t.Fatalf("a Swift Testing package: record %v", record)
 	}
 	world.fake = &fakeRun{stdout: strings.Split(strings.TrimRight(string(recorded), "\n"), "\n")}
 	if status := world.test("--", "python3", "run-tests.py", "--", "make", "test"); status != 0 {

@@ -452,7 +452,7 @@ func (run *session) command(evidenceJudge *Evidence, key Key, keyErr error, held
 	var decoder supervise.Sink = evidenceJudge
 	kind := run.adapterKind()
 	if kind != "" {
-		options := judge.Options{Kind: kind, XCResultBundles: texts(run.entry["xcresult_bundles"])}
+		options := judge.Options{Kind: kind, XCResultBundles: texts(run.entry["xcresult_bundles"]), ExpectEither: kind == judge.SwiftTest}
 		if veto := evidenceJudge.Veto(); veto != nil {
 			options.Vetoes = []string{veto.String()}
 		}

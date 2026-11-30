@@ -136,3 +136,25 @@ func TestRecordedThreeBundles(t *testing.T) {
 		t.Fatalf("got %s %s (%s)", verdict.Outcome, verdict.Detail(), verdict.Why)
 	}
 }
+
+// With ExpectEither (a command nobody configured), a package that uses only Swift Testing, as
+// recorded from SwiftPM, is counted; so is an XCTest-only run; a run with neither stays unjudged.
+func TestExpectEither(t *testing.T) {
+	either := Options{Kind: SwiftTest, ExpectEither: true}
+	for name, tc := range map[string]struct {
+		text    string
+		outcome Outcome
+		counted int
+	}{
+		"swift testing only": {fixture(t, "pkg-swift-testing-two"), Passed, 2},
+		"xctest only":        {fixture(t, "pkg-three-bundles"), Passed, 2},
+		"neither":            {"Building for debugging...", Unjudged, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			verdict := judgeText(t, either, tc.text, End{})
+			if verdict.Outcome != tc.outcome || verdict.Counted != tc.counted {
+				t.Fatalf("got %s counted=%d (%s), want %s counted=%d", verdict.Outcome, verdict.Counted, verdict.Why, tc.outcome, tc.counted)
+			}
+		})
+	}
+}

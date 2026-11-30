@@ -84,6 +84,7 @@ type testRun struct {
 // swiftTest is the reading of the `swift-test` judge.
 type swiftTest struct {
 	expect    []Engine
+	either    bool // either engine markers will do (Options.ExpectEither)
 	open      []string
 	started   int
 	ended     int
@@ -288,11 +289,18 @@ func (reading *swiftTest) counts() (counts Counts, why []string) {
 		counts.SwiftTesting += done
 		counts.Skipped += run.skipped
 	}
-	if expects(reading.expect, XCTest) && reading.started == 0 {
-		why = append(why, "no XCTest bundle started (`Test Suite 'X.xctest' started`), and the scope expects XCTest")
-	}
-	if expects(reading.expect, SwiftTesting) && !summarised {
-		why = append(why, "no Swift Testing run (`Test run started` … `Test run with N tests`), and the scope expects Swift Testing")
+	switch {
+	case reading.either:
+		if reading.started == 0 && !summarised {
+			why = append(why, "no XCTest bundle (`Test Suite 'X.xctest' started`) and no Swift Testing run (`Test run started` … `Test run with N tests`)")
+		}
+	default:
+		if expects(reading.expect, XCTest) && reading.started == 0 {
+			why = append(why, "no XCTest bundle started (`Test Suite 'X.xctest' started`), and the scope expects XCTest")
+		}
+		if expects(reading.expect, SwiftTesting) && !summarised {
+			why = append(why, "no Swift Testing run (`Test run started` … `Test run with N tests`), and the scope expects Swift Testing")
+		}
 	}
 	counts.Counted = counts.XCTest + counts.SwiftTesting
 	return counts, why
