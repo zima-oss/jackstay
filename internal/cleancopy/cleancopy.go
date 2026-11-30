@@ -54,6 +54,8 @@ type Copy struct {
 	Folder string
 	// Tree is the copy's top.
 	Tree string
+	// Commit is the full id of the commit copied, and Project the project's name.
+	Commit, Project string
 }
 
 // Remove deletes the copy folder, making read-only folders writable when a first try fails.
@@ -125,7 +127,7 @@ func Make(request Request) (*Copy, string, error) {
 	if len(short) > 12 {
 		short = short[:12]
 	}
-	made := &Copy{Folder: filepath.Join(copies, short+"-"+pinned.RandomName())}
+	made := &Copy{Folder: filepath.Join(copies, short+"-"+pinned.RandomName()), Commit: commit, Project: project}
 	made.Tree = filepath.Join(made.Folder, filepath.Base(top))
 	if err := os.MkdirAll(made.Folder, 0o700); err != nil {
 		return nil, "", fmt.Errorf("the copy's folder: %w", err)

@@ -234,7 +234,7 @@ func (proj *project) gateStep(name, kind string, entry map[string]any, gateID st
 	whyNot := ""
 	cwd := filepath.Clean(filepath.Join(proj.root, chosen.cwd))
 	for _, each := range chosen.requires {
-		result := proj.runCheck(each, cwd, withEnv(commandEnv(proj.environ), chosen.env))
+		result := proj.runCheck(each, cwd, withEnv(proj.commandEnv(), chosen.env))
 		if result.asked != 0 {
 			status := proj.ended(result.stoppedResult(), nil).status
 			return nil, &status
@@ -274,7 +274,7 @@ func resultOf(outcome string, status int, signalled bool) result {
 func (proj *project) compositeRequires(composite string) (string, *int) {
 	_, entry := find(proj.section, composite)
 	for _, each := range checksOf(entry) {
-		result := proj.runCheck(each, proj.root, commandEnv(proj.environ))
+		result := proj.runCheck(each, proj.root, proj.commandEnv())
 		if result.asked != 0 {
 			status := proj.ended(result.stoppedResult(), nil).status
 			return "", &status

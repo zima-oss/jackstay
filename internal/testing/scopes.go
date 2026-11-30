@@ -33,6 +33,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/proctree"
 	"github.com/zima-oss/jackstay/internal/receipts"
+	"github.com/zima-oss/jackstay/internal/runstate"
 	"github.com/zima-oss/jackstay/internal/supervise"
 )
 
@@ -135,7 +136,11 @@ func parse(args []string) (scope string, rest []string, chosen options, err erro
 // tester is one `jst test <scope>`, `list` or `plan`; every part that touches the machine can be
 // replaced in tests.
 type tester struct {
-	pin            *gatePin
+	pin *gatePin
+	// runState is the run-state folder of this run ("" when it has none); runStateAlive says
+	// whether the process an owner file names lives (nil: the machine's).
+	runState       string
+	runStateAlive  func(words string) bool
 	stdout, stderr io.Writer
 	clock          supervise.Clock
 	getenv         func(string) string
@@ -268,7 +273,7 @@ func (base *tester) open(chosen options) (*project, error) {
 	opened := &project{tester: base, ctx: ctx, root: root, loaded: loaded, section: section, receipts: receipts.Section(loaded),
 		name: name, options: chosen}
 	opened.runLog = receipts.RunLog{Path: logPath, Project: name, Where: receipts.WhereOf(ctx, root),
-		Inside: receipts.ParentRun(base.getenv, name), Clock: base.clock}
+		Inside: receipts.ParentRun(base.getenv, name), RunState: base.runState, Clock: base.clock}
 	return opened, nil
 }
 
@@ -317,6 +322,12 @@ func (base *tester) scope(args []string) int {
 	if err == nil && name == "" {
 		err = refused("which scope? " + Usage)
 	}
+	// Judged in the checkout, before a clean copy of the range's head is made.
+	var wholeBase, wholeMergeBase string
+	wholeRange := false
+	if err == nil && selectedRange {
+		wholeBase, wholeMergeBase, wholeRange = base.wholeChangeRange(rangeArgument)
+	}
 	var signals *supervise.Signals
 	if err == nil && chosen.commit != "" {
 		chosen.noReuse = true
@@ -341,6 +352,22 @@ func (base *tester) scope(args []string) int {
 				return base.endBy(sig)
 			}
 			base.say("clean copy of %s at %s (removed when this run ends)", chosen.commit, made.Tree)
+			if base.pin == nil {
+				// The pinned gate gets none: its verdict is always fresh.
+				state, stateErr := runstate.Make(runstate.Request{Project: made.Project, Commit: made.Commit, Alive: base.runStateAlive})
+				if stateErr != nil {
+					base.say("no run-state folder (%s): %s is not set; the run goes on", stateErr, runstate.Variable)
+				} else {
+					defer state.Release()
+					base.runState = state.Folder
+					release := base.endBy
+					base.endBy = func(sig syscall.Signal) int {
+						state.Release()
+						return release(sig)
+					}
+					base.say("run state for %s: %s", chosen.commit, state.Folder)
+				}
+			}
 			base.here = inside
 		}
 	}
@@ -350,9 +377,13 @@ func (base *tester) scope(args []string) int {
 	}
 	if err == nil && name == "changed" {
 		// The record says a whole `changed` was asked for, whichever scope it selects: `jst land`
-		// counts it. One narrowed by a base, a range or test names is not the change's pass.
+		// counts it. One narrowed by a base or test names is not the change's pass; nor is a range,
+		// unless it is the whole change: from the default branch's commit to the checkout's head.
 		if !selectedRange && chosen.base == "" && len(rest) == 0 {
 			proj.runLog.Asked = "changed"
+		} else if wholeRange {
+			proj.runLog.Asked = "changed"
+			proj.runLog.Where.Base, proj.runLog.Where.MergeBase = wholeBase, wholeMergeBase
 		}
 		selectChanged = has(proj.section, "selection")
 		if selectedRange && !selectChanged {
@@ -425,6 +456,31 @@ func (base *tester) scope(args []string) int {
 		return proj.gate(name, []string{name}, nil)
 	}
 	return proj.runLeaf(resolve(proj.section, name, kindScope, entry), rest, "", false).status
+}
+
+// wholeChangeRange says whether a BASE..REV range is the whole change `jst land` merges: BASE is
+// the commit of the default branch (receipts.DefaultRef) and REV the checkout's HEAD. It returns
+// that commit and its merge base with HEAD, for the run log. Any other range, or a ref that does
+// not resolve, is not the whole change.
+func (base *tester) wholeChangeRange(word string) (defaultCommit, mergeBase string, whole bool) {
+	from, revision, err := selectionRange(word)
+	if err != nil {
+		return "", "", false
+	}
+	resolve := func(args ...string) string {
+		out, err := runGit(context.Background(), base.here, args...)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(out))
+	}
+	commit := func(name string) string { return resolve("rev-parse", "--verify", "--quiet", name+"^{commit}") }
+	defaultCommit, head := commit(receipts.DefaultRef), commit("HEAD")
+	if defaultCommit == "" || head == "" || commit(from) != defaultCommit || commit(revision) != head {
+		return "", "", false
+	}
+	mergeBase = resolve("merge-base", defaultCommit, head)
+	return defaultCommit, mergeBase, mergeBase != ""
 }
 
 // namesRefusal is why a scope refuses the test names given, or nil: a composite takes none, nor

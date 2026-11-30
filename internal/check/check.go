@@ -78,6 +78,12 @@ func run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	fmt.Fprintf(stdout, "jst check: %s is usable by jackstay %s.\n", path, version.Version)
+	if adoptSection := loaded.Section("adopt"); adoptSection != nil {
+		pin, _ := adoptSection["pin"].(string)
+		if note := version.PinNote(version.Version, pin); note != "" {
+			fmt.Fprintf(stdout, "jst check: note: %s\n", note)
+		}
+	}
 	if section := loaded.Section("test"); section != nil {
 		for _, warning := range Warnings(section, config.ProjectName(root, loaded, start)) {
 			fmt.Fprintf(stdout, "jst check: warning: %s\n", warning)
