@@ -116,3 +116,83 @@ func TestDirectStructuredRunPassedOnRetryIsNoPass(t *testing.T) {
 		t.Fatalf("a retried pass was reused: status %d, calls %d", status, world.fake.calls)
 	}
 }
+
+// A wrapper that runs `swift test` takes the swift-test judge, and the
+// bundles of a filtered run (two at 0 tests, one with 2) count as a pass; a command with no runner
+// in its words keeps the exit judge.
+func TestDirectRunnerAfterAWrapperIsJudgedBySwiftTest(t *testing.T) {
+	const settings = `{"jackstay_schema":3,"project":"demo","receipts":{"inputs":["src"],"toolchain":[],"env":[],"commands":[]}}`
+	recorded, err := os.ReadFile("../../tests/fixtures/swift-test/pkg-three-bundles.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	swiftTesting, err := os.ReadFile("../../tests/fixtures/swift-test/pkg-swift-testing-two.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	world := newWorld(t, settings)
+	world.fake = &fakeRun{stdout: strings.Split(strings.TrimRight(string(recorded), "\n"), "\n")}
+	if status := world.test("--", "python3", "run-tests.py", "--lane", "heavy", "--", "swift", "test", "--filter", "^A"); status != 0 {
+		t.Fatalf("status %d: %s", status, world.stderr.String())
+	}
+	if record := world.lastRecord(EventRun); record.Text("judge") != "swift-test" || record.Text("outcome") != OutcomePassed || record["evidence_count"] != 2.0 {
+		t.Fatalf("record %v: %s", record, world.stderr.String())
+	}
+	world.fake = &fakeRun{stdout: strings.Split(strings.TrimRight(string(swiftTesting), "\n"), "\n")}
+	if status := world.test("--", "swift", "test"); status != 0 {
+		t.Fatalf("a Swift Testing package: status %d: %s", status, world.stderr.String())
+	}
+	if record := world.lastRecord(EventRun); record.Text("outcome") != OutcomePassed || record["evidence_count"] != 2.0 {
+		t.Fatalf("a Swift Testing package: record %v", record)
+	}
+	world.fake = &fakeRun{stdout: strings.Split(strings.TrimRight(string(recorded), "\n"), "\n")}
+	if status := world.test("--", "python3", "run-tests.py", "--", "make", "test"); status != 0 {
+		t.Fatalf("status %d: %s", status, world.stderr.String())
+	}
+	if record := world.lastRecord(EventRun); record.Text("outcome") != OutcomeExited0 {
+		t.Fatalf("a command with no runner was judged: %v", record)
+	}
+}
+
+func TestRunnerKind(t *testing.T) {
+	for name, tc := range map[string]struct {
+		command []string
+		want    string
+	}{
+		"at the start":       {[]string{"swift", "test"}, "swift-test"},
+		"after a wrapper":    {[]string{"python3", "run.py", "--", "swift", "test", "--filter", "X"}, "swift-test"},
+		"no runner":          {[]string{"python3", "run.py", "--", "make", "test"}, ""},
+		"half a pair":        {[]string{"python3", "swift"}, ""},
+		"swift without test": {[]string{"swift", "build"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := string(RunnerKind(tc.command)); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// An inferred swift-test judge that cannot read the output (`--parallel` hides the lines a pass
+// is proven by; `swift test list` runs no test) leaves the command as it was: `exited-0`, exit 0.
+func TestInferredSwiftJudgeFallsBackToTheStatus(t *testing.T) {
+	world := newWorld(t, `{"jackstay_schema":3,"project":"demo","receipts":{"inputs":["src"],"toolchain":[],"env":[],"commands":[]}}`)
+	for name, tc := range map[string]struct {
+		argv   []string
+		output []string
+	}{
+		"parallel":  {[]string{"swift", "test", "--parallel"}, []string{"[1/2] Testing ATests.AT/testOne", "[2/2] Testing ATests.AT/testTwo"}},
+		"test list": {[]string{"swift", "test", "list"}, []string{"ATests.AT/testOne", "ATests.AT/testTwo"}},
+		"no tests":  {[]string{"swift", "test", "--filter", "X"}, []string{"Building for debugging..."}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			world.fake = &fakeRun{stdout: tc.output}
+			if status := world.test(append([]string{"--"}, tc.argv...)...); status != 0 {
+				t.Fatalf("status %d: %s", status, world.stderr.String())
+			}
+			if record := world.lastRecord(EventRun); record.Text("outcome") != OutcomeExited0 {
+				t.Fatalf("record %v", record)
+			}
+		})
+	}
+}

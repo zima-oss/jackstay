@@ -439,6 +439,7 @@ type ran struct {
 	kept       *Kept
 	judge      *Evidence
 	structured *judge.Reader
+	inferred   bool // the judge came from the runner in the command words, not from its entry
 	facts      map[string]any
 	setAside   bool
 	outcome    supervise.Outcome
@@ -451,8 +452,12 @@ func (run *session) command(evidenceJudge *Evidence, key Key, keyErr error, held
 	did := &ran{key: key, keyErr: keyErr, judge: evidenceJudge, runID: RunID(run.clock.Now(), run.pid)}
 	var decoder supervise.Sink = evidenceJudge
 	kind := run.adapterKind()
+	did.inferred = kind == "" && run.inferredKind() != ""
+	if did.inferred {
+		kind = run.inferredKind()
+	}
 	if kind != "" {
-		options := judge.Options{Kind: kind, XCResultBundles: texts(run.entry["xcresult_bundles"])}
+		options := judge.Options{Kind: kind, XCResultBundles: texts(run.entry["xcresult_bundles"]), ExpectEither: did.inferred}
 		if veto := evidenceJudge.Veto(); veto != nil {
 			options.Vetoes = []string{veto.String()}
 		}
@@ -573,6 +578,26 @@ func (run *session) adapterKind() judge.Kind {
 	return judge.Kind(kind)
 }
 
+// inferredKind is the judge a command nobody configured gets from the runner in its words: none
+// when its entry sets a `judge` or an `evidence` pattern.
+func (run *session) inferredKind() judge.Kind {
+	if run.adapterKind() != "" || run.entry["evidence"] != nil {
+		return ""
+	}
+	return RunnerKind(run.asked.argv)
+}
+
+// RunnerKind is the judge of the first known runner in the words of a command, wherever it stands
+// (`swift test` after a wrapper's `--` counts as much as one at the start); "" when there is none.
+func RunnerKind(command []string) judge.Kind {
+	for index := range command {
+		if command[index] == "swift" && index+1 < len(command) && command[index+1] == "test" {
+			return judge.SwiftTest
+		}
+	}
+	return ""
+}
+
 func (did *ran) keyValue() string {
 	if did.keyErr != nil {
 		return ""
@@ -592,6 +617,13 @@ func (run *session) judged(did *ran, held *flock.Held) int {
 	if did.structured != nil {
 		end.LeftRunning = supervise.Names(outcome.Left)
 		verdict = did.structured.VerdictWithPolicy(end, judge.DirectPolicy)
+		if did.inferred && verdict.Outcome == judge.Unjudged {
+			// An inferred judge that cannot read the output (`--parallel`, `swift test list`, a
+			// run that shows no test) leaves the command as it was before: judged by its status.
+			did.structured = nil
+		}
+	}
+	if did.structured != nil {
 		reading.Veto, reading.Counted = verdict.VetoLine, verdict.Counted
 		if verdict.Counting {
 			did.facts["counted"], did.facts["skipped"] = verdict.Counted, verdict.Skipped

@@ -8,7 +8,7 @@ and every other outcome removes the key's earlier one.
 |---|---|---|---|
 | Positive count, exit 0 | `passed`, exit 0, receipt eligible | `passed`, exit 0, receipt eligible | `TestAPassWithEvidenceStoresAReceipt`, `TestAScopeRunsAndIsJudgedAndRecorded` |
 | No count, exit 0 | `nothing-run`, exit 76 | `nothing-run`, exit 76 | `TestOutcomesAndExitStatuses`, `TestNothingCountedIsNothingRun` |
-| No counting pattern, exit 0 | `exited-0`, exit 0, no receipt | `exited-0`, exit 0, no receipt | `TestACommandThatIsNotOptedInOrNotListed`, `TestExitJudgeIsNeverPassed` |
+| No counting pattern, exit 0 (a command with `swift test` in its words reads as a `swift-test` scope; output it cannot read stays `exited-0`) | `exited-0`, exit 0, no receipt | `exited-0`, exit 0, no receipt | `TestACommandThatIsNotOptedInOrNotListed`, `TestExitJudgeIsNeverPassed` |
 | Veto, exit 0 | `failed`, exit 1 | `failed`, exit 1 | `TestOutcomesAndExitStatuses`, `TestAVetoFails` |
 | Incomplete output or uncertain process cleanup | `unjudged`, exit 77 | `unjudged`, exit 77 | `TestOutcomesAndExitStatuses`, `TestWhatIsLeftAfterANormalEndIsStoppedAndTheRunIsNoPass` |
 | Explicit stop after a failure line | `stopped`, signal exit | `failed`, signal exit | `TestEvaluateUsesOneVerdictForDecodedEvidence`, `TestAFailureSeenBeforeAStopIsAFailure` |
