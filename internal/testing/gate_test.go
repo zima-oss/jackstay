@@ -110,7 +110,7 @@ func TestResumeIsRefusedAndARerunRunsEveryNode(t *testing.T) {
 	w := newGateWorld(t)
 	w.expectStatus(w.jst("gate", "--resume"), 2)
 	w.expectSaid("--resume was removed in jackstay 0.6.0")
-	w.expectSaid("reuse of passes comes with the cache of jackstay 1")
+	w.expectSaid("on a clean tree the test cache skips the nodes whose hash passed")
 	w.expectLast("outcome=not-started")
 	w.expectCounters("cheap middle full", 0, 0, 0)
 	// A gate stopped by a failure and run again runs every node again, the ones that passed too.

@@ -79,9 +79,11 @@ composite with no command of its own; a scope with `run` may also have `deps`, w
   (section 4), `{report}` (section 2.1). A placeholder is `{name}` of lower-case letters and `_`,
   not after `$`; an unknown one is an error. Other braces (`${VAR}`, `{2,3}`) are literal.
 - `steps`: instead of `run`, a list of step names (`steps` section) or scope names, read as `deps`.
-- `deps`, `ci`, `systems`: what must pass first, where CI runs the scope, and where it runs at all
-  (the cache's `inputs` and `cache` are not in 0.6.0);
+- `deps`, `ci`, `systems`: what must pass first, where CI runs the scope, and where it runs at all;
   [land.md](land.md) section 7.1.
+- `cache` and `toolchain`: `"cache": false` keeps the scope and its dependants out of the test
+  cache; `toolchain` lists commands whose output keys only this scope and its dependants;
+  [land.md](land.md) section 7.3.
 - `judge`: `swift-test` (section 2), `steps` (a count line declared by `evidence`),
   `go-json`, `junit`, `jest-json` and `trx` (section 2.1), or `exit` (status only; the outcome is
   `exited-0` on 0, never `passed`). Default: the section's `judge`, else `exit`.
