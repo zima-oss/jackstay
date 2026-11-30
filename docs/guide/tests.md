@@ -21,7 +21,7 @@ status alone: a test command may itself end with 2 or 77.
 | `needs-other-system` | `jst test changed`: a test of the change runs on no CI system and not on this machine |
 | `left-to-ci` | `jst test changed` or `jst test uncovered` had nothing to run here: CI covers it |
 | `gave-up` | the machine-wide lock was not had within `--wait` |
-| `nothing-run` | ended 0, but the output showed no test |
+| `nothing-run` | ended 0, but the output showed no test; also when the runner's filter matched no test, even if it ended non-zero (the line says "nothing matched the filter") |
 | `unjudged` | ended 0, but the output could not be read to its end, or the run left processes or files that cannot be attributed |
 | `passed-on-retry` | every test passed, but at least one only after its runner retried it: **not a pass**, no receipt, and it fails a gate |
 | `timed-out` | a scope's timeout ended the whole process tree |
@@ -93,7 +93,8 @@ Six scope names have one meaning in every project; any other name starts with `x
 The keys of a scope or a step:
 
 - `run`: the words to run. Placeholders: `{tests}`, the names given to `focused` as one regular
-  expression, made for `swift test --filter`; `{base}`, the scope's `base` or `--base REF`;
+  expression, made for `swift test --filter` (one literal name per argument: `Target.Class/test`,
+  `Class/test`, `Target.Class` or `Class`; never a pattern); `{base}`, the scope's `base` or `--base REF`;
   `{slow}`, the slow classes `quick` skips.
 - `deps`: the scopes or steps that must pass first, in order. A scope with no `run` (a gate) has
   only `deps`, with `when`, `ci` and `systems`. `steps` is read as `deps`.

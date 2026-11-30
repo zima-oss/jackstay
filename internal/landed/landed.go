@@ -197,6 +197,28 @@ func (here repo) log(date string, selection ...string) ([]Commit, error) {
 	return found, nil
 }
 
+// syncMerges are the merge commits of selection whose second parent is on the default branch
+// (cards.branch): the merges `jst sync` makes. Empty when that branch cannot be found here, so
+// nothing is skipped on a guess.
+func (here repo) syncMerges(branch, selection string) map[string]bool {
+	found := map[string]bool{}
+	ref, err := here.resolveBranch(branch)
+	if err != nil {
+		return found
+	}
+	out, err := here.run(nil, "rev-list", "--merges", "--parents", selection)
+	if err != nil {
+		return found
+	}
+	for _, line := range strings.Split(out, "\n") {
+		hashes := strings.Fields(line)
+		if len(hashes) == 3 && here.succeeds("merge-base", "--is-ancestor", hashes[2], ref) {
+			found[hashes[0]] = true
+		}
+	}
+	return found
+}
+
 // Entry is one thing that landed for a card (kind "landed") or a subject that names it ("named").
 type Entry struct {
 	Card     string  `json:"card"`

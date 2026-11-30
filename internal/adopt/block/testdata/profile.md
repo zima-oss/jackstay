@@ -38,6 +38,7 @@
   when it says `base moved`, fetch and run `jst test changed` again.
 - **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`; check with
   `jst lint range origin/trunk..HEAD` before pushing; `jst cards ID` shows what landed per card.
+  A new card keeps `"commits": []`: its commits are the `Card:` lines, never written into the card.
 - **Numbers** come from `jst id next SERIES`, never by hand; `jst new SERIES --slug S` makes a
   record, `jst view SERIES` prints their table.
 - **A user-facing change** gets a changelog entry: `jst changes new --slug S`; `jst changes check`.

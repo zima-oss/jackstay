@@ -39,6 +39,15 @@ type Command struct {
 // commands is the table, filled by Register from each command's package (cmd/jst imports them).
 var commands = map[string]Command{}
 
+// groupNotes are the lines some groups add to their `jst GROUP --help`, by first word.
+var groupNotes = map[string]string{}
+
+// RegisterGroupNote sets a note `jst GROUP --help` prints under its list, for what holds across the
+// group's commands.
+func RegisterGroupNote(first, note string) {
+	groupNotes[first] = strings.TrimRight(note, "\n")
+}
+
 // Register adds commands to the table. Two commands of one name are a programming error.
 func Register(entries ...Command) {
 	for _, entry := range entries {
@@ -227,6 +236,9 @@ func writeGroup(out io.Writer, first string) bool {
 	var text strings.Builder
 	fmt.Fprintf(&text, "jst %s: these commands (each answers --help)\n\n", first)
 	writeList(&text, under)
+	if note := groupNotes[first]; note != "" {
+		text.WriteString("\n" + note + "\n")
+	}
 	fmt.Fprintf(&text, "\nexit: 0 this list; 2 `jst %s` alone, or with a word that is no command under it (nothing\n"+
 		"is run); each command's --help names its own.\n", first)
 	_, _ = io.WriteString(out, text.String())

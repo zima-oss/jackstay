@@ -294,7 +294,8 @@ func cardsText(config map[string]any) string {
 		branch = "main"
 	}
 	return "- **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`; check with\n" +
-		"  `jst lint range origin/" + branch + "..HEAD` before pushing; `jst cards ID` shows what landed per card."
+		"  `jst lint range origin/" + branch + "..HEAD` before pushing; `jst cards ID` shows what landed per card.\n" +
+		"  A new card keeps `\"commits\": []`: its commits are the `Card:` lines, never written into the card."
 }
 
 func idsText(config map[string]any) string {
