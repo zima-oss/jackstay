@@ -20,9 +20,9 @@ const (
 	MarkerExtra = 24 * time.Hour
 	// entryLimit bounds an entry or marker file read back.
 	entryLimit = 1 << 20
-	// Passed and ExitedZero are the outcomes an entry may hold: a judged pass, or exit 0 of a
-	// node judged by its exit status.
-	Passed     = "passed"
+	// Passed is a judged pass, an outcome an entry may hold.
+	Passed = "passed"
+	// ExitedZero is exit 0 of a node judged by its exit status, the other outcome an entry may hold.
 	ExitedZero = "exited-0"
 )
 

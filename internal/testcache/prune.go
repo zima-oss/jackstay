@@ -12,7 +12,8 @@ import (
 const (
 	// Bound is the most entries a `test/` folder holds: a write that finds more removes the oldest
 	// (by mtime, which a hit touches) down to BoundAfter, so the bound costs one folder read.
-	Bound      = 10000
+	Bound = 10000
+	// BoundAfter is how many entries are left when a write finds more than Bound.
 	BoundAfter = 9000
 	// KeepDays is how long an untouched entry is kept by Prune.
 	KeepDays = 30
