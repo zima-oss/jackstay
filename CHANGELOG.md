@@ -19,6 +19,13 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
+- `jst cache show` prints the test cache's files and bytes by kind and each project's run-state
+  folders; `jst cache show HASH` prints what is stored for a hash, the material it covered
+  included; `jst cache prune` removes `test/` entries untouched for 30 days and run-state folders
+  untouched for 30 days, then the oldest folders of a project over 2 GiB, keeping any folder with
+  a live owner. `jst doctor --fix` runs the same prune, and `jst doctor` reports a sandbox that
+  may write the cache's `test/` folder, since an agent could then forge a pass.
+  [#147](https://github.com/zima-oss/jackstay/issues/147)
 - A run on a clean copy (`jst test SCOPE --commit REV`, `jst test changed BASE..REV`) sets
   `JACKSTAY_RUN_STATE` for its commands: a folder under the cache root (`JACKSTAY_CACHE`, default
   `~/.jackstay/cache`) kept per project and commit, outside the copy, so a script that restarts on

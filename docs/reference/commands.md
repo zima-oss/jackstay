@@ -19,6 +19,7 @@ generated from the binary by `just reference`; change a command's help in its pa
 | [`jst receipts list`](#jst-receipts-list) | the stored receipts |
 | [`jst receipts stats`](#jst-receipts-stats) | runs, reuses and seconds saved, from the run log |
 | [`jst receipts verify`](#jst-receipts-verify) | verify a portable test record against expected digests and revision |
+| [`jst cache`](#jst-cache) | what the test cache and the run-state folders hold: show a pass's material, prune by age and size |
 | [`jst baseline`](#jst-baseline) | test runs by kind, their time, merges and destructive commands, from transcripts, git and the log |
 | [`jst lock`](#jst-lock) | run a heavy command holding the machine-wide lock, in its turn |
 | [`jst lock status`](#jst-lock-status) | who runs under the machine-wide lock and who waits |
@@ -261,6 +262,30 @@ Take DIGEST, SHA and KEY from a source other than FILE. Needs no receipt store o
 exit: 0 verified; 1 unverified or unreadable evidence; 2 bad request.
 
 example: jst receipts verify --sha256 "$expected_digest" --head "$expected_head" --key "$expected_key" evidence.json
+```
+
+### jst cache
+
+What the test cache and the run-state folders hold: show a pass's material, prune by age and size.
+
+```text
+usage: jst cache show [HASH] [--json] | jst cache prune [--json]
+
+What the test cache and the run-state folders under the cache root hold (JACKSTAY_CACHE, else
+~/.jackstay/cache). A run never needs this command: the cache bounds itself on each write.
+  show          the cache root, and the files and bytes of test/ by kind and of each project's
+                run-state/ folders
+  show HASH     what is stored for a hash: the entry (outcome, run, head, times and the material the
+                hash covered, with its inputs summarised) and its failure marker
+  prune         remove test/ entries untouched for 30 days, failure markers past their life and
+                leftovers of unfinished writes; remove run-state/ folders untouched for 30 days, then
+                the oldest of a project that holds over 2 GiB. A folder with a live owner is kept.
+  --json        as JSON
+
+exit: 0 done; 1 no entry or marker for HASH, or part of a prune or a size could not be done; 2 the
+request or the cache root cannot be used.
+
+example: jst cache show
 ```
 
 ### jst baseline
@@ -1112,16 +1137,17 @@ example: jst setup --plan --json
 Is jackstay alive on this machine: the layout, the guard, its calls, the sandbox.
 
 ```text
-usage: jst doctor [--json] [--prefix DIR] | jst doctor --expect NAME | jst doctor --forget NAME
+usage: jst doctor [--json] [--fix] [--prefix DIR] | jst doctor --expect NAME | jst doctor --forget NAME
 
 Checks the installed layout, the jst on PATH, the guard refusing, its logs of the last 7 days, the
-projects heard from and expected, Claude Code's sandbox settings and the lock; in a project, its
+projects heard from and expected, Claude Code's sandbox settings (and that they leave the test cache read-only) and the lock; in a project, its
 adoption and, with a land section, its landing policy against the host's branch rules (the
 account, the required checks, the merge method). It reports a missing lint workflow and a base
 whose rules require no `card-line` check, or no `jst test ci (SYSTEM)` job for a system some
 scope's `ci` names; whether rule D0 is enforced is the person's to confirm.
 Only the landing part asks the host.
   --json          the report as one JSON object
+  --fix           also prune the test cache and the run-state folders (`jst cache prune`)
   --prefix DIR    the install prefix to inspect (default: this binary's own)
   --expect NAME   add project NAME to the projects whose guard is expected to be heard from
   --forget NAME   take project NAME off that list

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -84,8 +85,10 @@ func SandboxGrants(home string, projects []string) []string {
 	return grants
 }
 
-func sandboxEvidence(home string, projects []string) []string {
-	var paths []string
+// sandboxEvidence are the paths the sandbox must not write: the home's evidence, then each of also
+// (the cache's `test/` folder, whose entries a gate trusts as passes).
+func sandboxEvidence(home string, projects []string, also ...string) []string {
+	paths := slices.Clone(also)
 	for _, name := range sharedEvidence {
 		paths = append(paths, filepath.Join(home, homedir.Shared, name))
 	}
@@ -165,15 +168,17 @@ func SandboxBlocks(settingsPath, home string, projects []string) (blocked, fix s
 
 // SandboxWritesEvidence says what to tell the owner when the sandbox may write jackstay's
 // evidence (an allowWrite entry covers the whole home, say): an agent could then forge a gate
-// mark or a receipt (#59). The entries that cover it are returned too. "" when it may not.
-func SandboxWritesEvidence(settingsPath, home string, projects []string) (text, fix string, entries []string) {
+// mark or a receipt (#59). The entries that cover it are returned too. "" when it may not. also are
+// more paths that count as evidence: the cache's `test/` folder, so an agent cannot write a pass
+// into it.
+func SandboxWritesEvidence(settingsPath, home string, projects []string, also ...string) (text, fix string, entries []string) {
 	rules := readSandboxRules(settingsPath)
 	if !rules.enabled {
 		return "", "", nil
 	}
 	var exposed []string
 	seen := map[string]bool{}
-	for _, evidence := range sandboxEvidence(home, projects) {
+	for _, evidence := range sandboxEvidence(home, projects, also...) {
 		real := realPath(evidence)
 		entry := exposing(rules.allow, real)
 		if entry == "" || covering(rules.deny, real) != "" {
