@@ -540,6 +540,8 @@ func TestPatternsOfTests(t *testing.T) {
 	}{
 		{[]string{"Target.Class/testA"}, []string{"Target.Class/testA"}, []string{"Target.Class/testAB"}},
 		{[]string{"Target.Class"}, []string{"Target.Class/testA"}, []string{"Target.ClassTwo/testA"}},
+		{[]string{"Class/testA"}, []string{"Target.Class/testA", "Class/testA"}, []string{"Target.Class/testAB", "Target.SubClass/testA", "Target.Class/xtestA"}},
+		{[]string{"A|B"}, []string{"A|B"}, []string{"A", "B", "A/t"}},
 		{[]string{"Class"}, []string{"Other.Class/x"}, []string{"Other.SubClass/x"}},
 		{[]string{"A.B", "C"}, []string{"A.B/t", "X.C/t"}, []string{"A.BC/t"}},
 	}
