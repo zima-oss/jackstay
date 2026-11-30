@@ -129,6 +129,16 @@ and names `jst adopt`, which writes the section in full:
 | `merge-when-green` | the agent, when the required checks pass and the change touches no human path |
 | `prepare` | a person, always; the agent pushes, opens the change request and waits for the checks |
 
+Where `jst test changed` is how a project tests a change (its `test` section has `selection` or a
+`changed` scope), `jst land` merges only after a passing `jst test changed` from a clean tree at
+exactly the head it merges, run while `origin/HEAD` was at the base commit it merges onto. If the
+base moved since, it refuses with "base moved, rerun jst test changed" and names the head, base and
+merge base it looked for: fetch, run `jst test changed` again, then `jst land`. `changed_pass`
+turns this on or off for a project.
+
+`jst land --card ID` on a change request that is open already replaces the `Card:` line of its
+description.
+
 The human paths are `jackstay.json`, `.github/workflows/**`, `.claude/settings.json` and the globs
 in `human_paths`. `method` is `squash`, `merge` or `rebase`; a project whose Card line is in the
 description (`cards.unit` `pr`) cannot use `rebase`, which lands no description. `checks` names

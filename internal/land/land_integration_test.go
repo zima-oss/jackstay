@@ -15,6 +15,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/hosting"
+	"github.com/zima-oss/jackstay/internal/receipts"
 	"github.com/zima-oss/jackstay/internal/testrepo"
 )
 
@@ -44,6 +45,8 @@ type landRepo struct {
 	// terminal is what Deps.Terminal answers; stdin is what the person types.
 	terminal bool
 	stdin    string
+	// records are the run log jst land reads for a `jst test changed` pass.
+	records []receipts.Record
 }
 
 // newLandRepo makes main from settings and baseFiles, pushes it, and commits featFiles on feat
@@ -103,7 +106,8 @@ func (land *landRepo) run(args ...string) (int, string, string) {
 			return land.host, "", nil
 		},
 		Clock:    land.clock,
-		Terminal: func() bool { return land.terminal }})
+		Terminal: func() bool { return land.terminal },
+		Records:  func() []receipts.Record { return land.records }})
 	return code, stdout.String(), stderr.String()
 }
 
@@ -817,5 +821,97 @@ func TestABranchBehindAnUpToDateBaseIsUpdatedAndJudgedAgain(t *testing.T) {
 	land.mergedOnceAt(newHead)
 	if land.remoteBranch("feat") != "" {
 		t.Fatal("the remote branch is still there")
+	}
+}
+
+const passSettings = `{"jackstay_schema": 3, "project": "demo", "github": {"account": "someone", "repository": "owner/checkout"},
+ "land": {"autonomy": "merge-when-green", "changed_pass": true}}`
+
+// changedPass is the run log's last line of a passing `jst test changed` from a clean tree at head
+// on base.
+func (land *landRepo) changedPass(head, base string) receipts.Record {
+	land.T.Helper()
+	return receipts.Record{"event": receipts.EventRun, "project": "demo", "run_id": "run-1", "asked": "changed", "scope": "quick",
+		"outcome": receipts.OutcomePassed, "head": head, "clean": true, "base": base,
+		"merge_base": land.Git("merge-base", base, head)}
+}
+
+// Without a pass of `jst test changed` for the head, jst land refuses before it pushes, and names
+// the pass it looked for.
+func TestNoChangedPassIsRefusedBeforeThePushAndNamesThePass(t *testing.T) {
+	land := newLandRepo(t, passSettings, nil, nil)
+	head, base := land.Git("rev-parse", "feat"), land.remoteBranch("main")
+	stale := land.changedPass(head, base)
+	stale["clean"] = false
+	land.records = []receipts.Record{stale}
+	out := land.expect(1, "refused", "--title", "a feature")
+	contains(t, out, "no passing `jst test changed`")
+	contains(t, out, "head "+head[:12]+", main at "+base[:12])
+	contains(t, out, "merge base "+base[:12])
+	if land.remoteBranch("feat") != "" || len(land.host.opens) != 0 {
+		t.Fatal("pushed or opened without a pass")
+	}
+}
+
+func TestAChangedPassForTheHeadAndBaseLands(t *testing.T) {
+	land := newLandRepo(t, passSettings, nil, nil)
+	head := land.Git("rev-parse", "feat")
+	land.records = []receipts.Record{land.changedPass(head, land.remoteBranch("main"))}
+	out := land.expect(0, "landed", "--title", "a feature")
+	contains(t, out, "a passing `jst test changed` vouches for")
+	land.mergedOnceAt(head)
+}
+
+// A pass at the head on an older base is the base moving after the pass: refused, never re-checked.
+func TestAPassOnAnOlderBaseIsRefusedAsBaseMoved(t *testing.T) {
+	land := newLandRepo(t, passSettings, nil, nil)
+	head, old := land.Git("rev-parse", "feat"), land.remoteBranch("main")
+	land.records = []receipts.Record{land.changedPass(head, old)}
+	moved := ""
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		if read == 3 { // while the checks are waited for
+			moved = land.advanceMain("c.txt")
+			host.change.BaseSHA = moved
+		}
+	}
+	out := land.expect(1, "refused", "--title", "a feature")
+	contains(t, out, "base moved, rerun jst test changed")
+	contains(t, out, "main at "+moved[:12])
+	land.noMerge()
+}
+
+// The setting is read from the base's file: off there, no pass is needed.
+func TestChangedPassOffNeedsNoPass(t *testing.T) {
+	land := newLandRepo(t, strings.Replace(passSettings, `"changed_pass": true`, `"changed_pass": false`, 1), nil, nil)
+	land.expect(0, "landed", "--title", "a feature")
+}
+
+// --card on an open change replaces the Card line of its description (issue #145).
+func TestCardOnAnOpenChangeReplacesItsCardLine(t *testing.T) {
+	land := newLandRepo(t, cardSettings, firstCard, nil)
+	land.Git("push", "-q", "-u", "origin", "feat")
+	land.host.change = land.host.template
+	land.host.change.Body = "What it does.\n\nCard: APP-9\n"
+	land.host.opened = true
+	land.expect(0, "landed", "--card", "APP-1")
+	if want := "What it does.\n\nCard: APP-1\n"; len(land.host.descriptions) != 1 || land.host.descriptions[0] != want {
+		t.Fatalf("descriptions %q, want one %q", land.host.descriptions, want)
+	}
+	if len(land.host.merges) != 1 || land.host.merges[0].Body != "What it does.\n\nCard: APP-1\n" {
+		t.Fatalf("merges %+v", land.host.merges)
+	}
+}
+
+// A Card line no card backs is refused before the open change's description is touched.
+func TestABadCardOnAnOpenChangeChangesNothing(t *testing.T) {
+	land := newLandRepo(t, cardSettings, firstCard, nil)
+	land.Git("push", "-q", "-u", "origin", "feat")
+	land.host.change = land.host.template
+	land.host.change.Body = "Card: APP-1\n"
+	land.host.opened = true
+	out := land.expect(1, "refused", "--card", "APP-9")
+	contains(t, out, "APP-9")
+	if len(land.host.descriptions) != 0 {
+		t.Fatalf("the description was changed: %q", land.host.descriptions)
 	}
 }

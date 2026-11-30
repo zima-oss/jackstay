@@ -62,6 +62,11 @@ func (work *session) localChecks(landing ready) (string, error) {
 	if err := work.judgeDescriptionSent(landing); err != nil {
 		return "", err
 	}
+	if landing.hasBase && changedPassRequired(landing.base, landing.baseFile) {
+		if err := work.requireChangedPass(change.HeadSHA, change.Base, change.BaseSHA); err != nil {
+			return "", err
+		}
+	}
 	return change.Body, nil
 }
 

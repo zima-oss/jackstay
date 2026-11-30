@@ -54,6 +54,19 @@ func withLine(body, line string) string {
 	return strings.TrimRight(body, "\n") + "\n\n" + line + "\n"
 }
 
+// withoutCardLines is a description with its `Card:` lines taken out, and the blank lines they
+// leave at its end.
+func withoutCardLines(body string) string {
+	lines := strings.Split(body, "\n")
+	kept := lines[:0]
+	for _, each := range lines {
+		if !strings.HasPrefix(strings.TrimSpace(each), "Card:") {
+			kept = append(kept, each)
+		}
+	}
+	return strings.TrimRight(strings.Join(kept, "\n"), "\n \t")
+}
+
 // cardsSectionOf is the `cards` section of a jackstay.json (as bytes) when it puts the Card line
 // in the change request's description (`cards.unit` `pr`, the default), else nil.
 func cardsSectionOf(data []byte) map[string]any {

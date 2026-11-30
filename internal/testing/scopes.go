@@ -349,6 +349,8 @@ func (base *tester) scope(args []string) int {
 		proj, err = base.open(chosen)
 	}
 	if err == nil && name == "changed" {
+		// The record says `changed` was asked for, whichever scope it selects: `jst land` counts it.
+		proj.runLog.Asked = "changed"
 		selectChanged = has(proj.section, "selection")
 		if selectedRange && !selectChanged {
 			rest = []string{rangeArgument}

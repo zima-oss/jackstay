@@ -7,7 +7,18 @@ What changed in each jackstay release, newest first. The form follows
 
 ## Unreleased
 
+### Changed
+
+- `jst land` merges only after a passing `jst test changed` from a clean tree for exactly the
+  change's head and the base it merges onto, read from the run log; a pass on an older base is
+  refused as "base moved, rerun jst test changed". `land.changed_pass` sets it; unset, it is on
+  for a project whose `test` section has `selection` or a `changed` scope. The run log's lines
+  gain `clean`, `base`, `merge_base` and `asked`. [#140](https://github.com/zima-oss/jackstay/issues/140)
+
 ### Fixed
+
+- `jst land --card` on an open change request replaces the `Card:` line of its description
+  instead of being refused. [#145](https://github.com/zima-oss/jackstay/issues/145)
 
 - `jst install` orders versions by Semantic Versioning precedence: a release installs over its own
   pre-release (`0.6.0` over `0.6.0-dev.4`), which it refused as older.

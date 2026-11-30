@@ -82,6 +82,7 @@ var keyDescriptions = map[string]string{
 	"project":                              "Names the project; without it the name is the main checkout's folder name.",
 	"land":                                 "Says how `jst land` lands a change: who merges, which method, which checks are required and which paths only a person lands.",
 	"land.autonomy":                        "Chooses who merges: `merge-when-green` (the agent, when the required checks pass and no human path is touched) or `prepare` (a person).",
+	"land.changed_pass":                    "Requires a passing `jst test changed` from a clean tree for the exact head and base a change merges at; unset, on when `test` has `selection` or a `changed` scope.",
 	"land.checks":                          "Names checks required in addition to the base's rules, never fewer.",
 	"land.host":                            "Names the code host's adapter (`github`); unset, the push remote's host.",
 	"land.human_paths":                     "Lists globs of paths only a person lands, besides jackstay.json, CI workflows and .claude/settings.json.",

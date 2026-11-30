@@ -1163,8 +1163,11 @@ So on `main` the command always runs. `jst receipts list` lists stored receipts.
 
 `~/.jackstay/.all/runs.jsonl`, one JSON object per line, written before any span describes it
 (observability.md section 9). Every line has `at`, `epoch`, `event`, `project`, `command`, `key`,
-`version`, `worktree`, `head`, `branch`, and `inside` (the outer run's id) for a run nested in a
-`jst test` of the same project, which every count skips. A started command writes two lines joined
+`version`, `worktree`, `head`, `branch`, `clean` (`git status --porcelain` was empty when the run
+began), `base` and `merge_base` (the commit of `refs/remotes/origin/HEAD` and HEAD's merge base
+with it; null without one), `asked` (`changed`) for a scope `jst test changed` selected, and
+`inside` (the outer run's id) for a run nested in a `jst test` of the same project, which every
+count skips. `jst land` reads `clean`, `base`, `merge_base` and `asked` (land.md section 3.4). A started command writes two lines joined
 by `run_id` (`<nanoseconds hex>-<pid>`):
 
 - `start`, just before the command starts: `run_id`, `pid`, `started_epoch`, `locked`;
