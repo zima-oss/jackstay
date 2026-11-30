@@ -7,6 +7,26 @@ What changed in each jackstay release, newest first. The form follows
 
 ## Unreleased
 
+### Changed
+
+- `jst test changed BASE..HEAD` counts for `jst land` when BASE is the default branch's commit
+  the change merges onto and HEAD is the checkout's head: the run log line gets `asked:
+  changed`, `base` and `merge_base` as a plain `jst test changed` run records them. A range with
+  any other base stays narrowed. [#153](https://github.com/zima-oss/jackstay/issues/153)
+- `jst check` and `jst doctor` note when the installed release differs from the project's
+  `adopt.pin`: behaviour follows the installed release, and the pin governs what `jst adopt`
+  writes. It is a note, not a failure. [#155](https://github.com/zima-oss/jackstay/issues/155)
+
+### Added
+
+- A run on a clean copy (`jst test SCOPE --commit REV`, `jst test changed BASE..REV`) sets
+  `JACKSTAY_RUN_STATE` for its commands: a folder under the cache root (`JACKSTAY_CACHE`, default
+  `~/.jackstay/cache`) kept per project and commit, outside the copy, so a script that restarts on
+  the same commit can resume. It is never set in a checkout or in the pinned gate. Each run owns an
+  `owners/<run id>` file in it; a folder with a live owner is kept, and a project keeps at most 20
+  commit folders. The run log's lines of such a run carry `run_state`.
+  [#147](https://github.com/zima-oss/jackstay/issues/147)
+
 ### Fixed
 
 - `jst test -- COMMAND` judges a command by the first `swift test` found anywhere in its words

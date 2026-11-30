@@ -19,6 +19,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/lock"
 	"github.com/zima-oss/jackstay/internal/procs"
 	"github.com/zima-oss/jackstay/internal/receipts"
+	"github.com/zima-oss/jackstay/internal/runstate"
 	"github.com/zima-oss/jackstay/internal/supervise"
 	"github.com/zima-oss/jackstay/internal/testreport"
 )
@@ -141,7 +142,7 @@ func definition(chosen leaf, argv []string, relative string) map[string]any {
 func commandEnv(environ []string) []string {
 	dropped := []string{lock.OutcomeFileVariable, lock.NoteWordsVariable, lock.GroupWaitVariable, supervise.SessionsFileVariable,
 		supervise.RunIDVariable, supervise.RunProjectVariable, RunIDVariable, RunTmpVariable, testreport.PathVariable,
-		testreport.DirectoryVariable}
+		testreport.DirectoryVariable, runstate.Variable}
 	kept := make([]string, 0, len(environ))
 	for _, entry := range environ {
 		name, _, _ := strings.Cut(entry, "=")
@@ -150,6 +151,16 @@ func commandEnv(environ []string) []string {
 		}
 	}
 	return kept
+}
+
+// commandEnv is the environment of the run's commands: commandEnv of the process's, and the
+// run-state folder when this run has one (a range or clean-copy run, never the pinned gate).
+func (base *tester) commandEnv() []string {
+	env := commandEnv(base.environ)
+	if base.runState != "" {
+		env = setEnv(env, runstate.Variable, base.runState)
+	}
+	return env
 }
 
 // setEnv is env with name set to value.
@@ -218,7 +229,7 @@ func (proj *project) runLeaf(chosen leaf, args []string, gate string, checked bo
 	if gate != "" {
 		run.facts["step"], run.facts["gate_run_id"] = chosen.name, gate
 	}
-	run.env = withEnv(commandEnv(proj.environ), chosen.env)
+	run.env = withEnv(proj.commandEnv(), chosen.env)
 	if !checked {
 		for _, each := range chosen.requires {
 			if stopped, done := run.require(each); done {

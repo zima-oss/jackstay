@@ -601,6 +601,16 @@ func TestDoctorsCheckReportsDriftAndKeepsExceptionsAsNotes(t *testing.T) {
 	}
 }
 
+// Doctor's adoption check says, as a note, that the installed release differs from the pin.
+func TestDoctorsCheckNotesAPinThatDiffersFromTheInstalledRelease(t *testing.T) {
+	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "pinned", "adopt": {"pin": "v0.0.1"}}`})
+	_, _, notes := Check(root)
+	want := "installed " + runningVersion + ", pinned v0.0.1: behaviour follows the installed release; the pin governs what jst adopt writes"
+	if !slices.Contains(notes, want) {
+		t.Fatalf("notes %v, want %q", notes, want)
+	}
+}
+
 // A marked workflow renamed to .yaml is still jackstay's, and is removed.
 func TestAMarkedWorkflowUnderAnotherExtensionIsInTheInventory(t *testing.T) {
 	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "p"}`, ".claude/settings.json": projectsSettings,

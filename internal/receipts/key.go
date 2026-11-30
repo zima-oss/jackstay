@@ -24,6 +24,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/gitcli"
+	"github.com/zima-oss/jackstay/internal/homedir"
 	"github.com/zima-oss/jackstay/internal/judge"
 	"github.com/zima-oss/jackstay/internal/supervise"
 	"github.com/zima-oss/jackstay/internal/testreport"
@@ -554,7 +555,7 @@ func EnvironmentFacts(ctx context.Context, section map[string]any, dir string, e
 		// A lock's "held" variable and the outer run's id change with every run and say nothing a
 		// test reads: in the key they would give every run a key of its own.
 		if strings.HasSuffix(name, "_LOCK_HELD") || name == supervise.RunIDVariable || name == supervise.RunProjectVariable ||
-			name == flock.HeldVariable {
+			name == flock.HeldVariable || name == homedir.RunStateVariable {
 			continue
 		}
 		for _, pattern := range patterns {
