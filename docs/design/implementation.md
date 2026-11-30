@@ -1102,7 +1102,9 @@ The contract behind it:
   stores a receipt.
 - `exited-0`: ended 0 with nothing to count its tests (no `evidence` pattern, or the `exit` judge);
   the line reads `outcome=exited-0 (no test count: not proof that tests ran)`. Never a pass in any
-  count.
+  count. A command with `swift test` in its words and no `judge` or `evidence` in its entry is read
+  by the `swift-test` judge (either engine will do); when that judge cannot read the output, the
+  command stays `exited-0`.
 - `failed` with status 1 when the status was 0 but a veto line was seen; otherwise the command's
   own status.
 - `unjudged` (77) when the output could not be read to its end, a leftover could not be confirmed

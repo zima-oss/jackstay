@@ -43,7 +43,12 @@ jst test last
 
 `jst test -- COMMAND` needs no `jackstay.json`. Without one, a run that ends 0 is `exited-0`, never
 `passed`. To make it count, list the command in `receipts.commands` with an `evidence` pattern
-([Receipts](#receipts)).
+([Receipts](#receipts)). The one exception is a command with `swift test` in its words (a wrapper's
+too): when its entry sets no `judge` or `evidence`, it is read like a `swift-test` scope, adding up
+the final `Executed N tests` line of every XCTest bundle and the `Test run with N tests` summary of
+Swift Testing. It then ends `passed` with the count, `failed` on a failure, or `nothing-run` when
+nothing ran. Output that judge cannot read (`--parallel`, `swift test list`) leaves the command
+`exited-0`; a `receipts.commands` entry with `evidence` or a `judge` keeps its own judging.
 
 ## Declare scopes
 

@@ -172,3 +172,27 @@ func TestRunnerKind(t *testing.T) {
 		})
 	}
 }
+
+// An inferred swift-test judge that cannot read the output (`--parallel` hides the lines a pass
+// is proven by; `swift test list` runs no test) leaves the command as it was: `exited-0`, exit 0.
+func TestInferredSwiftJudgeFallsBackToTheStatus(t *testing.T) {
+	world := newWorld(t, `{"jackstay_schema":3,"project":"demo","receipts":{"inputs":["src"],"toolchain":[],"env":[],"commands":[]}}`)
+	for name, tc := range map[string]struct {
+		argv   []string
+		output []string
+	}{
+		"parallel":  {[]string{"swift", "test", "--parallel"}, []string{"[1/2] Testing ATests.AT/testOne", "[2/2] Testing ATests.AT/testTwo"}},
+		"test list": {[]string{"swift", "test", "list"}, []string{"ATests.AT/testOne", "ATests.AT/testTwo"}},
+		"no tests":  {[]string{"swift", "test", "--filter", "X"}, []string{"Building for debugging..."}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			world.fake = &fakeRun{stdout: tc.output}
+			if status := world.test(append([]string{"--"}, tc.argv...)...); status != 0 {
+				t.Fatalf("status %d: %s", status, world.stderr.String())
+			}
+			if record := world.lastRecord(EventRun); record.Text("outcome") != OutcomeExited0 {
+				t.Fatalf("record %v", record)
+			}
+		})
+	}
+}
