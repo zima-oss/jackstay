@@ -5,6 +5,18 @@ What changed in each jackstay release, newest first. The form follows
 [Semantic Versioning](https://semver.org/). Releases before 0.6.0 are on the
 [releases page](https://github.com/zima-oss/jackstay/releases).
 
+## Unreleased
+
+### Added
+
+- A run on a clean copy (`jst test SCOPE --commit REV`, `jst test changed BASE..REV`) sets
+  `JACKSTAY_RUN_STATE` for its commands: a folder under the cache root (`JACKSTAY_CACHE`, default
+  `~/.jackstay/cache`) kept per project and commit, outside the copy, so a script that restarts on
+  the same commit can resume. It is never set in a checkout or in the pinned gate. Each run owns an
+  `owners/<run id>` file in it; a folder with a live owner is kept, and a project keeps at most 20
+  commit folders. The run log's lines of such a run carry `run_state`.
+  [#147](https://github.com/zima-oss/jackstay/issues/147)
+
 ## 0.6.1 — 2026-11-30
 
 ### Changed

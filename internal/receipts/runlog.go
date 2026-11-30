@@ -149,7 +149,9 @@ type RunLog struct {
 	// Asked is the scope the person asked for when another runs for it (`changed` selects one);
 	// "" otherwise.
 	Asked string
-	Clock Clock
+	// RunState is the run-state folder the run's commands were given ("" when none).
+	RunState string
+	Clock    Clock
 }
 
 // ParentRun is the outer run's id when jst test runs inside a `jst test` of the same project.
@@ -183,6 +185,9 @@ func (log RunLog) Write(event, key string, fields map[string]any) bool {
 	}
 	if log.Asked != "" {
 		record["asked"] = log.Asked
+	}
+	if log.RunState != "" {
+		record["run_state"] = log.RunState
 	}
 	written := homedir.AppendLine(log.Path, record)
 	observe(log, event, key, fields)
