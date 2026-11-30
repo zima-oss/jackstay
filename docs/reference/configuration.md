@@ -287,6 +287,7 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `scopes` | map of objects | Declares the scopes `jst test <scope>` runs: `focused`, `changed`, `quick`, `full`, `display`, `gate`, or `x-` extras. |
 | `scopes.*` | object | Defines one scope: the command it runs or the steps it lists, how it is judged, and when the project runs it. |
 | `scopes.*.base` | string | Gives the ref that `{base}` in the words stands for; `--base REF` overrides it. |
+| `scopes.*.cache` | boolean | `false` keeps the scope, and every scope that depends on it, out of the test cache: it runs every time (default true). Set it on a build whose files other scopes use, and on a scope that reads the network. |
 | `scopes.*.ci` | list of strings | Lists the systems (`linux`, `darwin`) whose CI job, `jst test ci (SYSTEM)`, runs this scope and what it depends on; CI is the gate for them. |
 | `scopes.*.cwd` | string | Runs the command in this folder of the checkout instead of its root. |
 | `scopes.*.deps` | list of strings | Names the scopes or steps that must pass before this one, in this order; each runs once per run of `jst test`. |
@@ -313,6 +314,7 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `scopes.*.steps` | list of strings | Names steps or scopes instead of `run`, read as `deps`: each runs once, in this order, stopping at the first that does not pass. |
 | `scopes.*.systems` | list of strings | Lists the systems (`linux`, `darwin`) the scope runs on at all; elsewhere it is `skipped` (default any). |
 | `scopes.*.timeout` | number | Stops the whole process tree after this many seconds of the command's run (default `test.timeout`). |
+| `scopes.*.toolchain` | list of list of strings | Adds what each of these commands prints (`[["swift", "--version"]]`) to this scope's cache hash, and so to its dependants'; a command that fails turns the cache off for them. |
 | `scopes.*.veto` | regex | Fails a run when a line of its output matches this pattern (RE2), whatever its status. |
 | `scopes.*.when` | string | Says when the project runs this scope, one line that `jst test list` prints. |
 | `scopes.*.xcresult_bundles` | list of strings | Names every unit test bundle an `xcresult-json` report must show. |

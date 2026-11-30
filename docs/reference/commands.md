@@ -40,8 +40,7 @@ Runs a scope (`jst test list`) or, after --, any command. Only the outcome passe
 the last `jst test:` line. A scope with deps runs them first, each once, in declared order. With
 test.selection, `jst test changed [BASE..REV]` picks the scope from the changed paths; when a scope
 has `ci` or `systems`, it runs only what CI does not cover and this machine can run.
-`jst test uncovered` and `jst test ci`: their own --help. The cache keys `inputs` and `cache` are
-not built yet.
+`jst test uncovered` and `jst test ci`: their own --help.
 
 Names after SCOPE: a scope whose words hold {tests} (focused, for swift test --filter) takes one
 literal name per argument, never a pattern: Target.Class/test is that test, Class/test that test of
@@ -64,8 +63,17 @@ lines. It is never set in a checkout or the pinned gate. A script that resumes f
 its steps' commands with the checkout root removed, include the toolchain in its proof, and reuse
 only on the exact commit and a clean tree.
 
-A scope with deps runs every node each time: --resume was removed in 0.6.0, and reuse of passes
-comes with the cache of jackstay 1.
+The test cache stands in for a node of a run with deps whose hash passed before: its step keeps
+the stored outcome and adds cached (the run that passed) and saved_seconds. The hash covers the
+node's words and settings, receipts.inputs at HEAD (blob ids), receipts.extra_files, the machine,
+receipts.toolchain and receipts.env, refs, {base}'s tip, the scope's own toolchain commands and its
+deps' hashes; never the checkout's path, so every copy of a commit shares it. It needs a receipts
+section with toolchain and env written out and a clean tree (no change, no untracked file);
+otherwise the run says cache=off (why). "cache": false keeps a scope and its dependants out. A
+failure keeps its hash out of the cache for max_age_hours and a day. --no-reuse,
+JACKSTAY_NO_REUSE and a head on receipts.no_reuse_branches skip the lookups; passes are still
+written. The cache is JACKSTAY_CACHE, else ~/.jackstay/cache. A toolchain changed during a run is
+seen only by the next one. A scope run alone, without deps, is not cached.
 
 exit: 0 passed (or exited 0 uncounted); 1 failed; 2 not started or refused, nothing ran;
 75 gave up waiting for the lock; 76 no test ran (the last line says

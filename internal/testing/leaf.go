@@ -38,6 +38,11 @@ type result struct {
 	runID   string
 	why     string
 	counted int
+	// cached is the run whose cache entry stood in for this node ("" when it ran), and
+	// savedSeconds how long that run took; cacheNote is the step line's `cache` word.
+	cached       string
+	savedSeconds float64
+	cacheNote    string
 	// signalled says jackstay was asked to stop: the caller ends at once with status, writing nothing more.
 	signalled bool
 }
@@ -210,6 +215,12 @@ func (proj *project) notStarted(why string) result {
 // runLeaf runs one leaf as `jst test <scope>` does: `requires` (unless checked), a receipt, the
 // lock, the command in its session, the judge, the record. gate is the gate's run id ("" alone).
 func (proj *project) runLeaf(chosen leaf, args []string, gate string, checked bool) result {
+	return proj.runNode(chosen, args, gate, checked, nil)
+}
+
+// runNode is runLeaf for a node of a graph run with its part in the test cache (nil: none): the
+// cache is looked up before the lock and again under it, and the run's outcome is kept for it.
+func (proj *project) runNode(chosen leaf, args []string, gate string, checked bool, node *cacheNode) result {
 	found, err := proj.wordsOf(chosen, args)
 	if err != nil {
 		return proj.notStarted(err.Error())
@@ -264,6 +275,11 @@ func (proj *project) runLeaf(chosen leaf, args []string, gate string, checked bo
 			return result{outcome: receipts.OutcomeReused}
 		}
 	}
+	if run.locked {
+		if hit := run.lookUpCache(node, false); hit != nil {
+			return *hit
+		}
+	}
 	asked := proj.clock.Now()
 	var held *flock.Held
 	if run.locked {
@@ -273,11 +289,16 @@ func (proj *project) runLeaf(chosen leaf, args []string, gate string, checked bo
 		}
 	}
 	defer held.Release()
+	if hit := run.lookUpCache(node, true); hit != nil {
+		return *hit
+	}
 	run.key, run.keyErr = receipts.KeyOf(proj.ctx, run.keyed)
 	if measure && run.keyErr == nil && run.lookUp(run.key, true) {
 		return result{outcome: receipts.OutcomeReused}
 	}
+	node.start()
 	ended := run.command(asked, held)
+	ended.cacheNote = node.finish(ended)
 	return proj.ended(ended, held)
 }
 

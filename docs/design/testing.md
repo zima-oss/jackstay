@@ -233,8 +233,8 @@ How several scopes run together is [land.md](land.md) section 7: each scope once
 `deps`, in a stable order; a failure stops the run unless `--keep-going`. A `steps` list is read as
 `deps`, so 0.5.x gates keep their order. `--resume`, the gate's marks and bars, the `resumed` and
 `refused` outcomes and the `resume` key are removed in 0.6.0: `--resume` is refused (2), and an
-interrupted gate runs in full. Reuse of passes comes with the cache by input hash (section 7.3
-there), in jackstay 1; what 0.6.0 changes from 0.5.x is listed in its section 7.7.
+interrupted gate runs again every node that the cache by input hash (section 7.3 there, since
+0.6.2) does not hold; what 0.6.0 changes from 0.5.x is listed in its section 7.7.
 
 What stays here:
 

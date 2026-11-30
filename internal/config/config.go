@@ -346,7 +346,7 @@ var testRun = object(
 	"expect", texts(), "selector", str(),
 	"report", str(), "reports", texts(), "empty_exit", integer(), "xcresult_bundles", texts(),
 	"requires", list(object("run", texts(), "why", str(), "timeout", number())), "deps", texts(),
-	"kind", str(),
+	"kind", str(), "cache", boolean(), "toolchain", list(texts()),
 )
 
 // testScope is a scope: a run, and the systems CI runs it on (`ci`) and it runs on (`systems`).

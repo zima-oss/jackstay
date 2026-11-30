@@ -1,8 +1,7 @@
 # `jst land`: a thin landing behind a small hosting adapter; where tests run
 
 Status: for 0.6.0; sections 1 to 7 are built, except the CI workflow adopt writes for section 7.4.
-The input-hash cache of section 7.3 is not in 0.6.0: it is planned for a later version, and its
-design there may differ. It follows
+The input-hash cache of section 7.3 is built in 0.6.2. It follows
 [W-090](../decisions/W-090-the-shape-of-0-6-0.md#landing) (one forge-neutral `jst land`, hosting adapters, two autonomy
 modes chosen explicitly) and [W-092](../decisions/W-092-thin-land-and-where-tests-run.md) (the
 landing stays thin; where tests run is the project's declared split between local and CI) and
@@ -281,8 +280,8 @@ declares which scopes CI runs and on which systems; CI is the gate for those, an
 machine runs the rest. This follows [W-096](../decisions/W-096-clear-limits-and-the-task-graph.md#task-graph): a
 task graph on the model of monorepo task runners, with simple behaviour and written limits. It
 replaces the ordered lists of `steps` (section 7.7). The cache by input hash that W-096 also names
-is not in 0.6.0 (section 7.3), and neither is any reuse of a node's pass: 0.6.0 removes
-`--resume`, the gate's step marks and bars (section 7.7), so a gate runs every node each time.
+came in 0.6.2 (section 7.3); 0.6.0 removed `--resume`, the gate's step marks and bars (section
+7.7), so before the cache a gate ran every node each time.
 
 **Prior art.** Nx runs a target after the targets named in its `dependsOn` and hashes a task from
 its `inputs`, its command, the runtime and the hashes of what it depends on
@@ -295,7 +294,7 @@ of its dependencies, replaying the logs on a hit
 [caching](https://turborepo.dev/docs/crafting-your-repository/caching)). Bazel keys an action by its
 command line, the digests of its inputs, its environment and its platform
 ([remote caching](https://bazel.build/remote/caching)). jackstay 0.6.0 takes the graph; the key is
-for a later version (section 7.3). Both leave out what a test runner does not need: outputs, named inputs, parallel runs and a remote
+of 0.6.2 (section 7.3). Both leave out what a test runner does not need: outputs, named inputs, parallel runs and a remote
 store.
 
 ### 7.1 The keys of a scope
@@ -308,8 +307,8 @@ store.
 | `kind` | `test` or `check` | undeclared | a scope with `run`: `test` must count tests to pass, `check` passes on exit 0 (below) |
 
 A system is Go's name for it: `darwin`, `linux`. The four keys need `"jackstay_schema": 3`
-([W-090](../decisions/W-090-the-shape-of-0-6-0.md#compatibility)). The cache's keys, `inputs` and `cache`
-(section 7.3), are not accepted in 0.6.0.
+([W-090](../decisions/W-090-the-shape-of-0-6-0.md#compatibility)). The cache's keys of a scope,
+`cache` and `toolchain` (section 7.3), come with 0.6.2.
 
 ```json
 "scopes": {
@@ -379,8 +378,9 @@ run and in `jst test plan` alike, before the walk.
    2. **A dep did not pass**: a dep ended other than `passed`, `exited-0` or `skipped`.
       It is `not-run`.
    3. **`requires`**: its checks run, every time. One that fails makes the node `not-started`.
-   4. Otherwise it **runs**. Every run runs it: 0.6.0 reuses no earlier pass (section 7.7), so a
-      gate that was stopped or failed runs every node again, the ones that passed included.
+   4. Otherwise it **runs**, unless the cache holds a pass of its hash (section 7.3): then it is
+      settled by that pass and nothing runs. A gate that was stopped or failed runs again only the
+      nodes the cache does not hold.
 5. **After a failure.** A node that did not pass (anything but `passed`, `exited-0` or
    `skipped`) is a failure. Without `--keep-going`, the first failure ends the run and every
    node after it is `not-run`. With `--keep-going`, the walk goes on and step 4 settles each node as
@@ -439,98 +439,117 @@ x-go=passed, x-ios=passed)`, where `x-docs` and `x-build` are checks. A failure 
 nothing. `jst test plan changed` plans what `jst test changed` runs (section 7.4): the **here**
 nodes with their deps, then the groups, as `here:`, `left to CI:` and `elsewhere:` lines.
 
-### 7.3 The cache: not in 0.6.0, later
+### 7.3 The cache
 
-**Not in 0.6.0.** The cache by input hash is planned for a later version, and its design there may
-differ from this section, which records the direction only. In 0.6.0 nothing of it is built: the
-keys `inputs` and `cache` and `test.cache.dir` are not accepted, CI has no cache steps
-(section 7.4), and nothing reuses a node's pass: `--resume`, its marks and bars are removed
-(section 7.7). Reuse of passes comes with this cache, in jackstay 1.
+Built in 0.6.2 for the nodes of a graph run (a scope with deps, a list of steps, `jst test changed`
+with a split, `jst test uncovered`, `jst test ci` and the pinned gate). A scope run alone, with no
+deps, is not cached; it keeps receipts reuse (section 7.7). Two keys of a scope with `run` belong
+to it: `cache` and `toolchain` (below).
 
 A node with `run` has a **hash**: SHA-256 over
 
-- its definition after defaults and placeholders: the expanded words (so a new `{slow}` list is a
-  new hash), `cwd`, `env` names and values, the judge with its `evidence`, `veto`, report settings
-  and adapter version, `timeout`, `leftovers` of the section, and `requires`;
-- the content of its `inputs` at HEAD: each matching tracked file's path, mode and blob id, so no
-  file is read; plus the content of `receipts.extra_files`;
+- its definition with only path-free tokens: its words with the placeholders filled in (so a new
+  `{slow}` list is a new hash), except `{report}` and `{report_dir}`, which are filled in only as
+  the command starts and stay as tokens; `cwd` relative to the checkout; `env` names and values;
+  `kind`; the judge with its `evidence`, `veto`, report settings and adapter version; `timeout`;
+  `leftovers` of the section; `requires`; and its `toolchain` commands;
+- its inputs at HEAD: each tracked file under `receipts.inputs` (all of them when it is not set),
+  less `receipts.exclude`, by path, mode and blob id, from one `git ls-tree` per run, so no file is
+  read; plus the content of `receipts.extra_files`;
 - what the receipts key reads of the machine (implementation.md section 9.2): the output of each
   `receipts.toolchain` command, the variables matching `receipts.env`, the system's version and
   build, the machine kind; and jackstay's version;
+- the output of each of the node's own `toolchain` commands (`"toolchain": [["xcrun", "swift",
+  "--version"]]`): a key that only this node and its dependants take. A project-declared key is a
+  command that prints it;
 - the commits of `receipts.refs` and the command's `refs`, HEAD's merge bases with
   `receipts.merge_bases` and the command's `merge_bases`, and, for a `{base}` in its words, the
   base's tip and its merge base with HEAD;
-- the hash of each dep, in declared order. A composite dep contributes the hashes of its own deps.
-  So a node's key includes its deps' keys, chained: a dep that changes changes every key after it,
-  transitively.
+- the hash of each dep, in declared order. A composite dep contributes the hashes of its own deps
+  that are eligible here. So a node's key includes its deps' keys, chained: a dep that changes
+  changes every key after it, transitively.
 
-HEAD's commit is not in the hash: two commits whose inputs are the same share an entry, so a scope
-that passed on a branch is cached on the merge commit with the same tree.
+HEAD's commit is not in the hash, and no absolute path is: two copies of one commit at different
+places share a hash, and two commits whose inputs are the same share an entry, so a scope that
+passed on a branch is cached on the merge commit with the same tree. A definition that names the
+checkout's own path has no hash. Toolchain commands, the project's and the nodes', run once per
+command, folder and environment in one `jst test`: a toolchain changed in the middle of a run goes
+unnoticed until the next run.
 
-**Only a clean checkout reads or writes the cache.** Clean means: `git status --porcelain
---untracked-files=all` is empty; no entry is marked skip-worktree or assume-unchanged; and no
-untracked file is hidden only by a rule outside the committed `.gitignore` files
+**Only a cache-clean checkout reads or writes the cache.** Cache-clean means: `git status
+--porcelain --untracked-files=all` is empty; no entry is marked skip-worktree or assume-unchanged;
+and no untracked file is hidden only by a rule outside the committed `.gitignore` files
 (`.git/info/exclude`, a global excludes file), except under an agent's top folder (`.claude`,
 `.omc`, `.omx`, `.codex`, `.cursor`), under a regenerable folder (`.build`, `DerivedData`,
-`node_modules`, `__pycache__`, …) or a `.DS_Store`. A checkout that is not clean runs every node
-and says `cache=off (not clean)`; a copy made by `--commit` is always clean. Hashing the working
+`node_modules`, `__pycache__`, …) or a `.DS_Store`. It is checked before each node and again after
+it. A copy made by `--commit` is clean. This is stricter than the run log's `clean` (`git status
+--porcelain` empty), which `land.changed_pass` reads; the two are kept apart. Hashing the working
 files instead would let uncommitted work enter the cache under a commit's name; jackstay does not
 do that.
 
-**No hash**, so no cache for the node and every node that depends on it, said in the line: a ref
-that cannot be resolved, a toolchain command that fails, `receipts.toolchain` or `receipts.env`
-not written out, or git failing.
+**No hash**, so no cache for the node and every node that depends on it, said as `cache=off (why)`
+once for the run or on the node's `step` line, and kept as the step's `cache` field: no `receipts`
+section; `receipts.toolchain` or `receipts.env` not written out (each may be `[]`); a checkout that
+is not cache-clean; a toolchain command that fails; a ref that cannot be resolved; git failing; a
+cache folder that cannot be named; `"cache": false` on the node or a dep.
 
-**A hit.** Looked up only after the node's `requires` passed (section 7.2, step 4). An entry of
-this hash with outcome `passed` (or `exited-0` for an exit-judged node), at most
-`receipts.max_age_hours` old, with no failure note of the hash: the node is not run. The run
-record gets a `cached` line naming the run that stored the entry; that run's output is named when
-it is still kept. No log is replayed. The lookup is made before the lock and again under it.
-`--no-reuse` or `JACKSTAY_NO_REUSE` skips the lookup; the run still writes.
+**A hit.** Looked up only after the node's `requires` passed (section 7.2, step 4), before the lock
+and again under it. An entry of this hash with outcome `passed` (or `exited-0` for an exit-judged
+node), written by this jackstay version, at most `receipts.max_age_hours` old (default 72), and
+older than no living failure marker of the hash: the node is not run. Its step keeps the stored
+outcome and adds `cached` (the run that stored the entry) and `saved_seconds`; the run log gets one
+`cached` line, which `jst baseline` counts. So a graph run whose nodes were all cached passes, and
+its `gate` line counts for `land.changed_pass` and as the pinned gate's verdict as any pass does.
+No log is replayed. A hit that cannot be logged is not used: the node runs. `--no-reuse` or
+`JACKSTAY_NO_REUSE` skips the lookups, as does HEAD on, or at the tip of, a branch of
+`receipts.no_reuse_branches` (default `main` and `master`), said once; the run still writes. A
+range run's head and the pinned gate's candidate are not such tips, so they read the cache.
 
-**An entry is written** under the rules of a receipt (implementation.md section 9.4): the node
-`passed` or ended `exited-0` for an exit-judged node; the checkout was clean before and after it,
-with the same HEAD and hash; no tracked file or `receipts.extra_files` entry was rewritten while it
-ran, even to the same content (identity, size and times compared); and no failure note of the hash
-is newer than its start. It is written the moment that node passes, so it survives a later failure
-of another node in the same run.
+**An entry is written** the moment a node ends `passed` or `exited-0`, so it survives a later
+failure of another node in the same run, when: the checkout is still cache-clean, at the same HEAD;
+no input file was rewritten while it ran, even to the same content (identity, size and times
+compared); the hash recomputed after the run is the same; and no living failure marker of the hash
+exists. Otherwise the step says `cache: not written (why)`, and its `cache` field says so; the
+run's outcome does not change. A cache folder that cannot be written (the agent sandbox, say)
+still serves hits; a write that fails is said on one line.
 
-**A failure is never cached.** A node that ends `failed` or `passed-on-retry` writes a failure note
-of its hash; while the note lives (`receipts.max_age_hours` and one more day), the hash gets no
-entry and every older entry of it is unused. So the node runs every time until its inputs change,
-and a rerun that passes is reported `passed` but cached on no hash that failed
-([W-013](../decisions/W-013-quality-testing-declarative.md)). A node that ends `timed-out`,
-`unjudged` or `stopped` writes neither.
+**A failure is never cached.** A node that ends `failed` or `passed-on-retry` removes its hash's
+entry and writes a failure marker; while the marker lives (`receipts.max_age_hours` and one more
+day), the hash gets no entry and every older entry of it is unused. So the node runs every time
+until its inputs change, and a rerun that passes is reported `passed` but cached on no hash that
+failed ([W-013](../decisions/W-013-quality-testing-declarative.md)). A node that ends `timed-out`,
+`unjudged`, `stopped` or `nothing-run` writes neither.
 
 **Verdicts only.** An entry records that a scope passed, never what it made: no output, no build
 product. So a scope whose files other scopes use, such as a build, sets `"cache": false`: a hit
 would skip it and leave the scopes after it without its files.
 
 **Not cached.** A scope with `"cache": false`, and every scope that depends on one, directly or
-through others, is neither read from nor written to the cache: it runs every time. A scope that
-uses another's files needs no key of its own for this.
+through others, is neither read from nor written to the cache: it runs every time. A composite
+takes neither key.
 
-**The store.** A folder: `test.cache.dir` (schema 3; an absolute path or one starting with `~`,
-so a clean copy made by `--commit` shares it), default `<jackstay home>/<project>/cache/`. It holds
-one entry per hash in the receipt's format, beside its failure notes; an entry is a few hundred
-bytes. It is pruned like receipts, by age, and at 10,000 entries per project (a constant) the
-oldest go first. The cache is a plain `jst test` mechanism: it knows the hash and the folder, and
-nothing of CI jobs, workflows, tags or concurrency; how CI keeps the folder is section 7.4.
+**The store.** No key of `jackstay.json` names it: it is `JACKSTAY_CACHE` (an absolute path), else
+`<jackstay home>/cache`, so `~/.jackstay/cache`, the same folder for every checkout and clean copy
+of the machine. Entries are `test/<hash>.json`, written whole or not at all, beside the failure
+markers `test/<hash>.failed`; an entry is about a kilobyte. A hit touches the entry; a write that
+finds more than 10,000 entries removes the oldest down to 9,000. The cache is a plain `jst test`
+mechanism: it knows the hash and the folder, and nothing of CI jobs, workflows, tags or
+concurrency.
 
 **Not in the hash**, written down as limits: files ignored by a committed `.gitignore` (unless in
 `receipts.extra_files`); anything outside the checkout (another package by path, a simulator, the
 keychain); the network; variables not declared in `env` or matched by `receipts.env`; the date and
-time; flakiness. A scope that depends on one of these declares it (`inputs`, `receipts.env`,
-`receipts.extra_files`) or sets `"cache": false`. A scope that reads the network or a database
-outside the repository (a vulnerability database, a package index) sets `"cache": false`. An entry
-is unsigned: any session of the account can write one, as it can a receipt ([W-017](../decisions/W-017-review-fixes-and-threat-model.md)).
+time; flakiness. A scope that depends on one of these declares it (`receipts.inputs`,
+`receipts.env`, `receipts.extra_files`, `toolchain`) or sets `"cache": false`. A scope that reads
+the network or a database outside the repository (a vulnerability database, a package index) sets
+`"cache": false`. An entry is unsigned: any session of the account can write one, as it can a
+receipt ([W-017](../decisions/W-017-review-fixes-and-threat-model.md)).
 
 **No crossing between machines.** A local run reuses only passes counted on this machine; a CI
-run reuses only passes counted in CI. `jst test` makes no network call to read or write the cache:
-in CI the workflow's `actions/cache` steps move the folder. There are no signed receipts and no
-trust root. So a person who runs a CI-covered scope on a Mac by name (`jst test x-go`) does run it,
-even when CI passed the same hash: that costs local minutes, not rented CI minutes, and is a stated
-limit, not a defect.
+run reuses only passes counted in CI. `jst test` makes no network call to read or write the cache,
+and in 0.6.2 CI has no cache steps. There are no signed entries and no trust root. So a person who
+runs a CI-covered scope on a Mac by name (`jst test x-go`) does run it, even when CI passed the same
+hash: that costs local minutes, not rented CI minutes, and is a stated limit, not a defect.
 
 ### 7.4 Local and CI
 
@@ -611,7 +630,8 @@ Where each command is used:
 `jst test ci (SYSTEM)`, which runs `jst test ci`: the graph of every scope covered on that system,
 once, in graph order (section 7.2). `jst doctor` reports, for any project with a scope whose `ci`
 names a system, a system with covered scopes whose job the base's rules do not require. In 0.6.0
-the job has no cache steps (section 7.3): it runs every covered scope each time. Written limits:
+the job has no cache steps (section 7.3): each job starts with an empty cache and runs every covered
+scope. Written limits:
 
 - Two jobs on one commit that run at once (a push and a pull request, say) both run every scope.
 - A release, a manual dispatch or a rerun runs the same job, in full. Nothing couples one workflow
@@ -620,8 +640,8 @@ the job has no cache steps (section 7.3): it runs every covered scope each time.
 ### 7.5 What it does not do
 
 - Run two nodes at once, or split one scope into shards: one node at a time.
-- Skip a scope whose inputs passed before, or a node that passed in an earlier run: the cache is
-  not in 0.6.0 (section 7.3), and `--resume` is removed (section 7.7).
+- Skip a scope run alone (with no deps) whose inputs passed before: the cache is for the nodes of a
+  graph run (section 7.3); receipts reuse covers a scope run alone.
 - Find overlap between scopes: `quick` inside `full` both run when both are asked for; the graph
   removes repeats of a scope, not of a test.
 - Keep a test from running twice in CI. jackstay schedules each scope once, but cannot see inside
@@ -664,7 +684,7 @@ release workflow runs the same job before publishing; a failure stops the releas
 | 0.5.x | 0.6.0 |
 |---|---|
 | `steps`: a list run in order, expanded into its leaves, a shared step run each time it appears | read as `deps`; each node once |
-| `jst test gate --resume` and the step mark of a leaf (`gate-marks/`) | removed: `--resume` is refused (2), saying it was removed and that reuse comes with jackstay 1's cache; a gate runs every node each time |
+| `jst test gate --resume` and the step mark of a leaf (`gate-marks/`) | removed: `--resume` is refused (2); since 0.6.2 the cache of section 7.3 stands in for nodes that passed |
 | bars (`gate-bars/`) and the `refused` outcome | removed |
 | the gate's `resumed` outcome | removed |
 | the `resume` key | removed: `jst check` refuses it, in schema 2 and 3, naming the removal |
@@ -673,8 +693,8 @@ release workflow runs the same job before publishing; a failure stops the releas
 
 The marks could not say, simply and for certain, that a pass still spoke for the tree and for the
 deps a node ran after; so 0.6.0 removes them with no replacement, and with them `--resume`, the
-bars, `resumed`, `refused` and the `resume` key, with no shim. Until the cache of section 7.3,
-in jackstay 1, an interrupted gate runs in full. Receipts reuse for a scope stays.
+bars, `resumed`, `refused` and the `resume` key, with no shim. Since the cache of section 7.3
+(0.6.2), an interrupted gate on a clean tree runs again only what it does not hold. Receipts reuse for a scope stays.
 
 ## 8. Tests
 
@@ -709,7 +729,11 @@ in jackstay 1, an interrupted gate runs in full. Receipts reuse for a scope stay
   `skipped`, the build not run unless an eligible scope needs it; the run's outcome and exit status
   for each row of the order in section 7.2, under `--keep-going` the first failure in that order; a
   schema-2 file with `steps` read unchanged.
-- **The cache**: none in 0.6.0 (section 7.3); its tests come with it, in a later version.
+- **The cache** (section 7.3): a new copy of the same commit runs nothing and its gate line passes;
+  moving the base reruns only the nodes with `{base}`; a failure marker keeps a rerun that passes
+  out of the cache until it expires; `cache: false` and a dirty checkout; `--no-reuse` and
+  `no_reuse_branches` skip lookups and still write; an input rewritten while a node ran; a scope's
+  `toolchain` rekeying only its node and dependants; a read-only cache; the pinned gate.
 - **Where tests run**: covered through `ci` and through a dependent, only where the scope is
   eligible (section 7.2); every node in exactly one of **here**, **ci** and **elsewhere**, for
   `jst test changed` and `jst test uncovered`, with the four examples of section 7.4 as tests;
