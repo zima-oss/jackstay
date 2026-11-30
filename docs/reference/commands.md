@@ -42,6 +42,12 @@ test.selection, `jst test changed [BASE..REV]` picks the scope from the changed 
 has `ci` or `systems`, it runs only what CI does not cover and this machine can run.
 `jst test uncovered` and `jst test ci`: their own --help. The cache keys `inputs` and `cache` are
 not built yet.
+
+Names after SCOPE: a scope whose words hold {tests} (focused, for swift test --filter) takes one
+literal name per argument, never a pattern: Target.Class/test is that test, Class/test that test of
+the class in any target, Target.Class or Class a whole class (`A|B` is one name; give two
+arguments). A scope with the go-test or jest-test selector takes exactly one ID, matched whole:
+PACKAGE::TestName[/subtest] or FILE::full test name. Other scopes take no names.
   --no-reuse      run even when a receipt of this tree could be reused
   --wait S        give up waiting for the machine-wide lock after S seconds
   --lock          take the machine-wide lock; --no-lock: do not (default: the scope's lock)
@@ -54,7 +60,8 @@ A scope with deps runs every node each time: --resume was removed in 0.6.0, and 
 comes with the cache of jackstay 1.
 
 exit: 0 passed (or exited 0 uncounted); 1 failed; 2 not started or refused, nothing ran;
-75 gave up waiting for the lock; 76 no test ran; 77 unjudged (output not read to its end, or
+75 gave up waiting for the lock; 76 no test ran (the last line says
+"nothing matched the filter" when the runner found no test for the names given: not a pass); 77 unjudged (output not read to its end, or
 leftovers that cannot be attributed); 78 passed only on retry (not a clean pass); 124 timed out;
 79 the scope cannot run on this system (its systems); 80 a test of the change needs another system;
 127 the command cannot start. A command that ran and failed passes its own status on, so 2 or 77
@@ -1498,6 +1505,8 @@ Every commit in A..B has valid Card lines.
 ```text
 usage: jst lint range A..B
 
+A merge commit whose second parent is on cards.branch (what jst sync makes) is not judged.
+
 exit: 0 every commit is valid; 1 problems, each named; 2 the request, jackstay.json, the card
 files or git cannot be used; 5 git log gave a record of another shape.
 
@@ -1512,6 +1521,8 @@ The tree's rules (numbers, new cards, snapshots, records)
 usage: jst lint tree [--rev REV]
 
   --rev REV   judge that commit's tree instead of the working tree
+
+A new card (cards.first_new on) keeps "commits": []; its commits are found by its Card: lines.
 
 exit: 0 no problem; 1 problems, each named; 2 the request, jackstay.json or git cannot be used.
 

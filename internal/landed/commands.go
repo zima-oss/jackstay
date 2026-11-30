@@ -647,6 +647,8 @@ func runRange(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 // rangeCommand is `jst lint range A..B`: every commit `git log A..B` gives whose committer date is
 // on or after `cards.since` (all without one) has valid `Card:` lines, judged against the card
 // files of B's tree. The committer date, so an old author date does not exempt a commit pushed now.
+// A merge commit whose second parent is on the default branch (what `jst sync` makes) is not judged:
+// it carries no work of its own, and what it brings in is the default branch's.
 func rangeCommand(args []string, stdout io.Writer) error {
 	if len(args) != 1 || !strings.Contains(args[0], "..") || strings.HasPrefix(args[0], "-") {
 		return project.Fail(rangeUsage)
@@ -677,9 +679,13 @@ func rangeCommand(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	synced := here.syncMerges(section.Branch, args[0])
 	broken := 0
 	for _, commit := range commits {
 		if section.Since != "" && !section.commitIsNew(commit.Date) {
+			continue
+		}
+		if synced[commit.Hash] {
 			continue
 		}
 		problems := section.Rules.Check(commit.Message, known)

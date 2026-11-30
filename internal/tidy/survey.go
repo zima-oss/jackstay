@@ -158,7 +158,7 @@ func (tidy *tidier) survey(ctx context.Context, wanted scope) (*report, error) {
 	case wanted.fetch && unclear == nil:
 		found.Notes = append(found.Notes, note{ID: noteNoRemote, Detail: "no remote: nothing fetched"})
 	}
-	judge := &judge{git: here}
+	judge := &judge{git: here, remote: remoteName}
 	if named, err := remote.DefaultBranch(ctx, here.git(), remoteName); err == nil {
 		judge.defaultRef, judge.defaultShort = named.Ref, named.Short
 		found.Default = named.Ref

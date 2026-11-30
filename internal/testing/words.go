@@ -25,14 +25,20 @@ func escapePattern(name string) string {
 }
 
 // testsPattern is `{tests}`: the names given to `focused` as one alternation `swift test --filter`
-// reads (`Target.Class/test` exactly that test; `Target.Class` that class; `Class` that class in
-// any target).
+// reads. Each argument is one literal name, never a pattern (`A|B` is one name with a bar in it;
+// give two arguments). `Target.Class/test` is exactly that test; `Class/test` that test of the
+// class in any target; `Target.Class` that class; `Class` that class in any target. The names the
+// runner prints are module-qualified, so a name without its target matches from a `.` or the start.
 func testsPattern(names []string) string {
 	parts := make([]string, 0, len(names))
 	for _, name := range names {
 		switch {
 		case strings.Contains(name, "/"):
-			parts = append(parts, "^"+escapePattern(name)+"$")
+			if class, _, _ := strings.Cut(name, "/"); strings.Contains(class, ".") {
+				parts = append(parts, "^"+escapePattern(name)+"$")
+			} else {
+				parts = append(parts, `(^|\.)`+escapePattern(name)+"$")
+			}
 		case strings.Contains(name, "."):
 			parts = append(parts, "^"+escapePattern(name)+"(/|$)")
 		default:

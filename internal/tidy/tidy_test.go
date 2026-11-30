@@ -20,6 +20,8 @@ type fakeAncestry struct {
 	ahead0      map[string]bool // ref → tip has no commit that ref lacks
 	addsNothing map[string]bool // ref → merging tip into it changes no file
 	holds       map[string]bool // "head tip"
+	absent      map[string]bool // head → not here until fetched
+	fetchable   map[string]bool // head → fetching its pull request's head brings it
 }
 
 func (fake fakeAncestry) aheadOf(ref string) int {
@@ -40,7 +42,15 @@ func (adapter ancestryAdapter) addsNothing(_ context.Context, base, _ string) bo
 }
 
 func (adapter ancestryAdapter) holds(_ context.Context, head, tip string) bool {
-	return adapter.fake.holds[head+" "+tip]
+	return !adapter.fake.absent[head] && adapter.fake.holds[head+" "+tip]
+}
+
+func (adapter ancestryAdapter) fetchPull(_ context.Context, _ string, _ int, head string) bool {
+	if adapter.fake.absent[head] && adapter.fake.fetchable[head] {
+		delete(adapter.fake.absent, head)
+		return true
+	}
+	return false
 }
 
 const (
@@ -104,6 +114,13 @@ func TestBranchVerdicts(t *testing.T) {
 		{name: "a merged pull request whose head holds the tip", branch: "f", tip: tip,
 			git: fakeAncestry{holds: map[string]bool{newer + " " + tip: true}}, byHead: githubfake.Ok(pulls{pullMerged(7, newer, "")}),
 			want: whyPullMerged, finished: true, detail: "which holds this tip"},
+		{name: "a merged head that is not here is fetched", branch: "f", tip: tip,
+			git: fakeAncestry{holds: map[string]bool{newer + " " + tip: true}, absent: map[string]bool{newer: true},
+				fetchable: map[string]bool{newer: true}},
+			byHead: githubfake.Ok(pulls{pullMerged(7, newer, "")}), want: whyPullMerged, finished: true, detail: "which holds this tip"},
+		{name: "a merged head that cannot be fetched keeps it", branch: "f", tip: tip,
+			git:    fakeAncestry{holds: map[string]bool{newer + " " + tip: true}, absent: map[string]bool{newer: true}},
+			byHead: githubfake.Ok(pulls{pullMerged(7, newer, "")}), want: whyAfterMerged},
 		{name: "commits after the merged pull request", branch: "f", tip: tip, byHead: githubfake.Ok(pulls{pullMerged(8, older, "")}),
 			want: whyAfterMerged, detail: "#8 was merged at 22222222"},
 		{name: "a branch of another name holding a merged tip", branch: "pr-7", tip: tip, byHead: githubfake.Ok(pulls{}),

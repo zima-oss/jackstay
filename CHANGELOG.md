@@ -15,9 +15,30 @@ What changed in each jackstay release, newest first. The form follows
   still refuses, now naming the `--fresh` command. [#144](https://github.com/zima-oss/jackstay/issues/144)
 - `TestStoppedBySignal` always ends its child, even after a failed run.
   [#132](https://github.com/zima-oss/jackstay/issues/132)
+- `jst lint range` no longer flags the merge commits `jst sync` makes from the default branch: a
+  merge whose second parent is on `cards.branch` is not judged.
+  [#146](https://github.com/zima-oss/jackstay/issues/146)
+- `jst tidy` recognises a branch whose pull request was merged after its head moved on the host
+  (a conflict fixed there): the head is fetched from `refs/pull/N/head` when it is not here, and the
+  branch counts as finished when it holds the local tip. Nothing unmerged is removed.
+  [#83](https://github.com/zima-oss/jackstay/issues/83)
+- `jst test focused Class/test` matches that test of the class in any target; before, the name
+  was anchored whole and, as the runner prints names with their module, matched nothing. `jst test
+  --help` says what the names after a scope are: one literal name per argument, never a pattern.
+  [#142](https://github.com/zima-oss/jackstay/issues/142)
+- When a runner's filter selects no test (SwiftPM "No matching test cases", `go test` "no tests to
+  run", Jest "No tests found"), `jst test` ends `nothing-run` (76) saying "nothing matched the
+  filter", not `failed`. [#143](https://github.com/zima-oss/jackstay/issues/143)
 - `jst install` orders versions by Semantic Versioning precedence: a release installs over its own
   pre-release (`0.6.0` over `0.6.0-dev.4`), which it refused as older.
   [#137](https://github.com/zima-oss/jackstay/pull/137)
+
+### Changed
+
+- `jst lint --help` and `jst lint tree --help` state the new-card rule (a new card keeps
+  `"commits": []`; its commits are its `Card:` lines), and so does the adopted AGENTS block: run
+  `jst adopt --plan` to see the change in a project that has taken up the `Card:` line.
+  [#141](https://github.com/zima-oss/jackstay/issues/141)
 
 ## 0.6.0 — 2026-11-23
 

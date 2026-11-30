@@ -347,6 +347,10 @@ func TestEvaluateUsesOneVerdictForDecodedEvidence(t *testing.T) {
 	}{
 		{"counted pass", Facts{Kind: Steps, Counts: Counts{Counting: true, Counted: 3}}, End{}, ScopePolicy, Passed, ""},
 		{"no matching case", Facts{Kind: Steps, Counts: Counts{Counting: true}}, End{}, DirectPolicy, NothingRun, ""},
+		{"filter matched nothing, runner exit 1", Facts{Kind: Steps, Counts: Counts{Counting: true}, NoMatch: true}, End{Status: 1}, ScopePolicy, NothingRun, NothingMatched},
+		{"filter matched nothing, runner exit 0", Facts{Kind: Steps, Counts: Counts{Counting: true}, NoMatch: true}, End{}, ScopePolicy, NothingRun, NothingMatched},
+		{"no match line but a real failure", Facts{Kind: Steps, Counts: Counts{Counting: true}, NoMatch: true, Failure: "assertion failed"}, End{Status: 1}, ScopePolicy, Failed, "assertion failed"},
+		{"exit 1 without a no-match line", Facts{Kind: Steps, Counts: Counts{Counting: true}}, End{Status: 1}, ScopePolicy, Failed, "exit 1"},
 		{"no evidence", Facts{Kind: Exit}, End{}, DirectPolicy, ExitedZero, ""},
 		{"veto", Facts{Kind: Steps, Counts: Counts{Counting: true, Counted: 3}, Vetoed: true, VetoLine: "FAIL"}, End{}, DirectPolicy, Failed, "a veto line: FAIL"},
 		{"unreadable output", Facts{Kind: Steps, Counts: Counts{Counting: true, Counted: 3}}, End{ReadProblem: "stream incomplete"}, DirectPolicy, Unjudged, "stream incomplete"},
@@ -494,5 +498,32 @@ func TestClip(t *testing.T) {
 	long := strings.Repeat("é", 250)
 	if got := clip("  " + long + "  "); got != strings.Repeat("é", 200) {
 		t.Fatalf("clip kept %d runes", len([]rune(got)))
+	}
+}
+
+func TestNoMatchLinesOfTheRunners(t *testing.T) {
+	for _, line := range []string{
+		"error: No matching test cases were run",
+		"testing: warning: no tests to run",
+		`{"Action":"output","Output":"testing: warning: no tests to run\n"}`,
+		"No tests found, exiting with code 1",
+	} {
+		if !noMatchLine.MatchString(line) {
+			t.Errorf("not read as no match: %s", line)
+		}
+	}
+	if noMatchLine.MatchString("Executed 3 tests, with 0 failures") {
+		t.Error("an ordinary line read as no match")
+	}
+	reader, err := New(Options{Kind: SwiftTest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.Line(supervise.Stderr, "error: No matching test cases were run"); err != nil {
+		t.Fatal(err)
+	}
+	verdict := reader.Verdict(End{Status: 1})
+	if verdict.Outcome != NothingRun || verdict.Why != NothingMatched {
+		t.Fatalf("got %s (%s)", verdict.Outcome, verdict.Why)
 	}
 }
