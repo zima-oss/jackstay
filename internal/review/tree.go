@@ -109,6 +109,33 @@ func (repo gitRepository) FirstParent(ctx context.Context, commit string) (strin
 	return repo.line(ctx, "hash-object", "-t", "tree", os.DevNull)
 }
 
+// IsAncestor says whether ancestor is reachable from descendant (a commit is its own ancestor).
+func (repo gitRepository) IsAncestor(ctx context.Context, ancestor, descendant string) (bool, error) {
+	_, err := repo.run(ctx, "merge-base", "--is-ancestor", ancestor, descendant)
+	var exit *gitcli.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &exit) && exit.Code == 1:
+		return false, nil
+	}
+	return false, err
+}
+
+// MergedTree is the tree of merging two commits without a checkout; ok is false when they conflict.
+func (repo gitRepository) MergedTree(ctx context.Context, first, second string) (tree string, ok bool, err error) {
+	out, err := repo.run(ctx, "merge-tree", "--write-tree", "--no-messages", first, second)
+	var exit *gitcli.ExitError
+	if errors.As(err, &exit) && exit.Code == 1 {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	tree, _, _ = strings.Cut(string(out), "\n")
+	return tree, tree != "", nil
+}
+
 func (repo gitRepository) Branch(ctx context.Context) (string, error) {
 	name, err := repo.line(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
 	var exitErr *gitcli.ExitError

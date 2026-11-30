@@ -24,6 +24,9 @@ type fakeRepo struct {
 	files    map[string]bool   // "commit:path"
 	contents map[string]string // optional "commit:path" content
 	branch   string
+	ancestry map[string]bool   // "older>newer": older is in newer's history
+	merged   map[string]string // "first+second": the tree of merging them
+	views    []sourceview.Revisions
 }
 
 func newFakeRepo() *fakeRepo {
@@ -121,7 +124,15 @@ func TestStandingReviewFilesAllowUnchangedDeltaAndRejectUnpinnedLegacy(t *testin
 func (repo *fakeRepo) Exists(_ context.Context, commit, path string) bool {
 	return repo.files[commit+":"+path]
 }
-func (repo *fakeRepo) BuildSource(_ context.Context, path string, _ sourceview.Revisions) error {
+func (repo *fakeRepo) IsAncestor(_ context.Context, ancestor, descendant string) (bool, error) {
+	return ancestor == descendant || repo.ancestry[ancestor+">"+descendant], nil
+}
+func (repo *fakeRepo) MergedTree(_ context.Context, first, second string) (string, bool, error) {
+	tree, ok := repo.merged[first+"+"+second]
+	return tree, ok, nil
+}
+func (repo *fakeRepo) BuildSource(_ context.Context, path string, revisions sourceview.Revisions) error {
+	repo.views = append(repo.views, revisions)
 	return os.MkdirAll(path, 0o700)
 }
 func (repo *fakeRepo) RemoveTree(_ context.Context, path string) error        { return os.RemoveAll(path) }
@@ -587,5 +598,44 @@ func TestAReusedRunIsKeptRedacted(t *testing.T) {
 	data, _ := os.ReadFile(filepath.Join(folder, "run.json"))
 	if strings.Contains(string(data), "made-up") || strings.Contains(strings.Join(run.Argv, " "), "made-up") {
 		t.Fatalf("a reused run kept its MCP arguments: %s", data)
+	}
+}
+
+// A branch that merged the default branch keeps its chain: the new base is followed, and the delta
+// is read from the last reviewed commit merged with it, not from the commit itself.
+func TestChainFollowsABaseTheBranchMerged(t *testing.T) {
+	h := newHarness(t, Answer{Verdict: "approve"}, Answer{Verdict: "approve"})
+	h.repo.commits["m1"], h.repo.commits["c4"] = "m1", "c4"
+	h.repo.ancestry = map[string]bool{"c0>m1": true, "m1>c4": true, "c1>c4": true, "c0>c1": true, "c0>c4": true}
+	h.repo.merged = map[string]string{"c1+m1": "tree-of-merge"}
+	ctx := context.Background()
+	first := h.round.Run(ctx, Options{Revision: "c0..c1"})
+	if first.Status != ExitClear {
+		t.Fatalf("%+v", first)
+	}
+	second := h.round.Run(ctx, Options{Revision: "m1..c4"})
+	if second.Status != ExitClear || second.Record == nil || second.Record.Follows != 1 || second.Record.Base != "m1" {
+		t.Fatalf("the chain did not follow the merged base: %+v", second)
+	}
+	if last := h.repo.views[len(h.repo.views)-1]; last.Base != "m1" || last.Previous != "tree-of-merge" || last.Head != "c4" {
+		t.Fatalf("source view %+v", last)
+	}
+	if reasons, _ := CheckReasons(h.round.Settings, h.round.Store, "feature/x", "m1", "c4"); len(reasons) != 0 {
+		t.Fatalf("check after following the base: %v", reasons)
+	}
+}
+
+// A base that is not merged into the commit is refused, and the refusal names the command.
+func TestChainRefusesABaseTheBranchDidNotMerge(t *testing.T) {
+	h := newHarness(t, Answer{Verdict: "approve"})
+	h.repo.commits["m1"], h.repo.commits["c4"] = "m1", "c4"
+	h.repo.ancestry = map[string]bool{"c0>m1": true, "c1>c4": true, "c0>c1": true, "c0>c4": true}
+	ctx := context.Background()
+	if first := h.round.Run(ctx, Options{Revision: "c0..c1"}); first.Status != ExitClear {
+		t.Fatalf("%+v", first)
+	}
+	refused := h.round.Run(ctx, Options{Revision: "m1..c4"})
+	if refused.Status != ExitUsage || !strings.Contains(refused.Next, "jst review m1..c4 --task feature/x --fresh") {
+		t.Fatalf("%+v", refused)
 	}
 }

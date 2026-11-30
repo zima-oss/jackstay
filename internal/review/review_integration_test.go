@@ -279,3 +279,34 @@ printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"structured
 		t.Fatalf("the resolved models and cost are not kept: %s, %v", usage, err)
 	}
 }
+
+func TestAncestryAndMergedTreeWithRealGit(t *testing.T) {
+	repo := testrepo.New(t, map[string]string{"a.txt": "one\n", "b.txt": "one\n"})
+	base := repo.Commit("base", nil)
+	repo.Git("switch", "-c", "feature")
+	reviewed := repo.Commit("feature", map[string]string{"a.txt": "feature\n"})
+	repo.Git("switch", "-")
+	moved := repo.Commit("main moves", map[string]string{"b.txt": "main\n"})
+	git := gitRepository{root: repo.Root}
+	ctx := context.Background()
+	for _, tc := range []struct {
+		ancestor, descendant string
+		want                 bool
+	}{{base, reviewed, true}, {base, moved, true}, {moved, reviewed, false}, {reviewed, reviewed, true}} {
+		if got, err := git.IsAncestor(ctx, tc.ancestor, tc.descendant); err != nil || got != tc.want {
+			t.Fatalf("IsAncestor(%s, %s) = %v, %v", tc.ancestor, tc.descendant, got, err)
+		}
+	}
+	tree, ok, err := git.MergedTree(ctx, reviewed, moved)
+	if err != nil || !ok || tree == "" {
+		t.Fatalf("merged tree %q %v %v", tree, ok, err)
+	}
+	if got := repo.Git("show", tree+":a.txt") + repo.Git("show", tree+":b.txt"); !strings.Contains(got, "feature") || !strings.Contains(got, "main") {
+		t.Fatalf("the merge lost a side: %q", got)
+	}
+	repo.Git("switch", "-c", "clash", base)
+	clash := repo.Commit("clash", map[string]string{"a.txt": "clash\n"})
+	if _, ok, err := git.MergedTree(ctx, reviewed, clash); err != nil || ok {
+		t.Fatalf("a conflict was merged: %v %v", ok, err)
+	}
+}

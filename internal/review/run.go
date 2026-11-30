@@ -322,20 +322,59 @@ func (round Round) plan(ctx context.Context, task, commit, givenBase string, set
 		}
 		return planned, nil
 	}
+	base, previous := newest.Base, newest.Commit
 	if givenBase != "" && givenBase != newest.Base {
-		result := usage("this chain reviews from %s; --fresh starts a full review from a new base", short(newest.Base))
-		return plan{}, &result
+		moved, movedPrevious, ok := round.followMergedBase(ctx, newest, commit, givenBase)
+		if !ok {
+			result := usage("this chain reviews from %s; --fresh starts a full review from a new base: `jst review %s..%s --task %s --fresh`",
+				short(newest.Base), short(givenBase), short(commit), task)
+			return plan{}, &result
+		}
+		base, previous = moved, movedPrevious
 	}
 	if newest.Policy != settings.policyID() || newest.ContentPolicy != planned.contentPolicy || !sameReviewers(newest.Runs, settings.Use) {
 		result := usage("the review policy or reviewers changed since round %d; name BASE..REV and use --fresh for a full review", newest.Round)
 		return plan{}, &result
 	}
-	planned.base, planned.previous, planned.follows = newest.Base, newest.Commit, newest.Round
+	planned.base, planned.previous, planned.follows = base, previous, newest.Round
 	planned.ledger = newest.Outcome.Ledger
 	for place, count := range newest.Outcome.Streaks {
 		planned.streaks[place] = count
 	}
 	return planned, nil
+}
+
+// baseMover is what a repository adds to let a chain follow the branch's merge of its base.
+type baseMover interface {
+	IsAncestor(ctx context.Context, ancestor, descendant string) (bool, error)
+	MergedTree(ctx context.Context, first, second string) (tree string, ok bool, err error)
+}
+
+// followMergedBase moves a chain onto a newer base when the branch only merged that base in
+// (`jst sync`): the chain's base is an ancestor of the new one, the new one and the newest
+// reviewed commit are both in the commit's history. The delta is then taken from the newest
+// reviewed commit merged with the new base, so what the base brought is not read as the branch's
+// own change. ok is false when any of this does not hold; the round then refuses.
+func (round Round) followMergedBase(ctx context.Context, newest *RoundRecord, commit, newBase string) (base, previous string, ok bool) {
+	repo, can := round.Repo.(baseMover)
+	if !can {
+		return "", "", false
+	}
+	for _, step := range [][2]string{{newest.Base, newBase}, {newBase, commit}, {newest.Commit, commit}} {
+		if found, err := repo.IsAncestor(ctx, step[0], step[1]); err != nil || !found {
+			return "", "", false
+		}
+	}
+	if contained, err := repo.IsAncestor(ctx, newBase, newest.Commit); err != nil {
+		return "", "", false
+	} else if contained {
+		return newBase, newest.Commit, true
+	}
+	tree, merged, err := repo.MergedTree(ctx, newest.Commit, newBase)
+	if err != nil || !merged {
+		return "", "", false
+	}
+	return newBase, tree, true
 }
 
 func (round Round) attempt(ctx context.Context, settings Settings, planned plan, names []string, options Options) (result Result) {

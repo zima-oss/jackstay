@@ -9,6 +9,12 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Fixed
 
+- `jst review` follows a base the branch merged in: after `jst sync`, a round given the default
+  branch as `BASE` continues its chain and reviews only the branch's own new changes, instead of
+  refusing or reporting the default branch's newer commits as reverts; a base that was not merged
+  still refuses, now naming the `--fresh` command. [#144](https://github.com/zima-oss/jackstay/issues/144)
+- `TestStoppedBySignal` always ends its child, even after a failed run.
+  [#132](https://github.com/zima-oss/jackstay/issues/132)
 - `jst install` orders versions by Semantic Versioning precedence: a release installs over its own
   pre-release (`0.6.0` over `0.6.0-dev.4`), which it refused as older.
   [#137](https://github.com/zima-oss/jackstay/pull/137)
