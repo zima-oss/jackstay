@@ -75,7 +75,9 @@ func countsAsChanged(record receipts.Record, want wantedPass) bool {
 	default:
 		return false
 	}
-	return record.Text("asked") == changedAsked || record.Text("scope") == changedAsked || record.Text("scope") == gateScope
+	// `asked` marks a whole `jst test changed`, split or not; the split run's `scope` is `changed`
+	// also when a base or range narrowed it, so the scope alone never counts for it.
+	return record.Text("asked") == changedAsked || record.Text("scope") == gateScope
 }
 
 // findChangedPass is the newest record that vouches for the wanted pass; failing that, the newest

@@ -193,8 +193,9 @@ base's file; unset, on when its `test` section has `selection` or a `changed` sc
 
 - is the last line of a whole run of the project (a `run` outside any gate, or a `gate`), not
   nested in another run;
-- asked for a whole `changed` (`asked`, or `scope` for the split run: no `--base`, range or test
-  names, which narrow it to part of the change), or ran `gate`, the stricter scope;
+- asked for a whole `changed` (`asked`: no `--base`, range or test names, which narrow it to part
+  of the change; a split run's `scope` is `changed` either way, so it alone never counts), or ran
+  `gate`, the stricter scope;
 - ended `passed`, `reused` or `left-to-ci`;
 - began with a clean tree (`clean`) at exactly the change's head (`head`);
 - knew the default branch at the commit the change merges onto (`base`), and so the same merge

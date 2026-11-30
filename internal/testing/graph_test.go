@@ -521,7 +521,11 @@ func TestAWholeChangedRunIsMarkedForLand(t *testing.T) {
 		t.Fatalf("the record of a whole changed run: %v", record)
 	}
 	docs.expectStatus(docs.jst("changed", "--base", "main"), 0)
-	if record := docs.lastRecord(receipts.EventGate); record.Text("asked") != "" {
+	if record := docs.lastRecord(receipts.EventGate); record.Text("asked") != "" || record.Text("scope") != "changed" {
 		t.Fatalf("a changed run narrowed by --base is marked whole: %v", record)
+	}
+	docs.expectStatus(docs.jst("changed", "main..HEAD"), 0)
+	if record := docs.lastRecord(receipts.EventGate); record.Text("asked") != "" {
+		t.Fatalf("a changed run narrowed by a range is marked whole: %v", record)
 	}
 }

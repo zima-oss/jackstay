@@ -43,7 +43,8 @@ func TestOnlyAWholePassingChangedRunFromACleanTreeCounts(t *testing.T) {
 		counts bool
 	}{
 		{"changed selecting quick", pass(func(receipts.Record) {}), true},
-		{"a split changed run", pass(func(r receipts.Record) { r["event"], r["scope"] = receipts.EventGate, "changed"; delete(r, "asked") }), true},
+		{"a split changed run", pass(func(r receipts.Record) { r["event"], r["scope"] = receipts.EventGate, "changed" }), true},
+		{"a narrowed split changed run", pass(func(r receipts.Record) { r["event"], r["scope"] = receipts.EventGate, "changed"; delete(r, "asked") }), false},
 		{"left to CI", pass(func(r receipts.Record) { r["outcome"] = "left-to-ci" }), true},
 		{"the gate, stricter", pass(func(r receipts.Record) { r["event"], r["scope"] = receipts.EventGate, "gate"; delete(r, "asked") }), true},
 		{"another scope", pass(func(r receipts.Record) { delete(r, "asked") }), false},
