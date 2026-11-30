@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -84,27 +83,25 @@ func TestOneTraceAcrossProcesses(t *testing.T) {
 // A stopped `jst test` ends its spans as stopped, and still dies by the signal.
 func TestStoppedBySignal(t *testing.T) {
 	folder, home, env := project(t)
-	// A child that never ends by itself and says when it runs: it writes its pid, then waits forever.
-	ready := filepath.Join(t.TempDir(), "child.pid")
-	command := exec.Command(binary, "test", "--", "sh", "-c", `echo $$ > "$0.tmp" && mv "$0.tmp" "$0" && exec tail -f /dev/null`, ready)
+	// A child that says when it runs, then waits for as long as a keep file exists. The keep file is in
+	// the test's temporary folder, so the folder's removal at the end of the test, whatever the
+	// outcome, ends the child by itself, even one that starts only after the test failed. It reads no
+	// pid and nothing else is timed.
+	childFolder := t.TempDir()
+	ready, keep := filepath.Join(childFolder, "child.ready"), filepath.Join(childFolder, "child.keep")
+	if err := os.WriteFile(keep, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(binary, "test", "--", "sh", "-c",
+		`: > "$0.tmp" && mv "$0.tmp" "$0"; while [ -e "$1" ]; do sleep 0.05; done`, ready, keep)
 	command.Dir, command.Env = folder, env
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = command.Process.Kill() }()
-	// The child is in its own process group: if the run did not end by the signal, cleanup ends it by
-	// its pid; once it did, jst has ended the child, and its pid may belong to another process.
-	signalled := false
-	defer func() {
-		if signalled {
-			return
-		}
-		if data, err := os.ReadFile(ready); err == nil { // #nosec G304 -- the test's own file
-			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
-			}
-		}
-	}()
+	t.Cleanup(func() { // before the temporary folder goes: a run still alive is ended, then its child follows
+		_ = command.Process.Kill()
+		_ = command.Wait() // a second Wait after the test's own returns an error, which is ignored
+	})
 	// The child running means jackstay listens for the stop and has begun the run.
 	deadline := time.Now().Add(60 * time.Second)
 	for {
@@ -118,7 +115,6 @@ func TestStoppedBySignal(t *testing.T) {
 	}
 	_ = command.Process.Signal(syscall.SIGTERM)
 	err := command.Wait()
-	signalled = err != nil
 	status, _ := err.(*exec.ExitError)
 	if status == nil || status.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM {
 		t.Fatalf("jackstay did not die by SIGTERM: %v", err)

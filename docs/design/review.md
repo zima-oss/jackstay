@@ -139,7 +139,12 @@ the stored record use only those ids, so a branch moved by another session durin
 nothing. **A chain has one base** (section 4): its first round fixes it, and a later round of the
 chain takes no other — `BASE` may be left out there (the chain's base is used) and, if given, must
 resolve to the chain's base, else the round refuses (exit 2, `this chain reviews from <base>;
---fresh starts a full review from a new one`).
+--fresh starts a full review from a new base`, followed by the command). One exception: when the
+branch merged a newer base in (`jst sync`; the chain's base, the new base and the last reviewed
+commit are all in `REV`'s history), the chain moves to the new base and the round's delta is read
+from the last reviewed commit merged with it, so what the base brought is not the branch's own
+change. A merge that conflicts, a base not merged, or a base on the branch's own first-parent
+line refuses.
 Uncommitted changes in the session's checkout are never reviewed; jackstay says so on standard error when
 the checkout has any (`git status --porcelain`), and goes on.
 
