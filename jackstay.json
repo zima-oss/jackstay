@@ -2,6 +2,11 @@
   "$schema": "./schemas/jackstay.schema.json",
   "jackstay_schema": 3,
   "project": "jackstay",
+  "github": {
+    "account": "zimajava",
+    "remote": "origin",
+    "repository": "zima-oss/jackstay"
+  },
   "receipts": {
     "inputs": [
       "."
@@ -112,9 +117,11 @@
     "autonomy": "merge-when-green",
     "method": "squash",
     "checks": [],
-    "human_paths": []
+    "human_paths": [
+      ".claude/settings.json"
+    ]
   },
   "adopt": {
-    "pin": "v0.6.2"
+    "pin": "v0.6.3"
   }
 }
