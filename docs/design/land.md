@@ -201,7 +201,8 @@ base's file; unset, on when its `test` section has `selection` or a `changed` sc
   of the change; a split run's `scope` is `changed` either way, so it alone never counts), or ran
   `gate`, the stricter scope;
 - ended `passed`, `reused` or `left-to-ci`;
-- began with a clean tree (`clean`) at exactly the change's head (`head`);
+- began with a clean tree (`clean`) at exactly the change's head (`head`), and ended on one
+  (`clean_at_end`: still at that head, `git status --porcelain` empty);
 - knew the default branch at a commit with the same merge base with the head (`merge_base`) as
   the commit the change merges onto has; where a step or scope of the head's `test` section holds
   `{base}`, at that very commit (`base`).
@@ -497,8 +498,9 @@ and no untracked file is hidden only by a rule outside the committed `.gitignore
 (`.git/info/exclude`, a global excludes file), except under an agent's top folder (`.claude`,
 `.omc`, `.omx`, `.codex`, `.cursor`), under a regenerable folder (`.build`, `DerivedData`,
 `node_modules`, `__pycache__`, …) or a `.DS_Store`. It is checked before each node and again after
-it. A copy made by `--commit` is clean. This is stricter than the run log's `clean` (`git status
---porcelain` empty), which `land.changed_pass` reads; the two are kept apart. Hashing the working
+it. A copy made by `--commit` is clean. This is stricter than the run log's `clean` and
+`clean_at_end` (`git status --porcelain` empty), which `land.changed_pass` reads; the two are kept
+apart. Hashing the working
 files instead would let uncommitted work enter the cache under a commit's name; jackstay does not
 do that.
 

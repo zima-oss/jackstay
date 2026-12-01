@@ -77,6 +77,8 @@ type partition struct {
 
 // gateState is a run so far.
 type gateState struct {
+	// asked are the scopes the run walks from, for the digest of its graph.
+	asked    []string
 	steps    []step
 	outcome  string
 	status   int
@@ -109,8 +111,8 @@ func (proj *project) gate(label string, asked []string, split *partition) int {
 	if !proj.log("gate-start", []string{label}, "", startFields) {
 		proj.notLogged("the start of this run")
 	}
-	state := &gateState{}
-	if problem := proj.pinnedProblem(); problem != "" {
+	state := &gateState{asked: asked}
+	if problem := proj.treeProblem(""); problem != "" {
 		proj.say("%s", problem)
 		state.fail(receipts.OutcomeUnjudged, receipts.StatusUnjudged, "checkout validation")
 		return proj.gateLine(label, gateID, began, state, split)
@@ -179,7 +181,7 @@ func (proj *project) gate(label string, asked []string, split *partition) int {
 			state.outcome, state.status = outcomeLeftToCI, 0
 		}
 	}
-	if problem := proj.pinnedProblem(); problem != "" && !slices.Contains(failureOrder, state.outcome) {
+	if problem := proj.treeProblem(""); problem != "" && !slices.Contains(failureOrder, state.outcome) {
 		proj.say("%s", problem)
 		state.outcome, state.status, state.failedAt = receipts.OutcomeUnjudged, receipts.StatusUnjudged, "checkout validation"
 	}
@@ -246,7 +248,7 @@ func (proj *project) gateStep(name, kind string, entry map[string]any, gateID st
 			break
 		}
 	}
-	if problem := proj.pinnedProblem(); problem != "" {
+	if problem := proj.treeProblem(""); problem != "" {
 		whyNot = problem
 	}
 	if whyNot != "" {
@@ -328,6 +330,7 @@ func (proj *project) gateLine(label, gateID string, began time.Time, state *gate
 	if why != "" {
 		fields["why"] = why
 	}
+	proj.endFields(fields, state.asked)
 	if split != nil {
 		fields["here"], fields["ci"], fields["elsewhere"] = nonNil(split.here), nonNil(split.ci), nonNil(split.elsewhere)
 	}

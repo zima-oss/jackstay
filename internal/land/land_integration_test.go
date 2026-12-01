@@ -840,7 +840,7 @@ const passSettings = `{"jackstay_schema": 3, "project": "demo", "github": {"acco
 func (land *landRepo) changedPass(head, base string) receipts.Record {
 	land.T.Helper()
 	return receipts.Record{"event": receipts.EventRun, "project": "demo", "run_id": "run-1", "asked": "changed", "scope": "quick",
-		"outcome": receipts.OutcomePassed, "head": head, "clean": true, "base": base,
+		"outcome": receipts.OutcomePassed, "head": head, "clean": true, "clean_at_end": true, "base": base,
 		"merge_base": land.Git("merge-base", base, head)}
 }
 

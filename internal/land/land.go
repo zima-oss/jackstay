@@ -527,7 +527,7 @@ func (work *session) printPlan(open bool, ahead int, rules hosting.Rules, basePo
 		plan = append(plan, "update the Card line in the description of the open change request")
 	}
 	if needsPass {
-		plan = append(plan, "before a merge, require a passing `jst test changed` from a clean tree for the head and "+work.base+
+		plan = append(plan, "before a merge, require a passing `jst test changed` on a tree clean at its start and end for the head and "+work.base+
 			"'s commit it merges onto (`land.changed_pass`)")
 	}
 	plan = append(plan, "judge the paths it touches against the human paths of the base's and the change's jackstay.json")

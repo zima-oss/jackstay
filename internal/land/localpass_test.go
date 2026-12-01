@@ -33,7 +33,7 @@ func TestOnlyAWholePassingChangedRunFromACleanTreeCounts(t *testing.T) {
 	want := wantedPass{project: "demo", head: "h", baseName: "main", base: "b", mergeBase: "m"}
 	pass := func(change func(receipts.Record)) receipts.Record {
 		record := receipts.Record{"event": receipts.EventRun, "project": "demo", "asked": "changed", "scope": "quick",
-			"outcome": receipts.OutcomePassed, "head": "h", "clean": true, "base": "b", "merge_base": "m"}
+			"outcome": receipts.OutcomePassed, "head": "h", "clean": true, "clean_at_end": true, "base": "b", "merge_base": "m"}
 		change(record)
 		return record
 	}
@@ -50,6 +50,8 @@ func TestOnlyAWholePassingChangedRunFromACleanTreeCounts(t *testing.T) {
 		{"another scope", pass(func(r receipts.Record) { delete(r, "asked") }), false},
 		{"a dirty tree", pass(func(r receipts.Record) { r["clean"] = false }), false},
 		{"no clean field", pass(func(r receipts.Record) { delete(r, "clean") }), false},
+		{"a tree a step changed", pass(func(r receipts.Record) { r["clean_at_end"] = false }), false},
+		{"no clean_at_end field", pass(func(r receipts.Record) { delete(r, "clean_at_end") }), false},
 		{"a step inside a gate", pass(func(r receipts.Record) { r["gate_run_id"] = "g" }), false},
 		{"a nested run", pass(func(r receipts.Record) { r["inside"] = "outer" }), false},
 		{"failed", pass(func(r receipts.Record) { r["outcome"] = receipts.OutcomeFailed }), false},

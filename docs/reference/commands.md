@@ -11,6 +11,7 @@ generated from the binary by `just reference`; change a command's help in its pa
 | [`jst test ci`](#jst-test-ci) | every scope CI covers on this system, once, in graph order (the CI job) |
 | [`jst test last`](#jst-test-last) | the last run of this project: outcome, what went wrong, where its output is |
 | [`jst test list`](#jst-test-list) | the project's test scopes: what each runs, and when the project runs it |
+| [`jst test passed`](#jst-test-passed) | whether a scope passed on a commit, from the run log; nothing is run |
 | [`jst test plan`](#jst-test-plan) | the words a scope would run, step by step; nothing is run |
 | [`jst test uncovered`](#jst-test-uncovered) | what CI does not cover on this system, on a clean copy of the commit |
 | [`jst receipts`](#jst-receipts) | the receipts: key, stats, list, export and verify |
@@ -138,6 +139,29 @@ output.
 exit: 0 listed; 2 the request, the working folder or jackstay.json's test section cannot be used.
 
 example: jst test list
+```
+
+### jst test passed
+
+Whether a scope passed on a commit, from the run log; nothing is run.
+
+```text
+usage: jst test passed --scope SCOPE [--commit REV] [--project NAME] [--json]
+
+Says whether the run log holds a pass of SCOPE on REV (default HEAD), running nothing: a whole run
+of that scope (not one nested in another run), ended `passed`, from a tree that was clean at its
+start and at its end, at that commit and its tree, over the same graph as jackstay.json here
+defines now (its nodes' words, deps, judges and checks). A pass over another graph, a run that
+ended exited-0 or left-to-ci, and a pass a step's change to the tree made unjudged do not count.
+The run log is a plain file of this account: evidence for its own tools, not an attestation.
+  --scope SCOPE    a scope of jackstay.json (`gate`, `full`, `x-…`)
+  --commit REV     the commit asked about (default HEAD)
+  --project NAME   the project's name (default jackstay.json's)
+  --json           the answer and the run's line as JSON
+
+exit: 0 a pass is in the record; 1 none is; 2 the request, the commit or jackstay.json cannot be used.
+
+example: jst test passed --scope gate --commit HEAD
 ```
 
 ### jst test plan
@@ -584,11 +608,11 @@ from the base's jackstay.json; human paths from the base's and the change's. Thi
 never switched, pulled or rebased.
 
 Where land.changed_pass is on (unset: when the base's test section has selection or a changed
-scope), a merge needs a passing `jst test changed` (or the gate) from a clean tree for exactly
-the change's head and its merge base with the base, read from the run log: the selection runs from
-the merge base, so the base's tip moving on needs no rerun. Where a step or scope of the head's
-test section holds {base}, which may read the tip, the pass must also have run on the base commit
-it merges onto. A step that reads the default branch without the {base} word (a hard-coded
+scope), a merge needs a passing `jst test changed` (or the gate) on a tree clean at its start
+and its end, for exactly the change's head and its merge base with the base, read from the run log:
+the selection runs from the merge base, so the base's tip moving on needs no rerun. Where a step
+or scope of the head's test section holds {base}, which may read the tip, the pass must also have
+run on the base commit it merges onto. A step that reads the default branch without the {base} word (a hard-coded
 origin/main) is not seen: write {base} there, or set land.changed_pass accordingly. It is looked
 for before the push and again before the merge; any other pass at the head is refused as "base
 moved", never re-checked, and the refusal names what it looked for.

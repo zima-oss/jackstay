@@ -130,8 +130,8 @@ and names `jst adopt`, which writes the section in full:
 | `prepare` | a person, always; the agent pushes, opens the change request and waits for the checks |
 
 Where `jst test changed` is how a project tests a change (its `test` section has `selection` or a
-`changed` scope), `jst land` merges only after a passing `jst test changed` from a clean tree at
-exactly the head it merges, with the same merge base with the base. `jst test changed` selects the
+`changed` scope), `jst land` merges only after a passing `jst test changed` on a tree clean at its
+start and its end, at exactly the head it merges, with the same merge base with the base. `jst test changed` selects the
 paths from the merge base to the head, so other changes merged to the base since the pass need no
 rerun. A step or scope whose words hold `{base}` is given the base by name and may read its tip;
 where the head's `test` section has one, the pass must also have run while `origin/HEAD` was at

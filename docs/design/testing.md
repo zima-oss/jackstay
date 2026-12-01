@@ -246,6 +246,27 @@ What stays here:
   lists every node's outcome and seconds.
 - `jst test <scope> --commit REV` runs the scope on a clean copy of REV that jackstay makes, and always
   removes (W-052, [discard-and-clean-gate.md](discard-and-clean-gate.md) section 3).
+- Every run on a clean copy (`--commit`, `changed BASE..REV`, `uncovered`, the pinned gate) guards
+  its tree. Before the run, before and after each node's `requires` and command, and at the end it
+  checks that HEAD is the copy's commit, that `git status --porcelain=v1 --untracked-files=all`
+  (with `core.fileMode=true`) is empty, and that every tracked entry is plain (no skip-worktree or
+  assume-unchanged). The pinned gate also compares every tracked file's lstat stamps with their
+  first reading, which catches a file rewritten to the same bytes. The first problem stays: the
+  node that ran is `unjudged` with `clean copy, after step NAME: …` naming the first path, every
+  later node is `not-started`, and the run is `unjudged` (77). A run in the working tree is not
+  guarded (a person may edit while it runs); its last line records how the tree ended.
+- The run's last line (the `gate` line, or a scope's `run` line outside a gate) carries
+  `clean_at_end` (still at the head it began on, `git status --porcelain` empty, and the guard
+  found nothing), `tree` (`HEAD^{tree}` of that head) and `graph`. The graph digest is the SHA-256
+  of the scopes asked for and every node reachable from them through deps on any system: for a
+  node with `run`, what the test cache's node hash takes from its definition (the words as
+  written, folder, judge, kind, timeout, environment, requires, toolchain); for every node its
+  deps, `systems` and `ci`; and the section's `leftovers`. Test names, the base, the inputs and the
+  toolchain's output are not in it: those are the node hash's and the receipt key's.
+- `jst test passed --scope S [--commit REV]` reads the run log for the newest whole run of S (not
+  nested, not asked for as another scope) at REV with `outcome` `passed`, `clean` and
+  `clean_at_end` true, the tree id of REV, and the graph digest of S in the checkout's
+  jackstay.json now: exit 0 found, 1 none, 2 a bad request.
 
 ## 6. Leftovers
 

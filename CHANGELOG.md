@@ -7,7 +7,27 @@ What changed in each jackstay release, newest first. The form follows
 
 ## Unreleased
 
+### Added
+
+- `jst test passed --scope SCOPE [--commit REV] [--json]` says from the run log whether a whole
+  run of the scope passed on the commit (exit 0) or not (1), running nothing. It counts only a
+  pass on a tree clean at start and end, at that commit's tree, over the graph jackstay.json
+  defines now. [#174](https://github.com/zima-oss/jackstay/issues/174)
+- A run's last line (`gate`, or a scope's `run` outside a gate) carries `clean_at_end`, `tree`
+  (the tree id of its head) and `graph` (a digest of the scopes and steps it walked: words, deps,
+  judges, checks). [#174](https://github.com/zima-oss/jackstay/issues/174)
+
 ### Changed
+
+- A run on a clean copy (`jst test SCOPE --commit REV`, `jst test changed BASE..REV`,
+  `jst test uncovered`) checks the copy after each node: HEAD, tracked files, the index and
+  untracked files (what `.gitignore` hides aside). A step that changed any of them makes the run
+  `unjudged` (77), naming the step and the first path; before, the run could still pass.
+  `jst test uncovered` now refuses untracked files too.
+  [#173](https://github.com/zima-oss/jackstay/issues/173)
+- `land.changed_pass` counts only a pass whose tree was also clean when it ended (`clean_at_end`).
+  A pass recorded by an older jackstay has no such field: run `jst test changed` again.
+  [#173](https://github.com/zima-oss/jackstay/issues/173)
 
 - The guard lets `rm -r` and `find -delete` remove a named folder in a temporary folder (`/tmp`,
   `$TMPDIR`, `/var/folders/*/*/T`) whoever made it, a named folder in `~/.cache` or

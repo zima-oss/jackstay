@@ -1176,7 +1176,10 @@ So on `main` the command always runs. `jst receipts list` lists stored receipts.
 began), `base` and `merge_base` (the commit of `refs/remotes/origin/HEAD` and HEAD's merge base
 with it; null without one), `asked` (`changed`) for a run of a whole `jst test changed` (no `--base`, range or test names), and
 `inside` (the outer run's id) for a run nested in a `jst test` of the same project, which every
-count skips. `jst land` reads `clean`, `base`, `merge_base` and `asked` (land.md section 3.4). A started command writes two lines joined
+count skips. A run's last line (`gate`, or a scope's `run` outside a gate) adds `clean_at_end`,
+`tree` and `graph` (testing.md section 5). `jst land` reads `clean`, `clean_at_end`, `base`,
+`merge_base` and `asked` (land.md section 3.4); `jst test passed` reads those of the last line. A
+started command writes two lines joined
 by `run_id` (`<nanoseconds hex>-<pid>`):
 
 - `start`, just before the command starts: `run_id`, `pid`, `started_epoch`, `locked`;
