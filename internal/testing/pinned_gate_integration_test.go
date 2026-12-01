@@ -19,7 +19,7 @@ func TestPinnedGateChecksTrackedInputsAtEachBoundary(t *testing.T) {
 		{"HEAD", `git checkout -q --detach HEAD^`, "HEAD differs from the selected commit", false, receipts.StatusUnjudged},
 		{"hidden index entry", `git update-index --assume-unchanged Sources/a.swift`, "Git did not verify every tracked entry", false, receipts.StatusUnjudged},
 		{"replaced with identical bytes", `cp -p Sources/a.swift restored && mv restored Sources/a.swift`, "a tracked file was rewritten during the gate", false, receipts.StatusUnjudged},
-		{"prerequisite", `printf "%s" "let a = 2" > Sources/a.swift`, "a step changed the tree or the index", true, statusRefused},
+		{"prerequisite", `printf "%s" "let a = 2" > Sources/a.swift`, "a step changed the tree or the index", true, receipts.StatusUnjudged},
 		{"untracked artifact", `touch generated.txt`, "a step changed the tree or the index (?? generated.txt)", false, receipts.StatusUnjudged},
 		{"ignored artifact", `mkdir -p .build && touch .build/product`, "", false, 0},
 	}

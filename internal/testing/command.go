@@ -39,7 +39,7 @@ type ran struct {
 // command runs the leaf's words in a session of their own, judges and records the run, and
 // stores a receipt for a counted pass of a keyed tree.
 func (run *leafRun) command(asked time.Time, held *flock.Held) result {
-	if problem := run.treeProblem(""); problem != "" {
+	if problem := run.knownTreeProblem(); problem != "" {
 		return run.notStarted(problem)
 	}
 	did := &ran{leafRun: run}
@@ -392,7 +392,7 @@ func (did *ran) finish(outcome string, status int, more map[string]any, words st
 		fields[name] = value
 	}
 	if did.gate == "" {
-		did.endFields(fields, []string{did.leaf.name})
+		did.endFields(fields, []string{did.leaf.name}, nil)
 	}
 	written := did.log(receipts.EventRun, did.words.argv, did.keyValue(), fields)
 	whole := did.kept.Close()

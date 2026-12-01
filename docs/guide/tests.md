@@ -150,14 +150,18 @@ jst test: outcome=failed (gate failed at full, exit 1, 0.9 s: lint=passed, full=
   cannot make it pass or fail. It has no ignored files (`node_modules`, build folders): a step that
   needs them builds them.
 - A run on a clean copy must leave it as it was. After each step jackstay checks the copy: HEAD
-  still at REV, no tracked file or index entry changed, no untracked file (what `.gitignore` hides,
-  such as build folders, is fine). A step that regenerates, formats or re-resolves files makes the
-  run `unjudged` (77): `clean copy, after step x-generate: a step changed the tree or the index
+  still at REV, no tracked file or index entry changed, no untracked file. What `.gitignore`
+  hides, such as build folders, is fine, and so is what your checkout's `.git/info/exclude` and
+  your global `core.excludesFile` hide: the copy takes the first and git reads the second as in any
+  repository. A step that regenerates, formats or re-resolves files makes the run `unjudged` (77):
+  `clean copy, after step x-generate: a step changed the tree or the index
   (?? Sources/Generated.swift)`. Run generators and formatters in check mode, or commit what they
-  write.
-- The run's last line records `clean_at_end`, `tree` (the tree id of the head) and `graph` (a
-  digest of the scopes and steps it walked), in the working tree too, where a change is recorded
-  but does not fail the run.
+  write. A step that builds a submodule in place or clones a repository into a folder no ignore
+  rule covers fails the same way: ignore that folder.
+- The run's last line records `clean_at_end`, `tree` (the tree id of the head), `graph` (a digest
+  of the scopes and steps it walked), `narrowed` (test names, a `--base`, a range, or a scope that
+  `changed` or `auto` chose), `system` and `skipped` (the nodes this system does not run). It does
+  so in the working tree too, where a change is recorded but does not fail the run.
 
 ### Did a scope pass on a commit?
 
@@ -166,13 +170,16 @@ jst test passed --scope gate --commit HEAD
 jst test passed --scope gate --commit "$X" --json
 ```
 
-`jst test passed` reads the run log and runs nothing. Exit 0 means a whole run of the scope (not
-nested in another run) ended `passed` on that commit and its tree, on a tree clean at its start and
-its end, over the graph jackstay.json defines now: a pass over other words, deps, judges or
-checks does not count. `exited-0` and `left-to-ci` do not count either. Exit 1 means no such pass
-is in the record (the line says why the newest run on the commit does not count); 2, a bad
-request. The log is a plain file of your account: evidence for your own tools on this machine, not
-an attestation.
+`jst test passed` reads the run log and runs nothing. Exit 0 means the record holds a run of
+`jst test SCOPE` itself, whole (no test names, `--base` or range, not chosen by `jst test changed`
+or `auto`, not nested in another run), that ended `passed` on that commit, on a tree clean at its
+start and its end, over the graph jackstay.json defines now. A pass over other words, deps, judges
+or checks does not count, nor one recorded before a jackstay upgrade that changed a judge's
+adapter. `exited-0` and `left-to-ci` do not count either. A run that skipped nodes its system does
+not run counts only with `--system` naming that system. Exit 1 means no such pass is in the record
+(the line says why the newest run on the commit does not count, also when it was recorded by a
+jackstay that did not record these fields yet); 2, a bad request. The log is a plain file of your
+account: evidence for your own tools on this machine, not an attestation.
 - `jst check` warns about a scope with no timeout, and about a gate that runs a slow step (over
   60 s, by the recorded median) before a fast one (under 10 s).
 

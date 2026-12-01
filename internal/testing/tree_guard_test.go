@@ -2,6 +2,8 @@ package scopes
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -183,4 +185,66 @@ func TestTestPassedRefusesABadRequest(t *testing.T) {
 		{"--scope", "gate", "--commit", "no-such-commit"}, {"--scope", "gate", "--commit", "-x"}} {
 		w.expectStatus(w.passed(args...), statusRefused)
 	}
+}
+
+func TestTestPassedRefusesANarrowedOrSelectedRun(t *testing.T) {
+	w := newWorld(t, guardSection(`true`), nil)
+	w.commit()
+	w.expectStatus(w.jst("x-gen", "--base", "HEAD", "--commit", "HEAD"), 0)
+	if run := w.lastRecord(receipts.EventRun); run["narrowed"] != true {
+		t.Fatalf("the run line: %v", run)
+	}
+	w.expectStatus(w.passed("--scope", "x-gen"), 1)
+	w.expectSaid("ran part of the scope")
+	w.expectStatus(w.jst("x-gen", "--commit", "HEAD"), 0)
+	w.expectStatus(w.passed("--scope", "x-gen"), 0)
+
+	section := selectionSection()
+	selected := newWorld(t, section, nil)
+	selected.repo.Commit("docs", map[string]string{"docs/new.md": "new\n"})
+	selected.expectStatus(selected.jst("changed", "main..HEAD"), 0)
+	if run := selected.lastRecord(receipts.EventRun); run.Text("scope") != "quick" || run["narrowed"] != true {
+		t.Fatalf("the run line: %v", run)
+	}
+	selected.expectStatus(selected.passed("--scope", "quick"), 1)
+}
+
+func TestTestPassedCountsARunThatSkippedNodesOnlyForItsSystem(t *testing.T) {
+	section := guardSection(`true`)
+	section = with(section, "scopes", "x-elsewhere", map[string]any{"run": argv("true"), "kind": "check", "systems": argv("linux")})
+	section = with(section, "scopes", "gate", map[string]any{"deps": argv("verify", "x-elsewhere")})
+	w := newWorld(t, section, nil)
+	w.system = "darwin"
+	w.commit()
+	w.expectStatus(w.jst("gate", "--commit", "HEAD"), 0)
+	gate := w.lastRecord(receipts.EventGate)
+	if skipped, _ := gate["skipped"].([]any); len(skipped) != 1 || skipped[0] != "x-elsewhere" || gate.Text("system") != "darwin" {
+		t.Fatalf("the gate line: %v", gate)
+	}
+	w.expectStatus(w.passed("--scope", "gate"), 1)
+	w.expectSaid("--system darwin counts it")
+	w.expectStatus(w.passed("--scope", "gate", "--system", "linux"), 1)
+	w.expectStatus(w.passed("--scope", "gate", "--system", "darwin"), 0)
+}
+
+func TestTestPassedSaysARecordPredatesWhatItNeeds(t *testing.T) {
+	want := passWanted{project: "demo", scope: "gate", commit: "c", graph: "g"}
+	old := receipts.Record{"event": receipts.EventGate, "project": "demo", "scope": "gate", "head": "c", "clean": true,
+		"outcome": receipts.OutcomePassed}
+	if why := want.missing(old); !strings.Contains(why, "run it again") {
+		t.Fatalf("why: %q", why)
+	}
+}
+
+func TestACleanCopyKeepsTheCheckoutsOwnIgnoreRules(t *testing.T) {
+	w := newWorld(t, guardSection(`mkdir -p local-only && touch local-only/product`), nil)
+	w.commit()
+	exclude := filepath.Join(w.repo.Root, ".git", "info", "exclude")
+	if err := os.MkdirAll(filepath.Dir(exclude), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exclude, []byte("local-only/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.expectStatus(w.jst("gate", "--commit", "HEAD"), 0)
 }

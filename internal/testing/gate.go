@@ -248,7 +248,7 @@ func (proj *project) gateStep(name, kind string, entry map[string]any, gateID st
 			break
 		}
 	}
-	if problem := proj.treeProblem(""); problem != "" {
+	if problem := proj.knownTreeProblem(); problem != "" {
 		whyNot = problem
 	}
 	if whyNot != "" {
@@ -330,7 +330,13 @@ func (proj *project) gateLine(label, gateID string, began time.Time, state *gate
 	if why != "" {
 		fields["why"] = why
 	}
-	proj.endFields(fields, state.asked)
+	var skipped []string
+	for _, line := range steps {
+		if line["outcome"] == outcomeSkipped {
+			skipped = append(skipped, textOf(line["step"]))
+		}
+	}
+	proj.endFields(fields, state.asked, skipped)
 	if split != nil {
 		fields["here"], fields["ci"], fields["elsewhere"] = nonNil(split.here), nonNil(split.ci), nonNil(split.elsewhere)
 	}

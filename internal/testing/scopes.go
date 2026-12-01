@@ -238,6 +238,9 @@ type project struct {
 	// line's test arguments; a dep is given none.
 	argumentsFor string
 	arguments    []string
+	// narrowed says the run is not a whole run of its scope as declared: test names, a --base or a
+	// range were given, or `changed` or `auto` selected the scope.
+	narrowed bool
 }
 
 // argumentsOf are the command line's test arguments for a node of the run: the scope asked for
@@ -403,6 +406,7 @@ func (base *tester) scope(args []string) int {
 			var choice selectionResult
 			choice, err = proj.selectScope()
 			if err == nil {
+				proj.narrowed = true
 				name = choice.scope
 				chosen.base = choice.base
 				proj.options = chosen
@@ -413,6 +417,10 @@ func (base *tester) scope(args []string) int {
 				split = selectChanged && declaresWhere(proj.section)
 			}
 		}
+	}
+	if err == nil && (len(rest) > 0 || chosen.base != "") {
+		// Test names, a --base or a range run part of the scope, or run it otherwise: not its whole run.
+		proj.narrowed = true
 	}
 	if err == nil && name == ciCommand && base.pin == nil {
 		if len(rest) > 0 {

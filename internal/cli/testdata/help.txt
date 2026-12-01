@@ -1279,16 +1279,21 @@ example: jst test list
 ==> jst test passed --help
 jst test passed: whether a scope passed on a commit, from the run log; nothing is run
 
-usage: jst test passed --scope SCOPE [--commit REV] [--project NAME] [--json]
+usage: jst test passed --scope SCOPE [--commit REV] [--system OS] [--project NAME] [--json]
 
-Says whether the run log holds a pass of SCOPE on REV (default HEAD), running nothing: a whole run
-of that scope (not one nested in another run), ended `passed`, from a tree that was clean at its
-start and at its end, at that commit and its tree, over the same graph as jackstay.json here
-defines now (its nodes' words, deps, judges and checks). A pass over another graph, a run that
-ended exited-0 or left-to-ci, and a pass a step's change to the tree made unjudged do not count.
+Says whether the run log holds a pass of SCOPE on REV (default HEAD), running nothing. What counts
+is the newest run that:
+- was `jst test SCOPE` itself, whole: no test names, no --base, no range, not chosen by
+  `jst test changed` or `auto`, and not nested in another run;
+- ended `passed` (not exited-0 or left-to-ci), on a tree clean at its start and at its end,
+  at that commit;
+- walked the same graph as jackstay.json here defines now: the nodes' words, deps, judges, checks
+  and the judges' adapter versions, so a jackstay upgrade that changes an adapter needs a new run;
+- skipped no node for its system, unless --system names the system it ran on.
 The run log is a plain file of this account: evidence for its own tools, not an attestation.
   --scope SCOPE    a scope of jackstay.json (`gate`, `full`, `x-…`)
   --commit REV     the commit asked about (default HEAD)
+  --system OS      also count a run on OS (darwin, linux) that skipped the nodes OS does not run
   --project NAME   the project's name (default jackstay.json's)
   --json           the answer and the run's line as JSON
 
