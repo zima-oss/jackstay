@@ -1194,7 +1194,7 @@ var GuardRules = func() map[string]GuardRule {
 	rules := map[string]GuardRule{}
 	for _, id := range []string{"git-reset-hard", "git-checkout-path", "git-checkout-force", "git-switch-discard",
 		"git-restore-worktree", "git-clean-force", "git-rm-force", "git-push-force", "git-push-prune",
-		"git-push-delete-protected", "git-branch-force-delete", "git-branch-reset", "git-stash-drop", "git-stash-clear",
+		"git-push-delete-protected", "git-branch-force-delete", "git-branch-reset", "git-stash-clear",
 		"git-worktree-force", "git-update-ref-delete", "git-update-ref-move", "git-filter-branch", "git-filter-repo",
 		"git-read-tree-reset", "git-checkout-index-force", "cards-push", "gh-pr-merge", "glab-mr-merge"} {
 		rules[id] = GuardRule{Configurable: true, Default: LevelRefuse}
@@ -1202,7 +1202,9 @@ var GuardRules = func() map[string]GuardRule {
 	for _, id := range []string{"rm-recursive", "find-delete"} {
 		rules[id] = GuardRule{Configurable: true, Paths: true, Default: LevelRefuse}
 	}
-	rules["zsh-glob"] = GuardRule{Configurable: true, Default: LevelWarn}
+	for _, id := range []string{"zsh-glob", "git-stash-drop"} {
+		rules[id] = GuardRule{Configurable: true, Default: LevelWarn}
+	}
 	for _, id := range []string{"git-config-alias", "git-config-worktree", "env-split-string", "card-push-unreadable-config"} {
 		rules[id] = GuardRule{Default: LevelRefuse}
 	}
@@ -1435,8 +1437,13 @@ func (config Config) GitHub() (GitHub, bool) {
 
 // --- the land section (docs/design/land.md, section 1) ----------------------------------------------------
 
-// FixedHumanPaths are the paths only a person lands, whatever land.human_paths says.
-var FixedHumanPaths = []string{"jackstay.json", ".github/workflows/**", ".claude/settings.json"}
+// AgentSettingsPath is the path `jst adopt` proposes for land.human_paths: the agent's own
+// permissions and hooks.
+const AgentSettingsPath = ".claude/settings.json"
+
+// HumanPathsNote is what adopt and doctor say when land.human_paths does not list AgentSettingsPath.
+const HumanPathsNote = "land.human_paths does not list " + AgentSettingsPath + ", which jst adopt proposes by default: " +
+	"without it the agent can land changes to its own permissions and hooks; add it unless that is meant"
 
 // Land is a usable `land` section.
 type Land struct {

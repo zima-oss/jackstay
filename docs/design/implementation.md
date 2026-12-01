@@ -665,24 +665,30 @@ snapshot is unsigned; the release workflow refuses to run without all five secre
 
 **Publishing** is `.github/workflows/release.yml`, run by a pushed `v*` tag in `zima-oss/jackstay`
 only, on `ubuntu-latest` in the `release` environment (the secrets, the owner's approval), with
-`contents: write`, `id-token: write`, `attestations: write` and `artifact-metadata: write`. Actions
-are pinned by commit hash; GoReleaser runs pinned through `go run`, Go's build cache off. Before
-approving, the maintainer has run `jst test uncovered` on a Mac on the tagged commit
-([W-083](../decisions/W-083-no-macos-job-in-ci.md)). In order:
+`actions: read`, `contents: write`, `id-token: write`, `attestations: write` and
+`artifact-metadata: write`. Actions are pinned by commit hash; GoReleaser runs pinned through
+`go run`, Go's build cache off. Before approving, the maintainer has run `jst test uncovered` on a
+Mac on the tagged commit ([W-083](../decisions/W-083-no-macos-job-in-ci.md)). In order:
 
 1. Refuse a tag that is not annotated, not the commit checked out, not on main, or not
    `v` + `internal/version`'s `Version`.
-2. `bin/jst test ci` on the tagged tree (Linux; the job `jst test ci (linux)`, section 10).
+2. The gate already passed on that commit: `gate.yml` (the job `jst test ci (linux)`, section 10)
+   has a successful run for the tagged commit, pushed to main or started by hand on main or the tag
+   (a newer push to main can cancel a waiting push run), read through the GitHub API with the job's
+   token (`actions: read`). None stops the release; the error names
+   `gh workflow run gate.yml --ref TAG`, after which the release is rerun. The same test does not
+   run twice on one commit.
 3. GoReleaser builds, signs and notarises with that tag (`GORELEASER_CURRENT_TAG`,
    `--skip=publish,announce`).
 4. `actions/attest` signs build provenance for each archive, bound to the repository, workflow and
    commit; a failure stops the release.
-5. Publish by release id: the tag must still name the commit built, and no release or draft of it
-   may exist (a confirmed 404; W-020: never redone). Create a draft, upload the four archives and
-   `checksums.txt`, check the draft holds exactly them by GitHub's sha256 digests, check again that
-   nothing was published meanwhile, publish the draft, and check the tag's release is that id. A
-   failure before publishing leaves at most its own draft, deleted before a rerun; one after may
-   have published, so its assets are checked against `checksums.txt` before anything is repeated.
+5. Publish by release id: the tag must still name the commit built, and no published release of it
+   may exist (a confirmed 404; W-020: never redone). A draft of the tag an earlier failed run left
+   is deleted (its id is logged); it holds nothing the run does not rebuild. Create a draft, upload
+   the four archives and `checksums.txt`, check the draft holds exactly them by GitHub's sha256
+   digests, check again that nothing was published meanwhile, publish the draft, and check the tag's
+   release is that id. A run that failed while publishing may have published, so its assets are
+   checked against `checksums.txt` before anything is repeated.
 
 Nothing is published from a maintainer's machine; `just release-snapshot` builds locally only.
 
@@ -768,14 +774,15 @@ uninstall and doctor all decide from `layout.Read(P)`.
 - `--binary FILE`, or with neither flag and no checkout the running binary (`SOURCE` `release`).
 
 Its `jst version` text, `jackstay <version> (<commit>)`, is `VERSION`. A `go install` build names
-its tag (`v0.6.2`) or pseudo-version commit, so a tag-named and a hash-named build of one version
+its tag (`v0.6.3`) or pseudo-version commit, so a tag-named and a hash-named build of one version
 are two commits of it.
 
 **Refused** (exit 2, nothing changed): a commit `unknown` or `+changes` (a `+changes` checkout build
 is taken only into another `--prefix`, for tests); the install lock held; a `foreign` launcher or a
-`lib/jackstay` not jackstay's; a version lower than the live one (no rollback); the same version
-from another commit into the account's prefix ([W-020](../decisions/W-020-version-tags.md)); a
-signing or proof that fails (sections 7.3, 7.4); an unreadable signing setting; a failed build.
+`lib/jackstay` not jackstay's; without `--older`, a version lower than the live one, or the same
+version into the account's prefix from a commit that does not descend from the live one's
+(`git merge-base --is-ancestor` in the checkout it is built from; a `--binary` has none, so it is
+refused); a signing or proof that fails (sections 7.3, 7.4); an unreadable signing setting; a failed build.
 
 **The steps.** Each change is one `rename(2)` and each decision is read from the prefix, so a stop
 at any step is finished by running install again.
@@ -1169,7 +1176,10 @@ So on `main` the command always runs. `jst receipts list` lists stored receipts.
 began), `base` and `merge_base` (the commit of `refs/remotes/origin/HEAD` and HEAD's merge base
 with it; null without one), `asked` (`changed`) for a run of a whole `jst test changed` (no `--base`, range or test names), and
 `inside` (the outer run's id) for a run nested in a `jst test` of the same project, which every
-count skips. `jst land` reads `clean`, `base`, `merge_base` and `asked` (land.md section 3.4). A started command writes two lines joined
+count skips. A run's last line (`gate`, or a scope's `run` outside a gate) adds `clean_at_end`,
+`tree` and `graph` (testing.md section 5). `jst land` reads `clean`, `clean_at_end`, `base`,
+`merge_base` and `asked` (land.md section 3.4); `jst test passed` reads those of the last line. A
+started command writes two lines joined
 by `run_id` (`<nanoseconds hex>-<pid>`):
 
 - `start`, just before the command starts: `run_id`, `pid`, `started_epoch`, `locked`;

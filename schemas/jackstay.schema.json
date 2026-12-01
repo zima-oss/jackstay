@@ -1,5 +1,5 @@
 {
-  "$id": "https://raw.githubusercontent.com/zima-oss/jackstay/v0.6.2/schemas/jackstay.schema.json",
+  "$id": "https://raw.githubusercontent.com/zima-oss/jackstay/v0.6.3/schemas/jackstay.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Project configuration for jackstay. Run jst check for semantic and cross-field validation.",
@@ -474,7 +474,7 @@
           "type": "string"
         },
         "changed_pass": {
-          "description": "Requires a passing `jst test changed` from a clean tree for the exact head and base a change merges at; unset, on when `test` has `selection` or a `changed` scope.",
+          "description": "Requires a passing `jst test changed` on a tree clean at its start and end, for the exact head and base a change merges at; unset, on when `test` has `selection` or a `changed` scope.",
           "type": "boolean"
         },
         "checks": {
@@ -494,7 +494,7 @@
           "type": "string"
         },
         "human_paths": {
-          "description": "Lists globs of paths only a person lands, besides jackstay.json, CI workflows and .claude/settings.json.",
+          "description": "Lists globs of paths only a person lands; `jst adopt` proposes `.claude/settings.json`.",
           "items": {
             "pattern": "\\S",
             "type": "string"

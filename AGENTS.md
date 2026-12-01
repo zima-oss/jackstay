@@ -33,7 +33,7 @@ the same rules hold.
   identifiers and private pilot repository references out of tracked files and commit metadata.
   The one exception is `github.account` in `jackstay.json`: the login jackstay itself acts as.
 
-<!-- jackstay-adopt: begin agents-block sha256:d3a10e98ac3c — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
+<!-- jackstay-adopt: begin agents-block sha256:0975f5efb531 — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
 ## jst: the tools for working on this project
 
 `jst` is installed here; use it before a hand-written shell loop. `jst help` lists the commands,
@@ -49,8 +49,6 @@ the same rules hold.
   `jst test` records evidence the agent sandbox may only read: run it outside the sandbox.
 - **Where tests run**: CI runs x-check, x-docs, x-go, x-sec on Linux and is the gate. Before an
   install or a tag: `jst test uncovered`.
-- **Instead of `gh pr checks --watch` or `gh run watch`**, run `jst checks wait` or
-  `jst checks run-wait`; `jst checks status` reads them once. jackstay acts as `github.account`.
 - **Instead of `sleep N`**, run `jst wait … --timeout S`: until a process ends, a file appears or a
   log line matches.
 - **Instead of `git worktree add` or `remove`**, run `jst start NAME` and, once it is merged,
@@ -69,9 +67,9 @@ the same rules hold.
 - **When the guard refuses** a command, run what it names instead, never a workaround. Read a
   `jst guard let this command run, with a warning` line before going on.
 - **Land a change**: `jst land --title T` pushes, opens the change request, waits for the required
-  checks and merges. It stops at `jst land: ready for a person` for `jackstay.json`, CI workflows,
-  `.claude/settings.json` and `land.human_paths`: say so and stop; never merge on the host
-  (`gh pr merge` is refused), never run `--confirm`.
+  checks and merges. It stops at `jst land: ready for a person` for the paths `land.human_paths`
+  lists: say so and stop; never merge on the host (`gh pr merge` is refused), never run
+  `--confirm`.
 - **Review**, outside the agent sandbox (it records the round): `jst review BASE..REV --task NAME`
   (the project's reviewers; `--reviewer claude-code` or `codex,claude-code` for others);
   `--background` returns at once and the result comes as a chat

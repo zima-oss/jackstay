@@ -2,7 +2,6 @@ package adopt
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -659,9 +658,8 @@ func TestAnEmptyExceptionReasonIsRefused(t *testing.T) {
 	}
 }
 
-// Issue #10: rule D0 lands jackstay.json alone, so a pin move goes in two pull requests: the
-// settings (--settings-only), then, once they merged, a plain apply for the files.
-func TestAPinMoveLandsSettingsFirst(t *testing.T) {
+// A pin move writes jackstay.json and the workflows that download the pin in one apply.
+func TestAPinMoveWritesSettingsAndWorkflowsTogether(t *testing.T) {
 	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "p", "changes": {"dir": "changes", "into": "CHANGELOG.md", "heading": "## {version}"}, ` +
 		`"release": {"merge": "owner", "first": "0.1.0", "files": [{"path": "VERSION", "match": "^(?P<version>[0-9]+\\.[0-9]+\\.[0-9]+)$"}]}}`, ".claude/settings.json": projectsSettings, "CLAUDE.md": "@AGENTS.md\n"})
 	applyTwice(t, optionsFor(root))
@@ -674,137 +672,34 @@ func TestAPinMoveLandsSettingsFirst(t *testing.T) {
 	if made := plan(t, newer); len(made.Conflicts) == 0 {
 		t.Fatal("the edited workflow is not a conflict")
 	}
-	// A file's conflict does not block the settings, and its --accept belongs to the second apply.
-	newer.SettingsOnly, newer.Accept = true, []string{"workflow:release:edited"}
-	if _, err := Make(newer); err == nil || !strings.Contains(err.Error(), "give it to the apply after the settings merge") {
-		t.Fatalf("an --accept of a file with --settings-only: %v", err)
+	newer.Accept = []string{"workflow:release:edited"}
+	made := apply(t, newer)
+	if got := changeIDs(made.Changes); !slices.Contains(got, "jackstay.json") || !slices.Contains(got, "workflow:release:edited") {
+		t.Fatalf("the pin move wrote %v", got)
 	}
-	newer.Accept = nil
-	made := plan(t, newer)
-	if got := changeIDs(made.Changes); !slices.Equal(got, []string{"jackstay.json"}) || len(made.Conflicts) != 0 {
-		t.Fatalf("--settings-only plans %v, conflicts %v", got, made.Conflicts)
+	if !strings.Contains(read(t, root, "jackstay.json"), `"v0.6.0"`) {
+		t.Fatal("the pin did not move")
 	}
-	var out bytes.Buffer
-	apply(t, newer)
-	writeApplied(&out, made, true)
-	if !strings.Contains(out.String(), "run it again until it writes nothing") ||
-		!strings.Contains(out.String(), "then `jst adopt --apply` as before") {
-		t.Fatalf("no next step:\n%s", out.String())
+	if text := read(t, root, ".github/workflows/release.yml"); strings.Contains(text, "# edit") || !strings.Contains(text, `JACKSTAY_VERSION: "v0.6.0"`) {
+		t.Fatal("the workflows did not follow the pin")
 	}
-	if !strings.Contains(read(t, root, "jackstay.json"), `"v0.6.0"`) || !strings.Contains(read(t, root, ".github/workflows/release.yml"), "# edit") {
-		t.Fatal("--settings-only wrote more than jackstay.json")
-	}
-	// The settings merged: the apply of the files finds the conflict again and settles it.
 	after := optionsFor(root)
 	after.Version = "0.6.0"
-	if made := plan(t, after); slices.Contains(changeIDs(made.Changes), "jackstay.json") || len(made.Conflicts) != 1 {
-		t.Fatalf("after the settings: changes %v, conflicts %v", changeIDs(made.Changes), made.Conflicts)
-	}
-	after.Accept = []string{"workflow:release:edited"}
-	apply(t, after)
 	landsLast(t, after)
-	if text := read(t, root, ".github/workflows/release.yml"); strings.Contains(text, "# edit") || !strings.Contains(text, `JACKSTAY_VERSION: "v0.6.0"`) {
-		t.Fatal("the files did not follow the settings")
-	}
 }
 
-// Issue #120: a plan whose changes touch jackstay.json and other files names the split apply before
-// anything is written, and the upgrade's schema-3 step names --settings-only.
-func TestAPlanOfBothPartsNamesTheSplitApply(t *testing.T) {
-	both := &Plan{Changes: []Change{{ID: "jackstay.json", Path: "jackstay.json"}, {ID: "agents-block", Path: "AGENTS.md"}}}
-	var out bytes.Buffer
-	writeText(&out, both)
-	if !strings.Contains(out.String(), "`jst adopt --apply --settings-only` writes jackstay.json alone; on each merged base repeat it until it writes nothing") {
-		t.Fatalf("%s", out.String())
-	}
-	out.Reset()
-	writeText(&out, &Plan{Changes: []Change{{ID: "jackstay.json", Path: "jackstay.json"}}})
-	if strings.Contains(out.String(), "--settings-only") {
-		t.Fatalf("a settings-only plan names the split: %s", out.String())
-	}
-	if !strings.Contains(upgradeSteps[2], "`jst adopt --apply --settings-only` writes jackstay.json alone") ||
-		!strings.Contains(upgradeSteps[2], "repeat it until it writes nothing") {
-		t.Fatalf("step 3: %s", upgradeSteps[2])
-	}
-}
-
-func TestAnApplyOfBothPartsSaysToSplitThem(t *testing.T) {
+func TestAnApplySaysWhatItWrote(t *testing.T) {
 	both := &Plan{Changes: []Change{{ID: "jackstay.json", Path: "jackstay.json"}, {ID: "workflow:release", Path: ".github/workflows/release.yml"}}}
 	var out bytes.Buffer
-	writeApplied(&out, both, false)
-	if !both.SplitsSettings() || !strings.Contains(out.String(), "rule D0 refuses them in one pull request") {
-		t.Fatalf("%s", out.String())
-	}
-	out.Reset()
-	writeApplied(&out, &Plan{Project: "p", Changes: []Change{}}, true)
-	if !strings.Contains(out.String(), "nothing to write in jackstay.json; `jst adopt --apply` writes the other files") {
+	writeApplied(&out, both)
+	if !strings.Contains(out.String(), "2 change(s) written; `jst adopt --plan` should now find nothing") {
 		t.Fatalf("%s", out.String())
 	}
 }
 
-func TestSettingsOnlyGoesWithPlanOrApply(t *testing.T) {
-	if _, _, _, err := parseArgs([]string{"--block", "--settings-only"}); err == nil {
-		t.Fatal("--block --settings-only: no error")
-	}
-	options, mode, _, err := parseArgs([]string{"--apply", "--pin", "--settings-only"})
-	if err != nil || mode != "apply" || !options.SettingsOnly || !options.Pin {
-		t.Fatalf("%+v %s %v", options, mode, err)
-	}
-}
-
-// A settings-only plan with nothing left is empty arrays in JSON, as the documented shape says.
-func TestASettingsOnlyPlanIsArraysInJSON(t *testing.T) {
-	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "p"}`, ".claude/settings.json": projectsSettings, "CLAUDE.md": "@AGENTS.md\n"})
-	applyTwice(t, optionsFor(root))
-	options := optionsFor(root)
-	options.SettingsOnly = true
-	encoded, err := json.Marshal(plan(t, options))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{`"changes":[]`, `"conflicts":[]`} {
-		if !strings.Contains(string(encoded), want) {
-			t.Fatalf("no %s in %s", want, encoded)
-		}
-	}
-}
-
-func TestSettingsOnlyLeavesOtherFileReadsForTheFilesStage(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		bad  func(*testing.T, string)
-	}{
-		{name: "AGENTS file is a directory", bad: func(t *testing.T, root string) {
-			if err := os.Mkdir(filepath.Join(root, "AGENTS.md"), 0o750); err != nil {
-				t.Fatal(err)
-			}
-		}},
-		{name: "workflows directory is a file", bad: func(t *testing.T, root string) {
-			if err := os.Mkdir(filepath.Join(root, ".github"), 0o750); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(root, ".github", "workflows"), nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":2,"project":"p",
-				"cards":{"dir":"docs/cards","id":"C-[0-9]+","unit":"pr","since":"2026-11-17"}}`})
-			options := optionsFor(root)
-			test.bad(t, root)
-			if _, err := Make(options); err == nil {
-				t.Fatal("the files stage accepted the broken file")
-			}
-			options.SettingsOnly = true
-			made := plan(t, options)
-			if got := changeIDs(made.Changes); !slices.Equal(got, []string{"jackstay.json"}) || len(made.Conflicts) != 0 {
-				t.Fatalf("settings plan: changes %v, conflicts %v", got, made.Conflicts)
-			}
-			if err := made.Apply(); err != nil {
-				t.Fatal(err)
-			}
-		})
+func TestSettingsOnlyIsGone(t *testing.T) {
+	if _, _, _, err := parseArgs([]string{"--apply", "--settings-only"}); err == nil {
+		t.Fatal("--settings-only: no error")
 	}
 }
 
@@ -827,19 +722,14 @@ func TestAdoptParsesExpectedProfileArtifactDigest(t *testing.T) {
 	}
 }
 
-func TestSettingsOnlyPinsAProfileWorkflowBeforeApplyingIt(t *testing.T) {
+func TestAProfileWorkflowIsPinnedInTheApplyThatWritesIt(t *testing.T) {
 	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":2,"project":"p"}`})
 	options := optionsFor(root)
 	options.Profile = exampleProfile(t, root, `{}`, map[string]string{"custom": "name: custom\nenv:\n  VERSION: '@@jackstay_version@@'\n"})
-	options.SettingsOnly = true
-	if got := changeIDs(apply(t, options).Changes); !slices.Equal(got, []string{"jackstay.json"}) {
-		t.Fatalf("settings plan changes: %v", got)
+	if got := changeIDs(apply(t, options).Changes); !slices.Contains(got, "jackstay.json") {
+		t.Fatalf("plan changes: %v", got)
 	}
 	options.Profile = ""
-	options.SettingsOnly = false
-	if made := plan(t, options); made.SplitsSettings() || slices.Contains(changeIDs(made.Changes), "jackstay.json") {
-		t.Fatalf("the files stage also changes settings: %v", changeIDs(made.Changes))
-	}
 	applyTwice(t, options)
 	if got := read(t, root, ".github/workflows/custom.yml"); !strings.Contains(got, "VERSION: 'v0.5.0'") {
 		t.Fatalf("custom workflow did not use the pin:\n%s", got)
@@ -863,8 +753,8 @@ func TestNewerKeysAreRefusedForAProjectPinnedBefore060(t *testing.T) {
 	}
 }
 
-// A project whose only enabling section is `land` still gets the workflow that runs `jst lint pr`
-// (docs/design/land.md section 3.3: rule D0 keeps jackstay.json alone in its pull request).
+// A project whose only enabling section is `land` still gets the workflow that runs `jst lint pr`,
+// which checks that a changed jackstay.json is usable.
 func TestALandOnlyProjectGetsTheLintWorkflow(t *testing.T) {
 	var names []string
 	for _, template := range wantedTemplates(nil, map[string]any{"land": map[string]any{"autonomy": "merge-when-green"}}) {

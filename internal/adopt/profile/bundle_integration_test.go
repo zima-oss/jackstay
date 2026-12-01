@@ -83,9 +83,9 @@ func adoptIn(t *testing.T, bundled, upgraded []byte, digest string) map[string]s
 		t.Fatalf("offline verify exit %d: %s", status, &errors)
 	}
 	options := adopt.Options{Dir: root, WorkingDir: root, Profile: "policy.bundle.json",
-		Version: "0.6.0", Has: cli.Has, SettingsOnly: true, ProfileSHA256: digest}
+		Version: "0.6.0", Has: cli.Has, ProfileSHA256: digest}
 	plan, err := adopt.Make(options)
-	if err != nil || len(plan.Changes) != 1 || plan.Changes[0].Path != "jackstay.json" {
+	if err != nil || !plansSettings(plan) {
 		t.Fatalf("settings preview: %+v %v", plan, err)
 	}
 	if data, err := os.ReadFile(configPath); err != nil || string(data) != configText {
@@ -110,7 +110,7 @@ func adoptIn(t *testing.T, bundled, upgraded []byte, digest string) map[string]s
 		t.Fatalf("recorded artifact pin accepted an unapproved upgrade: %v", err)
 	}
 	save(t, root, "policy.bundle.json", bundled)
-	options.Profile, options.ProfileSHA256, options.SettingsOnly = "", "", false
+	options.Profile, options.ProfileSHA256 = "", ""
 	plan, err = adopt.Make(options)
 	if err != nil {
 		t.Fatal(err)
@@ -166,9 +166,9 @@ func adoptIn(t *testing.T, bundled, upgraded []byte, digest string) map[string]s
 	}
 	change := func(profilePath, expectedDigest, version, previous string) {
 		t.Helper()
-		options.Profile, options.ProfileSHA256, options.Version, options.Pin, options.SettingsOnly = profilePath, expectedDigest, version, true, true
+		options.Profile, options.ProfileSHA256, options.Version, options.Pin = profilePath, expectedDigest, version, true
 		plan, err := adopt.Make(options)
-		if err != nil || len(plan.Changes) != 1 || plan.Changes[0].Path != "jackstay.json" {
+		if err != nil || !plansSettings(plan) {
 			t.Fatalf("upgrade settings preview: %+v %v", plan, err)
 		}
 		if data, err := os.ReadFile(configPath); err != nil || string(data) != previous {
@@ -177,7 +177,7 @@ func adoptIn(t *testing.T, bundled, upgraded []byte, digest string) map[string]s
 		if err := plan.Apply(); err != nil {
 			t.Fatal(err)
 		}
-		options.Profile, options.ProfileSHA256, options.Pin, options.SettingsOnly = "", "", false, false
+		options.Profile, options.ProfileSHA256, options.Pin = "", "", false
 		plan, err = adopt.Make(options)
 		if err != nil {
 			t.Fatal(err)
@@ -231,4 +231,14 @@ func save(t *testing.T, root, name string, data []byte) string {
 func checksum(data []byte) string {
 	digest := sha256.Sum256(data)
 	return hex.EncodeToString(digest[:])
+}
+
+// plansSettings says the plan writes jackstay.json.
+func plansSettings(plan *adopt.Plan) bool {
+	for _, change := range plan.Changes {
+		if change.Path == "jackstay.json" {
+			return true
+		}
+	}
+	return false
 }

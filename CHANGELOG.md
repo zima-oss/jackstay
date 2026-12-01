@@ -5,14 +5,81 @@ What changed in each jackstay release, newest first. The form follows
 [Semantic Versioning](https://semver.org/). Releases before 0.6.0 are on the
 [releases page](https://github.com/zima-oss/jackstay/releases).
 
-## Unreleased
+## 0.6.3 — 2026-12-01
+
+### Added
+
+- `jst test passed --scope SCOPE [--commit REV] [--system OS] [--json]` says from the run log
+  whether a whole run of the scope passed on the commit (exit 0) or not (1), running nothing. It
+  counts only `jst test SCOPE` itself (no test names, `--base` or range, not chosen by `changed`
+  or `auto`), passed on a tree clean at start and end, over the graph jackstay.json defines now,
+  and, where the run skipped nodes for its system, only with `--system` naming that system.
+  [#174](https://github.com/zima-oss/jackstay/issues/174)
+- A run's last line (`gate`, or a scope's `run` outside a gate) carries `clean_at_end`, `tree`
+  (the tree id of its head), `graph` (a digest of the scopes and steps it walked: words, deps,
+  judges and their adapter versions, checks), `narrowed`, `system` and `skipped`.
+  [#174](https://github.com/zima-oss/jackstay/issues/174)
 
 ### Changed
 
-- The self-adoption test accepts a pending workflow rewrite whose only change is the pinned
-  version (the `JACKSTAY_VERSION` value and adopt's header hash), so the repository's own pin
-  moves in a settings-only pull request and the workflows follow in the next. Any other pending
-  change still fails. [#167](https://github.com/zima-oss/jackstay/issues/167)
+- A run on a clean copy (`jst test SCOPE --commit REV`, `jst test changed BASE..REV`,
+  `jst test uncovered`) checks the copy after each node: HEAD, tracked files, the index and
+  untracked files (what `.gitignore` hides aside). A step that changed any of them makes the run
+  `unjudged` (77), naming the step and the first path; before, the run could still pass.
+  `jst test uncovered` now refuses untracked files too. A step that builds a submodule in place
+  or clones into a folder no ignore rule covers now fails such a run. The copy takes the
+  checkout's `.git/info/exclude`.
+  [#173](https://github.com/zima-oss/jackstay/issues/173)
+- `land.changed_pass` counts only a pass whose tree was also clean when it ended (`clean_at_end`).
+  A pass recorded by an older jackstay has no such field: run `jst test changed` again.
+  [#173](https://github.com/zima-oss/jackstay/issues/173)
+
+- The guard lets `rm -r` and `find -delete` remove a named folder in a temporary folder (`/tmp`,
+  `$TMPDIR`, `/var/folders/*/*/T`) whoever made it, a named folder in `~/.cache` or
+  `~/Library/Caches`, and Go's `GOCACHE` and `GOMODCACHE`. A pattern entered with a trailing
+  slash, a folder holding a git checkout that is not the session's own throwaway, and the folder
+  the call runs in or the project are still refused.
+- `git-stash-drop` warns by default; a dropped stash stays reachable to `git fsck`.
+  `git-stash-clear` still refuses.
+- Where `git branch -D` or `git worktree remove --force` would be refused, the guard asks GitHub
+  once (as `github.account`, at most 1.5 s) whether a pull request from the branch was merged
+  with its current tip, and warns instead if so. A worktree qualifies only when it holds no edits
+  to tracked files. A project that sets the rule to `refuse` keeps the refusal; without an
+  account, a sign-in or the network the refusal stands.
+- `jst land` counts a `jst test changed` pass at the head when its merge base with the base is
+  the same, even if the base's tip moved on since: the selection runs from the merge base, so the
+  same tests ran on the same tree. Where a step or scope of the head's `test` section holds
+  `{base}`, which may read the tip, the pass must still have run on the tip the change merges
+  onto. [#140](https://github.com/zima-oss/jackstay/issues/140)
+- `jst land` without `--card` or `--body-file` takes the `Card:` line from the branch's commits
+  (the newest one their bodies hold, after the subjects of several commits) and refuses only
+  when neither the flags nor the commits give one.
+- `jst install` into `~/.local` takes a build of the live version from another commit when that
+  commit descends from the live one's in the checkout it is built from, so main can be tried between
+  releases. `--older` installs a lower version, or the live version from an unrelated commit, over
+  the live one in one step, with no uninstall first. A checkout with uncommitted changes and a
+  commit without a passed `jst test uncovered` are still refused.
+- A pull request may change `jackstay.json` together with other files. `jst lint pr` still checks
+  that the settings it would land are usable, now under the rule `invalid-settings`. Rules that
+  forced extra pull requests without catching mistakes are gone.
+- `land.human_paths` is the only list of paths a person lands: `jackstay.json`,
+  `.github/workflows/**` and `.claude/settings.json` are no longer fixed human paths. `jst adopt`
+  writes `[".claude/settings.json"]` as the default when it writes a `land` section; list
+  `jackstay.json` or workflows there if a person must land them. `jst adopt --plan` and
+  `jst doctor` note a list without `.claude/settings.json`.
+- `jst adopt --apply --pin` moves the pin and writes the workflows that download it in one apply,
+  and the upgrade from 0.5.x takes two pull requests instead of three: the pin with its workflows,
+  then schema 3 with the `land` section, the other files and the chat question.
+- `jst adopt --autonomy` writes the given value over an existing `land.autonomy` and says so,
+  instead of refusing.
+- `jst lint pr`: a pull request that adds a changelog entry and also says `Changes: none` gets a
+  note, not a failure. A head in another repository is red only where the release rules apply
+  (a base with `changes`); elsewhere it gets a note.
+
+### Removed
+
+- `jst adopt --settings-only`, and rule D0 of `jst lint pr` (a change of `jackstay.json` alone in
+  its pull request).
 
 ## 0.6.2 — 2026-11-30
 

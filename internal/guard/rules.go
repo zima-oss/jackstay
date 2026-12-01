@@ -131,7 +131,7 @@ var table = []Rule{
 		Why:     "the project declares `cards` in jackstay.json and the section cannot be used, so a push that may move a remote branch cannot be judged",
 		Instead: "mend jackstay.json's `cards` section first (`jst check`)"},
 	{ID: "rm-recursive", Program: "rm", Words: [][]string{{"rm", "-r|-R|--recursive"}},
-		Why: "a recursive rm outside temporary and regenerable folders cannot be undone", Instead: trashAdvice},
+		Why: "a recursive rm outside temporary, cache and regenerable folders cannot be undone", Instead: trashAdvice},
 	{ID: "find-delete", Program: "find", Words: [][]string{{"find", "-delete"}},
 		Why: "it deletes every file it finds, which nothing brings back", Instead: "`find … -print` first to see what it finds; then `jst trash` what you mean"},
 	{ID: "gh-pr-merge", Program: "gh pr", Words: [][]string{{"gh", "pr", "merge"}}, Unless: []string{"--help", "-h", "help"},
@@ -215,10 +215,10 @@ func (reader *reader) rm(inv *invocation) {
 		}
 	}
 	if len(bad) > 0 {
-		reader.refuse("rm-recursive", inv.shown(), "a recursive rm outside temporary and regenerable folders cannot be undone: "+
+		reader.refuse("rm-recursive", inv.shown(), "a recursive rm outside temporary, cache and regenerable folders cannot be undone: "+
 			truncate(strings.Join(bad, ", "), 300), trashAdvice+"; or delete the named files without -r. Free to delete: what is under "+
-			"the session's own scratch folder, a folder mktemp made in the same command (/tmp and $TMPDIR are every session's), and "+
-			"regenerable folders ("+strings.Join(reader.regenerable, ", ")+"; where the folder is not known, write the name last and "+
+			"a named folder in a temporary folder (/tmp, $TMPDIR; a git checkout there only when it is the session's own throwaway), "+
+			"a named folder in ~/.cache or ~/Library/Caches, Go's build and module caches, and regenerable folders ("+strings.Join(reader.regenerable, ", ")+"; where the folder is not known, write the name last and "+
 			"without a trailing slash)")
 	}
 }

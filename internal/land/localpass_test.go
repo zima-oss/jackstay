@@ -33,7 +33,7 @@ func TestOnlyAWholePassingChangedRunFromACleanTreeCounts(t *testing.T) {
 	want := wantedPass{project: "demo", head: "h", baseName: "main", base: "b", mergeBase: "m"}
 	pass := func(change func(receipts.Record)) receipts.Record {
 		record := receipts.Record{"event": receipts.EventRun, "project": "demo", "asked": "changed", "scope": "quick",
-			"outcome": receipts.OutcomePassed, "head": "h", "clean": true, "base": "b", "merge_base": "m"}
+			"outcome": receipts.OutcomePassed, "head": "h", "clean": true, "clean_at_end": true, "base": "b", "merge_base": "m"}
 		change(record)
 		return record
 	}
@@ -50,6 +50,8 @@ func TestOnlyAWholePassingChangedRunFromACleanTreeCounts(t *testing.T) {
 		{"another scope", pass(func(r receipts.Record) { delete(r, "asked") }), false},
 		{"a dirty tree", pass(func(r receipts.Record) { r["clean"] = false }), false},
 		{"no clean field", pass(func(r receipts.Record) { delete(r, "clean") }), false},
+		{"a tree a step changed", pass(func(r receipts.Record) { r["clean_at_end"] = false }), false},
+		{"no clean_at_end field", pass(func(r receipts.Record) { delete(r, "clean_at_end") }), false},
 		{"a step inside a gate", pass(func(r receipts.Record) { r["gate_run_id"] = "g" }), false},
 		{"a nested run", pass(func(r receipts.Record) { r["inside"] = "outer" }), false},
 		{"failed", pass(func(r receipts.Record) { r["outcome"] = receipts.OutcomeFailed }), false},
@@ -63,11 +65,38 @@ func TestOnlyAWholePassingChangedRunFromACleanTreeCounts(t *testing.T) {
 			t.Errorf("%s: counts %v, want %v", each.name, got, each.counts)
 		}
 	}
-	onOld := pass(func(r receipts.Record) { r["base"] = "old" })
-	if found, other := findChangedPass([]receipts.Record{onOld}, want); found != nil || other == nil {
-		t.Fatalf("a pass on another base: found %v, other %v", found, other)
+	onOldTip := pass(func(r receipts.Record) { r["base"] = "old" })
+	if found, _ := findChangedPass([]receipts.Record{onOldTip}, want); found == nil {
+		t.Fatal("a pass on an older tip with the same merge base is not found")
 	}
-	if found, _ := findChangedPass([]receipts.Record{onOld, pass(func(receipts.Record) {})}, want); found == nil {
-		t.Fatal("the pass on the wanted base is not found")
+	onOtherMergeBase := pass(func(r receipts.Record) { r["base"], r["merge_base"] = "old", "older" })
+	if found, other := findChangedPass([]receipts.Record{onOtherMergeBase}, want); found != nil || other == nil {
+		t.Fatalf("a pass with another merge base: found %v, other %v", found, other)
+	}
+	tipRead := want
+	tipRead.tipRead = true
+	if found, other := findChangedPass([]receipts.Record{onOldTip}, tipRead); found != nil || other == nil {
+		t.Fatalf("where the tip is read, a pass on an older tip: found %v, other %v", found, other)
+	}
+	if found, _ := findChangedPass([]receipts.Record{onOldTip, pass(func(receipts.Record) {})}, tipRead); found == nil {
+		t.Fatal("where the tip is read, the pass on the wanted tip is not found")
+	}
+}
+
+func TestOnlyAScopeGivenTheBaseByNameReadsItsTip(t *testing.T) {
+	cases := []struct {
+		name, file string
+		reads      bool
+	}{
+		{"no test section", `{"jackstay_schema": 3}`, false},
+		{"scopes without {base}", `{"jackstay_schema": 3, "test": {"scopes": {"quick": {"run": ["go", "test", "./..."]}}}}`, false},
+		{"a scope with {base}", `{"jackstay_schema": 3, "test": {"scopes": {"lint": {"run": ["lint", "--from={base}"]}}}}`, true},
+		{"a step with {base}", `{"jackstay_schema": 3, "test": {"steps": {"diff": {"run": ["git", "diff", "{base}"]}}}}`, true},
+		{"an unreadable file", `{`, true},
+	}
+	for _, each := range cases {
+		if got := readsBaseTip([]byte(each.file)); got != each.reads {
+			t.Errorf("%s: %v, want %v", each.name, got, each.reads)
+		}
 	}
 }

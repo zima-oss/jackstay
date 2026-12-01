@@ -119,8 +119,9 @@ not on a line of its description:
 Changes: none (refactoring with no visible effect)
 ```
 
-A pull request that changes `jackstay.json` changes nothing else. In a project with `release`,
-version files and the changelog change only in release commits.
+A pull request that adds an entry and says `Changes: none` gets a note: the entry counts. A
+changed `jackstay.json` must be usable. In a project with `release`, version files and the
+changelog change only in release commits.
 
 ```sh
 jst lint pr --body-file pr-body.md --base origin/main --head HEAD

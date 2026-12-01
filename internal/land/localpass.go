@@ -2,6 +2,7 @@ package land
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/receipts"
@@ -44,21 +45,56 @@ func changedPassRequired(policy config.Land, baseFile []byte) bool {
 	return found
 }
 
-// wantedPass is the pass jst land looks for: a project's, at head, on base (the default branch's
-// commit the change merges onto) and its merge base with head.
+// wantedPass is the pass jst land looks for: a project's, at head, with head's merge base with base
+// (the default branch's commit the change merges onto). `jst test changed` selects by the paths
+// from the merge base to head, so the base's tip moving on alone changes neither what was selected
+// nor the tree that was tested. Only a command given the base by name ({base}) can read the tip;
+// where the head's test section has one, the pass must also have run on that tip.
 type wantedPass struct {
 	project, head, baseName, base, mergeBase string
+	// tipRead says the head's test section has a {base}: the pass counts only on base itself.
+	tipRead bool
 }
 
 func (want wantedPass) String() string {
-	return fmt.Sprintf("head %s, %s at %s (merge base %s), a clean tree, scope `changed` (or `gate`)",
-		short(want.head, 12), want.baseName, short(want.base, 12), short(want.mergeBase, 12))
+	if want.tipRead {
+		return fmt.Sprintf("head %s, %s at %s (merge base %s; a scope reads {base}, so the tip counts), a tree clean at start and end, "+
+			"scope `changed` (or `gate`)", short(want.head, 12), want.baseName, short(want.base, 12), short(want.mergeBase, 12))
+	}
+	return fmt.Sprintf("head %s, merge base %s with %s, a tree clean at start and end, scope `changed` (or `gate`)",
+		short(want.head, 12), short(want.mergeBase, 12), want.baseName)
+}
+
+// readsBaseTip says whether a jackstay.json's test section has a step or scope whose words hold
+// {base}: such a command is given the base by name and may read its tip (a two-dot diff, a
+// linter's new-from-revision). A file that cannot be read says yes.
+func readsBaseTip(file []byte) bool {
+	parsed, err := config.Parse(file)
+	if err != nil {
+		return true
+	}
+	test := parsed.Section("test")
+	for _, kind := range []string{"steps", "scopes"} {
+		entries, _ := test[kind].(map[string]any)
+		for _, entry := range entries {
+			node, _ := entry.(map[string]any)
+			words, _ := node["run"].([]any)
+			for _, word := range words {
+				if text, _ := word.(string); strings.Contains(text, "{base}") {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // countsAsChanged says a record is a whole run's last line that passed `jst test changed` (or the
-// gate) from a clean tree at the head: a step inside a gate, a nested run or a start is not.
+// gate) on a tree that was clean at the head when it began and when it ended: a step inside a
+// gate, a nested run, a start, or a run whose steps changed the tree is not.
 func countsAsChanged(record receipts.Record, want wantedPass) bool {
-	if record.Text("project") != want.project || record.Inside() || record.Text("head") != want.head || record["clean"] != true {
+	if record.Text("project") != want.project || record.Inside() || record.Text("head") != want.head || record["clean"] != true ||
+		record["clean_at_end"] != true {
 		return false
 	}
 	switch record.Text("event") {
@@ -81,13 +117,14 @@ func countsAsChanged(record receipts.Record, want wantedPass) bool {
 }
 
 // findChangedPass is the newest record that vouches for the wanted pass; failing that, the newest
-// pass at the same head on another base (the base moved after it), else nil for both.
+// pass at the same head on another base (another merge base, or another tip where the tip is
+// read), else nil for both.
 func findChangedPass(records []receipts.Record, want wantedPass) (found, otherBase receipts.Record) {
 	for _, record := range records {
 		if !countsAsChanged(record, want) {
 			continue
 		}
-		if record.Text("base") == want.base && record.Text("merge_base") == want.mergeBase {
+		if record.Text("merge_base") == want.mergeBase && (!want.tipRead || record.Text("base") == want.base) {
 			found = record
 		} else {
 			otherBase = record
@@ -108,7 +145,7 @@ func (work *session) requireChangedPass(head, baseName, base string) error {
 		return failf(exitRefused, "not a checkout: %v", err)
 	}
 	want := wantedPass{project: config.ProjectName(root, work.config, work.deps.Dir), head: head, baseName: baseName,
-		base: base, mergeBase: mergeBase}
+		base: base, mergeBase: mergeBase, tipRead: readsBaseTip(work.fileAt(head))}
 	records := work.deps.Records
 	if records == nil {
 		records = func() []receipts.Record { return receipts.ReadRecords(receipts.RunLogPaths()) }

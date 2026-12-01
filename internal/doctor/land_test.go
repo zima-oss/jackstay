@@ -61,7 +61,7 @@ func TestLandChecks(t *testing.T) {
 	queued := read
 	queued.Queue = true
 	land := func(extra string) string {
-		return `{"jackstay_schema":3,"land":{"autonomy":"merge-when-green"` + extra + `}}`
+		return `{"jackstay_schema":3,"land":{"autonomy":"merge-when-green","human_paths":[".claude/settings.json"]` + extra + `}}`
 	}
 	for _, testCase := range []struct {
 		name, file      string
@@ -79,8 +79,10 @@ func TestLandChecks(t *testing.T) {
 		{"lint not required", land(""), noLint, nil, "land-lint-not-required", ""},
 		{"method not allowed", land(`,"method":"rebase"`), read, nil, "land-method", "land-lint-confirm"},
 		{"queue required", land(""), queued, nil, "", "land-lint-confirm,land-queue"},
-		{"guard off", `{"jackstay_schema":3,"guard":{"rules":{"gh-pr-merge":{"level":"off"}}},"land":{"autonomy":"prepare"}}`, read, nil, "land-guard", "land-lint-confirm"},
-		{"guard warns", `{"jackstay_schema":3,"guard":{"rules":{"gh-pr-merge":{"level":"warn"}}},"land":{"autonomy":"prepare"}}`, read, nil, "", "land-guard,land-lint-confirm"},
+		{"guard off", `{"jackstay_schema":3,"guard":{"rules":{"gh-pr-merge":{"level":"off"}}},"land":{"autonomy":"prepare","human_paths":[".claude/settings.json"]}}`, read, nil, "land-guard", "land-lint-confirm"},
+		{"the agent settings not listed", `{"jackstay_schema":3,"land":{"autonomy":"merge-when-green","human_paths":["deploy/**"]}}`, read, nil, "",
+			"land-human-paths,land-lint-confirm"},
+		{"guard warns", `{"jackstay_schema":3,"guard":{"rules":{"gh-pr-merge":{"level":"warn"}}},"land":{"autonomy":"prepare","human_paths":[".claude/settings.json"]}}`, read, nil, "", "land-guard,land-lint-confirm"},
 	} {
 		report := landReport(t, testCase.file, testCase.rules, testCase.connectErr)
 		if got := kinds(report.Problems); got != testCase.problems {
@@ -157,10 +159,10 @@ func TestLandChecksSkipAProjectWithoutLand(t *testing.T) {
 	}
 }
 
-// Doctor never reports D0 as enforced: a missing lint workflow and readable rules that require no
-// `card-line` check are problems; otherwise one note leaves the confirmation to a person.
-func TestDoctorNeverConfirmsD0(t *testing.T) {
-	file := `{"jackstay_schema":3,"land":{"autonomy":"prepare"}}`
+// Doctor never reports `jst lint pr` as enforced: a missing lint workflow and readable rules that
+// require no `card-line` check are problems; otherwise one note leaves the confirmation to a person.
+func TestDoctorNeverConfirmsTheLintCheck(t *testing.T) {
+	file := `{"jackstay_schema":3,"land":{"autonomy":"prepare","human_paths":[".claude/settings.json"]}}`
 	requires := func(names ...string) hosting.Rules {
 		rules := hosting.Rules{ChecksRead: true, MethodsRead: true, Methods: []hosting.Method{hosting.Squash}}
 		for _, name := range names {
@@ -191,8 +193,8 @@ func TestDoctorNeverConfirmsD0(t *testing.T) {
 			t.Errorf("%s: notes %q, want %q (%+v)", testCase.name, got, testCase.notes, report.Notes)
 		}
 		for _, finding := range append(append([]Finding{}, report.Problems...), report.Notes...) {
-			if strings.Contains(finding.Text, "is enforced\n") || strings.HasPrefix(finding.Text, "D0 is enforced") {
-				t.Errorf("%s: doctor vouches for D0: %s", testCase.name, finding.Text)
+			if strings.Contains(finding.Text, "is enforced\n") || strings.HasPrefix(finding.Text, "`jst lint pr` is enforced\n") {
+				t.Errorf("%s: doctor vouches for the lint check: %s", testCase.name, finding.Text)
 			}
 		}
 	}

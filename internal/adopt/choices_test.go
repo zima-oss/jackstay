@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/zima-oss/jackstay/internal/choices"
+	"github.com/zima-oss/jackstay/internal/config"
 )
 
 func TestAdoptAsksOnlyWhatTheProjectDoesNotSettle(t *testing.T) {
@@ -154,12 +155,18 @@ func TestAnAnswerThatEnablesAWorkflowGetsItsPin(t *testing.T) {
 	}
 }
 
-// Chat, a schema-3 key, is asked only of a file that is schema 3 already: not in any step of the
-// upgrade from 0.5.x, where a --chat is refused, so the steps go through.
+// Chat, a schema-3 key, is asked only of a file that is schema 3 already or becomes it: not in the
+// upgrade's first step, where a --chat is refused, and in its second step, which writes schema 3.
 func TestChatWaitsForTheUpgradesSchemaStep(t *testing.T) {
-	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "p", "adopt": {"pin": "v0.5.11"}}`})
+	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "p", "adopt": {"pin": "v0.5.11"}}`,
+		".claude/settings.json": projectsSettings, "CLAUDE.md": "@AGENTS.md\n"})
 	options := optionsFor(root)
-	options.Version, options.Pin, options.SettingsOnly = "0.6.0", true, true
+	options.Version, options.Pin = "0.6.0", true
+	options.Answers = map[string]string{"chat": "on"}
+	if _, err := Make(options); err == nil || !strings.Contains(err.Error(), "--chat: chat.enabled is a schema-3 key, and jackstay.json is not schema 3 yet") {
+		t.Fatalf("--chat in the upgrade's first step: %v", err)
+	}
+	options.Answers = nil
 	options.Ask = func(question choices.Question, _ string) (string, error) {
 		if question.ID == "chat" {
 			t.Fatal("chat was asked in the upgrade's first step")
@@ -173,10 +180,15 @@ func TestChatWaitsForTheUpgradesSchemaStep(t *testing.T) {
 	if text := read(t, root, "jackstay.json"); strings.Contains(text, `"chat"`) || !strings.Contains(text, `"pin": "v0.6.0"`) {
 		t.Fatalf("step 1 wrote:\n%s", text)
 	}
-	options.Ask, options.Pin = nil, false
-	options.Answers = map[string]string{"chat": "on"}
-	if _, err := Make(options); err == nil || !strings.Contains(err.Error(), "--chat: chat.enabled is a schema-3 key, and jackstay.json is not schema 3 yet") {
-		t.Fatalf("--chat in the upgrade: %v", err)
+	asked := false
+	options.Pin, options.Autonomy = false, config.AutonomyPrepare
+	options.Ask = func(question choices.Question, _ string) (string, error) {
+		asked = asked || question.ID == "chat"
+		return question.Recommended(), nil
+	}
+	apply(t, options)
+	if text := read(t, root, "jackstay.json"); !asked || !strings.Contains(text, `"chat"`) || !strings.Contains(text, `"jackstay_schema": 3`) {
+		t.Fatalf("step 2: asked %v, wrote:\n%s", asked, text)
 	}
 }
 

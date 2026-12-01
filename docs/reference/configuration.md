@@ -137,10 +137,10 @@ Says how `jst land` lands a change: who merges, which method, which checks are r
 | Key | Type | What it does |
 |---|---|---|
 | `autonomy` | string | Chooses who merges: `merge-when-green` (the agent, when the required checks pass and no human path is touched) or `prepare` (a person). |
-| `changed_pass` | boolean | Requires a passing `jst test changed` from a clean tree for the exact head and base a change merges at; unset, on when `test` has `selection` or a `changed` scope. |
+| `changed_pass` | boolean | Requires a passing `jst test changed` on a tree clean at its start and end, for the exact head and base a change merges at; unset, on when `test` has `selection` or a `changed` scope. |
 | `checks` | list of strings | Names checks required in addition to the base's rules, never fewer. |
 | `host` | string | Names the code host's adapter (`github`); unset, the push remote's host. |
-| `human_paths` | list of strings | Lists globs of paths only a person lands, besides jackstay.json, CI workflows and .claude/settings.json. |
+| `human_paths` | list of strings | Lists globs of paths only a person lands; `jst adopt` proposes `.claude/settings.json`. |
 | `method` | string | Chooses the merge method asked of the host: `squash` (the default), `merge` or `rebase`. |
 
 ## `lock`

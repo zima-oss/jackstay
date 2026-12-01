@@ -48,8 +48,8 @@ its file.
 | `autonomy` | `merge-when-green`, `prepare` | none: adopt asks | the agent merges when the required checks pass, except for human paths; or it stops before every merge |
 | `method` | `squash`, `merge`, `rebase` | `squash` | the merge method asked of the host |
 | `checks` | list of names | `[]` | checks required in addition to the base's branch rules (section 4); never fewer |
-| `human_paths` | glob list | `[]` | paths only a person lands, in addition to the fixed three: `jackstay.json`, `.github/workflows/**`, `.claude/settings.json` |
-| `changed_pass` | boolean | on when the base's `test` has `selection` or a `changed` scope | a merge needs a local `jst test changed` pass for the exact head and base (section 3.4) |
+| `human_paths` | glob list | `[]`; adopt writes `[".claude/settings.json"]` | paths only a person lands; `jackstay.json` and workflows are ordinary paths unless listed |
+| `changed_pass` | boolean | on when the base's `test` has `selection` or a `changed` scope | a merge needs a local `jst test changed` pass for the exact head and merge base, and the base's tip where a scope reads `{base}` (section 3.4) |
 
 `autonomy` and `checks` are always read from the base's file, never the change's, so a branch
 cannot keep a permission the base has withdrawn. `--prepare` lowers autonomy for one run. Nothing lets the agent merge in a `prepare` project; a
@@ -108,8 +108,8 @@ checks.
 1. **Push and open.** The work tree is clean and not on the base; this checkout's branch has
    nothing the head lacks. New commits are pushed (every push destination verified); a change is
    opened when none is, with `--title` and the card line. A draft is not merged.
-2. **Policy.** The paths the change touches (merge base to head), against the fixed human paths
-   and `human_paths` read from the base's file and from the change's, so a change that adds or
+2. **Policy.** The paths the change touches (merge base to head), against `human_paths` read from
+   the base's file and from the change's, so a change that adds or
    edits the `land` section is judged by both. Any match makes the change a person's (section
    3.3). The decision is bound to that base and head.
 3. **Checks.** Wait for the required checks, judged by section 4.
@@ -132,6 +132,11 @@ before the recheck. A base whose Card line is in the description refuses `method
 lands no description.
 7. **Clean up.** Delete the remote branch only under today's lease and checks (merged at that head,
    no other open change on it, push destinations verified). `jst tidy` removes the local branch.
+
+Without `--card` and `--body-file`, a new change's description comes from the branch's commits:
+one commit's body, or the commits' subjects followed by the newest `Card:` line their bodies hold.
+Where the base asks for a Card line, it is judged like one given by a flag, and the change is
+refused only when neither the flags nor the commits give one.
 
 `--card` on a change that is open already replaces the `Card:` lines of its description with the
 new one, judged as at the opening, before anything is pushed; the description is then judged again
@@ -166,14 +171,14 @@ after it is typed, then merges (or queues). `--confirm` is refused without a ter
 `--prepare`.
 
 Three things keep that true for an agent:
-- **`jst lint pr`, rule D0**, keeps a change to `jackstay.json` alone in its pull request, judged by
-  the base's file (W-047). Adopt writes the workflow that runs `jst lint pr` for every project with
-  a `land` section, also one without `cards` or `changes`. Doctor reports that workflow missing,
-  or base rules that require no `card-line` check; that D0 is enforced, a person confirms in the
-  host's branch rules (section 5).
+- **`jst lint pr`** judges a pull request by the base's file and checks that a changed
+  `jackstay.json` is usable. Adopt writes the workflow that runs it for every project with a `land`
+  section, also one without `cards` or `changes`. Doctor reports that workflow missing, or base
+  rules that require no `card-line` check; that it is enforced, a person confirms in the host's
+  branch rules (section 5).
 - **`jst land`** reads human paths from the base and the change (step 2), and autonomy from the
-  base only. A change that introduces the first `land` section touches `jackstay.json`, so it is a
-  person's, and it cannot authorise its own merge: the base it lands on has no policy yet.
+  base only. A change that introduces the first `land` section cannot authorise its own merge: the
+  base it lands on has no policy yet, so it is a person's.
 - **The guard** refuses `gh pr merge` and `glab mr merge`, naming `jst land`. The rule is on in
   every project the 0.6.0 guard runs in, whether or not a `land` section exists, so the first policy
   cannot be merged that way either. It is configurable like every guard rule
@@ -196,14 +201,25 @@ base's file; unset, on when its `test` section has `selection` or a `changed` sc
   of the change; a split run's `scope` is `changed` either way, so it alone never counts), or ran
   `gate`, the stricter scope;
 - ended `passed`, `reused` or `left-to-ci`;
-- began with a clean tree (`clean`) at exactly the change's head (`head`);
-- knew the default branch at the commit the change merges onto (`base`), and so the same merge
-  base (`merge_base`).
+- began with a clean tree (`clean`) at exactly the change's head (`head`), and ended on one
+  (`clean_at_end`: still at that head, `git status --porcelain` empty);
+- knew the default branch at a commit with the same merge base with the head (`merge_base`) as
+  the commit the change merges onto has; where a step or scope of the head's `test` section holds
+  `{base}`, at that very commit (`base`).
+
+`jst test changed` selects by the paths from the merge base to the head (`base...HEAD`), so with
+the same head and merge base the selection and the tested tree are those of what is merged: the
+base's tip moving on alone changes neither, and a rerun for it would repeat a test of the same
+commit. A command given the base by name (`{base}`) can read the tip, a two-dot diff or a
+linter's new-from-revision, so a test section that has one keeps the exact tip; one that cannot be
+read is taken to have one. A command that reads the default branch without the `{base}` word (a
+hard-coded `origin/main`, say) is not seen: such a project writes `{base}` there, or sets
+`land.changed_pass` to what it needs. Merging what moved the tip is CI's to test, on the merge.
 
 It is looked for before the push (at the local head and the fetched base) and again in the local
-checks before the recheck (at the head and base the merge is bound to). A pass at the head on
-another base is refused as "base moved, rerun jst test changed", never re-checked silently. Every
-refusal names the head, base and merge base it looked for. A hand-over to a person needs no pass, so the check before the push is skipped for a change that
+checks before the recheck (at the head and base the merge is bound to). Any other pass at the head
+is refused as "base moved, rerun jst test changed", never re-checked silently. Every refusal names
+what it looked for. A hand-over to a person needs no pass, so the check before the push is skipped for a change that
 touches a human path.
 Nothing is stored for it and nothing is posted to the host: no token, no status, no ordering of a
 push before a post.
@@ -233,23 +249,23 @@ push before a post.
 ## 5. Adopt, setup and doctor
 
 `jst adopt` asks one question, recommended answer first: "The agent merges when the required
-checks pass; `jackstay.json` and the listed paths need a person (recommended)" or "The agent
+checks pass; the paths `land.human_paths` lists need a person (recommended)" or "The agent
 prepares; a person merges." Without a terminal, `--apply` needs `--autonomy` or an existing
 `land.autonomy`. `jst setup` asks the same once per machine and keeps it as the answer adopt offers
 first; the project's file decides.
 
-The upgrade from 0.5.x is three pull requests, planned by adopt and merged by a person: the pin
-(schema 2), the workflows that download 0.6.0, then schema 3 with the `land` section. 0.6.0 reads
-schema 2 without a `land` section. Whether the upgrade is due is read from the project's file, and
-a schema-3 key waits for the third step. The second step is done when adopt's plan writes no
-workflow, and, when the project keeps any workflow adopt does not manage, a person has confirmed
+The upgrade from 0.5.x is two pull requests, planned by adopt: the pin with the workflows that
+download 0.6.0 (schema 2), then schema 3 with the `land` section. 0.6.0 reads schema 2 without a
+`land` section. Whether the upgrade is due is read from the project's file, and a schema-3 key
+waits for the second step. The first step is done when adopt's plan writes no workflow, and, when the project keeps any workflow adopt does not manage, a person has confirmed
 with the exception `upgrade:workflows` that none still downloads an older jackstay, directly or
 through a script or an action; until then the plan, the apply and doctor name the blocker.
 
-`jst doctor` reports: the `land` section valid; the account connects; the rules readable, with the
+`jst doctor` reports: the `land` section valid; a note when `human_paths` does not list
+`.claude/settings.json` (adopt's plan notes it too); the account connects; the rules readable, with the
 checks they require (none: a note); a missing lint workflow (`.github/workflows/card-line.yml` in
 the checkout; adopt writes it) and readable rules that require no check named `card-line`, both
-problems; whether D0 is enforced is the person's to confirm, in one standing note, since jackstay
+problems; whether `jst lint pr` is enforced is the person's to confirm, in one standing note, since jackstay
 does not verify that a required check runs `jst lint pr` on the base and fails with it (and pull
 requests from forks skip the adopted job); `method` allowed; a required queue; `gh pr merge` refused by the guard. From section 7, for any
 project with a scope whose `ci` names a system, with or without a `land` section: a system whose
@@ -269,8 +285,8 @@ A removed command is unknown: the error names its replacement and runs nothing. 
 lists them and the change of section 4.
 
 The AGENTS block: the `github`, `queue` and `ci-evidence` items go; a `land` item comes, its text
-following `land.autonomy` ("`jst land` … stops at `jst land: ready for a person` for `jackstay.json`
-and `land.human_paths`: say so and stop; never merge on the host, never run `--confirm`"); the
+following `land.autonomy` ("`jst land` … stops at `jst land: ready for a person` for the paths
+`land.human_paths` lists: say so and stop; never merge on the host, never run `--confirm`"); the
 `checks` item names `jst checks wait`/`status`/`run-wait`.
 
 ## 7. Where tests run: one graph of scopes
@@ -482,8 +498,9 @@ and no untracked file is hidden only by a rule outside the committed `.gitignore
 (`.git/info/exclude`, a global excludes file), except under an agent's top folder (`.claude`,
 `.omc`, `.omx`, `.codex`, `.cursor`), under a regenerable folder (`.build`, `DerivedData`,
 `node_modules`, `__pycache__`, …) or a `.DS_Store`. It is checked before each node and again after
-it. A copy made by `--commit` is clean. This is stricter than the run log's `clean` (`git status
---porcelain` empty), which `land.changed_pass` reads; the two are kept apart. Hashing the working
+it. A copy made by `--commit` is clean. This is stricter than the run log's `clean` and
+`clean_at_end` (`git status --porcelain` empty), which `land.changed_pass` reads; the two are kept
+apart. Hashing the working
 files instead would let uncommitted work enter the cache under a commit's name; jackstay does not
 do that.
 
@@ -653,9 +670,8 @@ scope. Written limits:
 ### 7.6 jackstay's own scopes
 
 The configuration jackstay moves to once the graph's code has landed, so that no test runs twice
-on one commit in Linux CI. Its `jackstay.json` and workflows are human paths: they move in a
-separate pull request after the code, which the owner merges; until then they keep the 0.5.x
-gate. Each scope with `ci` tests a set no other one does:
+on one commit in Linux CI. Its `jackstay.json` and workflows move in a pull request after the
+code; until then they keep the 0.5.x gate. Each scope with `ci` tests a set no other one does:
 
 ```json
 "scopes": {

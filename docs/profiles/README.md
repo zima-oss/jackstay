@@ -22,7 +22,7 @@ The example: [example/profile.json](example/profile.json), with its own workflow
 jst profile export profile.json > policy-v1.bundle.json
 jst profile verify --sha256 "$expected" policy-v1.bundle.json
 jst adopt --plan --profile policy-v1.bundle.json
-jst adopt --apply --settings-only --profile policy-v1.bundle.json
+jst adopt --apply --profile policy-v1.bundle.json
 ```
 
 Export collects the profile and its referenced workflow templates into one versioned JSON file.

@@ -9,23 +9,28 @@ const help = `usage:
 
 Push the branch, open the change request, wait for the checks the base's rules require (and those
 land.checks lists), and merge at the head that was checked. The plan is printed first. The agent
-merges only when land.autonomy is merge-when-green and the change touches no human path
-(jackstay.json, .github/workflows/**, .claude/settings.json, and land.human_paths); any other
-change stops ready for a person, who merges it on the host's page or with --confirm. Checks that
+merges only when land.autonomy is merge-when-green and the change touches no path
+land.human_paths lists; any other change stops ready for a person, who merges it on the host's page or with --confirm. Checks that
 are not required are reported, never waited for and never blocking. Autonomy and checks are read
 from the base's jackstay.json; human paths from the base's and the change's. This checkout is
 never switched, pulled or rebased.
 
 Where land.changed_pass is on (unset: when the base's test section has selection or a changed
-scope), a merge needs a passing ` + "`jst test changed`" + ` (or the gate) from a clean tree for exactly
-the change's head and the base commit it merges onto, read from the run log. It is looked for
-before the push and again before the merge; a pass on an older base is refused as "base moved",
-never re-checked, and the refusal names the head, base and merge base it looked for.
+scope), a merge needs a passing ` + "`jst test changed`" + ` (or the gate) on a tree clean at its start
+and its end, for exactly the change's head and its merge base with the base, read from the run log:
+the selection runs from the merge base, so the base's tip moving on needs no rerun. Where a step
+or scope of the head's test section holds {base}, which may read the tip, the pass must also have
+run on the base commit it merges onto. A step that reads the default branch without the {base} word (a hard-coded
+origin/main) is not seen: write {base} there, or set land.changed_pass accordingly. It is looked
+for before the push and again before the merge; any other pass at the head is refused as "base
+moved", never re-checked, and the refusal names what it looked for.
 
   --change N|URL   an existing open change request from this branch
   --title T        the new change request's title
-  --body-file F    its description, from a file
-  --card ID        the card the change is for (repeatable), or none with --reason; on an open
+  --body-file F    its description, from a file (without it, one from the branch's commits,
+                   with the newest Card line their bodies hold)
+  --card ID        the card the change is for (repeatable), or none with --reason; needed only
+                   where neither the commits nor --body-file give a Card line; on an open
                    change request it replaces the Card line of the description
   --reason TEXT    why the change is no card's work (with --card none)
   --prepare        stop ready for a person, whatever land.autonomy says

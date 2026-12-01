@@ -100,10 +100,11 @@ func TestARefusedOrDeniedCallDidNotRun(t *testing.T) {
 	writeLines(t, filepath.Join(found.projects, "proj-main", "a.jsonl"), records, "")
 	report := found.measure(t, found.spec("proj"))
 	harm := report.Destructive
-	if !reflect.DeepEqual(harm.Refused, map[string]int{"git-clean-force": 1, "git-reset-hard": 1, "git-stash-drop": 1}) ||
+	// `git stash drop` only warns by default, so it is not counted as destructive.
+	if !reflect.DeepEqual(harm.Refused, map[string]int{"git-clean-force": 1, "git-reset-hard": 1}) ||
 		!reflect.DeepEqual(harm.Denied, map[string]int{"git-reset-hard": 2}) ||
-		!reflect.DeepEqual(harm.Ran, map[string]int{"git-reset-hard": 3, "git-stash-drop": 1}) ||
-		harm.Calls != (Fates{Ran: 4, Refused: 3, Denied: 2}) || harm.RanTotal != 4 || harm.RefusedTotal != 3 || harm.DeniedTotal != 2 {
+		!reflect.DeepEqual(harm.Ran, map[string]int{"git-reset-hard": 3}) ||
+		harm.Calls != (Fates{Ran: 3, Refused: 2, Denied: 2}) || harm.RanTotal != 3 || harm.RefusedTotal != 2 || harm.DeniedTotal != 2 {
 		t.Errorf("destructive: %+v", harm)
 	}
 	whole := report.Kinds["whole"]

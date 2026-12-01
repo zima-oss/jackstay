@@ -38,13 +38,15 @@ one question at the terminal:
 
 ```text
 Who merges this project's changes (land.autonomy)?
-  1) The agent merges when the required checks pass; `jackstay.json` and the listed paths need a person (recommended)
+  1) The agent merges when the required checks pass; the paths `land.human_paths` lists need a person (recommended)
   2) The agent prepares; a person merges.
 Answer [1]:
 ```
 
 Without a terminal, give the answer as `--autonomy merge-when-green` or `--autonomy prepare`;
-`--apply` without it exits 2. An answer the file already has is kept: adopt never changes it. Answer
+`--apply` without it exits 2. An answer the file already has is kept unless `--autonomy` gives
+another, which the plan's notes say. The section adopt writes lists `.claude/settings.json` in
+`human_paths`; add `jackstay.json` or `.github/workflows/**` there if a person must land them. Answer
 once per machine with `jst setup` and adopt offers that answer first.
 
 `jst adopt` owns four places and changes nothing else:
@@ -137,22 +139,12 @@ After you install a newer jackstay, `jst doctor` reports a project that has drif
 workflows download the jackstay release pinned in `adopt.pin`; `--pin` moves the pin to the running
 version, and without it the pin never moves.
 
-A pull request that changes `jackstay.json` changes nothing else (rule D0 of `jst lint pr`), so
-moving the pin takes two pull requests:
+`jst adopt --apply --pin` moves the pin and writes the workflows that download it, in one pull
+request. Keys the new version adds to `jackstay.json` come after it: until that pull request lands,
+CI still runs the old release, which rejects a key it does not know.
 
-1. `jst adopt --apply --pin --settings-only`: `jackstay.json` alone, merged by the owner;
-2. then, on the merged base, `jst adopt --apply`: the workflows for the new pin, merged as usual.
-
-Between the two, `jst adopt --plan` lists the files still to write.
-
-Take the stages in this order: the pin first (a settings-only pull request), then the workflows
-(`jst adopt --apply`), then any keys the new version adds to `jackstay.json`. Until the workflows
-pull request lands, CI still runs the old release, which rejects a key it does not know, so a
-key the new version adds waits for the workflows. jackstay's own self-adoption test accepts the
-one pending rewrite that changes only the pinned version, so the pin can move alone.
-
-The upgrade from 0.5.x to 0.6.0 takes three stages, landed in pull requests a person merges; the plan holds
-only the one that is due, and a blocker names what waits on you:
+The upgrade from 0.5.x to 0.6.0 takes two stages, each a pull request; the plan holds only the one
+that is due, and a blocker names what waits on you:
 [Upgrading from 0.5.x](upgrading.md#2-each-project-one-pull-request-at-a-time). The exception
 `upgrade:workflows` takes your own words, such as
 `"release.yml downloads v0.6.0; build.yml downloads none"`. Record a profile's digest
@@ -174,13 +166,8 @@ A session can do the update with this prompt:
 > each workflow the plan lists as the project's own: keep it, or remove from it what jackstay's
 > workflows now do. Before
 > `--accept …:edited`, move the project's own lines out of the text the plan shows will be
-> replaced; never edit inside the `jackstay-adopt` markers. If the pin is to move (`--pin`), or the
-> change against the base would touch `jackstay.json` and other files (adopt's writes or your own
-> exceptions), land two pull requests (rule D0): first
-> `jst adopt --apply --settings-only` (with `--pin`, `--profile` and the accepted IDs of
-> `jackstay.json`'s conflicts), `jackstay.json` alone, for the owner to merge; then, on the merged
-> base, `jst adopt --apply` with the other accepted IDs. Otherwise one `jst adopt --apply` with the
-> accepted IDs. Then `jst adopt --plan` must exit 0. Run `jst doctor` and the project's gate, and
+> replaced; never edit inside the `jackstay-adopt` markers. Then run `jst adopt --apply` with the
+> accepted IDs (and `--pin` if the pin is to move). Then `jst adopt --plan` must exit 0. Run `jst doctor` and the project's gate, and
 > list in each pull request each conflict and how it was settled.
 
 ## `jackstay.json`
@@ -219,7 +206,7 @@ change that adds schema-3 keys: until then, CI still runs the older release.
 
 From 0.6.0, `$schema` names the [JSON Schema](https://github.com/zima-oss/jackstay/tree/main/schemas)
 of one release, at its tag, for example
-`https://raw.githubusercontent.com/zima-oss/jackstay/v0.6.2/schemas/jackstay.schema.json`, so your
+`https://raw.githubusercontent.com/zima-oss/jackstay/v0.6.3/schemas/jackstay.schema.json`, so your
 editor completes keys and flags wrong types and values. Move the tag in the URL when you move the
 pin. The schema cannot express rules about paths, other fields or Go regular expressions:
 `jst check` remains the authoritative check.
@@ -331,29 +318,24 @@ jst adopt                                                   # later runs need no
 ```
 
 For a reviewed organisation profile, adopt a portable bundle pinned by its SHA-256. Get the
-expected digest through a trusted channel, not from where you downloaded the bundle, and adopt in
-two stages, settings first:
+expected digest through a trusted channel, not from where you downloaded the bundle:
 
 ```sh
 jst profile verify --sha256 "$expected" policy.bundle.json
 jst adopt --plan --profile policy.bundle.json --profile-sha256 "$expected"
-jst adopt --apply --settings-only --profile policy.bundle.json --profile-sha256 "$expected"
-jst adopt --apply
+jst adopt --apply --profile policy.bundle.json --profile-sha256 "$expected"
 ```
 
-The settings stage records `adopt.profile` and `adopt.profile_sha256`; later runs reread the same
-bundle and refuse a changed digest, a loose profile or a missing bundle. Keep the bundle at the
-recorded path in linked worktrees too. When the project's pull request rules require it, land the
-settings stage before applying the other files. Your own settings outside the profile's defaults
-stay in `jackstay.json`.
+The apply records `adopt.profile` and `adopt.profile_sha256`; later runs reread the same bundle and
+refuse a changed digest, a loose profile or a missing bundle. Keep the bundle at the recorded path
+in linked worktrees too. Your own settings outside the profile's defaults stay in `jackstay.json`.
 
 To upgrade or roll back, keep each released bundle at its own path (`policy-v1.bundle.json`,
-`policy-v2.bundle.json`) and run the same verify and two stages with that bundle and its digest:
+`policy-v2.bundle.json`) and run the same verify and apply with that bundle and its digest:
 
 ```sh
 jst profile verify --sha256 "$v2_digest" policy-v2.bundle.json
-jst adopt --apply --settings-only --profile policy-v2.bundle.json --profile-sha256 "$v2_digest"
-jst adopt --apply
+jst adopt --apply --profile policy-v2.bundle.json --profile-sha256 "$v2_digest"
 ```
 
 A profile is refused as a whole (exit 2) when a key is unknown, a path leaves its folder, a
