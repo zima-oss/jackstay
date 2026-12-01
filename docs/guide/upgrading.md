@@ -2,7 +2,7 @@
 
 jackstay 0.6.0 reads a 0.5.x project's `jackstay.json` as it is, except a `resume` key under
 `test.scopes` or `test.steps`, which `jst check` names for you to delete. Upgrade the machine
-first, then each project in three stages, so a project's CI, still pinned to 0.5.x, never meets a
+first, then each project in two stages, so a project's CI, still pinned to 0.5.x, never meets a
 key it cannot read.
 
 ## 1. The machine
@@ -24,9 +24,9 @@ the sandbox ([Claude Code](claude-code.md)). `jst doctor` names anything left to
 ## 2. Each project, one pull request at a time
 
 A file with `"jackstay_schema": 3` is refused by 0.5.10 and 0.5.11, and the project's CI downloads
-the jackstay its `adopt.pin` names. So adopt moves a project in steps, each a pull request a person
-merges before the next: the pin, then the workflows that download 0.6.0, then schema 3 with the
-`land` section. You do not sequence them, or count the pull requests; the plan does:
+the jackstay its `adopt.pin` names. So adopt moves a project in two steps, each a pull request
+merged before the next: the pin with the workflows that download 0.6.0, then schema 3 with the
+`land` section and the other files. You do not sequence them; the plan does:
 
 ```sh
 jst adopt --plan
@@ -35,15 +35,13 @@ jst adopt --plan
 Repeat, on the merged base each time, until the plan finds nothing to change:
 
 1. `jst adopt --plan` names the step that is due, and any blocker that waits on you.
-2. `jst adopt --apply --settings-only` (with `--pin` when the step is the pin) writes
-   `jackstay.json` alone: the pin, schema 3, and adopt's answers. If it wrote anything, land it in a
-   pull request of its own (rule D0 of `jst lint pr`) and start again.
-3. Only when it writes nothing, `jst adopt --apply` writes the other files (the workflows, the
-   AGENTS block). Land them.
+2. `jst adopt --apply` (with `--pin` when the step is the pin) writes what the step needs: the pin
+   and the workflows, or schema 3 with the `land` section, adopt's answers and the AGENTS block.
+   Land it.
 
-Adopt asks, at a terminal, who merges and who reviews, and, once the file is schema 3, whether the
-agent chat is on; each answer goes to `jackstay.json`, which is why the `--settings-only` apply comes
-first: the chat question, asked once the file is schema 3, is answered there too. Without a terminal, the plan names the flag for each: `--autonomy`, `--reviewer`, `--chat`. If the project keeps a workflow adopt does not
+Adopt asks, at a terminal, who merges and who reviews, and, in the schema-3 step, whether the agent
+chat is on; each answer goes to `jackstay.json`. Without a terminal, the plan names the flag for
+each: `--autonomy`, `--reviewer`, `--chat`. If the project keeps a workflow adopt does not
 manage, the plan waits until a person confirms, with the exception `upgrade:workflows`, that none
 of them still downloads an older jackstay.
 

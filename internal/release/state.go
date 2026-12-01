@@ -270,8 +270,8 @@ func short(commit string) string {
 	return commit
 }
 
-// SettingsTreeProblemsAt checks the tree dependencies of previously validated settings. D0
-// uses it to ensure a settings-only change keeps the last version readable and incrementable.
+// SettingsTreeProblemsAt checks the tree dependencies of previously validated settings. `jst lint
+// pr` uses it to ensure a change of the settings keeps the last version readable and incrementable.
 func (repo Repo) SettingsTreeProblemsAt(commit string, loaded config.Config, last *Version) ([]string, error) {
 	if loaded.Section("release") == nil {
 		return nil, nil

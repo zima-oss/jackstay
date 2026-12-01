@@ -102,17 +102,17 @@ func checkLand(report *Report, inputs Inputs) {
 	land, _ := project.Config.Land()
 	facts["autonomy"], facts["method"] = land.Autonomy, land.Method
 	checkLandGuard(report, project.Config)
-	// D0 is never reported as enforced: only what is definitely wrong, else a standing note.
+	// `jst lint pr` is never reported as enforced: only what is definitely wrong, else a standing note.
 	lintWrong := project.LintMissing
 	if lintWrong {
-		report.problem("land-lint-missing", "there is no .github/workflows/card-line.yml, which runs `jst lint pr`: rule D0 is not enforced, "+
-			"and a change of jackstay.json can land with other files",
+		report.problem("land-lint-missing", "there is no .github/workflows/card-line.yml, which runs `jst lint pr`: the pull request rules are not "+
+			"enforced, and a jackstay.json that cannot be used can land",
 			"`jst adopt --apply` writes it; then require its `"+lintCheck+"` check in the branch's rules")
 	}
 	defer func() {
 		if !lintWrong {
-			report.note("land-lint-confirm", "D0 (jackstay.json changed alone, `jst lint pr`) is enforced only if a required check runs "+
-				"`jst lint pr` on the base and fails with it. jackstay does not verify that: confirm it once in the host's branch rules. "+
+			report.note("land-lint-confirm", "`jst lint pr` is enforced only if a required check runs "+
+				"it on the base and fails with it. jackstay does not verify that: confirm it once in the host's branch rules. "+
 				"Pull requests from forks skip the adopted job.")
 		}
 	}()
@@ -232,7 +232,7 @@ func checkLandRules(report *Report, facts map[string]any, land config.Land, base
 	if rules.ChecksRead && !slices.ContainsFunc(rules.Required, func(required hosting.RequiredCheck) bool { return required.Name == lintCheck }) {
 		lintWrong = true
 		report.problem("land-lint-not-required", fmt.Sprintf("the rules of %s require no check named `%s`, the adopted job that runs "+
-			"`jst lint pr`: a change of jackstay.json can land with other files, past rule D0", base, lintCheck),
+			"`jst lint pr`: a change can land past the pull request rules", base, lintCheck),
 			"require the `"+lintCheck+"` check in the branch's rules on the host")
 	}
 	switch {

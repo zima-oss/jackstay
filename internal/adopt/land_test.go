@@ -17,24 +17,24 @@ import (
 	"github.com/zima-oss/jackstay/internal/config"
 )
 
-// landsLast is the third step of the upgrade (docs/design/land.md section 5): after the pin and the
+// landsLast is the second step of the upgrade (docs/design/land.md section 5): after the pin and the
 // workflows, the plan writes schema 3 and the land section, and nothing else is planned with it
 // that a later apply would not write.
 func landsLast(t *testing.T, options Options) {
 	t.Helper()
 	options.Accept = nil
 	made := plan(t, options)
-	if !slices.ContainsFunc(made.Notes, func(note string) bool { return strings.Contains(note, "step 3 of 3 (due)") }) {
-		t.Fatalf("step 3 is not due: notes %v", made.Notes)
+	if !slices.ContainsFunc(made.Notes, func(note string) bool { return strings.Contains(note, "step 2 of 2 (due)") }) {
+		t.Fatalf("step 2 is not due: notes %v", made.Notes)
 	}
 	if !made.AsksAutonomy() || !slices.Contains(changeIDs(made.Changes), "jackstay.json") {
-		t.Fatalf("step 3 plans %v, asks %v", changeIDs(made.Changes), made.AsksAutonomy())
+		t.Fatalf("step 2 plans %v, asks %v", changeIDs(made.Changes), made.AsksAutonomy())
 	}
 	options.Autonomy = config.AutonomyPrepare
 	applyTwice(t, options)
 	land, ok, err := config.LandOf([]byte(read(t, options.Dir, "jackstay.json")))
 	if err != nil || !ok || land.Autonomy != config.AutonomyPrepare {
-		t.Fatalf("the land section after step 3: %+v, %v, %v", land, ok, err)
+		t.Fatalf("the land section after step 2: %+v, %v, %v", land, ok, err)
 	}
 }
 
@@ -65,7 +65,9 @@ func TestANewProjectGetsTheLandSectionInFullForEachAnswer(t *testing.T) {
     "autonomy": "` + autonomy + `",
     "method": "squash",
     "checks": [],
-    "human_paths": []
+    "human_paths": [
+      ".claude/settings.json"
+    ]
   },
   "adopt": {
     "pin": "v0.6.0"
@@ -83,25 +85,31 @@ func TestANewProjectGetsTheLandSectionInFullForEachAnswer(t *testing.T) {
 	}
 }
 
-// A section the project has is completed, and its autonomy is never changed silently.
-func TestAnExistingAutonomyIsKept(t *testing.T) {
+// A section the project has is completed, and --autonomy is written over its autonomy.
+func TestAnExistingSectionIsCompletedAndAutonomyFollowsTheFlag(t *testing.T) {
 	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 3, "project": "p", "land": {"autonomy": "prepare", "checks": ["build"]}}`,
 		".claude/settings.json": projectsSettings, "CLAUDE.md": "@AGENTS.md\n"})
 	made := plan(t, landOptions(root, ""))
 	if made.AsksAutonomy() {
 		t.Fatal("a project with land.autonomy is asked again")
 	}
-	var usage *UsageError
-	if _, err := Make(landOptions(root, config.AutonomyMergeWhenGreen)); !errors.As(err, &usage) || !strings.Contains(err.Error(), "never changes it") {
-		t.Fatalf("--autonomy against the file's: %v", err)
-	}
 	applyTwice(t, landOptions(root, config.AutonomyPrepare))
 	land, _, err := config.LandOf([]byte(read(t, root, "jackstay.json")))
-	if err != nil || land.Autonomy != config.AutonomyPrepare || !slices.Equal(land.Checks, []string{"build"}) || land.Host != "github" {
+	if err != nil || land.Autonomy != config.AutonomyPrepare || !slices.Equal(land.Checks, []string{"build"}) || land.Host != "github" ||
+		!slices.Equal(land.HumanPaths, []string{".claude/settings.json"}) {
 		t.Fatalf("the completed section: %+v, %v", land, err)
 	}
-	if text := read(t, root, "jackstay.json"); !strings.Contains(text, `"human_paths": []`) || !strings.Contains(text, `"method": "squash"`) {
+	if text := read(t, root, "jackstay.json"); !strings.Contains(text, `"method": "squash"`) {
 		t.Fatalf("the section is not written in full:\n%s", text)
+	}
+	changed := apply(t, landOptions(root, config.AutonomyMergeWhenGreen))
+	if !slices.ContainsFunc(changed.Notes, func(note string) bool {
+		return strings.Contains(note, `land.autonomy changes from "prepare" to "merge-when-green"`)
+	}) {
+		t.Fatalf("the change is not said: %v", changed.Notes)
+	}
+	if land, _, err := config.LandOf([]byte(read(t, root, "jackstay.json"))); err != nil || land.Autonomy != config.AutonomyMergeWhenGreen {
+		t.Fatalf("--autonomy was not written: %+v, %v", land, err)
 	}
 }
 
@@ -113,18 +121,18 @@ func TestAJackstayBefore060WritesNoLandSection(t *testing.T) {
 	}
 }
 
-// The upgrade from 0.5.11 is three pull requests, in order: the pin (schema 2), the workflows that
-// download 0.6.0, then schema 3 with the land section. 0.6.0 reads the schema-2 file meanwhile.
-func TestTheUpgradeFrom0511IsThreeStepsInOrder(t *testing.T) {
+// The upgrade from 0.5.11 is two pull requests, in order: the pin with the workflows that download
+// 0.6.0 (schema 2), then schema 3 with the land section. 0.6.0 reads the schema-2 file meanwhile.
+func TestTheUpgradeFrom0511IsTwoStepsInOrder(t *testing.T) {
 	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "p", "cards": {"dir": "docs/cards", "id": "C-[0-9]+", "unit": "pr", "since": "2026-11-17"}}`,
 		".claude/settings.json": projectsSettings, "CLAUDE.md": "@AGENTS.md\n"})
 	old := optionsFor(root)
 	old.Version = "0.5.11"
 	applyTwice(t, old)
 	due := func(made *Plan) int {
-		for step := 1; step <= 3; step++ {
+		for step := 1; step <= 2; step++ {
 			if slices.ContainsFunc(made.Notes, func(note string) bool {
-				return strings.HasPrefix(note, "upgrade to the land section, step "+string(rune('0'+step))+" of 3 (due)")
+				return strings.HasPrefix(note, "upgrade to the land section, step "+string(rune('0'+step))+" of 2 (due)")
 			}) {
 				return step
 			}
@@ -132,18 +140,21 @@ func TestTheUpgradeFrom0511IsThreeStepsInOrder(t *testing.T) {
 		return 0
 	}
 	newer := landOptions(root, "")
-	// Step 1: the pin, in jackstay.json alone; the file stays schema 2 and gets no land section.
+	// Step 1: the pin and the workflows; the file stays schema 2 and gets no land section.
 	if made := plan(t, newer); due(made) != 1 || made.AsksAutonomy() || slices.Contains(changeIDs(made.Changes), "jackstay.json") {
 		t.Fatalf("before the pin: step %d, changes %v", due(made), changeIDs(made.Changes))
 	}
 	pin := newer
-	pin.Pin, pin.SettingsOnly = true, true
-	if got := changeIDs(apply(t, pin).Changes); !slices.Equal(got, []string{"jackstay.json"}) {
+	pin.Pin = true
+	if got := changeIDs(apply(t, pin).Changes); !slices.Contains(got, "jackstay.json") || !slices.Contains(got, "workflow:card-line") {
 		t.Fatalf("step 1 wrote %v", got)
 	}
 	text := read(t, root, "jackstay.json")
 	if !strings.Contains(text, `"pin": "v0.6.0"`) || !strings.Contains(text, `"jackstay_schema": 2`) || strings.Contains(text, `"land"`) {
 		t.Fatalf("after step 1:\n%s", text)
+	}
+	if !strings.Contains(read(t, root, ".github/workflows/card-line.yml"), "v0.6.0") {
+		t.Fatal("step 1 did not write the workflows for the new pin")
 	}
 	if _, err := config.Parse([]byte(text)); err != nil {
 		t.Fatal(err)
@@ -151,32 +162,20 @@ func TestTheUpgradeFrom0511IsThreeStepsInOrder(t *testing.T) {
 	if problems := config.SectionProblems(mustParse(t, text)); len(problems.Sections()) != 0 {
 		t.Fatalf("0.6.0 refuses the schema-2 file without land: %v", problems.Sections())
 	}
-	// Step 2: the workflows that download 0.6.0; jackstay.json is left alone.
+	// Step 2: schema 3 and the land section, with the other files, in one apply.
 	made := plan(t, newer)
-	if due(made) != 2 || slices.Contains(changeIDs(made.Changes), "jackstay.json") || !slices.Contains(changeIDs(made.Changes), "workflow:card-line") {
-		t.Fatalf("step 2: due %d, changes %v", due(made), changeIDs(made.Changes))
-	}
-	apply(t, newer)
-	if !strings.Contains(read(t, root, ".github/workflows/card-line.yml"), "v0.6.0") {
-		t.Fatal("step 2 did not write the workflows for the new pin")
-	}
-	// Step 3: schema 3 and the land section, in jackstay.json alone; then the block follows it.
-	made = plan(t, newer)
-	if due(made) != 3 || !made.AsksAutonomy() {
-		t.Fatalf("step 3: due %d, asks %v", due(made), made.AsksAutonomy())
+	if due(made) != 2 || !made.AsksAutonomy() {
+		t.Fatalf("step 2: due %d, asks %v", due(made), made.AsksAutonomy())
 	}
 	settings := newer
-	settings.SettingsOnly, settings.Autonomy = true, config.AutonomyMergeWhenGreen
-	if got := changeIDs(apply(t, settings).Changes); !slices.Equal(got, []string{"jackstay.json"}) {
-		t.Fatalf("step 3 wrote %v", got)
-	}
+	settings.Autonomy = config.AutonomyMergeWhenGreen
+	applyTwice(t, settings)
 	land, ok, err := config.LandOf([]byte(read(t, root, "jackstay.json")))
 	if err != nil || !ok || land.Autonomy != config.AutonomyMergeWhenGreen || !strings.Contains(read(t, root, "jackstay.json"), `"jackstay_schema": 3`) {
-		t.Fatalf("after step 3: %+v %v %v", land, ok, err)
+		t.Fatalf("after step 2: %+v %v %v", land, ok, err)
 	}
-	applyTwice(t, landOptions(root, ""))
-	if final := plan(t, landOptions(root, "")); due(final) != 0 || final.AsksAutonomy() {
-		t.Fatalf("after the upgrade: notes %v", final.Notes)
+	if final := plan(t, landOptions(root, "")); due(final) != 0 || final.AsksAutonomy() || len(final.Changes) != 0 {
+		t.Fatalf("after the upgrade: changes %v, notes %v", changeIDs(final.Changes), final.Notes)
 	}
 }
 
@@ -300,20 +299,18 @@ func TestAnUnusedOldPinMovesWithPin(t *testing.T) {
 	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "p", "adopt": {"pin": "v0.5.11"}}`,
 		".claude/settings.json": projectsSettings, "CLAUDE.md": "@AGENTS.md\n"})
 	options := landOptions(root, config.AutonomyPrepare)
-	options.Pin, options.SettingsOnly = true, true
-	apply(t, options)
-	if text := read(t, root, "jackstay.json"); !strings.Contains(text, `"pin": "v0.6.0"`) || strings.Contains(text, `"land"`) {
+	options.Pin = true
+	// Step 1 writes the card-line workflow the coming policy needs, though the project has neither
+	// cards nor changes, and leaves jackstay.json at schema 2.
+	if got := changeIDs(apply(t, options).Changes); !slices.Contains(got, "workflow:card-line") {
+		t.Fatalf("step 1 wrote %v", got)
+	}
+	if text := read(t, root, "jackstay.json"); !strings.Contains(text, `"pin": "v0.6.0"`) || strings.Contains(text, `"land"`) ||
+		!strings.Contains(text, `"jackstay_schema": 2`) {
 		t.Fatalf("step 1:\n%s", text)
 	}
-	// Step 2 writes the card-line workflow the coming policy needs, though the project has neither
-	// cards nor changes, and leaves jackstay.json at schema 2: step 3 is not due before it lands.
-	made := plan(t, landOptions(root, ""))
-	if got := changeIDs(made.Changes); !slices.Contains(got, "workflow:card-line") || slices.Contains(got, "jackstay.json") || made.AsksAutonomy() {
-		t.Fatalf("step 2 plans %v (notes %v)", got, made.Notes)
-	}
-	apply(t, landOptions(root, ""))
-	if !strings.Contains(read(t, root, ".github/workflows/card-line.yml"), "v0.6.0") || !strings.Contains(read(t, root, "jackstay.json"), `"jackstay_schema": 2`) {
-		t.Fatal("step 2 did not write the card-line workflow alone")
+	if !strings.Contains(read(t, root, ".github/workflows/card-line.yml"), "v0.6.0") {
+		t.Fatal("step 1 did not write the card-line workflow")
 	}
 	landsLast(t, landOptions(root, ""))
 }
@@ -340,8 +337,8 @@ func TestAProfilesLandDefaultsNeverChooseAutonomy(t *testing.T) {
 	}
 }
 
-// upgradeAtWorkflows is a 0.5.x project whose pin moved to 0.6.0 (step 1 merged) and whose
-// workflows, card-line and release, step 2 wrote; release.yml is then the project's, kept by an
+// upgradeAtWorkflows is a 0.5.x project whose pin moved to 0.6.0 and whose workflows, card-line and
+// release, step 1 wrote; release.yml is then the project's, kept by an
 // exception, with more exceptions given.
 func upgradeAtWorkflows(t *testing.T, exceptions string) string {
 	t.Helper()
@@ -361,10 +358,10 @@ func upgradeAtWorkflows(t *testing.T, exceptions string) string {
 	return root
 }
 
-// Step 2 is judged from the whole plan, exceptions applied, and jackstay does not read a kept
+// Step 1 is judged from the whole plan, exceptions applied, and jackstay does not read a kept
 // workflow's release: a person confirms it with the exception upgrade:workflows. Until then a
 // blocker names the file and the exception, and the apply and doctor's check say so.
-func TestStepThreeWaitsForTheKeptWorkflowsToBeConfirmed(t *testing.T) {
+func TestStepTwoWaitsForTheKeptWorkflowsToBeConfirmed(t *testing.T) {
 	unconfirmed := upgradeAtWorkflows(t, "")
 	made := plan(t, landOptions(unconfirmed, ""))
 	if made.AsksAutonomy() || slices.Contains(changeIDs(made.Changes), "jackstay.json") || len(made.Blockers) != 1 ||
@@ -372,8 +369,8 @@ func TestStepThreeWaitsForTheKeptWorkflowsToBeConfirmed(t *testing.T) {
 		t.Fatalf("unconfirmed: changes %v, blockers %v", changeIDs(made.Changes), made.Blockers)
 	}
 	var out bytes.Buffer
-	writeApplied(&out, made, false)
-	if strings.Contains(out.String(), "up to date") || !strings.Contains(out.String(), "blocker: step 3 is not offered") {
+	writeApplied(&out, made)
+	if strings.Contains(out.String(), "up to date") || !strings.Contains(out.String(), "blocker: step 2 is not offered") {
 		t.Fatalf("the apply hides the blocker:\n%s", out.String())
 	}
 	code, stdout, _ := runIn(t, false, "", "--plan", unconfirmed)
@@ -387,7 +384,7 @@ func TestStepThreeWaitsForTheKeptWorkflowsToBeConfirmed(t *testing.T) {
 	}
 	confirmed := upgradeAtWorkflows(t, `, "upgrade:workflows": "release.yml downloads v0.6.0"`)
 	made = plan(t, landOptions(confirmed, ""))
-	if !made.AsksAutonomy() || len(made.Blockers) != 0 || !slices.ContainsFunc(made.Notes, func(note string) bool { return strings.Contains(note, "step 3 of 3 (due)") }) {
+	if !made.AsksAutonomy() || len(made.Blockers) != 0 || !slices.ContainsFunc(made.Notes, func(note string) bool { return strings.Contains(note, "step 2 of 2 (due)") }) {
 		t.Fatalf("confirmed: blockers %v, notes %v", made.Blockers, made.Notes)
 	}
 }
@@ -401,23 +398,24 @@ func checkAt(t *testing.T, root string) (bool, []string, []string) {
 	return Check(root)
 }
 
-// The upgrade is judged by the project's file: a schema-3 key added after the pin merged, while the
+// The upgrade is judged by the project's file: a schema-3 key added after the pin moved, while the
 // workflows still download 0.5.x, is refused rather than raising the file to schema 3.
-func TestASchema3KeyWaitsForStepThree(t *testing.T) {
+func TestASchema3KeyWaitsForStepTwo(t *testing.T) {
 	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "p", "cards": {"dir": "docs/cards", "id": "C-[0-9]+", "unit": "pr", "since": "2026-11-17"}}`,
 		".claude/settings.json": projectsSettings, "CLAUDE.md": "@AGENTS.md\n"})
 	old := optionsFor(root)
 	old.Version = "0.5.11"
 	applyTwice(t, old)
-	pin := landOptions(root, "")
-	pin.Pin, pin.SettingsOnly = true, true
-	apply(t, pin)
+	// The pin moved by hand; the workflows still download 0.5.11.
+	moved := strings.Replace(read(t, root, "jackstay.json"), `"v0.5.11"`, `"v0.6.0"`, 1)
+	if err := os.WriteFile(filepath.Join(root, "jackstay.json"), []byte(moved), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	options := landOptions(root, "")
-	options.SettingsOnly = true
 	options.Profile, options.ProfileSHA256 = exportedBundle(t, root)
 	var usage *UsageError
-	if _, err := Make(options); !errors.As(err, &usage) || !strings.Contains(err.Error(), "step 2 of 3") {
-		t.Fatalf("a profile digest before step 3: %v", err)
+	if _, err := Make(options); !errors.As(err, &usage) || !strings.Contains(err.Error(), "step 1 of 2") {
+		t.Fatalf("a profile digest before step 2: %v", err)
 	}
 	if !strings.Contains(read(t, root, "jackstay.json"), `"jackstay_schema": 2`) {
 		t.Fatal("the file left schema 2")
@@ -446,11 +444,11 @@ func TestThePinStepRefusesAProfileDigest(t *testing.T) {
 		".claude/settings.json": projectsSettings, "CLAUDE.md": "@AGENTS.md\n"})
 	bundlePath, digest := exportedBundle(t, root)
 	options := landOptions(root, "")
-	options.Pin, options.SettingsOnly = true, true
+	options.Pin = true
 	options.Profile, options.ProfileSHA256 = bundlePath, digest
 	var usage *UsageError
 	if _, err := Make(options); !errors.As(err, &usage) || !strings.Contains(err.Error(), "adopt.profile_sha256") ||
-		!strings.Contains(err.Error(), "step 3") {
+		!strings.Contains(err.Error(), "step 2") {
 		t.Fatalf("step 1 with a profile digest: %v", err)
 	}
 	options.ProfileSHA256 = ""

@@ -167,7 +167,7 @@ func TestReleaseRules(t *testing.T) {
 		{name: "none with reason", files: map[string]string{"src.txt": "x"}, body: "Changes: none (docs only)", want: ""},
 		{name: "none without reason", files: map[string]string{"src.txt": "x"}, body: "Changes: none", want: "D1-undocumented"},
 		{name: "entry", files: map[string]string{"changes/a.md": entry}, want: ""},
-		{name: "entry and none", files: map[string]string{"changes/a.md": entry}, body: "Changes: none (x)", want: "D1-entry-and-none"},
+		{name: "entry and none", files: map[string]string{"changes/a.md": entry}, body: "Changes: none (x)", want: ""},
 		{name: "untyped entry", files: map[string]string{"changes/a.md": "- plain\n"}, want: "D2-invalid-entry"},
 		{name: "other xcconfig setting", files: map[string]string{"Config.xcconfig": "OTHER = 2\nMARKETING_VERSION = 0.1.0\n", "changes/a.md": entry}, want: ""},
 		{name: "version raised", files: map[string]string{"Config.xcconfig": "OTHER = 1\nMARKETING_VERSION = 0.9.0\n", "changes/a.md": entry},
@@ -182,9 +182,12 @@ func TestReleaseRules(t *testing.T) {
 			base := r.git("rev-parse", "HEAD")
 			r.git("checkout", "-q", "-b", "work")
 			r.commit("change", c.files)
-			found, _ := releaseChange(t, r, base, "work", c.body)
+			found, notes := releaseChange(t, r, base, "work", c.body)
 			if got := ruleIDs(found); got != c.want {
 				t.Fatalf("got %q want %q\n%+v", got, c.want, found)
+			}
+			if c.name == "entry and none" && !strings.Contains(strings.Join(notes, "\n"), "the entry counts") {
+				t.Fatalf("an entry and `Changes: none` is not noted: %q", notes)
 			}
 		})
 	}
@@ -256,7 +259,7 @@ func TestOverrideAndRequestModesAndBaseExemption(t *testing.T) {
 		exempted := strings.Replace(withCards, `"since": "2026-01-01"`, `"since": "2026-01-01", "exempt_branches": ["sneaky"]`, 1)
 		r.commit("exempt me", map[string]string{"jackstay.json": exempted, "src.txt": "x"})
 		found, _ := releaseChange(t, r, base, "sneaky", "")
-		if got := ruleIDs(found); got != "D0-settings-alone,D1-undocumented" {
+		if got := ruleIDs(found); got != "D1-undocumented" {
 			t.Fatalf("got %s", got)
 		}
 	})
@@ -318,7 +321,7 @@ func TestLintTreeValidatesTheSelectedRevisionSettings(t *testing.T) {
 	}
 }
 
-func TestD0RejectsSemanticallyInvalidTestSettings(t *testing.T) {
+func TestInvalidTestSettingsAreRefused(t *testing.T) {
 	repo := newRepo(t, `{"jackstay_schema":2}`, map[string]string{"README.md": "a"})
 	base := repo.git("rev-parse", "HEAD")
 	head := repo.commit("invalid settings", map[string]string{"jackstay.json": `{"jackstay_schema":2,
@@ -326,25 +329,21 @@ func TestD0RejectsSemanticallyInvalidTestSettings(t *testing.T) {
 	baseConfig, _ := config.Parse([]byte(`{"jackstay_schema":2}`))
 	changes, _, err := ReleaseRules(release.NewRepo(repo.dir), baseConfig,
 		Change{Base: base, Head: head, MergeBase: base})
-	if err != nil || ruleIDs(changes) != RuleSettingsAlone || !strings.Contains(changes[0].Text, "test.scopes.quick") {
+	if err != nil || ruleIDs(changes) != RuleInvalidSettings || !strings.Contains(changes[0].Text, "test.scopes.quick") {
 		t.Fatalf("invalid test settings accepted: %v, %v", changes, err)
 	}
 }
 
-func TestSettingsLandAlone(t *testing.T) {
+func TestSettingsLandWithOtherFiles(t *testing.T) {
 	r := newRepo(t, releaseJSON, map[string]string{"Config.xcconfig": "MARKETING_VERSION = 0.1.0\n", "CHANGELOG.md": "# Changelog\n"})
 	base := r.git("rev-parse", "HEAD")
 	r.git("checkout", "-q", "-b", "settings")
 	tagged := strings.Replace(releaseJSON, `"first": "0.1.0"`, `"first": "0.1.0", "tag": "release-{version}"`, 1)
 	r.commit("settings only", map[string]string{"jackstay.json": tagged})
+	r.commit("and code", map[string]string{"src.txt": "x"})
 	found, _ := releaseChange(t, r, base, "settings", "Changes: none (settings)")
 	if len(found) != 0 {
-		t.Fatalf("a settings-only pull request: %+v", found)
-	}
-	r.commit("and code", map[string]string{"src.txt": "x"})
-	found, _ = releaseChange(t, r, base, "settings", "Changes: none (settings)")
-	if got := ruleIDs(found); got != "D0-settings-alone" {
-		t.Fatalf("got %s", got)
+		t.Fatalf("settings with code: %+v", found)
 	}
 }
 
@@ -366,15 +365,27 @@ func TestPullRequestRulesComeFromTheBase(t *testing.T) {
 	}
 }
 
-func TestARequestInAMovedEntriesFolderIsRefused(t *testing.T) {
-	r := newRepo(t, releaseJSON, map[string]string{"Config.xcconfig": "MARKETING_VERSION = 0.1.0\n", "CHANGELOG.md": "# Changelog\n"})
+// A head in another repository is red only where the release rules apply.
+func TestAForkIsRedOnlyUnderTheReleaseRules(t *testing.T) {
+	plain := `{"jackstay_schema": 2, "project": "p"}`
+	r := newRepo(t, plain, map[string]string{"README.md": "a"})
 	base := r.git("rev-parse", "HEAD")
-	r.git("checkout", "-q", "-b", "work")
-	moved := strings.Replace(releaseJSON, `"dir": "changes"`, `"dir": "notes"`, 1)
-	r.commit("move", map[string]string{"jackstay.json": moved, "notes/_release-request.json": "{}", "notes/a.md": "x"})
-	found, _ := releaseChange(t, r, base, "work", "Changes: none (x)")
-	if !strings.Contains(ruleIDs(found), "D0-settings-alone") {
-		t.Fatalf("got %s", ruleIDs(found))
+	head := r.commit("work", map[string]string{"README.md": "b"})
+	loaded, _ := config.Parse([]byte(plain))
+	space := workspace{root: r.dir, config: loaded, git: gitcli.Git{Dir: r.dir}}
+	found, notes, err := space.judgePullRequest(inputs{headBranch: "feature", base: base, head: head, fork: true}, "")
+	if err != nil || len(found) != 0 || !strings.Contains(strings.Join(notes, "\n"), "another repository") {
+		t.Fatalf("a fork without release rules: %v %+v %q", err, found, notes)
+	}
+	withChanges := `{"jackstay_schema": 2, "project": "p", "changes": {"dir": "changes", "into": "CHANGELOG.md", "heading": "## {version}"}}`
+	loaded, _ = config.Parse([]byte(withChanges))
+	space.config = loaded
+	r.commit("changes", map[string]string{"jackstay.json": withChanges, "CHANGELOG.md": "# Changelog\n"})
+	base = r.git("rev-parse", "HEAD")
+	head = r.commit("more", map[string]string{"README.md": "c"})
+	found, _, err = space.judgePullRequest(inputs{headBranch: "feature", base: base, head: head, fork: true}, "")
+	if err != nil || ruleIDs(found) != "D1-undocumented" {
+		t.Fatalf("a fork under the release rules: %v %+v", err, found)
 	}
 }
 
@@ -407,17 +418,6 @@ func TestTheMergeIsJudgedForAPullRequest(t *testing.T) {
 
 func TestConfigurationMovesDoNotLiftTheRules(t *testing.T) {
 	start := map[string]string{"Config.xcconfig": "MARKETING_VERSION = 0.1.0\n", "CHANGELOG.md": "# Changelog\n"}
-	t.Run("an invalid entry under a moved folder", func(t *testing.T) {
-		r := newRepo(t, releaseJSON, map[string]string{"Config.xcconfig": start["Config.xcconfig"], "CHANGELOG.md": start["CHANGELOG.md"]})
-		base := r.git("rev-parse", "HEAD")
-		r.git("checkout", "-q", "-b", "work")
-		moved := strings.Replace(releaseJSON, `"dir": "changes"`, `"dir": "notes"`, 1)
-		r.commit("move", map[string]string{"jackstay.json": moved, "notes/a.md": "- untyped\n"})
-		found, _ := releaseChange(t, r, base, "work", "")
-		if !strings.Contains(ruleIDs(found), "D0-settings-alone") {
-			t.Fatalf("got %s", ruleIDs(found))
-		}
-	})
 	t.Run("removing the release section with a version change", func(t *testing.T) {
 		r := newRepo(t, releaseJSON, map[string]string{"Config.xcconfig": start["Config.xcconfig"], "CHANGELOG.md": start["CHANGELOG.md"]})
 		base := r.git("rev-parse", "HEAD")
@@ -464,7 +464,7 @@ func TestASettingsPullRequestMustLeaveWorkingSettings(t *testing.T) {
 	r.git("checkout", "-q", "-b", "adopt")
 	r.commit("adopt release", map[string]string{"jackstay.json": releaseJSON})
 	found, _ := releaseChange(t, r, base, "adopt", "Changes: none (settings)")
-	if !strings.Contains(ruleIDs(found), "D0-settings-alone") || !strings.Contains(found[0].Text, "missing") {
+	if !strings.Contains(ruleIDs(found), "invalid-settings") || !strings.Contains(found[0].Text, "missing") {
 		t.Fatalf("an adoption naming a missing version file passed: %+v", found)
 	}
 }
@@ -477,7 +477,7 @@ func TestAdoptionRefusesANonNumericBuild(t *testing.T) {
 	withBuild := strings.Replace(releaseJSON, `"files":`, `"build": {"path": "Config.xcconfig", "match": "^BUILD = (?P<build>.+)$"}, "files":`, 1)
 	r.commit("adopt", map[string]string{"jackstay.json": withBuild})
 	found, _ := releaseChange(t, r, base, "adopt", "Changes: none (settings)")
-	if !strings.Contains(ruleIDs(found), "D0-settings-alone") {
+	if !strings.Contains(ruleIDs(found), "invalid-settings") {
 		t.Fatalf("a non-numeric build number passed: %+v", found)
 	}
 }

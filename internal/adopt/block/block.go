@@ -262,9 +262,9 @@ func guardText(config map[string]any) string {
 func landText(config map[string]any) string {
 	if autonomy, _ := section(config, "land")["autonomy"].(string); autonomy == "merge-when-green" {
 		text := "- **Land a change**: `jst land --title T` pushes, opens the change request, waits for the required\n" +
-			"  checks and merges. It stops at `jst land: ready for a person` for `jackstay.json`, CI workflows,\n" +
-			"  `.claude/settings.json` and `land.human_paths`: say so and stop; never merge on the host\n" +
-			"  (`gh pr merge` is refused), never run `--confirm`."
+			"  checks and merges. It stops at `jst land: ready for a person` for the paths `land.human_paths`\n" +
+			"  lists: say so and stop; never merge on the host (`gh pr merge` is refused), never run\n" +
+			"  `--confirm`."
 		if changedPassOn(config) {
 			text += "\n  It merges only after a passing `jst test changed`, run from a clean tree after the last commit;\n" +
 				"  when it says `base moved`, fetch and run `jst test changed` again."

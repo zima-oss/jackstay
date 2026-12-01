@@ -33,9 +33,9 @@
 - **When the guard refuses** a command, run what it names instead, never a workaround. Read a
   `jst guard let this command run, with a warning` line before going on. Its rules: `jackstay.json` (`guard`).
 - **Land a change**: `jst land --title T` pushes, opens the change request, waits for the required
-  checks and merges. It stops at `jst land: ready for a person` for `jackstay.json`, CI workflows,
-  `.claude/settings.json` and `land.human_paths`: say so and stop; never merge on the host
-  (`gh pr merge` is refused), never run `--confirm`.
+  checks and merges. It stops at `jst land: ready for a person` for the paths `land.human_paths`
+  lists: say so and stop; never merge on the host (`gh pr merge` is refused), never run
+  `--confirm`.
   It merges only after a passing `jst test changed`, run from a clean tree after the last commit;
   when it says `base moved`, fetch and run `jst test changed` again.
 - **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`; check with

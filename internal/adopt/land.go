@@ -22,26 +22,25 @@ import (
 
 // The two answers to adopt's one question (docs/design/land.md section 5), recommended first.
 const (
-	AnswerMergeWhenGreen = "The agent merges when the required checks pass; `jackstay.json` and the listed paths need a person (recommended)"
+	AnswerMergeWhenGreen = "The agent merges when the required checks pass; the paths `land.human_paths` lists need a person (recommended)"
 	AnswerPrepare        = "The agent prepares; a person merges."
 )
 
-// upgradeSteps are the three pull requests that take a project from jackstay 0.5.x to a schema-3
-// file with a `land` section, each merged by a person.
+// upgradeSteps are the two pull requests that take a project from jackstay 0.5.x to a schema-3
+// file with a `land` section.
 var upgradeSteps = []string{
-	"the pin: `jst adopt --apply --pin --settings-only` moves adopt.pin to this jackstay in jackstay.json alone (schema 2)",
-	"the workflows: on the merged base, `jst adopt --apply` writes the workflows that download the new pin",
-	"schema 3: on the merged base, `jst adopt --apply --settings-only` writes jackstay.json alone, with `jackstay_schema` 3 and the `land` section; on each merged base, repeat it until it writes nothing (a terminal apply may record more answers), then `jst adopt --apply` writes the other files",
+	"the pin and the workflows: `jst adopt --apply --pin` moves adopt.pin to this jackstay and writes the workflows that download it (jackstay.json stays schema 2)",
+	"schema 3: on the merged base, `jst adopt --apply` writes jackstay.json with `jackstay_schema` 3 and the `land` section, and the other files",
 }
 
 // landSection plans the `land` section (docs/design/land.md section 5) for a jackstay that reads
-// schema 3: an existing section gets the keys it lacks, its autonomy kept; a file that is or
-// becomes schema 3 gets the section whole. A schema-2 file of a project upgrading from 0.5.x gets
-// it only as the third of three pull requests: after the pin and after the workflows that download
-// it, which the second step writes as the coming policy needs them (Make decides when the second
-// step is done). The section is decided from
-// the project's own file: a profile's defaults fill a new section's other keys, never autonomy.
-// changed says the pin and the schema must be settled again.
+// schema 3: an existing section gets the keys it lacks, and --autonomy when given; a file that is
+// or becomes schema 3 gets the section whole. A schema-2 file of a project upgrading from 0.5.x
+// gets it only as the second of two pull requests: after the pin and the workflows that download
+// it, which the first step writes as the coming policy needs them (Make decides when the first
+// step is done). The section is decided from the project's own file: a profile's defaults fill a
+// new section's other keys, never autonomy. changed says the pin and the schema must be settled
+// again.
 func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Profile) (changed bool, err error) {
 	if install.Compare(planner.options.Version, config.Schema3Release) < 0 {
 		return false, nil
@@ -50,8 +49,8 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 	if existing := original.Object("land"); existing != nil {
 		current, _ := getString(existing, "autonomy")
 		if given := planner.options.Autonomy; given != "" && given != current {
-			return false, &UsageError{fmt.Sprintf("--autonomy %s: jackstay.json's land.autonomy is %q, and jst adopt never changes it; "+
-				"change it there yourself, in a pull request a person merges", given, current)}
+			document.Object("land").Set("autonomy", given)
+			planner.note(fmt.Sprintf("land.autonomy changes from %q to %q (--autonomy)", current, given))
 		}
 		fillLand(document.Object("land"))
 		return false, nil
@@ -62,6 +61,10 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 			if err := planner.pinStepKeepsSchema(original); err != nil {
 				return false, err
 			}
+			// The workflows this step writes are those the coming policy needs, once they download
+			// a jackstay that reads it.
+			newPin, _ := getString(document.Object("adopt"), "pin")
+			planner.landComing = install.Compare(strings.TrimPrefix(newPin, "v"), config.Schema3Release) >= 0
 			planner.upgradeNotes(1)
 			return false, nil
 		}
@@ -70,14 +73,14 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 		// jackstay's downloads one yet, so the file moves to schema 3 with this apply's own pin.
 		if schema, _ := original.Get("jackstay_schema"); pin != "" && fmt.Sprint(schema) != fmt.Sprint(config.Schema) {
 			if !planner.options.landNow {
-				// Steps 2 and 3: the workflows are those the coming policy needs; Make judges from
-				// this whole plan whether step 2 is done, and plans again with landNow if it is.
-				// A schema-3 key this apply adds waits for step 3.
+				// The workflows are those the coming policy needs; Make judges from this whole plan
+				// whether step 1 is done, and plans again with landNow if it is. A schema-3 key this
+				// apply adds waits for step 2.
 				planner.upgrading, planner.landComing = true, true
 				planner.deferred = planner.schema3Added(original)
 				return true, nil
 			}
-			planner.upgradeNotes(3)
+			planner.upgradeNotes(2)
 		}
 	}
 	autonomy := planner.options.Autonomy
@@ -117,13 +120,15 @@ func fillLand(section *jsondoc.Object) {
 			section.Set(key, "github")
 		case "method":
 			section.Set(key, "squash")
+		case "human_paths":
+			section.Set(key, []any{".claude/settings.json"})
 		default:
 			section.Set(key, []any{})
 		}
 	}
 }
 
-// upgradeNotes say the three steps of the upgrade in order and which one is due.
+// upgradeNotes say the steps of the upgrade in order and which one is due.
 func (planner *planner) upgradeNotes(due int) {
 	for index, step := range upgradeSteps {
 		state := "to come"
@@ -133,7 +138,7 @@ func (planner *planner) upgradeNotes(due int) {
 		case index+1 == due:
 			state = "due"
 		}
-		planner.note(fmt.Sprintf("upgrade to the land section, step %d of 3 (%s): %s", index+1, state, step))
+		planner.note(fmt.Sprintf("upgrade to the land section, step %d of %d (%s): %s", index+1, len(upgradeSteps), state, step))
 	}
 }
 
@@ -149,18 +154,18 @@ func (planner *planner) schema3Added(original *jsondoc.Object) []string {
 	return added
 }
 
-// schemaWaits refuses a key needing schema 3 before the upgrade's third step: the 0.5.x the
+// schemaWaits refuses a key needing schema 3 before the upgrade's second step: the 0.5.x the
 // workflows still download would refuse the file (adopt.profile_sha256 from --profile-sha256, say).
-func schemaWaits(step int, added []string) error {
-	return &UsageError{fmt.Sprintf("the upgrade's step %d of 3 keeps jackstay.json at schema 2, and this apply would add `%s`, "+
-		"which needs schema 3: leave it out now (record the profile digest in step 3, or after the upgrade)",
-		step, strings.Join(added, "`, `"))}
+func schemaWaits(added []string) error {
+	return &UsageError{fmt.Sprintf("the upgrade's step 1 of %d keeps jackstay.json at schema 2, and this apply would add `%s`, "+
+		"which needs schema 3: leave it out now (record the profile digest in step 2, or after the upgrade)",
+		len(upgradeSteps), strings.Join(added, "`, `"))}
 }
 
 // pinStepKeepsSchema refuses a first step that would raise jackstay.json to schema 3.
 func (planner *planner) pinStepKeepsSchema(original *jsondoc.Object) error {
 	if added := planner.schema3Added(original); len(added) > 0 {
-		return schemaWaits(1, added)
+		return schemaWaits(added)
 	}
 	return nil
 }
@@ -170,11 +175,11 @@ func (planner *planner) pinStepKeepsSchema(original *jsondoc.Object) error {
 // through a script or an action: jackstay does not read those files to find out.
 const ConfirmWorkflows = "upgrade:workflows"
 
-// stepTwoLeft is what keeps the upgrade's second step from being done, read from a whole plan with
+// stepOneLeft is what keeps the upgrade's first step from being done, read from a whole plan with
 // its settlements and exceptions: a managed workflow still to write or settle (pending), and any
 // workflow the project keeps while nobody has confirmed them with the exception ConfirmWorkflows
 // (a blocker naming them).
-func (planner *planner) stepTwoLeft(confirmed bool) (pending bool, blockers []string) {
+func (planner *planner) stepOneLeft(confirmed bool) (pending bool, blockers []string) {
 	for _, change := range planner.plan.Changes {
 		pending = pending || strings.HasPrefix(change.ID, "workflow:")
 	}
@@ -184,7 +189,7 @@ func (planner *planner) stepTwoLeft(confirmed bool) (pending bool, blockers []st
 	if len(planner.retained) > 0 && !confirmed {
 		kept := slices.Clone(planner.retained)
 		slices.Sort(kept)
-		blockers = append(blockers, fmt.Sprintf("step 3 is not offered: the project keeps %s, which jst adopt does not manage; "+
+		blockers = append(blockers, fmt.Sprintf("step 2 is not offered: the project keeps %s, which jst adopt does not manage; "+
 			"once you have checked that none still downloads a jackstay older than %s (directly, or through a script or an action), "+
 			"confirm it in jackstay.json: \"adopt\": {\"exceptions\": {\"%s\": \"<what you checked>\"}}",
 			strings.Join(kept, ", "), config.Schema3Release, ConfirmWorkflows))

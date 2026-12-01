@@ -577,9 +577,8 @@ usage:
 
 Push the branch, open the change request, wait for the checks the base's rules require (and those
 land.checks lists), and merge at the head that was checked. The plan is printed first. The agent
-merges only when land.autonomy is merge-when-green and the change touches no human path
-(jackstay.json, .github/workflows/**, .claude/settings.json, and land.human_paths); any other
-change stops ready for a person, who merges it on the host's page or with --confirm. Checks that
+merges only when land.autonomy is merge-when-green and the change touches no path
+land.human_paths lists; any other change stops ready for a person, who merges it on the host's page or with --confirm. Checks that
 are not required are reported, never waited for and never blocking. Autonomy and checks are read
 from the base's jackstay.json; human paths from the base's and the change's. This checkout is
 never switched, pulled or rebased.
@@ -1154,7 +1153,7 @@ projects heard from and expected, Claude Code's sandbox settings (and that they 
 adoption and, with a land section, its landing policy against the host's branch rules (the
 account, the required checks, the merge method). It reports a missing lint workflow and a base
 whose rules require no `card-line` check, or no `jst test ci (SYSTEM)` job for a system some
-scope's `ci` names; whether rule D0 is enforced is the person's to confirm.
+scope's `ci` names; whether `jst lint pr` is enforced is the person's to confirm.
 Only the landing part asks the host.
   --json          the report as one JSON object
   --fix           also prune the test cache and the run-state folders (`jst cache prune`)
@@ -1172,8 +1171,8 @@ example: jst doctor
 Bring jackstay.json, the AGENTS block, the guard hook and workflows to jackstay's reference.
 
 ```text
-usage: jst adopt [--plan] [--settings-only] [--profile PATH] [--profile-sha256 DIGEST] [--json] [DIR]
-       jst adopt --apply [--accept ID]... [--pin] [--settings-only] [--autonomy MODE] [--reviewer WHO] [--chat on|off] [--profile PATH] [--profile-sha256 DIGEST] [DIR]
+usage: jst adopt [--plan] [--profile PATH] [--profile-sha256 DIGEST] [--json] [DIR]
+       jst adopt --apply [--accept ID]... [--pin] [--autonomy MODE] [--reviewer WHO] [--chat on|off] [--profile PATH] [--profile-sha256 DIGEST] [DIR]
        jst adopt --block [--profile PATH] [--profile-sha256 DIGEST] [DIR]
 
 Works on the project around DIR (default: here) and changes nothing else; what it must not decide
@@ -1183,10 +1182,9 @@ is a conflict.
   --accept ID      with --apply: overwrite what conflict ID protects, when its settlement says
                    --accept (repeatable)
   --pin            with --apply: set adopt.pin, the jst release the workflows download, to this one
-  --settings-only  plan or write jackstay.json alone; land it in its own pull request, then
-                   --apply again on the merged base
-  --autonomy MODE  merge-when-green or prepare: who merges, for a new land section (at a
-                   terminal --apply asks; without one it needs this flag); an existing one is kept
+  --autonomy MODE  merge-when-green or prepare: who merges (land.autonomy); for a new land section
+                   --apply asks at a terminal, and without one it needs this flag; written over
+                   the project's value
   --reviewer WHO   codex (recommended), claude-code, or codex,claude-code: who runs jst review
                    (review.use); written over the project's value
   --chat on|off    the agent chat here (chat.enabled, once jackstay.json is schema 3; off

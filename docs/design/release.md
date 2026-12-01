@@ -357,7 +357,8 @@ and D1 on the exact description it sends ([land.md](land.md) section 3.1). The i
 | tree judged by the tree's rules | the merge `card-line` checked out | the in-memory merge of `h` into `b` | the working tree |
 
 `--base`, `--head` and `--head-branch` set them by hand. A head in a fork is judged by the rules
-that need no head commit, and D1–D4 are red. `--pr N` asks GitHub as `github.account`
+that need no head commit; in a project with `changes` at `b`, D1–D4 are red, and otherwise a note
+says its `jackstay.json` is not checked. `--pr N` asks GitHub as `github.account`
 ([implementation.md](implementation.md) section 8.1).
 
 **Queue copies.** jackstay keeps no merge queue of its own ([land.md](land.md)), but `jst lint pr`
@@ -376,14 +377,14 @@ For this `card-line.yml` (`internal/adopt/templates/files/card-line.yml`) grants
 downloads jackstay and to the `jst lint pr` step.
 
 **The configuration read** is `jackstay.json` at `b`, never the pull request's, so a pull request
-cannot loosen its own check. **`jackstay.json` is fixed settings** (W-047): a pull request that
-changes it changes nothing else (D0) and is the owner's to merge, so no rule ever chooses between
-two configurations.
+cannot loosen its own check: no rule ever chooses between two configurations. A pull request that
+changes `jackstay.json` may change other files too; a person lands it when the project lists
+`jackstay.json` in `land.human_paths`. The settings it would land are checked to be usable.
 
 | Rule | Applies to | Refused when |
 |---|---|---|
-| **D0, settings alone** | every pull request | the diff `merge-base(b, h)..h` changes `jackstay.json` and any other path; a pull request that changes only `jackstay.json` is checked to leave valid release settings (section 1, `ValidateAt`) |
-| **D1, documented change** | every pull request of a project with `changes` (at `b`), except release requests (D4) and heads in `cards.exempt_branches` | the diff `merge-base(b, h)..h` adds or modifies no entry and no override, and the description has no line `Changes: none (<reason>)` with a reason; or it has both |
+| **`invalid-settings`** | every pull request that changes `jackstay.json` | the `jackstay.json` at `h` cannot be used, or leaves invalid release settings (section 1, `ValidateAt`) |
+| **D1, documented change** | every pull request of a project with `changes` (at `b`), except release requests (D4) and heads in `cards.exempt_branches` | the diff `merge-base(b, h)..h` adds or modifies no entry and no override, and the description has no line `Changes: none (<reason>)` with a reason. Both is a note, never a failure: the entry counts |
 | **D2, valid entries** | every pull request of a project with `changes` | an entry or override added or modified in that diff is invalid (section 2) |
 | **D3, versions only by release** | every pull request of a project with `release` that is not a release request (D4) | by the base's settings: the request file, `changes.into` or `changes.internal_into` changed in the diff; at `h`, a version file's pattern not matching once or not holding the last release at `b`, or the build file not holding the base's build number; and in the tree the check judges the same values, the base's changelogs byte for byte, and every output a regular file |
 | **D4, a release request** | the pull request whose head branch is `release.branch`, and a queue copy of it | the diff changes any path but the request file (W-034), or the request file at `h` is not a valid request (a regular file holding a JSON object of section 3's shape with a version that parses). Not agreeing with `b` (the base moved, a release was made, a batch member added an entry) is said and **does not fail**: such a request releases nothing (section 8) |
@@ -556,5 +557,4 @@ and section 4's TestFlight limit are checked once by hand.
 A project adopts from its own session: `jst adopt` writes `release.yml`, `card-line.yml` and the
 AGENTS block's `changes` and `release` items ([adopt.md](adopt.md)). Prerequisites: a downloadable
 jackstay release (section 13), the writing App installed and its permission test passed (section
-10). The project then converts old change files (section 11) and adds `changes` and `release` in a
-pull request of their own (D0).
+10). The project then converts old change files (section 11) and adds `changes` and `release`.

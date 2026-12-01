@@ -1435,9 +1435,6 @@ func (config Config) GitHub() (GitHub, bool) {
 
 // --- the land section (docs/design/land.md, section 1) ----------------------------------------------------
 
-// FixedHumanPaths are the paths only a person lands, whatever land.human_paths says.
-var FixedHumanPaths = []string{"jackstay.json", ".github/workflows/**", ".claude/settings.json"}
-
 // Land is a usable `land` section.
 type Land struct {
 	Host       string // "" when not set: the push remote's host

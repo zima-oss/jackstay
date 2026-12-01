@@ -32,11 +32,9 @@ Flags: `jst adopt --help`. The contract of each mode:
 - `--accept ID` lets one `--apply` overwrite the one thing the conflict `ID` protects (section 5);
   nothing is remembered.
 - `adopt.pin` is moved only by `--pin` (section 7.3).
-- `--settings-only` plans or applies `jackstay.json` alone; the other files are planned again after
-  it merges, and an `--accept` of one of theirs is refused
-  ([W-085](../decisions/W-085-adopt-lands-settings-and-files-apart.md)).
 - `--autonomy merge-when-green|prepare` answers the one question adopt asks, who merges, for a new
-  `land` section (section 3.1). Without it `--apply` asks at a terminal, offering first the answer
+  `land` section (section 3.1), and is written over an existing section's `autonomy`, which the
+  plan's notes say. Without it `--apply` asks a new section's answer at a terminal, offering first the answer
   `jst setup` kept for the machine (`<jackstay home>/.all/setup.json`), else the recommended one;
   without a terminal it exits 2 naming the flag. `--plan` never asks: it shows the offered answer
   and says the apply will ask.
@@ -91,19 +89,19 @@ project's: `jst adopt` reads it to find conflicts and never changes it.
   `Stage1Sections`, which gains `adopt`). Schema 1 to 2 is a number only (2 reads every schema-1
   file the same way).
 - **The `land` section** (docs/design/land.md section 5), by a jackstay of 0.6.0 or later, in full:
-  `host`, `autonomy`, `method`, `checks`, `human_paths`. An existing section gets the keys it lacks;
-  its `autonomy` is never changed (an `--autonomy` that differs is refused). A file that is or
-  becomes schema 3 gets the section with the answer to adopt's question; a profile's `land`
-  defaults fill its other keys and never `autonomy`. A schema-2 file pinned to
-  0.5.x gets it as the last of three pull requests a person merges, and the plan's notes name each
-  step and the one due: the pin (`--apply --pin --settings-only`, the file stays schema 2), the
-  workflows that download the new pin (those a project with a `land` section has, `card-line`
-  included), then schema 3 with the section. Each plan holds only what is
-  due, so schema 3 is never planned before the workflows run a jackstay that reads it. Whether
+  `host`, `autonomy`, `method`, `checks`, `human_paths` (`[".claude/settings.json"]` by default). An
+  existing section gets the keys it lacks; its `autonomy` changes only with `--autonomy`. A file
+  that is or becomes schema 3 gets the section with the answer to adopt's question; a profile's
+  `land` defaults fill its other keys and never `autonomy`. A schema-2 file pinned to 0.5.x gets it
+  as the second of two pull requests, and the plan's notes name each step and the one due: the pin
+  with the workflows that download it (`--apply --pin`; those a project with a `land` section has,
+  `card-line` included; the file stays schema 2), then schema 3 with the section and the other
+  files. Each plan holds only what is due, so schema 3 is never planned before the workflows run a
+  jackstay that reads it. Whether
   the upgrade is due is read from the project's own file, a schema-2 file with a pin, never from a
   schema this plan would raise (without a pin no workflow downloads jackstay yet, and the file
   moves to schema 3 at once); a key needing schema 3 (`adopt.profile_sha256` from `--profile-sha256`,
-  say) is refused before step 3. Step 2 is done when the whole plan, its exceptions and accepts
+  say) is refused before step 2. Step 1 is done when the whole plan, its exceptions and accepts
   applied, writes and settles no workflow, and, when the project keeps any workflow adopt does not
   manage (its own, or kept by an exception), a person has confirmed with the exception
   `upgrade:workflows` in `adopt.exceptions` that none still downloads a jackstay older than 0.6.0,
@@ -312,8 +310,8 @@ the expected value from the recipient and checks the bundle with the same valida
 
 Adoption reads the templates inside the bundle. The existing `adopt.profile` path identifies the
 bundle, and the existing `adopt.pin` value controls the workflow binary version. Move between
-retained versions by verifying a new bundle and previewing that path on the settings-only
-stage, followed by the managed files stage. See [the profile guide](../profiles/README.md#distribute-a-profile-offline).
+retained versions by verifying a new bundle and previewing that path with `--plan`, then applying
+it. See [the profile guide](../profiles/README.md#distribute-a-profile-offline).
 
 ## 7. Workflow templates
 
@@ -357,13 +355,8 @@ A profile adds its own through `values`.
 **The pin is data in `jackstay.json`, never read back from a generated file.** Every rendering is a
 function of the prospective `jackstay.json`, the profile and jackstay's templates alone, so a newer
 jackstay does not make projects drift, `--accept` of an edited workflow keeps the pin, and a
-project moves its pin on purpose (`--pin`), in a pull request of its own.
-
-**A change of `jackstay.json` and other files lands in two pull requests**, settings first: rule D0
-of `jst lint pr` lands `jackstay.json` alone. `jst adopt --apply --pin --settings-only` writes it
-(the owner merges it); then `jst adopt --apply` on the merged base writes the workflows from it, an
-ordinary pull request. Between the two, `jst adopt --plan` on the base lists exactly the files left.
-An `--apply` that writes both says so.
+project moves its pin on purpose (`--pin`). One apply writes the pin and the workflows that
+download it, which land together.
 
 ## 8. The AGENTS block
 
@@ -438,7 +431,7 @@ Outside a project the check is skipped. `jst doctor --json` carries the summary 
 The checklist for whoever brings a project up to date after an upgrade, person or agent, is in the
 [adoption guide](../guide/adopt.md#bring-a-project-up-to-date): plan (with the
 `--profile` the first time), settle each conflict and classify each workflow the project owns,
-apply, check, and land `jackstay.json` alone first when rule D0 needs two pull requests. **Done
+apply, check, and land. **Done
 means `jst adopt --plan` exits 0 and `jst doctor` reports no adoption problem**, not anyone's word.
 
 ## 12. Packages

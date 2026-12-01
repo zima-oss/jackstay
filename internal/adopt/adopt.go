@@ -50,9 +50,6 @@ type Options struct {
 	Accept []string
 	// Pin moves adopt.pin to this jackstay's version.
 	Pin bool
-	// SettingsOnly keeps the plan to jackstay.json: its changes and its conflicts (rule D0 lands a
-	// change of jackstay.json in a pull request of its own; the other files follow it).
-	SettingsOnly bool
 	// Has says a command of that name is in this jackstay; Version is this jackstay's version.
 	Has     func(command string) bool
 	Version string
@@ -61,10 +58,10 @@ type Options struct {
 	// GuardCommand is the hook command a new guard hook gets; "" is GuardCommand(), the launcher of
 	// the install this jst runs from.
 	GuardCommand string
-	// landNow is Make's own: the upgrade's second step is done, so this plan is its third.
+	// landNow is Make's own: the upgrade's first step is done, so this plan is its second.
 	landNow bool
-	// Autonomy is --autonomy: the `land.autonomy` a new `land` section gets ("": not given, so a
-	// person is asked before --apply writes one; the plan shows Offered).
+	// Autonomy is --autonomy: the `land.autonomy` written ("": not given, so a person is asked
+	// before --apply writes a new section; the plan shows Offered).
 	Autonomy string
 	// Offered is the answer offered first when nobody chose (the machine's, from `jst setup`;
 	// "": merge-when-green, the recommended one).
@@ -76,30 +73,6 @@ type Options struct {
 	// without a terminal); Defaults are the machine's answers it offers first (jst setup).
 	Ask      func(question choices.Question, offered string) (string, error)
 	Defaults choices.Defaults
-}
-
-// SplitsSettings says whether the plan's changes touch jackstay.json and another file: one pull
-// request of them all is refused by rule D0 (settings alone).
-func (plan *Plan) SplitsSettings() bool {
-	settings, files := false, false
-	for _, change := range plan.Changes {
-		if change.Path == config.Name {
-			settings = true
-		} else {
-			files = true
-		}
-	}
-	return settings && files
-}
-
-// fileConflict identifies conflicts that belong to the files-only adoption stage.
-func fileConflict(id string) bool {
-	for _, prefix := range []string{"agents:", "file:", "hook:", "workflow:"} {
-		if strings.HasPrefix(id, prefix) {
-			return true
-		}
-	}
-	return false
 }
 
 // Change is one write the plan makes.
@@ -157,16 +130,6 @@ type Plan struct {
 	asksChoices bool
 }
 
-// PlannedText is the text the plan would write to path, and whether it writes there at all.
-func (plan *Plan) PlannedText(path string) (string, bool) {
-	for _, pending := range plan.writes {
-		if pending.path == path && !pending.remove {
-			return string(pending.data), true
-		}
-	}
-	return "", false
-}
-
 // Choice is one question's answer for the project.
 type Choice struct {
 	ID    string `json:"id"`
@@ -218,13 +181,14 @@ type planner struct {
 	// profileLand is the profile's `land` defaults for a project without a section (nil: none).
 	profileLand *jsondoc.Object
 	// landComing says the workflows are those of a project with a `land` section, which the
-	// upgrade's third step writes.
+	// upgrade's second step writes.
 	landComing bool
-	// upgrading says the plan is the upgrade's second or third step, which Make tells apart.
+	// upgrading says the plan is the upgrade's first or second step past the pin, which Make tells
+	// apart.
 	upgrading bool
 	// retained are the workflows the project keeps: its own, and those kept by an exception.
 	retained []string
-	// deferred are the schema-3 keys this plan adds while the upgrade is before its third step.
+	// deferred are the schema-3 keys this plan adds while the upgrade is before its second step.
 	deferred []string
 	// exceptions are the project's adopt.exceptions.
 	exceptions map[string]string
@@ -239,40 +203,25 @@ func newPlanner(options Options, root string) *planner {
 
 // Make computes the plan; an error is a usage or reading problem (exit 2). For a project upgrading
 // from 0.5.x past the pin (docs/design/land.md section 5), the whole plan, its settlements and
-// exceptions applied, says whether the workflows step is done; only then is the plan the third
-// step, schema 3 with the `land` section.
+// exceptions applied, says whether the workflows of the first step are done; only then is the
+// plan the second step, schema 3 with the `land` section.
 func Make(options Options) (*Plan, error) {
 	plan, planner, err := makePlan(options)
 	if err != nil || !planner.upgrading {
 		return plan, err
 	}
 	_, confirmed := planner.exceptions[ConfirmWorkflows]
-	judged := planner
-	var blockers []string
-	if options.SettingsOnly {
-		whole := options
-		whole.SettingsOnly = false
-		if _, judged, err = makePlan(whole); err != nil {
-			judged = nil
-			blockers = append(blockers, "step 3 is not offered: the workflows cannot be planned: "+err.Error())
-		}
-	}
-	pending := false
-	if judged != nil {
-		var left []string
-		pending, left = judged.stepTwoLeft(confirmed)
-		blockers = append(blockers, left...)
-	}
+	pending, blockers := planner.stepOneLeft(confirmed)
 	if !pending && len(blockers) == 0 {
-		third := options
-		third.landNow = true
-		plan, _, err = makePlan(third)
+		second := options
+		second.landNow = true
+		plan, _, err = makePlan(second)
 		return plan, err
 	}
 	if len(planner.deferred) > 0 {
-		return nil, schemaWaits(2, planner.deferred)
+		return nil, schemaWaits(planner.deferred)
 	}
-	planner.upgradeNotes(2)
+	planner.upgradeNotes(1)
 	plan.Blockers = append(plan.Blockers, blockers...)
 	sort.Strings(plan.Notes)
 	return plan, nil
@@ -304,18 +253,7 @@ func makePlan(options Options) (*Plan, *planner, error) {
 	if chosen != nil {
 		planner.profileRules(chosen)
 	}
-	if options.SettingsOnly {
-		for _, id := range options.Accept {
-			if fileConflict(id) {
-				return nil, nil, &UsageError{fmt.Sprintf("--accept %s is for a managed file: give it to the apply after the settings merge", id)}
-			}
-		}
-		for id := range exceptions {
-			if fileConflict(id) {
-				delete(exceptions, id)
-			}
-		}
-	} else if err := planner.managedFiles(chosen); err != nil {
+	if err := planner.managedFiles(chosen); err != nil {
 		return nil, nil, err
 	}
 	planner.except(exceptions)
@@ -534,8 +472,9 @@ func (planner *planner) prospective(original *jsondoc.Object, chosen *profile.Pr
 func (planner *planner) choose(original, document *jsondoc.Object) error {
 	// A schema-3 question is asked only of a file that is schema 3 already: the steps that take a
 	// project there (land.md section 5) are adopt's own, and the next apply asks it (W-096).
+	// The upgrade's second step makes the file schema 3, so it asks too.
 	originalSchema, _ := original.Get("jackstay_schema")
-	beforeSchema3 := fmt.Sprint(originalSchema) != fmt.Sprint(config.Schema)
+	beforeSchema3 := fmt.Sprint(originalSchema) != fmt.Sprint(config.Schema) && !planner.options.landNow
 	for _, question := range choices.All() {
 		choice := Choice{ID: question.ID, Key: question.Key.Name()}
 		ownValue, own := question.Key.Read(original)

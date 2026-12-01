@@ -157,9 +157,9 @@ func TestLandChecksSkipAProjectWithoutLand(t *testing.T) {
 	}
 }
 
-// Doctor never reports D0 as enforced: a missing lint workflow and readable rules that require no
-// `card-line` check are problems; otherwise one note leaves the confirmation to a person.
-func TestDoctorNeverConfirmsD0(t *testing.T) {
+// Doctor never reports `jst lint pr` as enforced: a missing lint workflow and readable rules that
+// require no `card-line` check are problems; otherwise one note leaves the confirmation to a person.
+func TestDoctorNeverConfirmsTheLintCheck(t *testing.T) {
 	file := `{"jackstay_schema":3,"land":{"autonomy":"prepare"}}`
 	requires := func(names ...string) hosting.Rules {
 		rules := hosting.Rules{ChecksRead: true, MethodsRead: true, Methods: []hosting.Method{hosting.Squash}}
@@ -191,8 +191,8 @@ func TestDoctorNeverConfirmsD0(t *testing.T) {
 			t.Errorf("%s: notes %q, want %q (%+v)", testCase.name, got, testCase.notes, report.Notes)
 		}
 		for _, finding := range append(append([]Finding{}, report.Problems...), report.Notes...) {
-			if strings.Contains(finding.Text, "is enforced\n") || strings.HasPrefix(finding.Text, "D0 is enforced") {
-				t.Errorf("%s: doctor vouches for D0: %s", testCase.name, finding.Text)
+			if strings.Contains(finding.Text, "is enforced\n") || strings.HasPrefix(finding.Text, "`jst lint pr` is enforced\n") {
+				t.Errorf("%s: doctor vouches for the lint check: %s", testCase.name, finding.Text)
 			}
 		}
 	}

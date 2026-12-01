@@ -16,8 +16,8 @@ import (
 	"github.com/zima-oss/jackstay/internal/version"
 )
 
-const usage = `usage: jst adopt [--plan] [--settings-only] [--profile PATH] [--profile-sha256 DIGEST] [--json] [DIR]
-       jst adopt --apply [--accept ID]... [--pin] [--settings-only] [--autonomy MODE] [--reviewer WHO] [--chat on|off] [--profile PATH] [--profile-sha256 DIGEST] [DIR]
+const usage = `usage: jst adopt [--plan] [--profile PATH] [--profile-sha256 DIGEST] [--json] [DIR]
+       jst adopt --apply [--accept ID]... [--pin] [--autonomy MODE] [--reviewer WHO] [--chat on|off] [--profile PATH] [--profile-sha256 DIGEST] [DIR]
        jst adopt --block [--profile PATH] [--profile-sha256 DIGEST] [DIR]
 
 Works on the project around DIR (default: here) and changes nothing else; what it must not decide
@@ -27,10 +27,9 @@ is a conflict.
   --accept ID      with --apply: overwrite what conflict ID protects, when its settlement says
                    --accept (repeatable)
   --pin            with --apply: set adopt.pin, the jst release the workflows download, to this one
-  --settings-only  plan or write jackstay.json alone; land it in its own pull request, then
-                   --apply again on the merged base
-  --autonomy MODE  merge-when-green or prepare: who merges, for a new land section (at a
-                   terminal --apply asks; without one it needs this flag); an existing one is kept
+  --autonomy MODE  merge-when-green or prepare: who merges (land.autonomy); for a new land section
+                   --apply asks at a terminal, and without one it needs this flag; written over
+                   the project's value
   --reviewer WHO   codex (recommended), claude-code, or codex,claude-code: who runs jst review
                    (review.use); written over the project's value
   --chat on|off    the agent chat here (chat.enabled, once jackstay.json is schema 3; off
@@ -131,7 +130,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "jst adopt: %v\n", err)
 			return 2
 		}
-		writeApplied(stdout, plan, options.SettingsOnly)
+		writeApplied(stdout, plan)
 		return 0
 	}
 	if asJSON {
@@ -177,8 +176,6 @@ func parseArgs(args []string) (Options, string, bool, error) {
 			asJSON = true
 		case "--pin":
 			options.Pin = true
-		case "--settings-only":
-			options.SettingsOnly = true
 		case "--reviewer", "--chat":
 			chosen, err := value()
 			if err != nil {
@@ -241,8 +238,6 @@ func parseArgs(args []string) (Options, string, bool, error) {
 		return options, "", false, errors.New("--accept and --pin go with --apply")
 	case mode == "block" && options.Autonomy != "":
 		return options, "", false, errors.New("--autonomy goes with --plan or --apply")
-	case mode == "block" && options.SettingsOnly:
-		return options, "", false, errors.New("--settings-only goes with --plan or --apply")
 	case mode != "plan" && asJSON:
 		return options, "", false, errors.New("--json goes with --plan")
 	}
@@ -307,10 +302,6 @@ func writeText(out io.Writer, plan *Plan) {
 	fmt.Fprintf(&text, "changes (%d):\n", len(plan.Changes))
 	for _, change := range plan.Changes {
 		fmt.Fprintf(&text, "  %-28s %s: %s\n", change.ID, change.Path, change.What)
-	}
-	if plan.SplitsSettings() {
-		fmt.Fprintf(&text, "  these touch %s and other files, which land apart (rule D0): `jst adopt --apply --settings-only` "+
-			"writes %s alone; on each merged base repeat it until it writes nothing, then `jst adopt --apply` writes the rest\n", config.Name, config.Name)
 	}
 	if len(plan.Conflicts) > 0 {
 		fmt.Fprintf(&text, "conflicts (%d) — nothing is written until each is settled:\n", len(plan.Conflicts))
@@ -382,10 +373,8 @@ func Check(dir string) (inProject bool, problems, notes []string) {
 	return true, problems, notes
 }
 
-// writeApplied says what an apply wrote and what is left: after --settings-only, the apply of the
-// other files once jackstay.json has merged; after an apply that wrote jackstay.json and other
-// files, that rule D0 lands them in two pull requests.
-func writeApplied(out io.Writer, plan *Plan, settingsOnly bool) {
+// writeApplied says what an apply wrote and what is left.
+func writeApplied(out io.Writer, plan *Plan) {
 	defer func() {
 		for _, blocker := range plan.Blockers {
 			fmt.Fprintf(out, "jst adopt: blocker: %s\n", blocker)
@@ -395,9 +384,6 @@ func writeApplied(out io.Writer, plan *Plan, settingsOnly bool) {
 	case len(plan.Changes) == 0 && len(plan.Blockers) > 0:
 		fmt.Fprintf(out, "jst adopt: %s: nothing written, and the upgrade is not done: its next step waits for each blocker\n", plan.Project)
 		return
-	case len(plan.Changes) == 0 && settingsOnly:
-		fmt.Fprintf(out, "jst adopt: %s: nothing to write in %s; `jst adopt --apply` writes the other files\n", plan.Project, config.Name)
-		return
 	case len(plan.Changes) == 0:
 		fmt.Fprintf(out, "jst adopt: %s is up to date: nothing written\n", plan.Project)
 		return
@@ -405,19 +391,7 @@ func writeApplied(out io.Writer, plan *Plan, settingsOnly bool) {
 	for _, change := range plan.Changes {
 		fmt.Fprintf(out, "wrote  %-24s %s: %s\n", change.ID, change.Path, change.What)
 	}
-	switch {
-	case settingsOnly:
-		fmt.Fprintf(out, "jst adopt: %d change(s) written to %s alone. Land it in a pull request of its own (rule D0, merged "+
-			"by the owner); then, on the merged base, run it again until it writes nothing (a terminal apply may record "+
-			"more answers), then `jst adopt --apply` as before (the same folder and profile, without --settings-only) "+
-			"for the other files\n", len(plan.Changes), config.Name)
-	case plan.SplitsSettings():
-		fmt.Fprintf(out, "jst adopt: %d change(s) written, to %s and other files: rule D0 refuses them in one pull request. "+
-			"Commit %s alone first, in a pull request of its own merged by the owner, then the other files in another "+
-			"(`--settings-only` writes the first part alone)\n", len(plan.Changes), config.Name, config.Name)
-	default:
-		fmt.Fprintf(out, "jst adopt: %d change(s) written; `jst adopt --plan` should now find nothing\n", len(plan.Changes))
-	}
+	fmt.Fprintf(out, "jst adopt: %d change(s) written; `jst adopt --plan` should now find nothing\n", len(plan.Changes))
 }
 
 // askedFlags are the answers asked at the terminal, as the flags that give them again.

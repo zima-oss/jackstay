@@ -424,6 +424,9 @@ func (space workspace) judgePullRequest(facts inputs, revision string) ([]Findin
 	}
 	found = append(found, tree...)
 	if facts.fork {
+		if baseConfig.Section("changes") == nil {
+			return found, append(notes, "a head in another repository: its "+config.Name+" is not checked"), nil
+		}
 		return append(found, Finding{Rule: RuleUndocumented, Text: "a head in another repository: the release rules cannot judge it"}), notes, nil
 	}
 	if facts.base == "" || facts.head == "" {
@@ -439,7 +442,7 @@ func (space workspace) judgePullRequest(facts inputs, revision string) ([]Findin
 			return nil, nil, &problem{code: 2, message: err.Error()}
 		}
 		for _, problem := range problems {
-			found = append(found, Finding{Rule: RuleSettingsAlone, Text: "the new settings: " + problem})
+			found = append(found, Finding{Rule: RuleInvalidSettings, Text: "the new settings: " + problem})
 		}
 		return found, notes, nil
 	}

@@ -139,16 +139,16 @@ turns this on or off for a project.
 `jst land --card ID` on a change request that is open already replaces the `Card:` line of its
 description.
 
-The human paths are `jackstay.json`, `.github/workflows/**`, `.claude/settings.json` and the globs
-in `human_paths`. `method` is `squash`, `merge` or `rebase`; a project whose Card line is in the
+The human paths are the globs in `human_paths`; `jst adopt` proposes `.claude/settings.json`, and
+`jackstay.json` and workflows are ordinary paths unless you list them. `method` is `squash`, `merge` or `rebase`; a project whose Card line is in the
 description (`cards.unit` `pr`) cannot use `rebase`, which lands no description. `checks` names
 checks required in addition to the base's rules. `--prepare` stops before the merge for one run,
 whatever `autonomy` says. `autonomy` and `checks` are read from the base's `jackstay.json`, never
 the change's.
 
 `jst adopt` asks who merges before it writes the section, the recommended answer first (at a
-terminal; elsewhere `--apply` needs `--autonomy merge-when-green|prepare`), and never changes an
-`autonomy` the file has. `jst setup` asks the same once per machine and keeps the answer adopt
+terminal; elsewhere `--apply` needs `--autonomy merge-when-green|prepare`); it changes an
+`autonomy` the file has only when given `--autonomy`. `jst setup` asks the same once per machine and keeps the answer adopt
 offers first.
 
 ### Ready for a person
