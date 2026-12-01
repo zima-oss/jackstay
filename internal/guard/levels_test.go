@@ -76,6 +76,17 @@ func TestZshGlobWarnsByDefaultAndRefusesWhenSet(t *testing.T) {
 	}
 }
 
+// A dropped stash stays reachable for git fsck: the rows warn unless a project sets them to refuse.
+func TestStashDropAndClearWarnByDefault(t *testing.T) {
+	settings := Settings{Folder: "/Users/someone/project", Home: "/Users/someone", Git: NoGit{}, Deadline: testBudget}
+	for command, row := range map[string]string{"git stash drop": "git-stash-drop", "git stash clear": "git-stash-clear"} {
+		decision := Decide(command, settings)
+		if len(decision.Findings) != 0 || len(decision.Warned) != 1 || decision.Warned[0].Rule != row {
+			t.Errorf("%q: %+v", command, decision)
+		}
+	}
+}
+
 func TestEachLevelOfADestructiveRow(t *testing.T) {
 	settings := Settings{Folder: realFolder(t), Home: "/Users/someone", Git: NoGit{}, Deadline: testBudget}
 	for level, refused := range map[string]bool{"refuse": true, "warn": false, "off": false} {

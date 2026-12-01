@@ -37,27 +37,37 @@ The built-in rules, by id:
 | `git-rm-force` | `git rm -f` | `git rm`; `git rm --cached` |
 | `git-push-force` | `git push --force`, `-f`, `+refspec`, `--mirror` | `--force-with-lease --force-if-includes` |
 | `git-push-prune`, `git-push-delete-protected` | `git push --prune`; deleting `main` or `master` on the remote | `--prune --dry-run`; one `--delete` |
-| `git-branch-force-delete` | `git branch -D` of a branch whose commits are nowhere else | `jst tidy --branch <name>`; `git branch -d` |
+| `git-branch-force-delete` | `git branch -D` of a branch whose commits are nowhere else (a warning when its pull request is merged on the host) | `jst tidy --branch <name>`; `git branch -d` |
 | `git-branch-reset` | `git checkout -B`, `git switch -C`, `git branch -f` over a branch that would lose commits | `git tag archive/<name> <name>` first |
-| `git-stash-drop`, `git-stash-clear` | `git stash drop`, `git stash clear` | `git stash apply`; `git stash branch` |
-| `git-worktree-force` | `git worktree remove --force` of a worktree with changes | `jst tidy --worktree <path>` |
+| `git-stash-drop`, `git-stash-clear` | `git stash drop`, `git stash clear` (warns by default) | `git stash apply`; `git stash branch` |
+| `git-worktree-force` | `git worktree remove --force` of a worktree with changes (a warning when its branch's pull request is merged on the host) | `jst tidy --worktree <path>` |
 | `git-update-ref-delete`, `git-update-ref-move` | `git update-ref -d`, moving a ref by hand | `git branch -d`; `git tag -d` |
 | `git-filter-branch`, `git-filter-repo` | history rewrites | the owner runs them in their own terminal |
 | `git-read-tree-reset`, `git-checkout-index-force` | `git read-tree -u --reset`, `git checkout-index -f` | `jst discard <path>` |
 | `git-config-alias`, `git-config-worktree` | git configuration on the line the guard cannot read (aliases, includes, config files), moving the work tree | the git command written out |
 | `cards-push`, `card-push-unreadable-config` | a push to the cards branch without valid `Card:` lines ([records](records.md)) | `jst lint range` |
 | `gh-pr-merge`, `glab-mr-merge` | `gh pr merge`, `glab mr merge`: a merge on the host outside `jst land`, past the project's landing policy | `jst land` |
-| `rm-recursive` | `rm -r` of anything but temporary and regenerable folders | `jst trash <path>` |
+| `rm-recursive` | `rm -r` of anything but temporary, cache and regenerable folders | `jst trash <path>` |
 | `find-delete` | `find … -delete` | `find … -print`, then `jst trash` |
 | `env-split-string` | `env -S STRING` it cannot split | the command without `env -S` |
 | `zsh-glob` | in zsh, an unquoted pattern that matches no file (`--include=*.go`): zsh would stop the command | the same command with the word quoted |
 
 What is let through matters as much: `git branch -D` of a branch that adds nothing to the default
-branch (after a squash merge), `git checkout -- <path>` where nothing is uncommitted, `rm -r` inside
-the session's scratch folder or a folder `mktemp` made in the same command, and `rm -r` of
+branch (after a squash merge), `git checkout -- <path>` where nothing is uncommitted, `rm -r` of a
+named folder in a temporary folder (`/tmp`, `$TMPDIR`, `/var/folders/…/T`; not a pattern like
+`/tmp/*`, not a git checkout unless it is the session's own throwaway, and not the folder the
+command runs in or the project when they are there, except in the session's scratch folder or a
+folder `mktemp` made in the same command), `rm -r` of a named folder in a per-user cache
+(`~/.cache/<name>`, `~/Library/Caches/<name>`, Go's `GOCACHE` and `GOMODCACHE`), and `rm -r` of
 regenerable folders: `.build`, `DerivedData`, `node_modules`, `__pycache__`, `.pytest_cache`,
 `.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`, `venv`, `htmlcov`, `*.egg-info`, plus your project's
 `guard.regenerable`.
+
+When `git branch -D` or `git worktree remove --force` would be refused, the guard asks GitHub once,
+as the project's `github.account`, whether a pull request from that branch was merged with the
+branch's current tip. If so, the command runs with a warning (a squash merge leaves the branch's
+commits on no other ref). The question is bounded at 1.5 seconds; without `github.account`, a
+sign-in or the network, the refusal stands.
 
 A path known only when the command runs (`rm -rf "$DIR"` with `DIR` read from a file) is refused:
 the guard does not guess. A line it cannot parse is refused with the advice to write it plainly.
@@ -66,7 +76,8 @@ that an agent must not rephrase it to get around the guard.
 
 ### Levels, and your own rules
 
-Every rule refuses by default, except `zsh-glob`, which warns. A project sets levels in
+Every rule refuses by default, except `zsh-glob`, `git-stash-drop` and `git-stash-clear`, which
+warn (a dropped stash stays reachable to `git fsck` for weeks). A project sets levels in
 `jackstay.json`:
 
 ```json

@@ -185,7 +185,7 @@ destructive rules. A project sets how strict each rule is.
   `level` — `refuse`, `warn` or `off` — and, for a rule about paths, `paths`. An unknown id, an
   unknown key, an unknown level, or `paths` on a rule that is not about paths is a problem `jackstay
   check` reports, and the guard then applies the built-in rules only (`config-unusable`).
-- **Defaults**: `zsh-glob` warns; every other row refuses. A row not named keeps its default.
+- **Defaults**: `zsh-glob`, `git-stash-drop` and `git-stash-clear` warn; every other row refuses. A row not named keeps its default.
 - **Not configurable**: the parser's own refusals (a line it cannot read, a line over the budget,
   an unreadable tool call) are not rows: what the guard cannot read it cannot judge. Nor are the
   rows that say a command **cannot be judged** — `git-config-alias`, `git-config-worktree`,

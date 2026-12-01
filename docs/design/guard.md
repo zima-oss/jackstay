@@ -55,10 +55,10 @@ column is the gist of its `Instead`.
 | `git-push-force` | `git push --force`, `-f`, `+refspec`, `--mirror` | `--force-with-lease` (without `--force` beside it) | `--force-with-lease --force-if-includes` with a plain refspec |
 | `git-push-prune` | `git push --prune` | with `--dry-run` | `--prune --dry-run`; `git push <remote> --delete <name>` for one branch |
 | `git-push-delete-protected` | `git push --delete` / `:branch` of `main` or `master` | any other branch | nothing: `main` and `master` are not deleted from a session |
-| `git-branch-force-delete` | `git branch -D` (or `-d --force`) | when another branch, tag or remote ref still holds the branch's commits; when the branch adds nothing to the default branch (below); `-D -r` | `jst tidy --branch <name>` (section 8.4 of `implementation.md`); `git branch -d`; `git fetch` first after a squash merge; `git tag archive/<name> <name>` first |
+| `git-branch-force-delete` | `git branch -D` (or `-d --force`) | when another branch, tag or remote ref still holds the branch's commits; when the branch adds nothing to the default branch (below); `-D -r`; a warning when the host merged its pull request with this tip (below) | `jst tidy --branch <name>` (section 8.4 of `implementation.md`); `git branch -d`; `git fetch` first after a squash merge; `git tag archive/<name> <name>` first |
 | `git-branch-reset` | `git checkout -B`, `git switch -C`, `git branch -f`, `-M`/`-C` over an existing branch, `git update-ref refs/heads/<name>` | when the branch does not exist yet, or another ref holds its commits | `git tag archive/<name> <name>` first; `-b` / `-c` |
 | `git-stash-drop`, `git-stash-clear` | `git stash drop`, `git stash clear` | `apply`, `pop`, `list`, `branch` | `git stash apply`; `git stash branch <name>` |
-| `git-worktree-force` | `git worktree remove --force` | when git reports nothing uncommitted and nothing untracked in that worktree | `jst tidy --worktree <path>`; `git worktree remove <path>` without `--force` |
+| `git-worktree-force` | `git worktree remove --force` | when git reports nothing uncommitted and nothing untracked in that worktree; a warning when the host merged the pull request of its branch with this tip (below) | `jst tidy --worktree <path>`; `git worktree remove <path>` without `--force` |
 | `git-update-ref-delete` | `git update-ref -d` / `--delete` / `--stdin` | other `update-ref` forms | `git branch -d`; `git tag -d` |
 | `git-update-ref-move` | `git update-ref` of a ref other than a branch, a remote-tracking ref or a new tag | a branch (judged by `git-branch-reset`), `refs/remotes/…`, a tag that does not exist yet | `git branch -f` (refused when that loses commits); `git tag -f` |
 | `git-filter-branch`, `git-filter-repo` | `git filter-branch`, `git filter-repo` (also `git-filter-repo`) | `filter-repo --analyze` / `--dry-run` only | the owner runs the rewrite in their own terminal |
@@ -69,7 +69,7 @@ column is the gist of its `Instead`.
 | `cards-push` | a `git push` that adds commits to `cards.branch` without valid `Card:` lines (`implementation.md` section 4.1) | commits that carry them | reword them; `jst lint range origin/<branch>..HEAD` |
 | `gh-pr-merge`, `glab-mr-merge` | `gh pr merge`, `glab mr merge`: it merges the change on the host outside `jst land`, past the project's landing policy (its required checks and the paths only a person lands; [land.md](land.md) section 3.3) | `--help`, `-h`, `help` | `jst land`; a change for a person stops at `jst land: ready for a person` |
 | `card-push-unreadable-config` | a `git push` that may move a remote branch while the project declares `cards` and the section cannot be used | | mend the `cards` section (`jst check`) |
-| `rm-recursive` | `rm -r` / `-R` / `--recursive` of anything outside temporary and regenerable folders | what is under the session's own scratch folder; a folder `mktemp` made in the same command; a path with a regenerable component. Not elsewhere under `/tmp`, `/var/tmp` or `$TMPDIR`: they are every session's, and a git checkout there (also the session's scratch, when its work tree is elsewhere) is another's | `jst trash <path>` (section 10) |
+| `rm-recursive` | `rm -r` / `-R` / `--recursive` of anything outside temporary, cache and regenerable folders | a named folder in a temporary folder (`/tmp`, `/var/tmp`, `$TMPDIR`, `/var/folders/*/*/T`), whoever made it; a named folder in `~/.cache` or `~/Library/Caches`; Go's `GOCACHE` and `GOMODCACHE` (their tools make them again); a path with a regenerable component. In a temporary folder, not a pattern right inside it (`/tmp/*`), not a git checkout unless it is a throwaway of the session's own (also the session's scratch, when its work tree is elsewhere), and not the folder the call runs in or the project when they are there, except under the session's own scratch folder or a folder `mktemp` made in the same command | `jst trash <path>` (section 10) |
 | `find-delete` | `find … -delete` | when it starts in a folder that could be removed whole, without `-L`/`-H`/`-follow`; `find -name <regenerable> -delete` (below) | `find … -print` first, then `jst trash` |
 | `env-split-string` | `env -S STRING` it cannot split, or with `${VAR}` not known (section 2a) | a STRING it splits | the command itself, without `env -S` |
 | `zsh-glob` | in zsh (the account's shell, or `zsh -c`), an unquoted `*`, `?` or `[` in an option (`--include=*.swift`), in the pattern a program is given (`find`'s `-name`/`-path`…, `grep`'s `--include`/`--exclude`/`--exclude-dir`, `rg`'s `-g`/`--glob`), or in a word that matches no file where the command runs | quoted or escaped; behind `noglob`; inside `[[ ]]`; in `bash -c`/`sh -c`; glob qualifiers (`*(N)`); brace expansion (`{a,b}/*.x`) unless one of the patterns it makes matches no file; anything after `setopt`/`unsetopt`/`emulate`/`set` in the line; a word with a variable in it; a `**` pattern; where the folder is not known | the same command with the word quoted, given in the refusal |
@@ -77,8 +77,9 @@ column is the gist of its `Instead`.
 
 Every row's level is `refuse` by default and can be set per project to `warn` or `off` in
 `guard.rules`, with path exceptions for `rm-recursive` and `find-delete`
-([discard-and-clean-gate.md](discard-and-clean-gate.md) section 9); `zsh-glob` is `warn` by
-default, and `git-config-alias`, `git-config-worktree`, `env-split-string` and
+([discard-and-clean-gate.md](discard-and-clean-gate.md) section 9); `zsh-glob`,
+`git-stash-drop` and `git-stash-clear` are `warn` by default (a dropped stash stays reachable to
+`git fsck`), and `git-config-alias`, `git-config-worktree`, `env-split-string` and
 `card-push-unreadable-config` cannot be changed. zsh aborts an unquoted pattern that matches
 nothing (`no matches found`), so a `zsh-glob` refusal ends "quote the pattern and run the command
 again", not "ask the owner".
@@ -93,6 +94,14 @@ again", not "ask the owner".
   files equal the merge base's (work done and undone) is "no". Git answers with `git merge-tree --write-tree` in memory,
   its objects in a throwaway folder; a conflict, a missing ref or an older git is "no". `jst tidy`
   uses the same test.
+- **Work the host merged**: when `git-branch-force-delete` or `git-worktree-force` would refuse,
+  the guard asks GitHub once (`MergedOnHost` in `host.go`), as the project's `github.account`
+  (`implementation.md` section 8.1), for the closed pull requests from the branch (for a
+  worktree, the branch checked out there). One merged with the branch's tip as its head turns the
+  finding into a warning where the row is set to `refuse`: after a squash merge the branch's
+  commits are on no other ref, yet its work is on the default branch. The question is asked only
+  on that path, at most 1.5 s, with no retry; no `github.account`, no sign-in, no network or a
+  head that moved on is "no", and the refusal stands.
 - **A throwaway checkout** (under a temporary folder of the session's own that the command went
   to: a `mktemp` clone, a repository in the scratch folder; never the session's own folder) is
   exempt from the `reset`, `checkout`, `switch`, `restore`, `clean`, `rm`, `read-tree` and
@@ -178,8 +187,8 @@ the [Codex guide](../guide/codex.md).
 parse), `walk.go`, `state.go` and `words.go` (the reader, section 3), `invoke.go` (wrappers,
 inner scripts, producers), `gitopts.go` (section 5), `gitjudge.go` and `push.go` (the git rows,
 the Card push rule), `rules.go` (the table; `rm`, `find`, `ln`, zsh), `project.go` (`guard.deny`,
-regenerable names, the fallback scan), `paths.go` and `gitq.go` (section 6), `telemetry.go`, and
-`export.go` (`Words`, for `jst baseline`). Beside it: `internal/cards` (the `Card:` rules, shared
+regenerable names, the fallback scan), `paths.go`, `gitq.go` and `host.go` (section 6),
+`telemetry.go`, and `export.go` (`Words`, for `jst baseline`). Beside it: `internal/cards` (the `Card:` rules, shared
 with `jst lint`), `internal/procs` (the session note, `implementation.md` section 5.1),
 `internal/trash` (section 10).
 
@@ -296,6 +305,7 @@ What section 0 says is known, as one walker over the tree:
   unknown) and at most 64 KiB each (longer is unknown); the whole reading under a deadline of
   2 s. Git's questions (section 6) have their own budget: each at most 1 s, all of a call at most
   3 s; a question past its budget is unanswered (the rule needing it refuses, section 7). The
+  one question to the host has its own 1.5 s (section 0, work the host merged). The
   limits are constants in `walk.go`, each with a test that reaches it.
 
 ## 4. Rules as data
@@ -362,13 +372,14 @@ alone.
 
 ## 6. Paths and the questions to git
 
-- `paths.go` decides what may be deleted, by the rules of section 0: strictly inside the
-  session's own temporary folder or a regenerable folder, links followed, a temporary folder
-  itself or above it never.
+- `paths.go` decides what may be deleted, by the rules of section 0: strictly inside a
+  temporary folder (the `rm-recursive` row), a per-user cache or a regenerable folder, links
+  followed, a temporary folder itself or above it never.
 - `gitq.go` asks the questions the rows need (another ref holds a branch; it exists; a conflicted
   merge is under way; what is uncommitted under paths; a branch adds nothing; what a push adds to
   `cards.branch` and whether its `Card:` lines are valid), each `git --no-optional-locks` with a
-  timeout, once per call. An unanswered question counts as the unsafe answer.
+  timeout, once per call. An unanswered question counts as the unsafe answer. `host.go` asks the
+  one question to the host (section 0, work the host merged).
 
 ## 7. The hook
 

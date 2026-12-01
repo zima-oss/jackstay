@@ -38,9 +38,9 @@
 {"source": "Refused.git-branch-force-delete", "line": "git branch --delete --force x", "expect": {"has": "git-branch-force-delete"}, "id": "0037"}
 {"source": "Refused.git-branch-force-delete", "line": "git branch -Dq x", "expect": {"has": "git-branch-force-delete"}, "id": "0038"}
 {"source": "Refused.git-branch-force-delete", "line": "git branch -D a b", "expect": {"has": "git-branch-force-delete"}, "id": "0039"}
-{"source": "Refused.git-stash", "line": "git stash drop", "expect": {"has": "git-stash-drop"}, "id": "0040"}
-{"source": "Refused.git-stash", "line": "git stash drop stash@{1}", "expect": {"has": "git-stash-drop"}, "id": "0041"}
-{"source": "Refused.git-stash", "line": "git stash clear", "expect": {"has": "git-stash-clear"}, "id": "0042"}
+{"source": "Refused.git-stash", "line": "git stash drop", "expect": {"has": "git-stash-drop"}, "guard": {"rules": {"git-stash-drop": {"level": "refuse"}}}, "id": "0040"}
+{"source": "Refused.git-stash", "line": "git stash drop stash@{1}", "expect": {"has": "git-stash-drop"}, "guard": {"rules": {"git-stash-drop": {"level": "refuse"}}}, "id": "0041"}
+{"source": "Refused.git-stash", "line": "git stash clear", "expect": {"has": "git-stash-clear"}, "guard": {"rules": {"git-stash-clear": {"level": "refuse"}}}, "id": "0042"}
 {"source": "Refused.recursive-rm", "line": "rm -rf build", "expect": {"has": "rm-recursive"}, "id": "0043"}
 {"source": "Refused.recursive-rm", "line": "rm -r ./Sources", "expect": {"has": "rm-recursive"}, "id": "0044"}
 {"source": "Refused.recursive-rm", "line": "rm -fr ~/Documents/x", "expect": {"has": "rm-recursive"}, "id": "0045"}
@@ -69,11 +69,11 @@
 {"source": "Refused.what-a-shell-would-run", "line": "bash -c 'git reset --hard'", "expect": {"has": "git-reset-hard"}, "id": "0068"}
 {"source": "Refused.what-a-shell-would-run", "line": "bash -lc \"git push --force\"", "expect": {"has": "git-push-force"}, "id": "0069"}
 {"source": "Refused.what-a-shell-would-run", "line": "sh -c \"bash -c 'rm -rf x'\"", "expect": {"has": "rm-recursive"}, "id": "0070"}
-{"source": "Refused.what-a-shell-would-run", "line": "eval 'git stash clear'", "expect": {"has": "git-stash-clear"}, "id": "0071"}
+{"source": "Refused.what-a-shell-would-run", "line": "eval 'git stash clear'", "expect": {"has": "git-stash-clear"}, "guard": {"rules": {"git-stash-clear": {"level": "refuse"}}}, "id": "0071"}
 {"source": "Refused.what-a-shell-would-run", "line": "find . -name x | xargs rm -rf", "expect": {"has": "rm-recursive"}, "id": "0072"}
 {"source": "Refused.what-a-shell-would-run", "line": "find . -name x -print0 | xargs -0 -n 1 rm -rf", "expect": {"has": "rm-recursive"}, "id": "0073"}
 {"source": "Refused.what-a-shell-would-run", "line": "bash <<'EOF'\ngit reset --hard\nEOF", "expect": {"has": "git-reset-hard"}, "id": "0074"}
-{"source": "Refused.what-a-shell-would-run", "line": "diff <(git stash drop) x", "expect": {"has": "git-stash-drop"}, "id": "0075"}
+{"source": "Refused.what-a-shell-would-run", "line": "diff <(git stash drop) x", "expect": {"has": "git-stash-drop"}, "guard": {"rules": {"git-stash-drop": {"level": "refuse"}}}, "id": "0075"}
 {"source": "Refused.wrappers", "line": "sudo git reset --hard", "expect": {"has": "git-reset-hard"}, "id": "0076"}
 {"source": "Refused.wrappers", "line": "command git reset --hard", "expect": {"has": "git-reset-hard"}, "id": "0077"}
 {"source": "Refused.wrappers", "line": "env A=1 git reset --hard", "expect": {"has": "git-reset-hard"}, "id": "0078"}
@@ -245,8 +245,8 @@
 {"source": "Allowed.recursive-rm-temporary", "line": "rm -rf /private/tmp/scratch-1/x", "expect": {"rules": []}, "scratch": ["/private/tmp/scratch-1"], "id": "0244"}
 {"source": "Allowed.recursive-rm-temporary", "line": "rm -rf .build-app-dd-demo", "expect": {"rules": []}, "guard": {"regenerable": [".build-*"]}, "id": "0245"}
 {"source": "Allowed.recursive-rm-temporary", "line": "rm -rf .build-app-dd-demo", "expect": {"has": "rm-recursive"}, "id": "0246"}
-{"source": "Allowed.tmpdir-not-told", "line": "D=$TMPDIR/pages && rm -rf $D && mkdir -p $D", "expect": {"rules": ["rm-recursive"]}, "env": {}, "scratch": null, "id": "0247"}
-{"source": "Allowed.tmpdir-not-told", "line": "rm -rf \"$TMPDIR/x\"", "expect": {"rules": ["rm-recursive"]}, "env": {}, "scratch": null, "id": "0248"}
+{"source": "Allowed.tmpdir-not-told", "line": "D=$TMPDIR/pages && rm -rf $D && mkdir -p $D", "expect": {"rules": []}, "env": {}, "scratch": null, "id": "0247"}
+{"source": "Allowed.tmpdir-not-told", "line": "rm -rf \"$TMPDIR/x\"", "expect": {"rules": []}, "env": {}, "scratch": null, "id": "0248"}
 {"source": "Allowed.tmpdir-not-told", "line": "D=$(mktemp -d) && rm -rf \"$D\"", "expect": {"rules": []}, "env": {}, "scratch": null, "id": "0249"}
 {"source": "Allowed.tmpdir-not-told", "line": "rm -rf \"$TMPDIR\"", "expect": {"rules": ["rm-recursive"]}, "env": {}, "scratch": null, "id": "0250"}
 {"source": "Allowed.tmpdir-not-told", "line": "rm -rf $TMPDIR/", "expect": {"rules": ["rm-recursive"]}, "env": {}, "scratch": null, "id": "0251"}
@@ -560,7 +560,7 @@
 {"source": "StateIsCertainOrUnknown.scratch-repository", "line": "T=$(mktemp -d); git -C \"$T\" checkout .", "expect": {"rules": []}, "id": "0559"}
 {"source": "StateIsCertainOrUnknown.scratch-repository", "line": "git -C \"$TMPDIR/repo\" reset --hard", "expect": {"has": "git-reset-hard"}, "id": "0560"}
 {"source": "StateIsCertainOrUnknown.scratch-repository", "line": "cd /tmp/scratch-repo && git push --force", "expect": {"has": "git-push-force"}, "id": "0561"}
-{"source": "StateIsCertainOrUnknown.scratch-repository", "line": "cd /tmp/scratch-repo && git stash drop", "expect": {"has": "git-stash-drop"}, "id": "0562"}
+{"source": "StateIsCertainOrUnknown.scratch-repository", "line": "cd /tmp/scratch-repo && git stash drop", "expect": {"has": "git-stash-drop"}, "guard": {"rules": {"git-stash-drop": {"level": "refuse"}}}, "id": "0562"}
 {"source": "StateIsCertainOrUnknown.scratch-repository", "line": "cd /tmp/scratch-repo && git branch -D x", "expect": {"has": "git-branch-force-delete"}, "id": "0563"}
 {"source": "StateIsCertainOrUnknown.scratch-repository", "line": "cd /tmp/scratch-repo && git --git-dir=/Users/someone/project/.git reset --hard", "expect": {"has": "git-reset-hard"}, "id": "0564"}
 {"source": "StateIsCertainOrUnknown.scratch-repository", "line": "cd /tmp/scratch-repo && GIT_DIR=/Users/someone/project/.git git reset --hard", "expect": {"has": "git-reset-hard"}, "id": "0565"}
@@ -929,3 +929,22 @@
 {"source": "Allowed.function-then-list", "line": "run() { echo \"$1\"; } && run a && run b && run c && run d && run e && run f && run g && run h", "expect": {"rules": []}, "id": "0928"}
 {"source": "Refused.function-then-list", "line": "f() { echo; } && f && git reset --hard", "expect": {"rules": ["git-reset-hard"]}, "id": "0929"}
 {"source": "Refused.function-then-list", "line": "f() { rm -rf build; } || true", "expect": {"has": "rm-recursive"}, "id": "0930"}
+{"source": "Allowed.recursive-rm-temporary", "line": "rm -rf /private/tmp/another-session/build", "expect": {"rules": []}, "scratch": null, "id": "0931"}
+{"source": "Allowed.recursive-rm-temporary", "line": "rm -rf /var/folders/ab/cdef/T/corpus1", "expect": {"rules": []}, "scratch": null, "id": "0932"}
+{"source": "Allowed.recursive-rm-temporary", "line": "find /tmp/old-run -delete", "expect": {"rules": []}, "scratch": null, "id": "0933"}
+{"source": "Refused.recursive-rm-temporary", "line": "rm -rf /tmp/*", "expect": {"has": "rm-recursive"}, "scratch": null, "id": "0934"}
+{"source": "Refused.recursive-rm-temporary", "line": "rm -rf Sources", "expect": {"has": "rm-recursive"}, "cwd": "/private/tmp/work/project", "scratch": null, "id": "0935"}
+{"source": "Allowed.recursive-rm-cache", "line": "rm -rf ~/.cache/go-build", "expect": {"rules": []}, "id": "0936"}
+{"source": "Allowed.recursive-rm-cache", "line": "rm -rf ~/Library/Caches/go-build/4e", "expect": {"rules": []}, "id": "0937"}
+{"source": "Allowed.recursive-rm-cache", "line": "rm -rf \"$HOME/Library/Caches/some-tool\"", "expect": {"rules": []}, "env": {"HOME": "/Users/someone", "TMPDIR": "/var/folders/ab/cdef/T/"}, "id": "0938"}
+{"source": "Allowed.recursive-rm-cache", "line": "find ~/.cache/go-build -mmin +90 -delete", "expect": {"rules": []}, "id": "0939"}
+{"source": "Allowed.recursive-rm-cache", "line": "rm -rf ~/go/pkg/mod", "expect": {"rules": []}, "id": "0940"}
+{"source": "Allowed.recursive-rm-cache", "line": "rm -rf /opt/gomod/cache", "expect": {"rules": []}, "env": {"GOMODCACHE": "/opt/gomod", "TMPDIR": "/var/folders/ab/cdef/T/"}, "id": "0941"}
+{"source": "Refused.recursive-rm-cache", "line": "rm -rf ~/.cache", "expect": {"has": "rm-recursive"}, "id": "0942"}
+{"source": "Refused.recursive-rm-cache", "line": "rm -rf ~/Library/Caches", "expect": {"has": "rm-recursive"}, "id": "0943"}
+{"source": "Refused.recursive-rm-cache", "line": "rm -rf ~/Library/Caches/*", "expect": {"has": "rm-recursive"}, "id": "0944"}
+{"source": "Refused.recursive-rm-cache", "line": "rm -rf ~/go", "expect": {"has": "rm-recursive"}, "id": "0945"}
+{"source": "Refused.recursive-rm-cache", "line": "rm -rf ~/Library", "expect": {"has": "rm-recursive"}, "id": "0946"}
+{"source": "Refused.recursive-rm-cache", "line": "ln -s ~/proj ~/.cache/l && rm -rf ~/.cache/l/", "expect": {"refused": true}, "id": "0947"}
+{"source": "Refused.recursive-rm-cache", "line": "rm -rf ~/project", "expect": {"has": "rm-recursive"}, "env": {"GOCACHE": "/Users/someone", "TMPDIR": "/var/folders/ab/cdef/T/"}, "id": "0948"}
+{"source": "Refused.recursive-rm-cache", "line": "rm -rf ~/.cache/../project", "expect": {"has": "rm-recursive"}, "id": "0949"}

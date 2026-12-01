@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"slices"
@@ -21,6 +22,13 @@ type gitJob struct {
 	redirected bool // GIT_DIR, GIT_WORK_TREE, core.worktree…: the repository is elsewhere
 	scratch    bool // a throwaway checkout the command itself went to
 	others     []string
+	row        string // the row being judged
+}
+
+// mergedFound is a finding of the row being judged on work the host merged: a warning where the
+// row is set to refuse.
+func (job *gitJob) mergedFound(why string) {
+	job.reader.add(Finding{Rule: job.row, Command: job.text, Why: why, Instead: rowOf(job.row).Instead, Merged: true})
 }
 
 // git judges `git ARGS…` (args are the words after `git`).
@@ -45,6 +53,7 @@ func (reader *reader) git(inv *invocation, words []arg) {
 	}
 	for _, check := range gitChecks[call.sub] {
 		row := check.row
+		job.row = row
 		check.judge(job, func(why, instead string) { reader.refuse(row, job.text, why, instead) })
 	}
 	if call.sub == "submodule" {
@@ -582,7 +591,7 @@ func (job *gitJob) branchDeletes(found report) {
 	if opts.on("--remotes") || !job.branchDeleting() {
 		return
 	}
-	var lost []string
+	var lost, merged []string
 	for _, name := range names {
 		if unnamed[name] {
 			lost = append(lost, name)
@@ -590,18 +599,26 @@ func (job *gitJob) branchDeletes(found report) {
 		}
 		for _, where := range job.wheres {
 			if job.reader.questions.held(where, name) != answerYes && !job.reader.questions.addsNothing(where, name) {
-				lost = append(lost, name)
+				if pull := job.reader.questions.merged(job.reader.settings.Merged, where, name); pull > 0 {
+					merged = append(merged, fmt.Sprintf("%s (#%d)", name, pull))
+				} else {
+					lost = append(lost, name)
+				}
 				break
 			}
 		}
 	}
-	if len(lost) > 0 || len(names) == 0 {
+	const lostWhy = ", and merging it into the default branch (origin/main, origin/master, main, master) would still change files"
+	switch {
+	case len(lost) > 0 || len(names) == 0:
 		shown := strings.Join(lost, ", ")
 		if shown == "" {
 			shown = "that branch"
 		}
-		found("no other branch, tag or remote ref holds the commits of "+
-			truncate(shown, 160)+", and merging it into the default branch (origin/main, origin/master, main, master) would still change files", "")
+		found("no other branch, tag or remote ref holds the commits of "+truncate(shown, 160)+lostWhy, "")
+	case len(merged) > 0:
+		job.mergedFound("no other ref here holds the commits of " + truncate(strings.Join(merged, ", "), 160) + lostWhy +
+			"; the host merged its pull request with this very tip")
 	}
 }
 
@@ -617,6 +634,7 @@ func (job *gitJob) worktree(found report) {
 		return
 	}
 	clean := len(opts.operands) > 0
+	var merged []string
 	for _, target := range opts.operands {
 		named, ok := target.single()
 		for _, where := range job.wheres {
@@ -632,12 +650,22 @@ func (job *gitJob) worktree(found report) {
 				clean = false
 				continue
 			}
-			found, answered := job.reader.questions.changed(there, nil, modeWorktree)
-			clean = clean && answered && len(found) == 0
+			if changed, answered := job.reader.questions.changed(there, nil, modeWorktree); answered && len(changed) == 0 {
+				continue
+			}
+			if pull := job.reader.questions.merged(job.reader.settings.Merged, there, ""); pull > 0 {
+				merged = append(merged, fmt.Sprintf("%s (#%d)", named, pull))
+				continue
+			}
+			clean = false
 		}
 	}
-	if !clean {
+	switch {
+	case !clean:
 		found("", "")
+	case len(merged) > 0:
+		job.mergedFound("it deletes a worktree that has, or may have, uncommitted or untracked files in it: " +
+			truncate(strings.Join(merged, ", "), 160) + "; the host merged the pull request of its branch with this very tip")
 	}
 }
 

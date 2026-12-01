@@ -47,9 +47,9 @@ func named(part string) bool {
 	return namesSomething.MatchString(patternParts.ReplaceAllString(part, ""))
 }
 
-// ownInTemporary is false for everything right inside a temporary folder every session shares
-// (`/tmp/*`, `"$TMPDIR"/*`): other sessions' scratch. A named folder in one is one's own.
-func (reader *reader) ownInTemporary(target string) bool {
+// namedInTemporary is false for everything right inside a temporary folder every session shares
+// (`/tmp/*`, `"$TMPDIR"/*`): a pattern there takes every session's scratch at once.
+func (reader *reader) namedInTemporary(target string) bool {
 	for _, root := range reader.shared {
 		root = strings.TrimRight(root, "/")
 		if under(target, root) {
@@ -68,6 +68,53 @@ func (reader *reader) ownInTemporary(target string) bool {
 		}
 	}
 	return true
+}
+
+// workPlace says whether a path is at or under the project or the folder the call runs in, where
+// that is inside a temporary folder.
+func (reader *reader) workPlace(target string) bool {
+	for _, place := range append([]string{reader.projectRoot}, reader.origins...) {
+		if place != "" && reader.insideTemporary(place) && atOrUnder(target, place) {
+			return true
+		}
+	}
+	return false
+}
+
+// ownScratch says whether a path is under the session's own scratch folder, or a folder mktemp
+// made in this command.
+func (reader *reader) ownScratch(lexical, real string) bool {
+	if under(lexical, freshFolder) {
+		return true
+	}
+	inScratch := func(form string) bool {
+		for _, root := range reader.scratch {
+			if under(form, root) {
+				return true
+			}
+		}
+		return false
+	}
+	return inScratch(lexical) && inScratch(real)
+}
+
+// inCache says whether a path is in a per-user cache, which its tool makes again: a named folder
+// strictly inside `~/.cache` or `~/Library/Caches`, or Go's build and module caches.
+func (reader *reader) inCache(target string) bool {
+	for _, root := range reader.caches {
+		if under(target, root) {
+			first, _, _ := strings.Cut(target[len(root)+1:], "/")
+			if named(first) {
+				return true
+			}
+		}
+	}
+	for _, root := range reader.goCaches {
+		if atOrUnder(target, root) {
+			return true
+		}
+	}
+	return false
 }
 
 // settled is where deleting a path really deletes: links the line made, then links on disk, are
@@ -151,26 +198,19 @@ func (reader *reader) disposableAt(target string, into bool, here *state) bool {
 			}
 		}
 	}
-	if reader.insideTemporary(real) && reader.ownInTemporary(lexical) && reader.ownInTemporary(real) {
-		// Under a temporary folder only the session's own goes: its scratch folder, or a folder
-		// mktemp made in this command; /tmp and $TMPDIR are every session's (A3).
-		own := under(lexical, freshFolder)
-		if !own {
-			inScratch := func(form string) bool {
-				for _, root := range reader.scratch {
-					if under(form, root) {
-						return true
-					}
-				}
-				return false
-			}
-			own = inScratch(lexical) && inScratch(real)
-		}
-		if !own {
+	if reader.insideTemporary(real) && reader.namedInTemporary(lexical) && reader.namedInTemporary(real) {
+		// A named folder in a temporary folder is scratch, whoever made it, unless the call runs in
+		// it or the project is there: then only the session's own scratch folder, or a folder
+		// mktemp made in this command, goes. A git checkout goes only as a throwaway of the
+		// session's own.
+		if (reader.workPlace(lexical) || reader.workPlace(real)) && !reader.ownScratch(lexical, real) {
 			return false
 		}
 		found := reader.checkoutAround(real)
 		return found == "" || reader.throwaway(found, here)
+	}
+	if reader.inCache(lexical) && reader.inCache(real) {
+		return true
 	}
 	if into && strings.ContainsAny(lexical, "*?[") {
 		return false // entered, and which folders it is cannot be said: one may be a link out
