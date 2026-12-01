@@ -49,7 +49,7 @@ its file.
 | `method` | `squash`, `merge`, `rebase` | `squash` | the merge method asked of the host |
 | `checks` | list of names | `[]` | checks required in addition to the base's branch rules (section 4); never fewer |
 | `human_paths` | glob list | `[]` | paths only a person lands, in addition to the fixed three: `jackstay.json`, `.github/workflows/**`, `.claude/settings.json` |
-| `changed_pass` | boolean | on when the base's `test` has `selection` or a `changed` scope | a merge needs a local `jst test changed` pass for the exact head and base (section 3.4) |
+| `changed_pass` | boolean | on when the base's `test` has `selection` or a `changed` scope | a merge needs a local `jst test changed` pass for the exact head and merge base, and the base's tip where a scope reads `{base}` (section 3.4) |
 
 `autonomy` and `checks` are always read from the base's file, never the change's, so a branch
 cannot keep a permission the base has withdrawn. `--prepare` lowers autonomy for one run. Nothing lets the agent merge in a `prepare` project; a
@@ -133,6 +133,11 @@ lands no description.
 7. **Clean up.** Delete the remote branch only under today's lease and checks (merged at that head,
    no other open change on it, push destinations verified). `jst tidy` removes the local branch.
 
+Without `--card` and `--body-file`, a new change's description comes from the branch's commits:
+one commit's body, or the commits' subjects followed by the newest `Card:` line their bodies hold.
+Where the base asks for a Card line, it is judged like one given by a flag, and the change is
+refused only when neither the flags nor the commits give one.
+
 `--card` on a change that is open already replaces the `Card:` lines of its description with the
 new one, judged as at the opening, before anything is pushed; the description is then judged again
 before the merge like any other.
@@ -197,13 +202,21 @@ base's file; unset, on when its `test` section has `selection` or a `changed` sc
   `gate`, the stricter scope;
 - ended `passed`, `reused` or `left-to-ci`;
 - began with a clean tree (`clean`) at exactly the change's head (`head`);
-- knew the default branch at the commit the change merges onto (`base`), and so the same merge
-  base (`merge_base`).
+- knew the default branch at a commit with the same merge base with the head (`merge_base`) as
+  the commit the change merges onto has; where a step or scope of the head's `test` section holds
+  `{base}`, at that very commit (`base`).
+
+`jst test changed` selects by the paths from the merge base to the head (`base...HEAD`), so with
+the same head and merge base the selection and the tested tree are those of what is merged: the
+base's tip moving on alone changes neither, and a rerun for it would repeat a test of the same
+commit. Only a command given the base by name (`{base}`) can read the tip, a two-dot diff or a
+linter's new-from-revision, so a test section that has one keeps the exact tip; one that cannot be
+read is taken to have one. Merging what moved the tip is CI's to test, on the merge.
 
 It is looked for before the push (at the local head and the fetched base) and again in the local
-checks before the recheck (at the head and base the merge is bound to). A pass at the head on
-another base is refused as "base moved, rerun jst test changed", never re-checked silently. Every
-refusal names the head, base and merge base it looked for. A hand-over to a person needs no pass, so the check before the push is skipped for a change that
+checks before the recheck (at the head and base the merge is bound to). Any other pass at the head
+is refused as "base moved, rerun jst test changed", never re-checked silently. Every refusal names
+what it looked for. A hand-over to a person needs no pass, so the check before the push is skipped for a change that
 touches a human path.
 Nothing is stored for it and nothing is posted to the host: no token, no status, no ordering of a
 push before a post.

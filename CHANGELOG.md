@@ -13,6 +13,14 @@ What changed in each jackstay release, newest first. The form follows
   version (the `JACKSTAY_VERSION` value and adopt's header hash), so the repository's own pin
   moves in a settings-only pull request and the workflows follow in the next. Any other pending
   change still fails. [#167](https://github.com/zima-oss/jackstay/issues/167)
+- `jst land` counts a `jst test changed` pass at the head when its merge base with the base is
+  the same, even if the base's tip moved on since: the selection runs from the merge base, so the
+  same tests ran on the same tree. Where a step or scope of the head's `test` section holds
+  `{base}`, which may read the tip, the pass must still have run on the tip the change merges
+  onto. [#140](https://github.com/zima-oss/jackstay/issues/140)
+- `jst land` without `--card` or `--body-file` takes the `Card:` line from the branch's commits
+  (the newest one their bodies hold, after the subjects of several commits) and refuses only
+  when neither the flags nor the commits give one.
 
 ## 0.6.2 — 2026-11-30
 

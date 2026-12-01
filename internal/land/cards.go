@@ -67,6 +67,17 @@ func withoutCardLines(body string) string {
 	return strings.TrimRight(strings.Join(kept, "\n"), "\n \t")
 }
 
+// lastCardLine is a text's last `Card:` line, trimmed ("" without one).
+func lastCardLine(text string) string {
+	found := ""
+	for _, each := range strings.Split(text, "\n") {
+		if each = strings.TrimSpace(each); strings.HasPrefix(each, "Card:") {
+			found = each
+		}
+	}
+	return found
+}
+
 // cardsSectionOf is the `cards` section of a jackstay.json (as bytes) when it puts the Card line
 // in the change request's description (`cards.unit` `pr`, the default), else nil.
 func cardsSectionOf(data []byte) map[string]any {
