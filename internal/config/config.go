@@ -1194,7 +1194,7 @@ var GuardRules = func() map[string]GuardRule {
 	rules := map[string]GuardRule{}
 	for _, id := range []string{"git-reset-hard", "git-checkout-path", "git-checkout-force", "git-switch-discard",
 		"git-restore-worktree", "git-clean-force", "git-rm-force", "git-push-force", "git-push-prune",
-		"git-push-delete-protected", "git-branch-force-delete", "git-branch-reset",
+		"git-push-delete-protected", "git-branch-force-delete", "git-branch-reset", "git-stash-clear",
 		"git-worktree-force", "git-update-ref-delete", "git-update-ref-move", "git-filter-branch", "git-filter-repo",
 		"git-read-tree-reset", "git-checkout-index-force", "cards-push", "gh-pr-merge", "glab-mr-merge"} {
 		rules[id] = GuardRule{Configurable: true, Default: LevelRefuse}
@@ -1202,7 +1202,7 @@ var GuardRules = func() map[string]GuardRule {
 	for _, id := range []string{"rm-recursive", "find-delete"} {
 		rules[id] = GuardRule{Configurable: true, Paths: true, Default: LevelRefuse}
 	}
-	for _, id := range []string{"zsh-glob", "git-stash-drop", "git-stash-clear"} {
+	for _, id := range []string{"zsh-glob", "git-stash-drop"} {
 		rules[id] = GuardRule{Configurable: true, Default: LevelWarn}
 	}
 	for _, id := range []string{"git-config-alias", "git-config-worktree", "env-split-string", "card-push-unreadable-config"} {

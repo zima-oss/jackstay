@@ -76,14 +76,16 @@ func TestZshGlobWarnsByDefaultAndRefusesWhenSet(t *testing.T) {
 	}
 }
 
-// A dropped stash stays reachable for git fsck: the rows warn unless a project sets them to refuse.
-func TestStashDropAndClearWarnByDefault(t *testing.T) {
+// A dropped stash stays reachable for git fsck: the row warns unless a project sets it to refuse.
+// Clearing every stash still refuses.
+func TestStashDropWarnsByDefault(t *testing.T) {
 	settings := Settings{Folder: "/Users/someone/project", Home: "/Users/someone", Git: NoGit{}, Deadline: testBudget}
-	for command, row := range map[string]string{"git stash drop": "git-stash-drop", "git stash clear": "git-stash-clear"} {
-		decision := Decide(command, settings)
-		if len(decision.Findings) != 0 || len(decision.Warned) != 1 || decision.Warned[0].Rule != row {
-			t.Errorf("%q: %+v", command, decision)
-		}
+	decision := Decide("git stash drop", settings)
+	if len(decision.Findings) != 0 || len(decision.Warned) != 1 || decision.Warned[0].Rule != "git-stash-drop" {
+		t.Errorf("drop: %+v", decision)
+	}
+	if got := Decide("git stash clear", settings).Rules(); !slices.Equal(got, []string{"git-stash-clear"}) {
+		t.Errorf("clear: %v", got)
 	}
 }
 

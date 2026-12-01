@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,16 +13,25 @@ import (
 	"testing"
 )
 
-// dirtyGit is NoGit with a worktree whose state git cannot tell.
+// dirtyGit is NoGit with worktrees as git status lists them: untracked files only in "wt",
+// a staged edit in "edited", and no answer elsewhere.
 type dirtyGit struct{ NoGit }
 
-func (dirtyGit) Changed(string, []string, string) ([]string, bool) { return nil, false }
+func (dirtyGit) Changed(folder string, _ []string, _ string) ([]string, bool) {
+	switch path.Base(folder) {
+	case "wt":
+		return []string{"?? notes.txt", "?? build/"}, true
+	case "edited":
+		return []string{"M  main.go", "?? notes.txt"}, true
+	}
+	return nil, false
+}
 
 // Force-deleting a branch or worktree whose pull request the host merged with its tip warns where
 // it would be refused; one the host does not answer for is refused as before.
 func TestWorkTheHostMergedIsWarned(t *testing.T) {
 	folder := "/Users/someone/project"
-	asked := map[string]int{"feature": 12, "/Users/someone/wt": 13}
+	asked := map[string]int{"feature": 12, "/Users/someone/wt": 13, "/Users/someone/edited": 14, "/Users/someone/x": 15}
 	merged := func(where, branch string) int {
 		if branch == "" {
 			return asked[where]
@@ -43,12 +53,18 @@ func TestWorkTheHostMergedIsWarned(t *testing.T) {
 		if decision := Decide(command, off); len(decision.Findings)+len(decision.Warned) != 0 {
 			t.Errorf("%q off: %+v", command, decision)
 		}
+		strict := settings
+		strict.Guard = map[string]any{"rules": withLevel(nil, row, "refuse")}
+		if got := Decide(command, strict).Rules(); !slices.Equal(got, []string{row}) {
+			t.Errorf("%q set to refuse: %v", command, got)
+		}
 	}
 	for command, row := range map[string]string{
-		"git branch -D feature other":                  "git-branch-force-delete",
-		"git branch -D other":                          "git-branch-force-delete",
-		"git branch -D $B":                             "git-branch-force-delete",
-		"git worktree remove --force /Users/someone/x": "git-worktree-force",
+		"git branch -D feature other":                       "git-branch-force-delete",
+		"git branch -D other":                               "git-branch-force-delete",
+		"git branch -D $B":                                  "git-branch-force-delete",
+		"git worktree remove --force /Users/someone/x":      "git-worktree-force",
+		"git worktree remove --force /Users/someone/edited": "git-worktree-force",
 	} {
 		if got := Decide(command, settings).Rules(); !slices.Equal(got, []string{row}) {
 			t.Errorf("%q: %v", command, got)

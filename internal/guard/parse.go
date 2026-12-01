@@ -134,15 +134,18 @@ func Level(rule string, section map[string]any) string {
 }
 
 // applyLevels drops the findings of rows set `off` and turns those set `warn`, and those of work
-// the host merged, into Warned. It runs on the complete findings: every check has reported its
-// own row (W-055).
+// the host merged where the project left the row at its default, into Warned. It runs on the
+// complete findings: every check has reported its own row (W-055).
 func applyLevels(decision Decision, section map[string]any) Decision {
+	rules, _ := section["rules"].(map[string]any)
 	kept := decision.Findings[:0:0]
 	for _, finding := range decision.Findings {
 		level := Level(finding.Rule, section)
+		entry, _ := rules[finding.Rule].(map[string]any)
+		_, set := entry["level"].(string)
 		switch {
 		case level == config.LevelOff:
-		case level == config.LevelWarn || finding.Merged:
+		case level == config.LevelWarn || (finding.Merged && !set):
 			decision.Warned = append(decision.Warned, finding)
 		default:
 			kept = append(kept, finding)

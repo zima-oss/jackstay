@@ -650,10 +650,19 @@ func (job *gitJob) worktree(found report) {
 				clean = false
 				continue
 			}
-			if changed, answered := job.reader.questions.changed(there, nil, modeWorktree); answered && len(changed) == 0 {
+			changed, answered := job.reader.questions.changed(there, nil, modeWorktree)
+			if answered && len(changed) == 0 {
 				continue
 			}
-			if pull := job.reader.questions.merged(job.reader.settings.Merged, there, ""); pull > 0 {
+			// Only untracked files may go with a merged branch: an edit to a tracked file, staged or
+			// not, keeps the refusal. Porcelain lists untracked files (`??`) last, so a cut list
+			// that starts with them holds nothing else.
+			untracked := answered && !slices.ContainsFunc(changed, func(entry string) bool { return !strings.HasPrefix(entry, "?? ") })
+			pull := 0
+			if untracked {
+				pull = job.reader.questions.merged(job.reader.settings.Merged, there, "")
+			}
+			if pull > 0 {
 				merged = append(merged, fmt.Sprintf("%s (#%d)", named, pull))
 				continue
 			}
@@ -664,7 +673,7 @@ func (job *gitJob) worktree(found report) {
 	case !clean:
 		found("", "")
 	case len(merged) > 0:
-		job.mergedFound("it deletes a worktree that has, or may have, uncommitted or untracked files in it: " +
+		job.mergedFound("it deletes the untracked files of a worktree: " +
 			truncate(strings.Join(merged, ", "), 160) + "; the host merged the pull request of its branch with this very tip")
 	}
 }

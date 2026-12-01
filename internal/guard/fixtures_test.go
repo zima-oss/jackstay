@@ -275,3 +275,14 @@ func TestLiveZshPatterns(t *testing.T) {
 		t.Errorf("bash: %v", got)
 	}
 }
+
+// A named folder in a temporary folder that holds a git checkout at any depth is not scratch.
+func TestACheckoutDeepInATemporaryFolderIsKept(t *testing.T) {
+	top := realFolder(t)
+	gitIn(t, top, "init", "-q", filepath.Join(top, "deep", "a", "b", "c", "repo"))
+	if err := os.MkdirAll(filepath.Join(top, "plain", "a", "b", "c"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	expectRules(t, "rm -rf "+filepath.Join(top, "deep"), "/Users/someone/project", []string{"rm-recursive"})
+	expectRules(t, "rm -rf "+filepath.Join(top, "plain"), "/Users/someone/project", nil)
+}

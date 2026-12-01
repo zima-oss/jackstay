@@ -198,6 +198,9 @@ func (reader *reader) disposableAt(target string, into bool, here *state) bool {
 			}
 		}
 	}
+	if into && strings.ContainsAny(lexical, "*?[") {
+		return false // entered, and which folders it is cannot be said: one may be a link out
+	}
 	if reader.insideTemporary(real) && reader.namedInTemporary(lexical) && reader.namedInTemporary(real) {
 		// A named folder in a temporary folder is scratch, whoever made it, unless the call runs in
 		// it or the project is there: then only the session's own scratch folder, or a folder
@@ -212,9 +215,6 @@ func (reader *reader) disposableAt(target string, into bool, here *state) bool {
 	if reader.inCache(lexical) && reader.inCache(real) {
 		return true
 	}
-	if into && strings.ContainsAny(lexical, "*?[") {
-		return false // entered, and which folders it is cannot be said: one may be a link out
-	}
 	parts := strings.Split(real, "/")
 	for index, part := range parts {
 		if reader.regenerableName(part, strings.Join(parts[:index+1], "/")) {
@@ -225,7 +225,7 @@ func (reader *reader) disposableAt(target string, into bool, here *state) bool {
 }
 
 // checkoutAround is the git checkout a path is in (a `.git` at it or above it inside the temporary
-// folder), or one within two levels under it; "" when there is none.
+// folder), or one at any depth under it; "" when there is none.
 func (reader *reader) checkoutAround(target string) string {
 	if under(target, freshFolder) {
 		return ""
@@ -243,8 +243,9 @@ func (reader *reader) checkoutAround(target string) string {
 	if info, err := os.Lstat(target); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		return "" // the link itself goes: nothing under it is touched
 	}
-	level := []string{target}
-	for range 2 {
+	// Any depth, links not followed; a tree of more than checkoutSearch folders counts as holding one.
+	level, seen := []string{target}, 0
+	for len(level) > 0 {
 		var following []string
 		for _, folder := range level {
 			entries, err := os.ReadDir(folder)
@@ -259,6 +260,9 @@ func (reader *reader) checkoutAround(target string) string {
 				if fileExists(path.Join(child, ".git")) {
 					return child
 				}
+				if seen++; seen > checkoutSearch {
+					return target
+				}
 				following = append(following, child)
 			}
 		}
@@ -266,6 +270,9 @@ func (reader *reader) checkoutAround(target string) string {
 	}
 	return ""
 }
+
+// checkoutSearch bounds the folders checkoutAround reads under a path for a git checkout.
+const checkoutSearch = 20000
 
 // throwaway says whether a checkout is one the command went to in a temporary folder of the
 // session's own (a clone mktemp made, a scratch repository): what is uncommitted there is

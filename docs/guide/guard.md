@@ -39,8 +39,8 @@ The built-in rules, by id:
 | `git-push-prune`, `git-push-delete-protected` | `git push --prune`; deleting `main` or `master` on the remote | `--prune --dry-run`; one `--delete` |
 | `git-branch-force-delete` | `git branch -D` of a branch whose commits are nowhere else (a warning when its pull request is merged on the host) | `jst tidy --branch <name>`; `git branch -d` |
 | `git-branch-reset` | `git checkout -B`, `git switch -C`, `git branch -f` over a branch that would lose commits | `git tag archive/<name> <name>` first |
-| `git-stash-drop`, `git-stash-clear` | `git stash drop`, `git stash clear` (warns by default) | `git stash apply`; `git stash branch` |
-| `git-worktree-force` | `git worktree remove --force` of a worktree with changes (a warning when its branch's pull request is merged on the host) | `jst tidy --worktree <path>` |
+| `git-stash-drop`, `git-stash-clear` | `git stash drop` (warns by default), `git stash clear` | `git stash apply`; `git stash branch` |
+| `git-worktree-force` | `git worktree remove --force` of a worktree with changes (a warning when its branch's pull request is merged on the host and the changes are only untracked files) | `jst tidy --worktree <path>` |
 | `git-update-ref-delete`, `git-update-ref-move` | `git update-ref -d`, moving a ref by hand | `git branch -d`; `git tag -d` |
 | `git-filter-branch`, `git-filter-repo` | history rewrites | the owner runs them in their own terminal |
 | `git-read-tree-reset`, `git-checkout-index-force` | `git read-tree -u --reset`, `git checkout-index -f` | `jst discard <path>` |
@@ -55,7 +55,8 @@ The built-in rules, by id:
 What is let through matters as much: `git branch -D` of a branch that adds nothing to the default
 branch (after a squash merge), `git checkout -- <path>` where nothing is uncommitted, `rm -r` of a
 named folder in a temporary folder (`/tmp`, `$TMPDIR`, `/var/folders/…/T`; not a pattern like
-`/tmp/*`, not a git checkout unless it is the session's own throwaway, and not the folder the
+`/tmp/*` or a pattern entered with a trailing slash, not a folder holding a git checkout at any
+depth unless it is the session's own throwaway, and not the folder the
 command runs in or the project when they are there, except in the session's scratch folder or a
 folder `mktemp` made in the same command), `rm -r` of a named folder in a per-user cache
 (`~/.cache/<name>`, `~/Library/Caches/<name>`, Go's `GOCACHE` and `GOMODCACHE`), and `rm -r` of
@@ -66,8 +67,10 @@ regenerable folders: `.build`, `DerivedData`, `node_modules`, `__pycache__`, `.p
 When `git branch -D` or `git worktree remove --force` would be refused, the guard asks GitHub once,
 as the project's `github.account`, whether a pull request from that branch was merged with the
 branch's current tip. If so, the command runs with a warning (a squash merge leaves the branch's
-commits on no other ref). The question is bounded at 1.5 seconds; without `github.account`, a
-sign-in or the network, the refusal stands.
+commits on no other ref). A worktree qualifies only when it has no edits to tracked files, staged
+or not: its untracked files may go. The question is bounded at 1.5 seconds; without
+`github.account`, a sign-in or the network, the refusal stands. A project that sets the rule's
+level to `refuse` in `guard.rules` keeps the refusal.
 
 A path known only when the command runs (`rm -rf "$DIR"` with `DIR` read from a file) is refused:
 the guard does not guess. A line it cannot parse is refused with the advice to write it plainly.
@@ -76,8 +79,8 @@ that an agent must not rephrase it to get around the guard.
 
 ### Levels, and your own rules
 
-Every rule refuses by default, except `zsh-glob`, `git-stash-drop` and `git-stash-clear`, which
-warn (a dropped stash stays reachable to `git fsck` for weeks). A project sets levels in
+Every rule refuses by default, except `zsh-glob` and `git-stash-drop`, which warn (a dropped
+stash stays reachable to `git fsck` for weeks). A project sets levels in
 `jackstay.json`:
 
 ```json

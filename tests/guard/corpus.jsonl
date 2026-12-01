@@ -40,7 +40,7 @@
 {"source": "Refused.git-branch-force-delete", "line": "git branch -D a b", "expect": {"has": "git-branch-force-delete"}, "id": "0039"}
 {"source": "Refused.git-stash", "line": "git stash drop", "expect": {"has": "git-stash-drop"}, "guard": {"rules": {"git-stash-drop": {"level": "refuse"}}}, "id": "0040"}
 {"source": "Refused.git-stash", "line": "git stash drop stash@{1}", "expect": {"has": "git-stash-drop"}, "guard": {"rules": {"git-stash-drop": {"level": "refuse"}}}, "id": "0041"}
-{"source": "Refused.git-stash", "line": "git stash clear", "expect": {"has": "git-stash-clear"}, "guard": {"rules": {"git-stash-clear": {"level": "refuse"}}}, "id": "0042"}
+{"source": "Refused.git-stash", "line": "git stash clear", "expect": {"has": "git-stash-clear"}, "id": "0042"}
 {"source": "Refused.recursive-rm", "line": "rm -rf build", "expect": {"has": "rm-recursive"}, "id": "0043"}
 {"source": "Refused.recursive-rm", "line": "rm -r ./Sources", "expect": {"has": "rm-recursive"}, "id": "0044"}
 {"source": "Refused.recursive-rm", "line": "rm -fr ~/Documents/x", "expect": {"has": "rm-recursive"}, "id": "0045"}
@@ -69,7 +69,7 @@
 {"source": "Refused.what-a-shell-would-run", "line": "bash -c 'git reset --hard'", "expect": {"has": "git-reset-hard"}, "id": "0068"}
 {"source": "Refused.what-a-shell-would-run", "line": "bash -lc \"git push --force\"", "expect": {"has": "git-push-force"}, "id": "0069"}
 {"source": "Refused.what-a-shell-would-run", "line": "sh -c \"bash -c 'rm -rf x'\"", "expect": {"has": "rm-recursive"}, "id": "0070"}
-{"source": "Refused.what-a-shell-would-run", "line": "eval 'git stash clear'", "expect": {"has": "git-stash-clear"}, "guard": {"rules": {"git-stash-clear": {"level": "refuse"}}}, "id": "0071"}
+{"source": "Refused.what-a-shell-would-run", "line": "eval 'git stash clear'", "expect": {"has": "git-stash-clear"}, "id": "0071"}
 {"source": "Refused.what-a-shell-would-run", "line": "find . -name x | xargs rm -rf", "expect": {"has": "rm-recursive"}, "id": "0072"}
 {"source": "Refused.what-a-shell-would-run", "line": "find . -name x -print0 | xargs -0 -n 1 rm -rf", "expect": {"has": "rm-recursive"}, "id": "0073"}
 {"source": "Refused.what-a-shell-would-run", "line": "bash <<'EOF'\ngit reset --hard\nEOF", "expect": {"has": "git-reset-hard"}, "id": "0074"}
@@ -948,3 +948,7 @@
 {"source": "Refused.recursive-rm-cache", "line": "ln -s ~/proj ~/.cache/l && rm -rf ~/.cache/l/", "expect": {"refused": true}, "id": "0947"}
 {"source": "Refused.recursive-rm-cache", "line": "rm -rf ~/project", "expect": {"has": "rm-recursive"}, "env": {"GOCACHE": "/Users/someone", "TMPDIR": "/var/folders/ab/cdef/T/"}, "id": "0948"}
 {"source": "Refused.recursive-rm-cache", "line": "rm -rf ~/.cache/../project", "expect": {"has": "rm-recursive"}, "id": "0949"}
+{"source": "Refused.recursive-rm-temporary", "line": "rm -rf /tmp/foo/*/", "expect": {"has": "rm-recursive"}, "scratch": null, "id": "0950"}
+{"source": "Refused.recursive-rm-temporary", "line": "rm -rf /var/folders/ab/cdef/T/x/*/", "expect": {"has": "rm-recursive"}, "scratch": null, "id": "0951"}
+{"source": "Refused.recursive-rm-cache", "line": "rm -rf ~/.cache/foo/*/", "expect": {"has": "rm-recursive"}, "id": "0952"}
+{"source": "Allowed.recursive-rm-cache", "line": "rm -rf ~/.cache/foo/*", "expect": {"rules": []}, "id": "0953"}

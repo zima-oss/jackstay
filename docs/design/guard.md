@@ -58,7 +58,7 @@ column is the gist of its `Instead`.
 | `git-branch-force-delete` | `git branch -D` (or `-d --force`) | when another branch, tag or remote ref still holds the branch's commits; when the branch adds nothing to the default branch (below); `-D -r`; a warning when the host merged its pull request with this tip (below) | `jst tidy --branch <name>` (section 8.4 of `implementation.md`); `git branch -d`; `git fetch` first after a squash merge; `git tag archive/<name> <name>` first |
 | `git-branch-reset` | `git checkout -B`, `git switch -C`, `git branch -f`, `-M`/`-C` over an existing branch, `git update-ref refs/heads/<name>` | when the branch does not exist yet, or another ref holds its commits | `git tag archive/<name> <name>` first; `-b` / `-c` |
 | `git-stash-drop`, `git-stash-clear` | `git stash drop`, `git stash clear` | `apply`, `pop`, `list`, `branch` | `git stash apply`; `git stash branch <name>` |
-| `git-worktree-force` | `git worktree remove --force` | when git reports nothing uncommitted and nothing untracked in that worktree; a warning when the host merged the pull request of its branch with this tip (below) | `jst tidy --worktree <path>`; `git worktree remove <path>` without `--force` |
+| `git-worktree-force` | `git worktree remove --force` | when git reports nothing uncommitted and nothing untracked in that worktree; a warning when the host merged the pull request of its branch with this tip and only untracked files are there (below) | `jst tidy --worktree <path>`; `git worktree remove <path>` without `--force` |
 | `git-update-ref-delete` | `git update-ref -d` / `--delete` / `--stdin` | other `update-ref` forms | `git branch -d`; `git tag -d` |
 | `git-update-ref-move` | `git update-ref` of a ref other than a branch, a remote-tracking ref or a new tag | a branch (judged by `git-branch-reset`), `refs/remotes/…`, a tag that does not exist yet | `git branch -f` (refused when that loses commits); `git tag -f` |
 | `git-filter-branch`, `git-filter-repo` | `git filter-branch`, `git filter-repo` (also `git-filter-repo`) | `filter-repo --analyze` / `--dry-run` only | the owner runs the rewrite in their own terminal |
@@ -69,7 +69,7 @@ column is the gist of its `Instead`.
 | `cards-push` | a `git push` that adds commits to `cards.branch` without valid `Card:` lines (`implementation.md` section 4.1) | commits that carry them | reword them; `jst lint range origin/<branch>..HEAD` |
 | `gh-pr-merge`, `glab-mr-merge` | `gh pr merge`, `glab mr merge`: it merges the change on the host outside `jst land`, past the project's landing policy (its required checks and the paths only a person lands; [land.md](land.md) section 3.3) | `--help`, `-h`, `help` | `jst land`; a change for a person stops at `jst land: ready for a person` |
 | `card-push-unreadable-config` | a `git push` that may move a remote branch while the project declares `cards` and the section cannot be used | | mend the `cards` section (`jst check`) |
-| `rm-recursive` | `rm -r` / `-R` / `--recursive` of anything outside temporary, cache and regenerable folders | a named folder in a temporary folder (`/tmp`, `/var/tmp`, `$TMPDIR`, `/var/folders/*/*/T`), whoever made it; a named folder in `~/.cache` or `~/Library/Caches`; Go's `GOCACHE` and `GOMODCACHE` (their tools make them again); a path with a regenerable component. In a temporary folder, not a pattern right inside it (`/tmp/*`), not a git checkout unless it is a throwaway of the session's own (also the session's scratch, when its work tree is elsewhere), and not the folder the call runs in or the project when they are there, except under the session's own scratch folder or a folder `mktemp` made in the same command | `jst trash <path>` (section 10) |
+| `rm-recursive` | `rm -r` / `-R` / `--recursive` of anything outside temporary, cache and regenerable folders | a named folder in a temporary folder (`/tmp`, `/var/tmp`, `$TMPDIR`, `/var/folders/*/*/T`), whoever made it; a named folder in `~/.cache` or `~/Library/Caches`; Go's `GOCACHE` and `GOMODCACHE` (their tools make them again); a path with a regenerable component. Never a pattern entered with a trailing slash (`/tmp/x/*/`: one match may be a link out). In a temporary folder, not a pattern right inside it (`/tmp/*`), not a folder holding a git checkout at any depth (at most 20,000 folders read; more counts as holding one) unless it is a throwaway of the session's own (also the session's scratch, when its work tree is elsewhere), and not the folder the call runs in or the project when they are there, except under the session's own scratch folder or a folder `mktemp` made in the same command | `jst trash <path>` (section 10) |
 | `find-delete` | `find … -delete` | when it starts in a folder that could be removed whole, without `-L`/`-H`/`-follow`; `find -name <regenerable> -delete` (below) | `find … -print` first, then `jst trash` |
 | `env-split-string` | `env -S STRING` it cannot split, or with `${VAR}` not known (section 2a) | a STRING it splits | the command itself, without `env -S` |
 | `zsh-glob` | in zsh (the account's shell, or `zsh -c`), an unquoted `*`, `?` or `[` in an option (`--include=*.swift`), in the pattern a program is given (`find`'s `-name`/`-path`…, `grep`'s `--include`/`--exclude`/`--exclude-dir`, `rg`'s `-g`/`--glob`), or in a word that matches no file where the command runs | quoted or escaped; behind `noglob`; inside `[[ ]]`; in `bash -c`/`sh -c`; glob qualifiers (`*(N)`); brace expansion (`{a,b}/*.x`) unless one of the patterns it makes matches no file; anything after `setopt`/`unsetopt`/`emulate`/`set` in the line; a word with a variable in it; a `**` pattern; where the folder is not known | the same command with the word quoted, given in the refusal |
@@ -78,8 +78,8 @@ column is the gist of its `Instead`.
 Every row's level is `refuse` by default and can be set per project to `warn` or `off` in
 `guard.rules`, with path exceptions for `rm-recursive` and `find-delete`
 ([discard-and-clean-gate.md](discard-and-clean-gate.md) section 9); `zsh-glob`,
-`git-stash-drop` and `git-stash-clear` are `warn` by default (a dropped stash stays reachable to
-`git fsck`), and `git-config-alias`, `git-config-worktree`, `env-split-string` and
+`git-stash-drop` is `warn` by default (a dropped stash stays reachable to
+`git fsck`; `git-stash-clear` refuses), and `git-config-alias`, `git-config-worktree`, `env-split-string` and
 `card-push-unreadable-config` cannot be changed. zsh aborts an unquoted pattern that matches
 nothing (`no matches found`), so a `zsh-glob` refusal ends "quote the pattern and run the command
 again", not "ask the owner".
@@ -97,9 +97,11 @@ again", not "ask the owner".
 - **Work the host merged**: when `git-branch-force-delete` or `git-worktree-force` would refuse,
   the guard asks GitHub once (`MergedOnHost` in `host.go`), as the project's `github.account`
   (`implementation.md` section 8.1), for the closed pull requests from the branch (for a
-  worktree, the branch checked out there). One merged with the branch's tip as its head turns the
-  finding into a warning where the row is set to `refuse`: after a squash merge the branch's
-  commits are on no other ref, yet its work is on the default branch. The question is asked only
+  worktree, the branch checked out there, and only when `git status` lists nothing but
+  untracked files there: an edit to a tracked file, staged or not, keeps the refusal). One merged
+  with the branch's tip as its head turns the finding into a warning where the row is at its
+  default level; a project that sets the row to `refuse` in `guard.rules` keeps the refusal. After
+  a squash merge the branch's commits are on no other ref, yet its work is on the default branch. The question is asked only
   on that path, at most 1.5 s, with no retry; no `github.account`, no sign-in, no network or a
   head that moved on is "no", and the refusal stands.
 - **A throwaway checkout** (under a temporary folder of the session's own that the command went
