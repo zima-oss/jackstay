@@ -117,9 +117,11 @@
     "autonomy": "merge-when-green",
     "method": "squash",
     "checks": [],
-    "human_paths": []
+    "human_paths": [
+      ".claude/settings.json"
+    ]
   },
   "adopt": {
-    "pin": "v0.6.2"
+    "pin": "v0.6.3"
   }
 }
