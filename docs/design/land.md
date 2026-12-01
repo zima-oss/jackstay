@@ -245,7 +245,8 @@ waits for the second step. The first step is done when adopt's plan writes no wo
 with the exception `upgrade:workflows` that none still downloads an older jackstay, directly or
 through a script or an action; until then the plan, the apply and doctor name the blocker.
 
-`jst doctor` reports: the `land` section valid; the account connects; the rules readable, with the
+`jst doctor` reports: the `land` section valid; a note when `human_paths` does not list
+`.claude/settings.json` (adopt's plan notes it too); the account connects; the rules readable, with the
 checks they require (none: a note); a missing lint workflow (`.github/workflows/card-line.yml` in
 the checkout; adopt writes it) and readable rules that require no check named `card-line`, both
 problems; whether `jst lint pr` is enforced is the person's to confirm, in one standing note, since jackstay

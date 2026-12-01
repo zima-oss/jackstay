@@ -53,6 +53,7 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 			planner.note(fmt.Sprintf("land.autonomy changes from %q to %q (--autonomy)", current, given))
 		}
 		fillLand(document.Object("land"))
+		planner.noteHumanPaths(document.Object("land"))
 		return false, nil
 	}
 	if planner.existed {
@@ -105,6 +106,7 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 		}
 	}
 	fillLand(section)
+	planner.noteHumanPaths(section)
 	document.Set("land", section)
 	return true, nil
 }
@@ -121,10 +123,19 @@ func fillLand(section *jsondoc.Object) {
 		case "method":
 			section.Set(key, "squash")
 		case "human_paths":
-			section.Set(key, []any{".claude/settings.json"})
+			section.Set(key, []any{config.AgentSettingsPath})
 		default:
 			section.Set(key, []any{})
 		}
+	}
+}
+
+// noteHumanPaths says when the section's human_paths leaves the agent's own settings out.
+func (planner *planner) noteHumanPaths(section *jsondoc.Object) {
+	value, _ := section.Get("human_paths")
+	list, _ := value.([]any)
+	if !slices.Contains(list, any(config.AgentSettingsPath)) {
+		planner.note(config.HumanPathsNote)
 	}
 }
 

@@ -1435,6 +1435,14 @@ func (config Config) GitHub() (GitHub, bool) {
 
 // --- the land section (docs/design/land.md, section 1) ----------------------------------------------------
 
+// AgentSettingsPath is the path `jst adopt` proposes for land.human_paths: the agent's own
+// permissions and hooks.
+const AgentSettingsPath = ".claude/settings.json"
+
+// HumanPathsNote is what adopt and doctor say when land.human_paths does not list AgentSettingsPath.
+const HumanPathsNote = "land.human_paths does not list " + AgentSettingsPath + ", which jst adopt proposes by default: " +
+	"without it the agent can land changes to its own permissions and hooks; add it unless that is meant"
+
 // Land is a usable `land` section.
 type Land struct {
 	Host       string // "" when not set: the push remote's host

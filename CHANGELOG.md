@@ -15,7 +15,8 @@ What changed in each jackstay release, newest first. The form follows
 - `land.human_paths` is the only list of paths a person lands: `jackstay.json`,
   `.github/workflows/**` and `.claude/settings.json` are no longer fixed human paths. `jst adopt`
   writes `[".claude/settings.json"]` as the default when it writes a `land` section; list
-  `jackstay.json` or workflows there if a person must land them.
+  `jackstay.json` or workflows there if a person must land them. `jst adopt --plan` and
+  `jst doctor` note a list without `.claude/settings.json`.
 - `jst adopt --apply --pin` moves the pin and writes the workflows that download it in one apply,
   and the upgrade from 0.5.x takes two pull requests instead of three: the pin with its workflows,
   then schema 3 with the `land` section, the other files and the chat question.

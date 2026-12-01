@@ -140,7 +140,9 @@ turns this on or off for a project.
 description.
 
 The human paths are the globs in `human_paths`; `jst adopt` proposes `.claude/settings.json`, and
-`jackstay.json` and workflows are ordinary paths unless you list them. `method` is `squash`, `merge` or `rebase`; a project whose Card line is in the
+`jackstay.json` and workflows are ordinary paths unless you list them. `jst adopt --plan` and
+`jst doctor` note a list without `.claude/settings.json`: without it the agent can land changes to
+its own permissions and hooks. `method` is `squash`, `merge` or `rebase`; a project whose Card line is in the
 description (`cards.unit` `pr`) cannot use `rebase`, which lands no description. `checks` names
 checks required in addition to the base's rules. `--prepare` stops before the merge for one run,
 whatever `autonomy` says. `autonomy` and `checks` are read from the base's `jackstay.json`, never

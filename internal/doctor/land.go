@@ -102,6 +102,9 @@ func checkLand(report *Report, inputs Inputs) {
 	land, _ := project.Config.Land()
 	facts["autonomy"], facts["method"] = land.Autonomy, land.Method
 	checkLandGuard(report, project.Config)
+	if !slices.Contains(land.HumanPaths, config.AgentSettingsPath) {
+		report.note("land-human-paths", config.HumanPathsNote)
+	}
 	// `jst lint pr` is never reported as enforced: only what is definitely wrong, else a standing note.
 	lintWrong := project.LintMissing
 	if lintWrong {

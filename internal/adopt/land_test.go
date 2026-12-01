@@ -113,6 +113,23 @@ func TestAnExistingSectionIsCompletedAndAutonomyFollowsTheFlag(t *testing.T) {
 	}
 }
 
+// A section whose human_paths leaves out the agent's settings is kept, and the plan says so.
+func TestAHumanPathsListWithoutTheAgentSettingsIsNoted(t *testing.T) {
+	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 3, "project": "p", "land": {"autonomy": "prepare", "host": "github", "method": "squash", "checks": [], "human_paths": []}}`,
+		".claude/settings.json": projectsSettings, "CLAUDE.md": "@AGENTS.md\n"})
+	if made := apply(t, landOptions(root, "")); !slices.Contains(made.Notes, config.HumanPathsNote) {
+		t.Fatalf("notes %v", made.Notes)
+	}
+	if land, _, err := config.LandOf([]byte(read(t, root, "jackstay.json"))); err != nil || len(land.HumanPaths) != 0 {
+		t.Fatalf("the project's list was changed: %+v %v", land, err)
+	}
+	listed := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 3, "project": "p", "land": {"autonomy": "prepare", "human_paths": [".claude/settings.json"]}}`,
+		".claude/settings.json": projectsSettings, "CLAUDE.md": "@AGENTS.md\n"})
+	if made := plan(t, landOptions(listed, "")); slices.Contains(made.Notes, config.HumanPathsNote) {
+		t.Fatalf("a listed path is noted: %v", made.Notes)
+	}
+}
+
 // A jackstay before 0.6.0 writes no land section.
 func TestAJackstayBefore060WritesNoLandSection(t *testing.T) {
 	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 3, "project": "p"}`, ".claude/settings.json": projectsSettings, "CLAUDE.md": "@AGENTS.md\n"})
