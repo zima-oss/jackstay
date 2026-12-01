@@ -13,7 +13,8 @@ script=$(curl -q --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.
 ```
 
 The script ([install.sh](https://github.com/zima-oss/jackstay/blob/main/install.sh), also served
-beside this site as `/install.sh`):
+beside this site as `/install.sh`, the copy of the latest release, since the site is published only
+with a release):
 
 1. runs only once curl has downloaded all of it, and reads none of your own curl settings;
 2. downloads the newest release for your platform and checks the archive against the release's

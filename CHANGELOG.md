@@ -5,6 +5,15 @@ What changed in each jackstay release, newest first. The form follows
 [Semantic Versioning](https://semver.org/). Releases before 0.6.0 are on the
 [releases page](https://github.com/zima-oss/jackstay/releases).
 
+## Unreleased
+
+### Changed
+
+- The documentation site is published only with a release, so it always matches the latest
+  released version: `release.yml` ends by calling `pages.yml`, which builds the release's tag, not
+  `main`. A push to `main` no longer publishes it, and `pages.yml` run by hand redeploys only the
+  latest release's tag. The site's `/install.sh` is the latest release's copy.
+
 ## 0.6.3 — 2026-12-01
 
 ### Added

@@ -690,10 +690,15 @@ Mac on the tagged commit ([W-083](../decisions/W-083-no-macos-job-in-ci.md)). In
    release is that id. A run that failed while publishing may have published, so its assets are
    checked against `checksums.txt` before anything is repeated.
 
+6. Publish the site: a last job, `pages`, calls `pages.yml` once the release is published, so the
+   documentation site is published only with a release and always matches the latest one (below).
+   It is a call, not a `release` event, because a release made with the repository's token starts
+   no other workflow.
+
 Nothing is published from a maintainer's machine; `just release-snapshot` builds locally only.
 
 **The quick install** ([W-076](../decisions/W-076-quick-install-and-docs-site.md)) is `install.sh`,
-POSIX `sh` with `set -eu`, served from `main` and as the site's `/install.sh`; its settings, checks
+POSIX `sh` with `set -eu`, served from `main` and, as of the latest release, as the site's `/install.sh`; its settings, checks
 and exits are the [install guide](../guide/install.md#the-quick-install). Beyond them: it runs from
 `main` on its last line, so a cut-short download only defines functions; curl always uses `-q
 --proto =https --proto-redir =https --tlsv1.2`; only Darwin or Linux on x86_64/amd64 or
@@ -727,10 +732,15 @@ Markdown.
 - Hugo runs pinned through `go run`; the theme is pinned by `site/go.mod` and `site/go.sum`;
   FlexSearch is vendored in `site/assets/lib/`. `just docs` builds with `--panicOnWarning` and runs
   `jst-sitelinks`; `just site` checks the `.build/site` the workflow publishes.
-- `pages.yml` (in `zima-oss/jackstay`, on a push to `main` touching `docs/guide/`, `site/`,
-  `CONTRIBUTING.md`, `install.sh`, the justfile or itself, or by hand) builds with `contents: read`,
-  `pages: read` and deploys with `pages: write`, `id-token: write` in `github-pages`; one deployment
-  at a time, never cancelled.
+- `pages.yml` (in `zima-oss/jackstay`) is published only with a release, so the site, `/install.sh`
+  and `/llms.txt` always match the latest released version. It runs as the last job of
+  `release.yml` (`workflow_call`, after the release is published) and by hand
+  (`workflow_dispatch`) to redeploy after a fix to the site's build. Its first step refuses a ref
+  that is not the tag of the latest release (a branch, or an older tag), and the build checks out
+  that tag, never `main`. It builds with `contents: read`, `pages: read` and deploys with
+  `pages: write`, `id-token: write` in the `github-pages` environment, whose deployment rules must
+  allow `v*` tags; one deployment at a time, never cancelled. A change to `docs/` reaches the site
+  with the next release.
 
 **Runners** (a project's `card-line` and `release` workflows) download the pinned version's archive
 with `gh release download` and check it against `checksums.txt`.

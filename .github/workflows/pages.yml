@@ -3,21 +3,15 @@ name: pages
 # The documentation site (W-076): built with Hugo and the Hextra theme from docs/guide,
 # docs/reference, CONTRIBUTING.md and docs/STYLE.md, the documents it carries (W-077, W-093) (`just site`, site/hugo.yaml; the same build `just docs` checks
 # in the gate), and published to GitHub Pages. The repository's Pages take their site from GitHub
-# Actions; this workflow builds on a change to what the site is made of and deploys from the
-# `github-pages` environment.
+# Actions. The site is published only with a release, so it always matches the latest released
+# version: release.yml calls this workflow (workflow_call) as its last job, once the release is
+# published (a release made with the repository's token starts no other workflow's `release`
+# event), and it builds the tag's tree, never main's. By hand (workflow_dispatch) it redeploys
+# the site of the latest release, for a fix to this workflow or the site's build: run it on that
+# release's tag; a branch is refused. It deploys from the `github-pages` environment.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "docs/guide/**"
-      - "docs/reference/**"
-      - "docs/STYLE.md"
-      - "site/**"
-      - "CONTRIBUTING.md"
-      - "install.sh"
-      - "justfile"
-      - ".github/workflows/pages.yml"
+  workflow_call: {}
   workflow_dispatch: {}
 
 # Each job asks for what it needs.
@@ -40,7 +34,19 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Check out
+      - name: The ref is the tag of the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          [ "$REF_TYPE" = tag ] \
+            || { echo "::error::the site is built from a release's tag; run this workflow on the tag of the latest release, not on the branch $TAG"; exit 1; }
+          latest=$(gh api "repos/$REPOSITORY/releases/latest" --jq .tag_name)
+          [ "$latest" = "$TAG" ] \
+            || { echo "::error::$TAG is not the latest release ($latest); the site matches the latest release"; exit 1; }
+      - name: Check out the tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
