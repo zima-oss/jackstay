@@ -941,6 +941,7 @@ func TestABadCardOnAnOpenChangeChangesNothing(t *testing.T) {
 func TestTheCardLineIsTakenFromTheCommits(t *testing.T) {
 	land := newLandRepo(t, cardSettings, firstCard, nil)
 	land.Git("commit", "-q", "--allow-empty", "-m", "second step", "-m", "Card: APP-1")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
 	land.expect(0, "landed", "--title", "a feature")
 	want := "- feature\n- second step\n\nCard: APP-1\n"
 	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
