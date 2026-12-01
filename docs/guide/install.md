@@ -224,7 +224,10 @@ Install at a version tag (`@v0.6.2`), not a branch or a commit: `jst version` th
 
 Run the quick install again, or install a newer release any other way above. The new version goes
 live in one step, so a running hook never sees half an install. A version only moves forward:
-installing a lower version than the live one is refused, and there is no rollback command.
+installing a lower version than the live one is refused unless you pass `--older`, which installs
+it over the live one in the same single step (no uninstall first). To try main between releases,
+`jst install --checkout DIR` from a clean checkout takes a build of the live version whose commit
+descends from the live one's; a build from an unrelated commit also needs `--older`.
 
 To repair an installation whose launchers fail their probes, reinstall the same version and commit
 from a trusted binary. `jst install` verifies the replacement before it switches the live

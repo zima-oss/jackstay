@@ -585,14 +585,20 @@ never switched, pulled or rebased.
 
 Where land.changed_pass is on (unset: when the base's test section has selection or a changed
 scope), a merge needs a passing `jst test changed` (or the gate) from a clean tree for exactly
-the change's head and the base commit it merges onto, read from the run log. It is looked for
-before the push and again before the merge; a pass on an older base is refused as "base moved",
-never re-checked, and the refusal names the head, base and merge base it looked for.
+the change's head and its merge base with the base, read from the run log: the selection runs from
+the merge base, so the base's tip moving on needs no rerun. Where a step or scope of the head's
+test section holds {base}, which may read the tip, the pass must also have run on the base commit
+it merges onto. A step that reads the default branch without the {base} word (a hard-coded
+origin/main) is not seen: write {base} there, or set land.changed_pass accordingly. It is looked
+for before the push and again before the merge; any other pass at the head is refused as "base
+moved", never re-checked, and the refusal names what it looked for.
 
   --change N|URL   an existing open change request from this branch
   --title T        the new change request's title
-  --body-file F    its description, from a file
-  --card ID        the card the change is for (repeatable), or none with --reason; on an open
+  --body-file F    its description, from a file (without it, one from the branch's commits,
+                   with the newest Card line their bodies hold)
+  --card ID        the card the change is for (repeatable), or none with --reason; needed only
+                   where neither the commits nor --body-file give a Card line; on an open
                    change request it replaces the Card line of the description
   --reason TEXT    why the change is no card's work (with --card none)
   --prepare        stop ready for a person, whatever land.autonomy says
@@ -1072,7 +1078,7 @@ example: jst stats refusals --by project --since 7d
 Put a whole version into PREFIX/lib/jackstay-\<id\> and make it live in one rename.
 
 ```text
-usage: jst install [--prefix DIR] [--checkout DIR | --binary FILE]
+usage: jst install [--prefix DIR] [--checkout DIR | --binary FILE] [--older]
 
 Without --checkout or --binary: the checkout around the working folder, else the running binary.
 On macOS, when ~/.jackstay/.all/codesign-identity names a code-signing identity (as
@@ -1082,6 +1088,12 @@ is kept. A live install of the same version without that signature is replaced.
   --prefix DIR     install under DIR (default ~/.local)
   --checkout DIR   build the binary from that jackstay checkout
   --binary FILE    install that built binary
+  --older          let an older build replace the live one: a lower version, or the live version
+                   from a commit that does not descend from the live one's
+
+A version only moves forward unless --older is given. Into ~/.local, a build of the live version
+from another commit is taken when that commit descends from the live one's in the checkout it is
+built from (a build of main between releases); a checkout with uncommitted changes is refused there.
 
 exit: 0 installed; 1 a step failed half-way (the message says what is left); 2 refused, nothing
 was changed.

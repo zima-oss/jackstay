@@ -131,13 +131,18 @@ and names `jst adopt`, which writes the section in full:
 
 Where `jst test changed` is how a project tests a change (its `test` section has `selection` or a
 `changed` scope), `jst land` merges only after a passing `jst test changed` from a clean tree at
-exactly the head it merges, run while `origin/HEAD` was at the base commit it merges onto. If the
-base moved since, it refuses with "base moved, rerun jst test changed" and names the head, base and
-merge base it looked for: fetch, run `jst test changed` again, then `jst land`. `changed_pass`
-turns this on or off for a project.
+exactly the head it merges, with the same merge base with the base. `jst test changed` selects the
+paths from the merge base to the head, so other changes merged to the base since the pass need no
+rerun. A step or scope whose words hold `{base}` is given the base by name and may read its tip;
+where the head's `test` section has one, the pass must also have run while `origin/HEAD` was at
+the base commit the change merges onto. Any other pass at the head is refused with "base moved,
+rerun jst test changed", naming what it looked for: fetch, run `jst test changed` again, then
+`jst land`. `changed_pass` turns this on or off for a project.
 
-`jst land --card ID` on a change request that is open already replaces the `Card:` line of its
-description.
+Where the base asks for a `Card:` line, `jst land` without `--card` or `--body-file` takes it from
+the branch's commits: the description is one commit's body, or the commits' subjects followed by
+the newest `Card:` line their bodies hold. It refuses only when neither gives one. `jst land --card
+ID` on a change request that is open already replaces the `Card:` line of its description.
 
 The human paths are the globs in `human_paths`; `jst adopt` proposes `.claude/settings.json`, and
 `jackstay.json` and workflows are ordinary paths unless you list them. `jst adopt --plan` and
@@ -238,7 +243,7 @@ that replaces it: [Upgrading from 0.5.x](upgrading.md#what-was-removed).
 |---|---|
 | `jst checks`: set github.account in jackstay.json | No account configured. |
 | Exit 2: the login is not the account | `gh` holds a token under a stale name; sign in again. |
-| `jst land` refuses before pushing | You are on the default branch, the tree is dirty, or a new change request has no `--title`. Where the base asks for a `Card:` line, the description has none or fails its rules on the merge with the base ([records](records.md)). |
+| `jst land` refuses before pushing | You are on the default branch, the tree is dirty, or a new change request has no `--title`. Where the base asks for a `Card:` line, neither the flags nor the commits give one, or it fails its rules on the merge with the base ([records](records.md)). |
 | `jst land: ready for a person` | The change touches a human path, the project is `prepare`, or the base requires no check. A person merges it on the host or with `jst land --confirm`. |
 | `jst land: pending` after `--confirm` queued it | The host's merge queue holds the change; the branch is kept. |
 | `jst checks wait` exit 4 | Someone pushed while you waited. Wait again, or use `--any-head`. |

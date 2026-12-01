@@ -63,11 +63,38 @@ func TestOnlyAWholePassingChangedRunFromACleanTreeCounts(t *testing.T) {
 			t.Errorf("%s: counts %v, want %v", each.name, got, each.counts)
 		}
 	}
-	onOld := pass(func(r receipts.Record) { r["base"] = "old" })
-	if found, other := findChangedPass([]receipts.Record{onOld}, want); found != nil || other == nil {
-		t.Fatalf("a pass on another base: found %v, other %v", found, other)
+	onOldTip := pass(func(r receipts.Record) { r["base"] = "old" })
+	if found, _ := findChangedPass([]receipts.Record{onOldTip}, want); found == nil {
+		t.Fatal("a pass on an older tip with the same merge base is not found")
 	}
-	if found, _ := findChangedPass([]receipts.Record{onOld, pass(func(receipts.Record) {})}, want); found == nil {
-		t.Fatal("the pass on the wanted base is not found")
+	onOtherMergeBase := pass(func(r receipts.Record) { r["base"], r["merge_base"] = "old", "older" })
+	if found, other := findChangedPass([]receipts.Record{onOtherMergeBase}, want); found != nil || other == nil {
+		t.Fatalf("a pass with another merge base: found %v, other %v", found, other)
+	}
+	tipRead := want
+	tipRead.tipRead = true
+	if found, other := findChangedPass([]receipts.Record{onOldTip}, tipRead); found != nil || other == nil {
+		t.Fatalf("where the tip is read, a pass on an older tip: found %v, other %v", found, other)
+	}
+	if found, _ := findChangedPass([]receipts.Record{onOldTip, pass(func(receipts.Record) {})}, tipRead); found == nil {
+		t.Fatal("where the tip is read, the pass on the wanted tip is not found")
+	}
+}
+
+func TestOnlyAScopeGivenTheBaseByNameReadsItsTip(t *testing.T) {
+	cases := []struct {
+		name, file string
+		reads      bool
+	}{
+		{"no test section", `{"jackstay_schema": 3}`, false},
+		{"scopes without {base}", `{"jackstay_schema": 3, "test": {"scopes": {"quick": {"run": ["go", "test", "./..."]}}}}`, false},
+		{"a scope with {base}", `{"jackstay_schema": 3, "test": {"scopes": {"lint": {"run": ["lint", "--from={base}"]}}}}`, true},
+		{"a step with {base}", `{"jackstay_schema": 3, "test": {"steps": {"diff": {"run": ["git", "diff", "{base}"]}}}}`, true},
+		{"an unreadable file", `{`, true},
+	}
+	for _, each := range cases {
+		if got := readsBaseTip([]byte(each.file)); got != each.reads {
+			t.Errorf("%s: %v, want %v", each.name, got, each.reads)
+		}
 	}
 }
