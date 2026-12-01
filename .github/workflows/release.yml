@@ -7,7 +7,10 @@ name: release
 # MACOS_NOTARY_KEY_ID, MACOS_NOTARY_ISSUER_ID) and requires the owner's approval. It checks the tag,
 # checks that gate.yml already passed on the tagged commit on main (the same test does not run twice
 # on one commit), lets GoReleaser build without publishing, then creates the release itself as a
-# draft and fills, checks and publishes that one release by its id.
+# draft and fills, checks and publishes that one release by its id. A last job then calls pages.yml,
+# which builds and publishes the documentation site from the tag: the site is published only with a
+# release (a release made with the repository's token starts no other workflow's `release` event,
+# so the call is made here).
 
 on:
   push:
@@ -156,3 +159,13 @@ jobs:
           [ "$(gh api "repos/$REPOSITORY/releases/tags/$TAG" --jq .id)" = "$id" ] \
             || fail "the published release of $TAG is not the one this run made ($id)"
           echo "published $TAG: release $id"
+
+  pages:
+    # The site of the release just published, built from its tag by pages.yml.
+    needs: release
+    if: github.repository == 'zima-oss/jackstay'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

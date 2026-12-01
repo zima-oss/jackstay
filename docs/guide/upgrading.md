@@ -48,6 +48,12 @@ of them still downloads an older jackstay.
 [Adopting a project](adopt.md) explains the plan and its conflicts; every new key is in the
 [configuration reference](../reference/configuration.md).
 
+## Upgrading to 0.6.3
+
+Test passes recorded by an older jackstay do not count for `jst land` or `jst test passed`: their
+run lines lack `clean_at_end`, `narrowed` and `graph`. Let runs in flight finish before you
+install 0.6.3, or rerun them after upgrading.
+
 ## What was removed
 
 A removed command runs nothing; its error names the replacement.
