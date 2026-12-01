@@ -21,6 +21,11 @@ What changed in each jackstay release, newest first. The form follows
 - `jst land` without `--card` or `--body-file` takes the `Card:` line from the branch's commits
   (the newest one their bodies hold, after the subjects of several commits) and refuses only
   when neither the flags nor the commits give one.
+- `jst install` into `~/.local` takes a build of the live version from another commit when that
+  commit descends from the live one's in the checkout it is built from, so main can be tried between
+  releases. `--older` installs a lower version, or the live version from an unrelated commit, over
+  the live one in one step, with no uninstall first. A checkout with uncommitted changes and a
+  commit without a passed `jst test uncovered` are still refused.
 
 ## 0.6.2 — 2026-11-30
 

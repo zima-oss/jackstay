@@ -39,7 +39,7 @@ const Module = "github.com/zima-oss/jackstay"
 // buildTimeout bounds `go build`.
 const buildTimeout = 10 * time.Minute
 
-const usage = "usage: jst install [--prefix DIR] [--checkout DIR | --binary FILE]"
+const usage = "usage: jst install [--prefix DIR] [--checkout DIR | --binary FILE] [--older]"
 
 // Options are one install.
 type Options struct {
@@ -48,7 +48,10 @@ type Options struct {
 	// Checkout builds from that checkout; Binary installs that file; neither: the checkout around
 	// the working folder, else the running binary itself.
 	Checkout, Binary string
-	Stdout, Stderr   io.Writer
+	// Older lets an older build replace the live one: a lower version, or the same version from a
+	// commit that does not descend from the live one's.
+	Older          bool
+	Stdout, Stderr io.Writer
 	// Now and AfterStep are the machine's unless a test gives its own (layout.Activation).
 	Now       func() time.Time
 	AfterStep func(step string) error
@@ -66,11 +69,12 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	prefix := flags.String("prefix", "", "")
 	checkout := flags.String("checkout", "", "")
 	binary := flags.String("binary", "", "")
+	older := flags.Bool("older", false, "")
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 || *checkout != "" && *binary != "" {
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
-	return Install(Options{Prefix: absolute(*prefix), Checkout: absolute(*checkout), Binary: absolute(*binary), Stdout: stdout, Stderr: stderr})
+	return Install(Options{Prefix: absolute(*prefix), Checkout: absolute(*checkout), Binary: absolute(*binary), Older: *older, Stdout: stdout, Stderr: stderr})
 }
 
 func absolute(path string) string {
@@ -159,7 +163,16 @@ func Install(options Options) int {
 	if refusal := state.Refusal(); refusal != nil {
 		return refuse("%v", refusal)
 	}
-	if problem := goingBack(state, versionText, options.Prefix); problem != "" {
+	descends := func(ancestor, commit string) bool {
+		if !strings.HasPrefix(source, "/") {
+			return false
+		}
+		bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		_, err := gitcli.Git{Dir: source}.Run(bounded, "merge-base", "--is-ancestor", ancestor+"^{commit}", commit+"^{commit}")
+		return err == nil
+	}
+	if problem := goingBack(state, versionText, options.Prefix, options.Older, descends); problem != "" {
 		return refuse("%s", problem)
 	}
 	activation := layout.Activation{Prefix: options.Prefix, AfterStep: options.AfterStep}
@@ -476,17 +489,24 @@ func Identity(ctx context.Context, binary string) (string, error) {
 }
 
 // goingBack is why installing versionText over the live version is refused ("" when it is not).
-func goingBack(state layout.State, versionText, prefix string) string {
+// A build of the live version is taken into the account's prefix when its commit descends from the
+// live one's (descends, read in the checkout it is built from); --older takes a lower version, or
+// the same version from any other commit.
+func goingBack(state layout.State, versionText, prefix string, older bool, descends func(ancestor, commit string) bool) string {
 	live := state.LiveVersion()
-	if live == "" {
+	if live == "" || older {
 		return ""
 	}
 	order := Compare(versionOf(versionText), versionOf(live))
 	switch {
 	case order < 0:
-		return fmt.Sprintf("%s is older than the installed %s: a version only moves forward; install a newer one", versionText, live)
+		return fmt.Sprintf("%s is older than the installed %s; to go back to it, pass --older", versionText, live)
 	case order == 0 && versionText != live && samePath(prefix, AccountPrefix()):
-		return fmt.Sprintf("%s and the installed %s are one version from two commits: a version names one commit (W-020); move the version", versionText, live)
+		_, liveCommit := splitVersion(live)
+		_, commit := splitVersion(versionText)
+		if !descends(liveCommit, commit) {
+			return fmt.Sprintf("%s and the installed %s are one version from two commits, and %s does not descend from %s in the checkout it is built from; to install it anyway, pass --older", versionText, live, commit, liveCommit)
+		}
 	}
 	return ""
 }
