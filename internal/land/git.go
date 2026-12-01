@@ -149,9 +149,10 @@ func (work *session) haveBase(change hosting.Change) error {
 }
 
 // newDescription is the new change request's description: --body-file's, with the --card line
-// added; without either, one from the branch's commits. Its Card line (where the base's file puts
-// it in the description) and its changelog line (where the base has `changes`) are judged before
-// anything is pushed, on the merge with the base's tip.
+// added; without either, one from the branch's commits, whose Card line is then the commits'.
+// Its Card line (where the base's file puts it in the description; refused only when neither the
+// flags nor the commits give one) and its changelog line (where the base has `changes`) are judged
+// before anything is pushed, on the merge with the base's tip.
 // For an open change, --card gives its description with the Card line replaced ("" without
 // --card: the description stays as it is).
 func (work *session) newDescription(open bool, line string, baseFile []byte, baseTip string, current string) (string, error) {
@@ -183,17 +184,17 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 	if line != "" {
 		body, given = withLine(body, line), true
 	}
+	if !given {
+		body = work.filled()
+	}
 	if cards != nil && !cardExempt(cards, work.branch) {
-		if !given {
-			return "", failf(exitRefused, "the base asks for a `Card:` line in the description: pass --card ID "+
-				"(or --card none --reason TEXT), or a --body-file that has one")
+		if !given && lastCardLine(body) == "" {
+			return "", failf(exitRefused, "the base asks for a `Card:` line in the description, and no commit of the branch "+
+				"has one: pass --card ID (or --card none --reason TEXT), or a --body-file that has one")
 		}
 		if err := work.judgeDescription(cards, baseTip, "refs/heads/"+work.branch, body); err != nil {
 			return "", err
 		}
-	}
-	if !given {
-		body = work.filled()
 	}
 	if err := work.judgeChangesLine(baseFile, baseTip, "refs/heads/"+work.branch, body); err != nil {
 		return "", err
@@ -202,7 +203,7 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 }
 
 // filled is a description from the branch's commits: one commit's body, or a list of the
-// commits' subjects, of the commits the base lacks.
+// commits' subjects with the newest Card line their bodies hold, of the commits the base lacks.
 func (work *session) filled() string {
 	remoteName, err := work.pushRemote()
 	if err != nil {
@@ -226,10 +227,14 @@ func (work *session) filled() string {
 		return bodies[0]
 	}
 	var list []string
-	for _, subject := range subjects {
+	card := ""
+	for index, subject := range subjects {
 		list = append(list, "- "+subject)
+		if line := lastCardLine(bodies[index]); line != "" {
+			card = line
+		}
 	}
-	return strings.Join(list, "\n")
+	return withLine(strings.Join(list, "\n"), card)
 }
 
 // nothingLeftBehind refuses a merge when this checkout's branch has commits the change's head

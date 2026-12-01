@@ -846,8 +846,7 @@ func TestNoChangedPassIsRefusedBeforeThePushAndNamesThePass(t *testing.T) {
 	land.records = []receipts.Record{stale}
 	out := land.expect(1, "refused", "--title", "a feature")
 	contains(t, out, "no passing `jst test changed`")
-	contains(t, out, "head "+head[:12]+", main at "+base[:12])
-	contains(t, out, "merge base "+base[:12])
+	contains(t, out, "head "+head[:12]+", merge base "+base[:12]+" with main")
 	if land.remoteBranch("feat") != "" || len(land.host.opens) != 0 {
 		t.Fatal("pushed or opened without a pass")
 	}
@@ -862,21 +861,42 @@ func TestAChangedPassForTheHeadAndBaseLands(t *testing.T) {
 	land.mergedOnceAt(head)
 }
 
-// A pass at the head on an older base is the base moving after the pass: refused, never re-checked.
-func TestAPassOnAnOlderBaseIsRefusedAsBaseMoved(t *testing.T) {
-	land := newLandRepo(t, passSettings, nil, nil)
+// advanceBaseWhileWaiting moves main on while the checks are waited for, after the pass at the
+// head on the old tip; the head's merge base with main stays the same. It is the new tip.
+func (land *landRepo) advanceBaseWhileWaiting() *string {
+	land.T.Helper()
 	head, old := land.Git("rev-parse", "feat"), land.remoteBranch("main")
 	land.records = []receipts.Record{land.changedPass(head, old)}
 	moved := ""
 	land.host.beforeRead = func(host *fakeHost, read int) {
-		if read == 3 { // while the checks are waited for
+		if read == 3 {
 			moved = land.advanceMain("c.txt")
 			host.change.BaseSHA = moved
 		}
 	}
+	return &moved
+}
+
+// `jst test changed` selects by the merge base, so a pass on an older tip with the same merge base
+// tested what is merged: the base moving on alone needs no rerun.
+func TestAPassOnAnOlderTipWithTheSameMergeBaseLands(t *testing.T) {
+	land := newLandRepo(t, passSettings, nil, nil)
+	land.advanceBaseWhileWaiting()
+	out := land.expect(0, "landed", "--title", "a feature")
+	contains(t, out, "a passing `jst test changed` vouches for")
+	land.mergedOnceAt(land.Git("rev-parse", "feat"))
+}
+
+// A scope given the base by name ({base}) may read its tip, so there the pass must have run on the
+// tip the change merges onto: one on an older tip is refused as the base moving, never re-checked.
+func TestWhereAScopeReadsTheBaseAPassOnAnOlderTipIsRefused(t *testing.T) {
+	settings := strings.Replace(passSettings, `"land":`, `"test": {"scopes": {"lint": {"run": ["true", "{base}"]}}}, "land":`, 1)
+	land := newLandRepo(t, settings, nil, nil)
+	moved := land.advanceBaseWhileWaiting()
 	out := land.expect(1, "refused", "--title", "a feature")
 	contains(t, out, "base moved, rerun jst test changed")
-	contains(t, out, "main at "+moved[:12])
+	contains(t, out, "main at "+(*moved)[:12])
+	contains(t, out, "a scope reads {base}")
 	land.noMerge()
 }
 
@@ -913,6 +933,29 @@ func TestABadCardOnAnOpenChangeChangesNothing(t *testing.T) {
 	contains(t, out, "APP-9")
 	if len(land.host.descriptions) != 0 {
 		t.Fatalf("the description was changed: %q", land.host.descriptions)
+	}
+}
+
+// Without --card or --body-file, the description is built from the commits and its Card line is
+// theirs: the newest one a commit body holds.
+func TestTheCardLineIsTakenFromTheCommits(t *testing.T) {
+	land := newLandRepo(t, cardSettings, firstCard, nil)
+	land.Git("commit", "-q", "--allow-empty", "-m", "second step", "-m", "Card: APP-1")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.expect(0, "landed", "--title", "a feature")
+	want := "- feature\n- second step\n\nCard: APP-1\n"
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
+		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
+	}
+}
+
+// Neither the flags nor the commits give a Card line: refused before anything is pushed.
+func TestNoCardLineInTheFlagsOrTheCommitsIsRefused(t *testing.T) {
+	land := newLandRepo(t, cardSettings, firstCard, nil)
+	out := land.expect(1, "refused", "--title", "a feature")
+	contains(t, out, "no commit of the branch has one")
+	if land.remoteBranch("feat") != "" || len(land.host.opens) != 0 {
+		t.Fatal("pushed or opened without a Card line")
 	}
 }
 
