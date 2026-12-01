@@ -57,15 +57,22 @@ jobs:
           version=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' internal/version/version.go)
           [ "$TAG" = "v$version" ] \
             || { echo "::error::$TAG does not name the source's version ($version, internal/version/version.go)"; exit 1; }
-      - name: gate.yml passed on the tagged commit, pushed to main
+      - name: gate.yml passed on the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A push run on main, or a manual run on main or this tag (a newer push to main can cancel
+          # the push run of this commit while it waits).
           commit=$(git rev-parse "refs/tags/$TAG^{commit}")
-          passed=$(gh api "repos/$REPOSITORY/actions/workflows/gate.yml/runs?head_sha=$commit&branch=main&event=push&status=success&per_page=1" \
-            --jq .total_count)
-          [ "$passed" -gt 0 ] \
-            || { echo "::error::gate.yml has no successful run on $commit pushed to main; once it passes, rerun this workflow"; exit 1; }
+          passed=$(gh api --paginate "repos/$REPOSITORY/actions/workflows/gate.yml/runs?head_sha=$commit&status=success&per_page=100" \
+            --jq "[.workflow_runs[] | select(.head_sha == \"$commit\" and (
+                (.event == \"push\" and .head_branch == \"main\") or
+                (.event == \"workflow_dispatch\" and (.head_branch == \"main\" or .head_branch == \"$TAG\"))))] | length" \
+            | awk '{ total += $1 } END { print total + 0 }')
+          [ "$passed" -gt 0 ] || {
+            echo "::error::gate.yml has no successful run on $commit (a push to main, or a manual run on main or $TAG); start one with \`gh workflow run gate.yml --repo $REPOSITORY --ref $TAG\`, then rerun this workflow once it passes"
+            exit 1
+          }
           echo "gate.yml passed on $commit"
       - name: The signing and notarisation secrets are set
         env:

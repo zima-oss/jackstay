@@ -673,9 +673,11 @@ Mac on the tagged commit ([W-083](../decisions/W-083-no-macos-job-in-ci.md)). In
 1. Refuse a tag that is not annotated, not the commit checked out, not on main, or not
    `v` + `internal/version`'s `Version`.
 2. The gate already passed on that commit: `gate.yml` (the job `jst test ci (linux)`, section 10)
-   has a successful run for the tagged commit pushed to main, read through the GitHub API with the
-   job's token (`actions: read`); none stops the release, to be rerun once the gate passed. The same
-   test does not run twice on one commit.
+   has a successful run for the tagged commit, pushed to main or started by hand on main or the tag
+   (a newer push to main can cancel a waiting push run), read through the GitHub API with the job's
+   token (`actions: read`). None stops the release; the error names
+   `gh workflow run gate.yml --ref TAG`, after which the release is rerun. The same test does not
+   run twice on one commit.
 3. GoReleaser builds, signs and notarises with that tag (`GORELEASER_CURRENT_TAG`,
    `--skip=publish,announce`).
 4. `actions/attest` signs build provenance for each archive, bound to the repository, workflow and
