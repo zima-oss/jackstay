@@ -7,7 +7,32 @@ What changed in each jackstay release, newest first. The form follows
 
 ## Unreleased
 
+### Added
+
+- `jst test passed --scope SCOPE [--commit REV] [--system OS] [--json]` says from the run log
+  whether a whole run of the scope passed on the commit (exit 0) or not (1), running nothing. It
+  counts only `jst test SCOPE` itself (no test names, `--base` or range, not chosen by `changed`
+  or `auto`), passed on a tree clean at start and end, over the graph jackstay.json defines now,
+  and, where the run skipped nodes for its system, only with `--system` naming that system.
+  [#174](https://github.com/zima-oss/jackstay/issues/174)
+- A run's last line (`gate`, or a scope's `run` outside a gate) carries `clean_at_end`, `tree`
+  (the tree id of its head), `graph` (a digest of the scopes and steps it walked: words, deps,
+  judges and their adapter versions, checks), `narrowed`, `system` and `skipped`.
+  [#174](https://github.com/zima-oss/jackstay/issues/174)
+
 ### Changed
+
+- A run on a clean copy (`jst test SCOPE --commit REV`, `jst test changed BASE..REV`,
+  `jst test uncovered`) checks the copy after each node: HEAD, tracked files, the index and
+  untracked files (what `.gitignore` hides aside). A step that changed any of them makes the run
+  `unjudged` (77), naming the step and the first path; before, the run could still pass.
+  `jst test uncovered` now refuses untracked files too. A step that builds a submodule in place
+  or clones into a folder no ignore rule covers now fails such a run. The copy takes the
+  checkout's `.git/info/exclude`.
+  [#173](https://github.com/zima-oss/jackstay/issues/173)
+- `land.changed_pass` counts only a pass whose tree was also clean when it ended (`clean_at_end`).
+  A pass recorded by an older jackstay has no such field: run `jst test changed` again.
+  [#173](https://github.com/zima-oss/jackstay/issues/173)
 
 - The guard lets `rm -r` and `find -delete` remove a named folder in a temporary folder (`/tmp`,
   `$TMPDIR`, `/var/folders/*/*/T`) whoever made it, a named folder in `~/.cache` or

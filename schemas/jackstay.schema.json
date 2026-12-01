@@ -474,7 +474,7 @@
           "type": "string"
         },
         "changed_pass": {
-          "description": "Requires a passing `jst test changed` from a clean tree for the exact head and base a change merges at; unset, on when `test` has `selection` or a `changed` scope.",
+          "description": "Requires a passing `jst test changed` on a tree clean at its start and end, for the exact head and base a change merges at; unset, on when `test` has `selection` or a `changed` scope.",
           "type": "boolean"
         },
         "checks": {

@@ -52,7 +52,7 @@ const (
 
 // Usage is how `jst test <scope>` and its siblings are called.
 const Usage = "usage: jst test <scope> [ARGS…] [--no-reuse] [--wait S] [--base REF] [--lock|--no-lock] [--keep-going] [--commit REV]\n" +
-	"       jst test changed [BASE..REV] | jst test auto [--base REF] | jst test uncovered [--commit REV] | jst test ci | jst test list | jst test plan <scope> [ARGS…] | jst test last [--scope S] | jst test -- COMMAND …"
+	"       jst test changed [BASE..REV] | jst test auto [--base REF] | jst test uncovered [--commit REV] | jst test ci | jst test list | jst test plan <scope> [ARGS…] | jst test last [--scope S] | jst test passed --scope S [--commit REV] | jst test -- COMMAND …"
 
 // unreadableVariable makes jackstay act as though the process table could not be read (tests only).
 const unreadableVariable = "JACKSTAY_PROC_UNREADABLE"
@@ -139,6 +139,8 @@ func parse(args []string) (scope string, rest []string, chosen options, err erro
 // replaced in tests.
 type tester struct {
 	pin *gatePin
+	// guard watches the tree of a run on a clean copy (nil in the working tree).
+	guard *treeGuard
 	// runState is the run-state folder of this run ("" when it has none); runStateAlive says
 	// whether the process an owner file names lives (nil: the machine's).
 	runState       string
@@ -236,6 +238,9 @@ type project struct {
 	// line's test arguments; a dep is given none.
 	argumentsFor string
 	arguments    []string
+	// narrowed says the run is not a whole run of its scope as declared: test names, a --base or a
+	// range were given, or `changed` or `auto` selected the scope.
+	narrowed bool
 }
 
 // argumentsOf are the command line's test arguments for a node of the run: the scope asked for
@@ -354,6 +359,7 @@ func (base *tester) scope(args []string) int {
 				return base.endBy(sig)
 			}
 			base.say("clean copy of %s at %s (removed when this run ends)", chosen.commit, made.Tree)
+			base.guard = &treeGuard{commit: made.Commit, pinned: base.pin != nil}
 			if base.pin == nil {
 				// The pinned gate gets none: its verdict is always fresh.
 				state, stateErr := runstate.Make(runstate.Request{Project: made.Project, Commit: made.Commit, Alive: base.runStateAlive})
@@ -400,6 +406,7 @@ func (base *tester) scope(args []string) int {
 			var choice selectionResult
 			choice, err = proj.selectScope()
 			if err == nil {
+				proj.narrowed = true
 				name = choice.scope
 				chosen.base = choice.base
 				proj.options = chosen
@@ -410,6 +417,10 @@ func (base *tester) scope(args []string) int {
 				split = selectChanged && declaresWhere(proj.section)
 			}
 		}
+	}
+	if err == nil && (len(rest) > 0 || chosen.base != "") {
+		// Test names, a --base or a range run part of the scope, or run it otherwise: not its whole run.
+		proj.narrowed = true
 	}
 	if err == nil && name == ciCommand && base.pin == nil {
 		if len(rest) > 0 {

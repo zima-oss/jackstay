@@ -76,8 +76,9 @@ For a Swift project, list `xcrun swift --version` and `xcodebuild -version`, and
 
 A cached node keeps the outcome it stored and adds `cached` (the run that passed) and
 `saved_seconds` to its step line. The run log gets one `cached` line, which `jst baseline` counts.
-A run with cached nodes passes as any run does: it counts for the pinned gate and for
-`land.changed_pass`, under the same rules as a run that executed every node.
+A run with cached nodes passes as any run does: it counts for the pinned gate, for
+`land.changed_pass` and for `jst test passed`, under the same rules as a run that executed every
+node. A cached node did not run, so it cannot change a clean copy's tree.
 
 ## Look at the cache and prune it
 

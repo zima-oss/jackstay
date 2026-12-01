@@ -58,10 +58,10 @@ type wantedPass struct {
 
 func (want wantedPass) String() string {
 	if want.tipRead {
-		return fmt.Sprintf("head %s, %s at %s (merge base %s; a scope reads {base}, so the tip counts), a clean tree, "+
+		return fmt.Sprintf("head %s, %s at %s (merge base %s; a scope reads {base}, so the tip counts), a tree clean at start and end, "+
 			"scope `changed` (or `gate`)", short(want.head, 12), want.baseName, short(want.base, 12), short(want.mergeBase, 12))
 	}
-	return fmt.Sprintf("head %s, merge base %s with %s, a clean tree, scope `changed` (or `gate`)",
+	return fmt.Sprintf("head %s, merge base %s with %s, a tree clean at start and end, scope `changed` (or `gate`)",
 		short(want.head, 12), short(want.mergeBase, 12), want.baseName)
 }
 
@@ -90,9 +90,11 @@ func readsBaseTip(file []byte) bool {
 }
 
 // countsAsChanged says a record is a whole run's last line that passed `jst test changed` (or the
-// gate) from a clean tree at the head: a step inside a gate, a nested run or a start is not.
+// gate) on a tree that was clean at the head when it began and when it ended: a step inside a
+// gate, a nested run, a start, or a run whose steps changed the tree is not.
 func countsAsChanged(record receipts.Record, want wantedPass) bool {
-	if record.Text("project") != want.project || record.Inside() || record.Text("head") != want.head || record["clean"] != true {
+	if record.Text("project") != want.project || record.Inside() || record.Text("head") != want.head || record["clean"] != true ||
+		record["clean_at_end"] != true {
 		return false
 	}
 	switch record.Text("event") {

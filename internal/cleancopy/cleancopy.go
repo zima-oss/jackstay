@@ -146,6 +146,18 @@ func Make(request Request) (*Copy, string, error) {
 	if err := os.WriteFile(filepath.Join(gitFolder, "objects", "info", "alternates"), []byte(objects+"\n"), 0o600); err != nil {
 		return fail("the alternates file", err)
 	}
+	// The checkout's own ignore rules (.git/info/exclude) come along, so that what the checkout
+	// ignores is not an untracked file in the copy, which would fail the run's tree check.
+	if exclude, err := git(top, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"); err == nil {
+		if rules, err := os.ReadFile(exclude); err == nil {
+			if err := os.MkdirAll(filepath.Join(gitFolder, "info"), 0o700); err != nil {
+				return fail("the exclude file", err)
+			}
+			if err := os.WriteFile(filepath.Join(gitFolder, "info", "exclude"), rules, 0o600); err != nil { // #nosec G703 -- the copy jackstay made
+				return fail("the exclude file", err)
+			}
+		}
+	}
 	if _, err := git(made.Tree, "fetch", "--quiet", "--no-tags", "--update-head-ok", top,
 		"+refs/heads/*:refs/heads/*", "+refs/remotes/*:refs/remotes/*", "+refs/tags/*:refs/tags/*"); err != nil {
 		return fail("git fetch of the checkout's refs", err)
