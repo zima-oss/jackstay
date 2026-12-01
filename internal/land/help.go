@@ -21,8 +21,10 @@ scope), a merge needs a passing ` + "`jst test changed`" + ` (or the gate) from 
 the change's head and its merge base with the base, read from the run log: the selection runs from
 the merge base, so the base's tip moving on needs no rerun. Where a step or scope of the head's
 test section holds {base}, which may read the tip, the pass must also have run on the base commit
-it merges onto. It is looked for before the push and again before the merge; any other pass at
-the head is refused as "base moved", never re-checked, and the refusal names what it looked for.
+it merges onto. A step that reads the default branch without the {base} word (a hard-coded
+origin/main) is not seen: write {base} there, or set land.changed_pass accordingly. It is looked
+for before the push and again before the merge; any other pass at the head is refused as "base
+moved", never re-checked, and the refusal names what it looked for.
 
   --change N|URL   an existing open change request from this branch
   --title T        the new change request's title

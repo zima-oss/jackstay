@@ -209,9 +209,11 @@ base's file; unset, on when its `test` section has `selection` or a `changed` sc
 `jst test changed` selects by the paths from the merge base to the head (`base...HEAD`), so with
 the same head and merge base the selection and the tested tree are those of what is merged: the
 base's tip moving on alone changes neither, and a rerun for it would repeat a test of the same
-commit. Only a command given the base by name (`{base}`) can read the tip, a two-dot diff or a
+commit. A command given the base by name (`{base}`) can read the tip, a two-dot diff or a
 linter's new-from-revision, so a test section that has one keeps the exact tip; one that cannot be
-read is taken to have one. Merging what moved the tip is CI's to test, on the merge.
+read is taken to have one. A command that reads the default branch without the `{base}` word (a
+hard-coded `origin/main`, say) is not seen: such a project writes `{base}` there, or sets
+`land.changed_pass` to what it needs. Merging what moved the tip is CI's to test, on the merge.
 
 It is looked for before the push (at the local head and the fetched base) and again in the local
 checks before the recheck (at the head and base the merge is bound to). Any other pass at the head
