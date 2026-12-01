@@ -128,6 +128,14 @@ func (cache *answers) addsNothing(folder, branch string) bool {
 	return remember(cache, "adds\x00"+folder+"\x00"+branch, func() bool { return cache.git.AddsNothing(folder, branch) })
 }
 
+// merged is the pull request the host merged with the branch's tip (0: none, or not asked).
+func (cache *answers) merged(ask func(folder, branch string) int, folder, branch string) int {
+	if ask == nil || folder == "" {
+		return 0
+	}
+	return remember(cache, "merged\x00"+folder+"\x00"+branch, func() int { return ask(folder, branch) })
+}
+
 type checkoutAnswer struct {
 	top, common string
 	ok          bool
