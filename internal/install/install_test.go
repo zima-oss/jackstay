@@ -29,30 +29,42 @@ func TestGoingBack(t *testing.T) {
 	live := func(text string) layout.State {
 		return layout.State{Live: &layout.Folder{Version: text}}
 	}
+	never := func(string, string) bool { return false }
 	prefix := t.TempDir()
-	if problem := goingBack(live("0.5.0 (abc)"), "0.4.3 (626b40c)", prefix); !strings.Contains(problem, "only moves forward") {
-		t.Errorf("an older version taken: %q", problem)
+	if problem := goingBack(live("0.5.0 (abc)"), "0.4.3 (626b40c)", prefix, false, never); !strings.Contains(problem, "--older") {
+		t.Errorf("an older version taken without --older: %q", problem)
 	}
-	if problem := goingBack(live("0.6.0-dev.4 (abc)"), "0.6.0 (def)", prefix); problem != "" {
+	if problem := goingBack(live("0.5.0 (abc)"), "0.4.3 (626b40c)", AccountPrefix(), true, never); problem != "" {
+		t.Errorf("an older version refused with --older: %s", problem)
+	}
+	if problem := goingBack(live("0.6.0-dev.4 (abc)"), "0.6.0 (def)", prefix, false, never); problem != "" {
 		t.Errorf("a release refused over its own pre-release: %s", problem)
 	}
-	if problem := goingBack(live("0.5.0 (abc)"), "0.5.1 (def)", prefix); problem != "" {
+	if problem := goingBack(live("0.5.0 (abc)"), "0.5.1 (def)", prefix, false, never); problem != "" {
 		t.Errorf("a newer version refused: %s", problem)
 	}
-	if problem := goingBack(live("0.5.0 (abc)"), "0.5.0 (def)", prefix); problem != "" {
+	if problem := goingBack(live("0.5.0 (abc)"), "0.5.0 (def)", prefix, false, never); problem != "" {
 		t.Errorf("one version from two commits refused outside the account's prefix: %s", problem)
 	}
-	if problem := goingBack(live("0.5.0 (abc)"), "0.5.0 (def)", AccountPrefix()); !strings.Contains(problem, "W-020") {
-		t.Errorf("one version from two commits taken into the account's prefix: %q", problem)
+	if problem := goingBack(live("0.5.0 (abc)"), "0.5.0 (def)", AccountPrefix(), false, never); !strings.Contains(problem, "does not descend") {
+		t.Errorf("one version from unrelated commits taken into the account's prefix: %q", problem)
 	}
-	// A `go install …@v0.5.0` build is named by its tag; no binary says which commit that is, so it
-	// and a build named by a hash are two commits of one version, in either order.
+	asked := ""
+	descends := func(ancestor, commit string) bool { asked = ancestor + ".." + commit; return true }
+	if problem := goingBack(live("0.5.0 (abc)"), "0.5.0 (def)", AccountPrefix(), false, descends); problem != "" || asked != "abc..def" {
+		t.Errorf("a descendant build of the live version refused (%q, asked %q)", problem, asked)
+	}
+	if problem := goingBack(live("0.5.0 (abc)"), "0.5.0 (def)", AccountPrefix(), true, never); problem != "" {
+		t.Errorf("one version from unrelated commits refused with --older: %s", problem)
+	}
+	// A `go install …@v0.5.0` build is named by its tag; with no checkout to read, it and a build
+	// named by a hash are two commits of one version, in either order.
 	for _, pair := range [][2]string{{"0.5.0 (abc)", "0.5.0 (v0.5.0)"}, {"0.5.0 (v0.5.0)", "0.5.0 (abc)"}} {
-		if problem := goingBack(live(pair[0]), pair[1], AccountPrefix()); !strings.Contains(problem, "W-020") {
+		if problem := goingBack(live(pair[0]), pair[1], AccountPrefix(), false, never); !strings.Contains(problem, "two commits") {
 			t.Errorf("%s over %s taken: %q", pair[1], pair[0], problem)
 		}
 	}
-	if problem := goingBack(layout.State{}, "0.1.0 (a)", prefix); problem != "" {
+	if problem := goingBack(layout.State{}, "0.1.0 (a)", prefix, false, never); problem != "" {
 		t.Errorf("a fresh prefix refused: %s", problem)
 	}
 }
