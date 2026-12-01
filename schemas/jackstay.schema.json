@@ -494,7 +494,7 @@
           "type": "string"
         },
         "human_paths": {
-          "description": "Lists globs of paths only a person lands, besides jackstay.json, CI workflows and .claude/settings.json.",
+          "description": "Lists globs of paths only a person lands; `jst adopt` proposes `.claude/settings.json`.",
           "items": {
             "pattern": "\\S",
             "type": "string"

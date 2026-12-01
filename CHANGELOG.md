@@ -21,11 +21,6 @@ What changed in each jackstay release, newest first. The form follows
   with its current tip, and warns instead if so. A worktree qualifies only when it holds no edits
   to tracked files. A project that sets the rule to `refuse` keeps the refusal; without an
   account, a sign-in or the network the refusal stands.
-
-- The self-adoption test accepts a pending workflow rewrite whose only change is the pinned
-  version (the `JACKSTAY_VERSION` value and adopt's header hash), so the repository's own pin
-  moves in a settings-only pull request and the workflows follow in the next. Any other pending
-  change still fails. [#167](https://github.com/zima-oss/jackstay/issues/167)
 - `jst land` counts a `jst test changed` pass at the head when its merge base with the base is
   the same, even if the base's tip moved on since: the selection runs from the merge base, so the
   same tests ran on the same tree. Where a step or scope of the head's `test` section holds
@@ -39,6 +34,27 @@ What changed in each jackstay release, newest first. The form follows
   releases. `--older` installs a lower version, or the live version from an unrelated commit, over
   the live one in one step, with no uninstall first. A checkout with uncommitted changes and a
   commit without a passed `jst test uncovered` are still refused.
+- A pull request may change `jackstay.json` together with other files. `jst lint pr` still checks
+  that the settings it would land are usable, now under the rule `invalid-settings`. Rules that
+  forced extra pull requests without catching mistakes are gone.
+- `land.human_paths` is the only list of paths a person lands: `jackstay.json`,
+  `.github/workflows/**` and `.claude/settings.json` are no longer fixed human paths. `jst adopt`
+  writes `[".claude/settings.json"]` as the default when it writes a `land` section; list
+  `jackstay.json` or workflows there if a person must land them. `jst adopt --plan` and
+  `jst doctor` note a list without `.claude/settings.json`.
+- `jst adopt --apply --pin` moves the pin and writes the workflows that download it in one apply,
+  and the upgrade from 0.5.x takes two pull requests instead of three: the pin with its workflows,
+  then schema 3 with the `land` section, the other files and the chat question.
+- `jst adopt --autonomy` writes the given value over an existing `land.autonomy` and says so,
+  instead of refusing.
+- `jst lint pr`: a pull request that adds a changelog entry and also says `Changes: none` gets a
+  note, not a failure. A head in another repository is red only where the release rules apply
+  (a base with `changes`); elsewhere it gets a note.
+
+### Removed
+
+- `jst adopt --settings-only`, and rule D0 of `jst lint pr` (a change of `jackstay.json` alone in
+  its pull request).
 
 ## 0.6.2 — 2026-11-30
 

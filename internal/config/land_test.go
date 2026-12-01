@@ -95,7 +95,7 @@ func TestLandOf(t *testing.T) {
 }
 
 func TestPathGlobProblem(t *testing.T) {
-	for _, usable := range append([]string{"docs/**", "**/*.md", "a/b?c/[xy]"}, FixedHumanPaths...) {
+	for _, usable := range []string{"docs/**", "**/*.md", "a/b?c/[xy]", "jackstay.json", ".github/workflows/**", ".claude/settings.json"} {
 		if problem := PathGlobProblem(usable); problem != "" {
 			t.Errorf("%q: %s", usable, problem)
 		}

@@ -67,8 +67,8 @@ func (work *session) policyAt(revision string) (config.Land, bool, error) {
 	return land, found, nil
 }
 
-// judgePolicy is step 2: the paths the change touches (merge base to head), against the fixed
-// human paths and `human_paths` from the base's file and from the change's. Autonomy is read from
+// judgePolicy is step 2: the paths the change touches (merge base to head), against
+// `human_paths` from the base's file and from the change's. Autonomy is read from
 // the base's file only, so a branch cannot keep a permission the base has withdrawn.
 func (work *session) judgePolicy(change hosting.Change) (policy, error) {
 	if err := work.haveCommit(change.Number, change.HeadSHA); err != nil {
@@ -109,7 +109,7 @@ func (work *session) judgePolicy(change hosting.Change) (policy, error) {
 }
 
 // humanPathsTouched are the paths from the merge base of base and head to head that match the
-// fixed human paths and `human_paths` of the base's policy and of head's own file.
+// `human_paths` of the base's policy and of head's own file.
 func (work *session) humanPathsTouched(basePolicy config.Land, hasBase bool, base, head string) ([]string, error) {
 	changed, hasChanged, err := work.policyAt(head)
 	if err != nil {
@@ -123,7 +123,7 @@ func (work *session) humanPathsTouched(basePolicy config.Land, hasBase bool, bas
 	if err != nil {
 		return nil, failf(exitRefused, "the paths %s touches cannot be listed: %v", short(head, 10), err)
 	}
-	patterns := slices.Clone(config.FixedHumanPaths)
+	var patterns []string
 	if hasBase {
 		patterns = append(patterns, basePolicy.HumanPaths...)
 	}

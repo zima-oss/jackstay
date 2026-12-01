@@ -32,7 +32,7 @@ the same rules hold.
 - **Public evidence**: use synthetic fixture identities and neutral paths. Keep personal account
   identifiers and private pilot repository references out of tracked files and commit metadata.
 
-<!-- jackstay-adopt: begin agents-block sha256:28be98b4d67f — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
+<!-- jackstay-adopt: begin agents-block sha256:0975f5efb531 — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
 ## jst: the tools for working on this project
 
 `jst` is installed here; use it before a hand-written shell loop. `jst help` lists the commands,
@@ -66,9 +66,9 @@ the same rules hold.
 - **When the guard refuses** a command, run what it names instead, never a workaround. Read a
   `jst guard let this command run, with a warning` line before going on.
 - **Land a change**: `jst land --title T` pushes, opens the change request, waits for the required
-  checks and merges. It stops at `jst land: ready for a person` for `jackstay.json`, CI workflows,
-  `.claude/settings.json` and `land.human_paths`: say so and stop; never merge on the host
-  (`gh pr merge` is refused), never run `--confirm`.
+  checks and merges. It stops at `jst land: ready for a person` for the paths `land.human_paths`
+  lists: say so and stop; never merge on the host (`gh pr merge` is refused), never run
+  `--confirm`.
 - **Review**, outside the agent sandbox (it records the round): `jst review BASE..REV --task NAME`
   (the project's reviewers; `--reviewer claude-code` or `codex,claude-code` for others);
   `--background` returns at once and the result comes as a chat

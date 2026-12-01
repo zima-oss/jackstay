@@ -27,6 +27,8 @@ const (
 	noLandSettings = `{"jackstay_schema": 3, "github": {"account": "someone", "repository": "owner/checkout"}}`
 	deploySettings = `{"jackstay_schema": 3, "github": {"account": "someone", "repository": "owner/checkout"},
  "land": {"autonomy": "merge-when-green", "human_paths": ["deploy/**"]}}`
+	humanSettings = `{"jackstay_schema": 3, "github": {"account": "someone", "repository": "owner/checkout"},
+ "land": {"autonomy": "merge-when-green", "human_paths": ["jackstay.json", ".github/workflows/**", ".claude/settings.json"]}}`
 	listedSettings = `{"jackstay_schema": 3, "github": {"account": "someone", "repository": "owner/checkout"},
  "land": {"autonomy": "merge-when-green", "checks": ["test"]}}`
 )
@@ -273,9 +275,9 @@ func TestAChangeTouchingAHumanPathIsReadyForAPerson(t *testing.T) {
 		name, settings string
 		files          map[string]string
 	}{
-		{"jackstay.json", greenSettings, map[string]string{"jackstay.json": greenSettings + "\n"}},
-		{"a workflow", greenSettings, map[string]string{".github/workflows/ci.yml": "on: push\n"}},
-		{"the agent settings", greenSettings, map[string]string{".claude/settings.json": "{}\n"}},
+		{"jackstay.json", humanSettings, map[string]string{"jackstay.json": humanSettings + "\n"}},
+		{"a workflow", humanSettings, map[string]string{".github/workflows/ci.yml": "on: push\n"}},
+		{"the agent settings", humanSettings, map[string]string{".claude/settings.json": "{}\n"}},
 		{"the base's human_paths", deploySettings, map[string]string{"deploy/x": "x\n"}},
 	}
 	for _, each := range cases {
@@ -287,6 +289,12 @@ func TestAChangeTouchingAHumanPathIsReadyForAPerson(t *testing.T) {
 			land.noMerge()
 		})
 	}
+}
+
+// Only land.human_paths makes a path a person's: an unlisted workflow lands like any other file.
+func TestAnUnlistedWorkflowIsLanded(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, map[string]string{".github/workflows/ci.yml": "on: push\n"})
+	land.expect(0, "landed", "--title", "a feature")
 }
 
 func TestAPrepareBaseIsReadyForAPerson(t *testing.T) {

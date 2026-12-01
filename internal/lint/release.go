@@ -15,15 +15,15 @@ import (
 // Rule ids of the release rules (docs/design/release.md, section 7).
 const (
 	RuleUndocumented     = "D1-undocumented"
-	RuleBothDocumented   = "D1-entry-and-none"
 	RuleInvalidEntry     = "D2-invalid-entry"
 	RuleVersionChanged   = "D3-version-changed"
 	RuleChangelogChanged = "D3-changelog-changed"
 	RuleRequestChanged   = "D3-request-changed"
 	RuleMergeVersion     = "D3-merge-version"
 	RuleRequestOnly      = "D4-not-request-only"
-	RuleSettingsAlone    = "D0-settings-alone"
 	RuleInvalidRequest   = "D4-invalid-request"
+	// RuleInvalidSettings is a pull request whose jackstay.json would not be usable once merged.
+	RuleInvalidSettings = "invalid-settings"
 )
 
 // Change is a pull request's inputs for the release rules.
@@ -53,9 +53,9 @@ func noneReason(body string) (string, bool) {
 	return "", false
 }
 
-// ReleaseRules judges a pull request by D0–D4 with the base's jackstay.json alone (W-047: jackstay.json is
-// fixed settings; a pull request that changes it changes nothing else, and no rule reads the pull
-// request's settings). notes are what D4's freshness says, never a failure.
+// ReleaseRules judges a pull request by D1–D4 with the base's jackstay.json alone: no rule reads the
+// pull request's settings, which are only checked to be usable (RuleInvalidSettings). notes are
+// what D1 and D4's freshness say, never a failure.
 func ReleaseRules(repo release.Repo, baseConfig config.Config, change Change) (found []Finding, notes []string, err error) {
 	diff, err := repo.Changes(change.MergeBase, change.Head)
 	if err != nil {
@@ -64,9 +64,6 @@ func ReleaseRules(repo release.Repo, baseConfig config.Config, change Change) (f
 	settingsChanged := false
 	for _, item := range diff {
 		settingsChanged = settingsChanged || item.Path == config.Name
-	}
-	if settingsChanged && len(diff) > 1 {
-		found = append(found, Finding{Rule: RuleSettingsAlone, Text: "the pull request changes " + config.Name + " and other files: settings change in a pull request of their own, merged by the owner (W-047)"})
 	}
 	if settingsChanged {
 		// The settings that would land must work, whether they change a release or adopt one: the
@@ -83,7 +80,7 @@ func ReleaseRules(repo release.Repo, baseConfig config.Config, change Change) (f
 			return nil, nil, err
 		}
 		for _, problem := range problems {
-			found = append(found, Finding{Rule: RuleSettingsAlone, Text: "the new settings: " + problem})
+			found = append(found, Finding{Rule: RuleInvalidSettings, Text: "the new settings: " + problem})
 		}
 	}
 	if baseConfig.Section("changes") == nil {
@@ -150,17 +147,18 @@ func ReleaseRules(repo release.Repo, baseConfig config.Config, change Change) (f
 		}
 	}
 	if !isRequest && !exempt {
-		found = append(found, changelogLineFindings(documented, change.Body, entriesDir)...)
+		lineFound, lineNotes := changelogLineFindings(documented, change.Body, entriesDir)
+		found, notes = append(found, lineFound...), append(notes, lineNotes...)
 	}
 	if !hasRelease {
-		return found, nil, nil
+		return found, notes, nil
 	}
 	if isRequest {
 		requestFindings, requestNotes, err := requestRules(repo, settings, change, diff)
-		return append(found, requestFindings...), requestNotes, err
+		return append(found, requestFindings...), append(notes, requestNotes...), err
 	}
 	versionFindings, err := versionRules(repo, baseState, change, diff)
-	return append(found, versionFindings...), nil, err
+	return append(found, versionFindings...), notes, err
 }
 
 // settingsProblemsAt uses the same semantic checks as check and adopt before inspecting the
@@ -217,8 +215,7 @@ func requestRules(repo release.Repo, settings release.Settings, change Change, d
 
 // versionRules is D3, by the base's settings alone: the request file, the changelogs and the version
 // and build values are a release's; in what would land, the values are the base's released ones,
-// the changelogs the base's, the outputs regular files. A settings-only pull request (D0) is checked
-// to leave valid settings behind.
+// the changelogs the base's, the outputs regular files.
 func versionRules(repo release.Repo, base release.State, change Change, diff []release.Change) ([]Finding, error) {
 	var found []Finding
 	settings := base.Settings
@@ -343,22 +340,22 @@ func overrideRules(repo release.Repo, change Change, filePath string, hasRelease
 }
 
 // changelogLineFindings is D1 once the diff is read: a changelog entry, or a `Changes: none
-// (reason)` line in the description, not both.
-func changelogLineFindings(documented bool, body, entriesDir string) []Finding {
+// (reason)` line in the description. Both together is a note: the entry is what a release reads.
+func changelogLineFindings(documented bool, body, entriesDir string) ([]Finding, []string) {
 	reason, hasNone := noneReason(body)
 	switch {
 	case documented && hasNone:
-		return []Finding{{Rule: RuleBothDocumented, Text: "the pull request adds an entry and says `Changes: none`: one or the other"}}
+		return nil, []string{"the pull request adds an entry and says `Changes: none`: the entry counts, and the line may go"}
 	case !documented && !hasNone:
-		return []Finding{{Rule: RuleUndocumented, Text: fmt.Sprintf("no changelog entry in %s and no `Changes: none (<reason>)` line in the description (`jst changes new`)", entriesDir)}}
+		return []Finding{{Rule: RuleUndocumented, Text: fmt.Sprintf("no changelog entry in %s and no `Changes: none (<reason>)` line in the description (`jst changes new`)", entriesDir)}}, nil
 	case hasNone && reason == "":
-		return []Finding{{Rule: RuleUndocumented, Text: "`Changes: none` needs a reason in brackets: `Changes: none (<reason>)`"}}
+		return []Finding{{Rule: RuleUndocumented, Text: "`Changes: none` needs a reason in brackets: `Changes: none (<reason>)`"}}, nil
 	}
-	return nil
+	return nil, nil
 }
 
 // ChangelogLine is D1 alone, by the base's settings (W-047): the pull request adds a changelog
-// entry, or its description says `Changes: none (reason)`, not both; nothing for a base without
+// entry, or its description says `Changes: none (reason)` (both is not a failure); nothing for a base without
 // `changes`, a branch `cards.exempt_branches` names, or the release request's branch. It reads the
 // diff from the merge base and the description only, never the release history, so a landing can
 // judge the exact description it sends, also in a shallow clone.
@@ -402,5 +399,6 @@ func ChangelogLine(repo release.Repo, baseConfig config.Config, change Change) (
 			documented = true
 		}
 	}
-	return changelogLineFindings(documented, change.Body, entriesDir), nil
+	found, _ := changelogLineFindings(documented, change.Body, entriesDir)
+	return found, nil
 }

@@ -9,9 +9,8 @@ const help = `usage:
 
 Push the branch, open the change request, wait for the checks the base's rules require (and those
 land.checks lists), and merge at the head that was checked. The plan is printed first. The agent
-merges only when land.autonomy is merge-when-green and the change touches no human path
-(jackstay.json, .github/workflows/**, .claude/settings.json, and land.human_paths); any other
-change stops ready for a person, who merges it on the host's page or with --confirm. Checks that
+merges only when land.autonomy is merge-when-green and the change touches no path
+land.human_paths lists; any other change stops ready for a person, who merges it on the host's page or with --confirm. Checks that
 are not required are reported, never waited for and never blocking. Autonomy and checks are read
 from the base's jackstay.json; human paths from the base's and the change's. This checkout is
 never switched, pulled or rebased.

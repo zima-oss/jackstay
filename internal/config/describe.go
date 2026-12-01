@@ -85,7 +85,7 @@ var keyDescriptions = map[string]string{
 	"land.changed_pass":                    "Requires a passing `jst test changed` from a clean tree for the exact head and base a change merges at; unset, on when `test` has `selection` or a `changed` scope.",
 	"land.checks":                          "Names checks required in addition to the base's rules, never fewer.",
 	"land.host":                            "Names the code host's adapter (`github`); unset, the push remote's host.",
-	"land.human_paths":                     "Lists globs of paths only a person lands, besides jackstay.json, CI workflows and .claude/settings.json.",
+	"land.human_paths":                     "Lists globs of paths only a person lands; `jst adopt` proposes `.claude/settings.json`.",
 	"land.method":                          "Chooses the merge method asked of the host: `squash` (the default), `merge` or `rebase`.",
 	"receipts":                             "Says what goes into a tree's key and which commands may reuse a receipt of a pass instead of running again.",
 	"receipts.commands":                    "Lists commands that `jst test -- COMMAND` judges, keys and may reuse, matched by their words.",
