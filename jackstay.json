@@ -2,6 +2,11 @@
   "$schema": "./schemas/jackstay.schema.json",
   "jackstay_schema": 3,
   "project": "jackstay",
+  "github": {
+    "account": "zimajava",
+    "remote": "origin",
+    "repository": "zima-oss/jackstay"
+  },
   "receipts": {
     "inputs": [
       "."
