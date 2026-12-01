@@ -9,6 +9,19 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Changed
 
+- The guard lets `rm -r` and `find -delete` remove a named folder in a temporary folder (`/tmp`,
+  `$TMPDIR`, `/var/folders/*/*/T`) whoever made it, a named folder in `~/.cache` or
+  `~/Library/Caches`, and Go's `GOCACHE` and `GOMODCACHE`. A pattern entered with a trailing
+  slash, a folder holding a git checkout that is not the session's own throwaway, and the folder
+  the call runs in or the project are still refused.
+- `git-stash-drop` warns by default; a dropped stash stays reachable to `git fsck`.
+  `git-stash-clear` still refuses.
+- Where `git branch -D` or `git worktree remove --force` would be refused, the guard asks GitHub
+  once (as `github.account`, at most 1.5 s) whether a pull request from the branch was merged
+  with its current tip, and warns instead if so. A worktree qualifies only when it holds no edits
+  to tracked files. A project that sets the rule to `refuse` keeps the refusal; without an
+  account, a sign-in or the network the refusal stands.
+
 - The self-adoption test accepts a pending workflow rewrite whose only change is the pinned
   version (the `JACKSTAY_VERSION` value and adopt's header hash), so the repository's own pin
   moves in a settings-only pull request and the workflows follow in the next. Any other pending

@@ -33,6 +33,8 @@ type Finding struct {
 	Command string
 	Why     string
 	Instead string
+	// Merged says the host merged the work the command throws away: a row set to refuse warns.
+	Merged bool
 }
 
 // A Warning is something the guard could not apply, with its stable identifier.
@@ -55,6 +57,7 @@ type Settings struct {
 	Git         Questions                                  // the questions to git
 	Deadline    time.Duration                              // the reading's budget; zero is readingDeadline
 	TrashKeep   bool                                       // the project keeps what jst trash and jst discard remove (`trash.keep` on)
+	Merged      func(folder, branch string) int            // the pull request merged on the host with the branch's tip; nil: none asked
 }
 
 // A Decision is the findings and warnings for one call.
@@ -130,14 +133,19 @@ func Level(rule string, section map[string]any) string {
 	return known.Default
 }
 
-// applyLevels drops the findings of rows set `off` and turns those set `warn` into Warned. It
-// runs on the complete findings: every check has reported its own row (W-055).
+// applyLevels drops the findings of rows set `off` and turns those set `warn`, and those of work
+// the host merged where the project left the row at its default, into Warned. It runs on the
+// complete findings: every check has reported its own row (W-055).
 func applyLevels(decision Decision, section map[string]any) Decision {
+	rules, _ := section["rules"].(map[string]any)
 	kept := decision.Findings[:0:0]
 	for _, finding := range decision.Findings {
-		switch Level(finding.Rule, section) {
-		case config.LevelOff:
-		case config.LevelWarn:
+		level := Level(finding.Rule, section)
+		entry, _ := rules[finding.Rule].(map[string]any)
+		_, set := entry["level"].(string)
+		switch {
+		case level == config.LevelOff:
+		case level == config.LevelWarn || (finding.Merged && !set):
 			decision.Warned = append(decision.Warned, finding)
 		default:
 			kept = append(kept, finding)
@@ -160,6 +168,8 @@ type reader struct {
 	scratch     []string
 	exact       []string // temporary inside, never removed themselves
 	shared      []string // every session's temporary folders: what is right inside must be named
+	caches      []string // per-user cache folders: a named folder inside one is regenerable
+	goCaches    []string // Go's build and module caches: regenerable whole
 	projectRoot string
 	regenerable []string
 	declared    []string
@@ -224,10 +234,41 @@ func newReader(line string, settings Settings) *reader {
 	if settings.ProjectRoot != "" {
 		reader.projectRoot = realPath(settings.ProjectRoot)
 	}
+	if reader.home != "/" {
+		for _, folder := range []string{".cache", "Library/Caches"} {
+			reader.caches = append(reader.caches, forms(path.Join(reader.home, folder))...)
+		}
+	}
+	reader.goCaches = reader.goCacheFolders()
 	reader.regenerable = slices.Clone(builtIn)
 	reader.loadGuard(settings.Guard)
 	reader.alone = len(reader.exceptions) > 0 && aloneCommand(line)
 	return reader
+}
+
+// goCacheFolders are Go's build and module caches, as the hook's environment sets them or by
+// default (`go env GOCACHE`, `GOMODCACHE`). One that is the home folder or above it, or holds the
+// folder the call runs in or the project, is not taken.
+func (reader *reader) goCacheFolders() []string {
+	gopath, _, _ := strings.Cut(reader.environ["GOPATH"], ":")
+	if gopath == "" && reader.home != "/" {
+		gopath = path.Join(reader.home, "go")
+	}
+	modules := reader.environ["GOMODCACHE"]
+	if modules == "" && gopath != "" {
+		modules = path.Join(gopath, "pkg", "mod")
+	}
+	var found []string
+	for _, folder := range []string{reader.environ["GOCACHE"], modules} {
+		for _, form := range forms(folder) {
+			if form == "/" || atOrUnder(reader.home, form) || atOrUnder(reader.folder, form) ||
+				(reader.projectRoot != "" && atOrUnder(reader.projectRoot, form)) {
+				continue
+			}
+			found = append(found, form)
+		}
+	}
+	return found
 }
 
 // forms are a folder as written and where it really is.

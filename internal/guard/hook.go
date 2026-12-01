@@ -155,7 +155,7 @@ func (found project) settingsFor(folder string, scratch []string, within budgets
 	return Settings{Folder: folder, Environ: environment(), Scratch: scratch, Home: homedir.AccountHome(),
 		ProjectRoot: found.root, Guard: found.guard, Cards: found.cards, CardsBroken: found.broken, CardsAt: CardsOf,
 		Git: NewGitWithBudget(CardRange, within.question, within.call), TrashKeep: trash.Keeps(folder),
-		Deadline: within.reading}
+		Deadline: within.reading, Merged: MergedOnHost}
 }
 
 // HookWithin is Hook with every budget set to within, for tests of other packages that run the hook
