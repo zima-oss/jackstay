@@ -7,10 +7,23 @@ What changed in each jackstay release, newest first. The form follows
 
 ## Unreleased
 
-### Security
+### Added
 
-- Raised `golang.org/x/net` to v0.65.0 and the Go toolchain to go1.27.5, which fix GO-2026-7052
-  (HTTP/2 in `golang.org/x/net` and in the standard library).
+- A test scope or step may be `"kind": "setup"` (an install, a package restore). It passes on exit
+  0, is never cached and gives its dependants' cache keys nothing of its own. In a run with deps it
+  runs immediately before the first dependant that is not in the cache, and its line says which
+  and why; when every dependant comes from the cache it does not run and its line is
+  `not-needed`, with the reason. A setup step that fails fails the run.
+  [#184](https://github.com/zima-oss/jackstay/issues/184)
+- A test scope or step may name its own `inputs` (paths or globs such as `docs/**`), which replace
+  `receipts.inputs` for its cache key, and its own `exclude`, which adds to `receipts.exclude`. Its
+  step line and record name the narrowed set. A scope with neither keeps its key, so its stored
+  entries stay valid. [#185](https://github.com/zima-oss/jackstay/issues/185)
+- A test scope or step may name `refs` whose commits, and `merge_bases` whose merge bases with
+  HEAD, enter its cache key, and `jst check` warns about a scope whose words read the default
+  branch (`origin/main`, `main...`) without `{base}` and without that ref in its key. [#165](https://github.com/zima-oss/jackstay/issues/165)
+- A node that runs in a graph says why it was not served from the cache, and its record line keeps
+  it as `cache_miss`; the run's last line marks cached nodes `(cached)`.
 
 ### Changed
 
@@ -18,6 +31,11 @@ What changed in each jackstay release, newest first. The form follows
   released version: `release.yml` ends by calling `pages.yml`, which builds the release's tag, not
   `main`. A push to `main` no longer publishes it, and `pages.yml` run by hand redeploys only the
   latest release's tag. The site's `/install.sh` is the latest release's copy.
+
+### Security
+
+- Raised `golang.org/x/net` to v0.65.0 and the Go toolchain to go1.27.5, which fix GO-2026-7052
+  (HTTP/2 in `golang.org/x/net` and in the standard library).
 
 ## 0.6.3 — 2026-12-01
 

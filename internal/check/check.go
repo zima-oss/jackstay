@@ -5,6 +5,7 @@ package check
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,7 +20,9 @@ import (
 	"github.com/zima-oss/jackstay/internal/changes"
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
+	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/homedir"
+	"github.com/zima-oss/jackstay/internal/remote"
 	"github.com/zima-oss/jackstay/internal/review"
 	scopes "github.com/zima-oss/jackstay/internal/testing"
 	"github.com/zima-oss/jackstay/internal/version"
@@ -85,7 +88,9 @@ func run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	if section := loaded.Section("test"); section != nil {
-		for _, warning := range Warnings(section, config.ProjectName(root, loaded, start)) {
+		warnings := Warnings(section, config.ProjectName(root, loaded, start))
+		warnings = append(warnings, scopes.DefaultBranchWarnings(section, loaded.Section("receipts"), defaultBranches(root))...)
+		for _, warning := range warnings {
 			fmt.Fprintf(stdout, "jst check: warning: %s\n", warning)
 		}
 	}
@@ -140,6 +145,21 @@ func Warnings(section map[string]any, project string) []string {
 		}
 	}
 	return found
+}
+
+// defaultBranches are the names the default branch may go by in a test step's words: the one
+// origin/HEAD points at as fetched, then `main` and `master`.
+func defaultBranches(root string) []string {
+	var names []string
+	if found, err := remote.FetchedDefault(context.Background(), gitcli.Git{Dir: root}, "origin"); err == nil {
+		names = append(names, found.Short)
+	}
+	for _, name := range []string{"main", "master"} {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // sortedNames are an object's member names, sorted (a Go map has no order of its own).
