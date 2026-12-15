@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -69,6 +70,10 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	}
 	env := setEnv(setEnv(run.env, supervise.RunIDVariable, did.runID), supervise.RunProjectVariable, run.name)
 	env = setEnv(setEnv(env, RunIDVariable, did.runID), RunTmpVariable, runTmp)
+	if run.leaf.runTmpdir {
+		// The run's own folder (0700, removed after the run) is its TMPDIR, as {run_tmp} names it.
+		env = setEnv(env, "TMPDIR", runTmp)
+	}
 	argv := run.words.argv
 	var report *testreport.Report
 	if testreport.FileJudge(string(options.Kind)) {
@@ -108,6 +113,19 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	if len(run.leaf.env) > 0 {
 		scopeFacts["env"] = run.leaf.env
 	}
+	if len(run.leaf.envUnset) > 0 {
+		scopeFacts["env_unset"] = run.leaf.envUnset
+	}
+	var umask *int
+	if run.leaf.umask != "" {
+		scopeFacts["umask"] = run.leaf.umask
+		mask, _ := strconv.ParseUint(run.leaf.umask, 8, 32) // checked by umaskPattern
+		value := int(mask)
+		umask = &value
+	}
+	if run.leaf.runTmpdir {
+		scopeFacts["run_tmpdir"] = true
+	}
 	if run.words.quick != "" {
 		scopeFacts["quick"] = run.words.quick
 		run.say("quick=%s", run.words.quick)
@@ -141,7 +159,7 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	if !run.log(receipts.EventStart, run.words.argv, run.keyValue(), startFields) {
 		run.notLogged("the start of this run")
 	}
-	spec := supervise.Spec{Argv: argv, Env: env, Dir: run.runCwd, Mode: supervise.Session,
+	spec := supervise.Spec{Argv: argv, Env: env, Umask: umask, Dir: run.runCwd, Mode: supervise.Session,
 		Output: &sink{stdout: run.stdout, stderr: run.stderr, kept: did.kept, reader: reader}, Grace: supervise.SessionGrace,
 		Settle: settle, Say: run.stderr, Who: "jst test", Clock: run.clock, System: run.system,
 		RecordSessionIn: run.getenv(supervise.SessionsFileVariable),

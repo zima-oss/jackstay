@@ -212,9 +212,13 @@ func expectProblems(values []string, where string) []string {
 	return found
 }
 
+// umaskPattern is a umask in octal: three digits, or four with a leading 0.
+var umaskPattern = regexp.MustCompile(`^0?[0-7]{3}$`)
+
 // listOnlyKeys are the keys that belong to a step running a command, never to a list of steps.
 var listOnlyKeys = []string{"judge", "evidence", "veto", "env", "base", "slow", "expect", "cwd", "durations", "timeout", "report", "reports", "empty_exit",
-	"lock_wait", "lock", "selector", "xcresult_bundles", "cache", "toolchain", "inputs", "exclude", "refs", "merge_bases"}
+	"lock_wait", "lock", "selector", "xcresult_bundles", "cache", "toolchain", "inputs", "exclude", "refs", "merge_bases",
+	"env_unset", "umask", "run_tmpdir"}
 
 func definitionProblems(section map[string]any, kind, name string, entry map[string]any) []string {
 	here := fmt.Sprintf("test.%s.%s", kind, name)
@@ -319,6 +323,22 @@ func definitionProblems(section map[string]any, kind, name string, entry map[str
 			found = append(found, fmt.Sprintf("`%s.env`: %s is jackstay's own", here, name))
 		}
 	}
+	for _, name := range textsOf(entry["env_unset"]) {
+		switch {
+		case !variable.MatchString(name):
+			found = append(found, fmt.Sprintf("`%s.env_unset`: '%s' is not the name of an environment variable", here, name))
+		case strings.HasPrefix(name, "JACKSTAY_"):
+			found = append(found, fmt.Sprintf("`%s.env_unset`: %s is jackstay's own", here, name))
+		case has(objectOf(entry["env"]), name):
+			found = append(found, fmt.Sprintf("`%s.env_unset`: %s is also set by `env`; name it in one of them", here, name))
+		}
+	}
+	if mask, present := entry["umask"]; present && !umaskPattern.MatchString(textOf(mask)) {
+		found = append(found, fmt.Sprintf("`%s.umask` must be an octal mask of three or four digits, such as \"022\": %q", here, textOf(mask)))
+	}
+	if entry["run_tmpdir"] == true && has(objectOf(entry["env"]), "TMPDIR") {
+		found = append(found, fmt.Sprintf("`%s.run_tmpdir` sets TMPDIR to the run's own folder, and `env` sets it too; keep one", here))
+	}
 	if entry["durations"] == true {
 		switch {
 		case judgeName != string(judge.SwiftTest) && judgeName != string(judge.GoJSON) && judgeName != string(judge.JUnit) && judgeName != string(judge.XCResultJSON):
@@ -420,10 +440,15 @@ type leaf struct {
 	xcresultBundles []string
 	emptyExit       int
 	// timeout and lockWait are seconds; zero is none.
-	timeout   float64
-	lockWait  float64
-	lock      bool
-	env       map[string]string
+	timeout  float64
+	lockWait float64
+	lock     bool
+	env      map[string]string
+	// envUnset are the variables taken out of the command's environment, umask its mask in octal
+	// ("" leaves jackstay's), and runTmpdir makes TMPDIR the run's own folder.
+	envUnset  []string
+	umask     string
+	runTmpdir bool
 	base      string
 	slow      slowRule
 	durations bool
@@ -470,6 +495,9 @@ func resolve(section map[string]any, name, kind string, entry map[string]any) le
 	for variableName, value := range objectOf(entry["env"]) {
 		resolved.env[variableName] = textOf(value)
 	}
+	resolved.envUnset = textsOf(entry["env_unset"])
+	resolved.umask = textOf(entry["umask"])
+	resolved.runTmpdir = entry["run_tmpdir"] == true
 	rule := objectOf(entry["slow"])
 	resolved.slow.classSeconds, resolved.slow.hasClassSeconds = numberOf(rule["class_seconds"])
 	resolved.slow.caseSeconds, resolved.slow.hasCaseSeconds = numberOf(rule["case_seconds"])

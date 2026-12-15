@@ -29,7 +29,7 @@ func (w *world) materialDigest(name string) string {
 		if err != nil {
 			w.t.Fatal(err)
 		}
-		node, why := cache.node(each, chosen, found, entry, withEnv(proj.commandEnv(), chosen.env))
+		node, why := cache.node(each, chosen, found, entry, withEnv(proj.commandEnv(), chosen))
 		if node == nil {
 			w.t.Fatalf("no hash for %s: %s", each, why)
 		}
@@ -397,5 +397,31 @@ func TestASetupStepRunsWhenADependantsRequiresMoveARefOfItsKey(t *testing.T) {
 	w.expectCounters("setup unit docs", 2, 1, 2)
 	if line := w.stepOf("x-setup"); line["why"] != "x-docs runs: not in the cache: no entry" {
 		t.Fatalf("the setup step: %v", line)
+	}
+}
+
+// env_unset, umask and run_tmpdir can change a test's outcome: each one set changes the scope's
+// key, and each one left out keeps it (TestAScopeWithoutTheNewKeysKeepsItsKey pins that key).
+func TestTheEnvironmentKeysEnterTheScopesKey(t *testing.T) {
+	section := cacheSection()
+	scopes := section["scopes"].(map[string]any)
+	for name, value := range map[string]any{"env_unset": argv("DEMO_SECRET"), "umask": "022", "run_tmpdir": true} {
+		changed := map[string]any{}
+		for key, entry := range scopes["x-a"].(map[string]any) {
+			changed[key] = entry
+		}
+		changed[name] = value
+		scopes["x-"+strings.ReplaceAll(name, "_", "-")] = changed
+	}
+	w := newCacheWorld(t, section, nil)
+	// One world: jackstay.json is an input, so the four are compared with each other.
+	plain := w.materialDigest("x-a")
+	seen := map[string]string{plain: "x-a"}
+	for _, name := range []string{"x-env-unset", "x-umask", "x-run-tmpdir"} {
+		digest := w.materialDigest(name)
+		if other, taken := seen[digest]; taken {
+			t.Errorf("%s has the key of %s", name, other)
+		}
+		seen[digest] = name
 	}
 }

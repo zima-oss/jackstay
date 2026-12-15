@@ -247,7 +247,7 @@ func (proj *project) gateStep(name, kind string, entry map[string]any, gateID st
 	whyNot := ""
 	cwd := filepath.Clean(filepath.Join(proj.root, chosen.cwd))
 	for _, each := range chosen.requires {
-		result := proj.runCheck(each, cwd, withEnv(proj.commandEnv(), chosen.env))
+		result := proj.runCheck(each, cwd, withEnv(proj.commandEnv(), chosen))
 		if result.asked != 0 {
 			status := proj.ended(result.stoppedResult(), nil).status
 			return nil, &status
@@ -265,7 +265,7 @@ func (proj *project) gateStep(name, kind string, entry map[string]any, gateID st
 		return step{"step": name, "outcome": receipts.OutcomeNotStarted, "seconds": 0, "why": whyNot, "status": statusRefused}, nil
 	}
 	proj.say("step %s: %s", name, shellWords(found.argv))
-	node, cacheOff := cache.node(name, chosen, found, entry, withEnv(proj.commandEnv(), chosen.env))
+	node, cacheOff := cache.node(name, chosen, found, entry, withEnv(proj.commandEnv(), chosen))
 	if setups != nil {
 		ran, ok, signalled := setups.runFor(name, node, cacheOff, gateID)
 		switch {
@@ -275,7 +275,7 @@ func (proj *project) gateStep(name, kind string, entry map[string]any, gateID st
 			return step{"step": name, "outcome": outcomeNotRun, "seconds": 0}, nil
 		case ran:
 			// What the setup step made may be in the node's toolchain: its hash is taken again.
-			node, cacheOff = cache.node(name, chosen, found, entry, withEnv(proj.commandEnv(), chosen.env))
+			node, cacheOff = cache.node(name, chosen, found, entry, withEnv(proj.commandEnv(), chosen))
 		}
 	}
 	if cacheOff != "" && cacheOff != cache.off {

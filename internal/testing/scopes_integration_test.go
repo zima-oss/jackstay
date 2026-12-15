@@ -168,3 +168,42 @@ func TestIntegrationALeftoverAttributedByTheRunID(t *testing.T) {
 		t.Fatal("jackstay deleted the leftover")
 	}
 }
+
+// A scope unsets a variable, sets its umask and runs with TMPDIR its own folder: no wrapper.
+func TestIntegrationAScopeUnsetsAVariableSetsItsUmaskAndGetsItsOwnTmpdir(t *testing.T) {
+	w, _ := realWorld(t, map[string]any{"timeout": 600, "scopes": map[string]any{
+		"x-env": map[string]any{"run": argv("sh", "-c", `umask > "$SIDE/mask"; echo "${DEMO_SECRET-unset}" > "$SIDE/secret"; `+
+			`echo "$TMPDIR" > "$SIDE/tmp"; ls -ld "$TMPDIR" | cut -c1-10 > "$SIDE/mode"; echo "ran 1 tests"`),
+			"judge": "steps", "evidence": "ran ([0-9]+) tests",
+			"env_unset": argv("DEMO_SECRET"), "umask": "027", "run_tmpdir": true},
+		"x-plain": map[string]any{"run": argv("sh", "-c", `echo "${DEMO_SECRET-unset}" > "$SIDE/secret"; echo "$TMPDIR" > "$SIDE/tmp"; `+
+			`echo "ran 1 tests"`), "judge": "steps", "evidence": "ran ([0-9]+) tests"}}})
+	w.env["DEMO_SECRET"] = "from the shell"
+	own := unix.Umask(0o022)
+	unix.Umask(own)
+	w.expectStatus(w.jst("x-env"), 0)
+	run := w.lastRecord("run")
+	if mask := w.read("mask"); mask != "0027" && mask != "027" {
+		t.Fatalf("the umask: %q", mask)
+	}
+	if got := w.read("secret"); got != "unset" {
+		t.Fatalf("DEMO_SECRET reached the command: %q", got)
+	}
+	tmp := w.read("tmp")
+	if tmp != run.Text("run_tmp") || w.read("mode") != "drwx------" {
+		t.Fatalf("TMPDIR %q (%s), the run's folder %q", tmp, w.read("mode"), run.Text("run_tmp"))
+	}
+	if _, err := os.Stat(tmp); err == nil {
+		t.Fatal("the run's TMPDIR was not removed")
+	}
+	if run.Text("umask") != "027" || run["run_tmpdir"] != true || !strings.Contains(strings.Join(textsOf(run["env_unset"]), ","), "DEMO_SECRET") {
+		t.Fatalf("the record does not hold the settings: %v", run)
+	}
+	if now := unix.Umask(own); now != own {
+		t.Fatalf("jackstay's own umask changed: %o, was %o", now, own)
+	}
+	w.expectStatus(w.jst("x-plain"), 0)
+	if w.read("secret") != "from the shell" || w.read("tmp") != w.tmp+"/" {
+		t.Fatalf("a scope without the keys changed: %q %q", w.read("secret"), w.read("tmp"))
+	}
+}

@@ -80,9 +80,11 @@ type Spec struct {
 	// TraceArgv is the argv kept in telemetry when the real one may hold a credential; nil keeps Argv.
 	TraceArgv []string
 	// Env is the command's environment; nil is jackstay's own.
-	Env  []string
-	Dir  string
-	Mode Mode
+	Env []string
+	// Umask, when set, is the command's file mode creation mask (nil: jackstay's own).
+	Umask *int
+	Dir   string
+	Mode  Mode
 	// Terminal gives a Group the terminal when jackstay is in front of one.
 	Terminal bool
 	// Stdin is the command's standard input; nil is Input, or /dev/null without Input.
@@ -649,8 +651,10 @@ func startOnce(spec Spec, path string, tty *terminal) (*os.Process, []*lineReade
 	if spec.Mode == Group {
 		attributes = tty.attributes()
 	}
-	process, err := os.StartProcess(path, spec.Argv, &os.ProcAttr{Dir: spec.Dir, Env: spec.Env,
-		Files: []*os.File{stdin, stdout, stderr}, Sys: attributes})
+	process, err := startWithUmask(spec.Umask, func() (*os.Process, error) {
+		return os.StartProcess(path, spec.Argv, &os.ProcAttr{Dir: spec.Dir, Env: spec.Env,
+			Files: []*os.File{stdin, stdout, stderr}, Sys: attributes})
+	})
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -949,4 +953,21 @@ func (reading *output) finish(bound <-chan time.Time, within time.Duration) (str
 	<-reading.readDone // closed under them: the error says only that
 	return "the output was not read to its end within " + Seconds(within) +
 		" after the stop: something still holds it open", reading.sink.firstProblem()
+}
+
+// umaskMutex keeps one start at a time between setting jackstay's umask and restoring it.
+var umaskMutex sync.Mutex
+
+// startWithUmask starts a process with mask as its umask: a child inherits its parent's, and Go
+// starts a process with no way to set it for the child alone, so jackstay's own is set for the
+// start and restored at once (nil mask: start leaves it as it is).
+func startWithUmask(mask *int, start func() (*os.Process, error)) (*os.Process, error) {
+	if mask == nil {
+		return start()
+	}
+	umaskMutex.Lock()
+	defer umaskMutex.Unlock()
+	previous := syscall.Umask(*mask)
+	defer syscall.Umask(previous)
+	return start()
 }

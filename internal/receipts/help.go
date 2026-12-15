@@ -24,6 +24,12 @@ PACKAGE::TestName[/subtest] or FILE::full test name. Other scopes take no names.
   --keep-going    a scope with deps: after a failure, run the steps that do not depend on it
   --commit REV    run on a clean copy of REV that jackstay makes and then removes
 
+A scope or step shapes its command's environment: "env" sets variables, "env_unset" (a list of
+names) takes them out of what jackstay passes on, "umask" (octal, such as "022") is the command's
+file mode mask, and "run_tmpdir": true makes TMPDIR the run's own folder (mode 0700, the one
+$JACKSTAY_RUN_TMP and {run_tmp} in leftover globs name, removed after the run unless a leftover is
+found in it). Each is recorded on the run's log line and, when set, enters the scope's key.
+
 A run on a clean copy (--commit, or changed BASE..REV) gives its commands $JACKSTAY_RUN_STATE: a
 folder kept per project and commit, outside the copy and the same on every copy of that commit, for a
 script's own resume state. jackstay writes only owner files in it, keeps the 20 newest commit

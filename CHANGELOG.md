@@ -26,6 +26,11 @@ What changed in each jackstay release, newest first. The form follows
   a file in its common git folder that all its worktrees share, instead of the machine's: runs of
   one repository take turns and other repositories do not wait. The waiting run says so and who
   holds the lock. [#186](https://github.com/zima-oss/jackstay/issues/186)
+- A test scope or step may name `env_unset` (variables taken out of its command's environment),
+  `umask` (an octal string such as `"022"`) and `"run_tmpdir": true` (TMPDIR is the run's own
+  folder, mode 0700, the one `{run_tmp}` names, removed after the run). Each is recorded on the
+  run's line and, when set, enters the scope's key; a scope without them keeps its key.
+  [#187](https://github.com/zima-oss/jackstay/issues/187)
 - A node that runs in a graph says why it was not served from the cache, and its record line keeps
   it as `cache_miss`; the run's last line marks cached nodes `(cached)`.
 

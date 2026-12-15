@@ -97,6 +97,12 @@ composite with no command of its own; a scope with `run` may also have `deps`, w
   section 3; one that fails or times out makes the outcome `not-started` with its `why`. Only a
   scope with `run` takes it in schema 3 ([land.md](land.md) section 7.1).
 - `env`: variables set for the run, recorded.
+- `env_unset`, `umask`, `run_tmpdir` ([#187](https://github.com/zima-oss/jackstay/issues/187)):
+  names taken out of the command's environment (also its `requires` checks'); the command's umask
+  in octal, set by jackstay's own umask for the instant of the start, under a lock, and restored;
+  TMPDIR made the run's own folder, the one `JACKSTAY_RUN_TMP` and `{run_tmp}` name (0700, removed
+  after the run unless a leftover is found in it). Each is recorded and, only when set, enters the
+  key, so a scope without them keeps its key.
 - `lock`: whether the scope takes the machine-wide lock when `lock.enabled` is true (default true
   for `full`, `display`, `changed`, steps and `x-` scopes; false for `focused`, `quick`); a scope
   with no `run` takes none, and each of its deps takes it by its own `lock`.
