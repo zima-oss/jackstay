@@ -20,6 +20,7 @@ type shell struct {
 	loops     []*loopFrame
 	calls     []*callFrame
 	traps     []*trapNote
+	polls     int    // `while` and `until` loops being read: a sleep in one is the loop's hint
 	lastSeen  *state // the last state a statement was reached in: what code nothing reaches is read with
 }
 
@@ -358,6 +359,9 @@ func sameStrings(first, second []string) bool {
 }
 
 func (process *shell) whileClause(node *syntax.WhileClause, before *state, how flow) (*state, *state) {
+	process.reader.pollLoop(node)
+	process.polls++
+	defer func() { process.polls-- }()
 	after := process.loop(before, func(entry *state) (*state, *state) {
 		condOK, condFailed := process.list(node.Cond, entry, flow{})
 		if node.Until {

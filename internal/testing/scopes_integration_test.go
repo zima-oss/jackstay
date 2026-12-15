@@ -167,4 +167,84 @@ func TestIntegrationALeftoverAttributedByTheRunID(t *testing.T) {
 	if _, err := os.Stat(wanted); err != nil {
 		t.Fatal("jackstay deleted the leftover")
 	}
+	// Under run_tmpdir, $TMPDIR in the glob is the command's: the run's own folder, then kept.
+	w.configure(map[string]any{"judge": "swift-test", "timeout": 600,
+		"scopes": map[string]any{"full": map[string]any{"run": argv("sh", "-c",
+			`touch "$TMPDIR/left-$JACKSTAY_RUN_ID.plist"; cat "$SIDE/pkg-filtered-xctest.log"`), "run_tmpdir": true}},
+		"leftovers": []any{map[string]any{"glob": "$TMPDIR/left-{run_id}.plist", "fail": true}}}, nil)
+	w.expectStatus(w.jst("full"), 1)
+	w.expectLast("outcome=failed", "left behind")
+	run = w.lastRecord("run")
+	wanted = filepath.Join(run.Text("run_tmp"), "left-"+run.Text("run_id")+".plist")
+	leftovers, _ = run["leftovers"].(map[string]any)
+	if failed, _ := leftovers["failed"].([]any); len(failed) != 1 || failed[0] != wanted || run.Text("run_tmp_kept") != run.Text("run_tmp") {
+		t.Fatalf("the record under run_tmpdir: %v, want %s", run, wanted)
+	}
+	if _, err := os.Stat(wanted); err != nil {
+		t.Fatal("jackstay deleted the leftover in the run's own folder")
+	}
+}
+
+// A scope unsets a variable, sets its umask and runs with TMPDIR its own folder: no wrapper.
+func TestIntegrationAScopeUnsetsAVariableSetsItsUmaskAndGetsItsOwnTmpdir(t *testing.T) {
+	w, _ := realWorld(t, map[string]any{"timeout": 600, "scopes": map[string]any{
+		"x-env": map[string]any{"run": argv("sh", "-c", `umask > "$SIDE/mask"; echo "${DEMO_SECRET-unset}" > "$SIDE/secret"; `+
+			`echo "$TMPDIR" > "$SIDE/tmp"; ls -ld "$TMPDIR" | cut -c1-10 > "$SIDE/mode"; printf '%s|%s' "$1" "$2" > "$SIDE/words"; `+
+			`echo "ran 1 tests"`, "sh", `an "argument" with spaces`, `it's $HOME; *`),
+			"judge": "steps", "evidence": "ran ([0-9]+) tests",
+			"env_unset": argv("DEMO_SECRET"), "umask": "027", "run_tmpdir": true},
+		"x-plain": map[string]any{"run": argv("sh", "-c", `echo "${DEMO_SECRET-unset}" > "$SIDE/secret"; echo "$TMPDIR" > "$SIDE/tmp"; `+
+			`echo "ran 1 tests"`), "judge": "steps", "evidence": "ran ([0-9]+) tests"}}})
+	w.env["DEMO_SECRET"] = "from the shell"
+	own := unix.Umask(0o022)
+	unix.Umask(own)
+	w.expectStatus(w.jst("x-env"), 0)
+	run := w.lastRecord("run")
+	if mask := w.read("mask"); mask != "0027" && mask != "027" {
+		t.Fatalf("the umask: %q", mask)
+	}
+	if got := w.read("secret"); got != "unset" {
+		t.Fatalf("DEMO_SECRET reached the command: %q", got)
+	}
+	tmp := w.read("tmp")
+	if tmp != run.Text("run_tmp") || w.read("mode") != "drwx------" {
+		t.Fatalf("TMPDIR %q (%s), the run's folder %q", tmp, w.read("mode"), run.Text("run_tmp"))
+	}
+	if _, err := os.Stat(tmp); err == nil {
+		t.Fatal("the run's TMPDIR was not removed")
+	}
+	if name := filepath.Base(tmp); !strings.HasPrefix(name, "jst-") || len(name) > 14 {
+		t.Fatalf("the run's folder is not short: %s", name)
+	}
+	if words := w.read("words"); words != `an "argument" with spaces|it's $HOME; *` {
+		t.Fatalf("the words under the umask: %q", words)
+	}
+	if run.Text("umask") != "027" || run["run_tmpdir"] != true || !strings.Contains(strings.Join(textsOf(run["env_unset"]), ","), "DEMO_SECRET") {
+		t.Fatalf("the record does not hold the settings: %v", run)
+	}
+	if now := unix.Umask(own); now != own {
+		t.Fatalf("jackstay's own umask changed: %o, was %o", now, own)
+	}
+	w.expectStatus(w.jst("x-plain"), 0)
+	if w.read("secret") != "from the shell" || w.read("tmp") != w.tmp+"/" {
+		t.Fatalf("a scope without the keys changed: %q %q", w.read("secret"), w.read("tmp"))
+	}
+}
+
+// Under a umask the program is still found as supervise finds it: an implicit relative one from
+// PATH, or one with no PATH at all, does not start (the shell would have found them).
+func TestIntegrationAUmaskScopeFindsItsProgramAsAnyOther(t *testing.T) {
+	w, _ := realWorld(t, map[string]any{"timeout": 600, "judge": "exit", "scopes": map[string]any{
+		"x-relative": map[string]any{"run": argv("tool"), "umask": "022", "env": map[string]any{"PATH": "bin"}},
+		"x-no-path":  map[string]any{"run": argv("sh", "-c", `: > "$SIDE/ran"`), "umask": "022", "env_unset": argv("PATH")}}})
+	w.repo.Write(map[string]string{"bin/tool": "#!/bin/sh\n: > \"$SIDE/ran\"\n"})
+	if err := os.Chmod(filepath.Join(w.repo.Root, "bin", "tool"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []string{"x-relative", "x-no-path"} {
+		w.expectStatus(w.jst(scope), 127)
+		if _, err := os.Stat(w.at("ran")); err == nil {
+			t.Fatalf("%s ran a program supervise would not start", scope)
+		}
+	}
 }

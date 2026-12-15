@@ -98,7 +98,11 @@ func (proj *project) wordsOf(chosen leaf, args []string) (words, error) {
 			found.quick = "everything (no class is slow by the rule)"
 		}
 	}
-	argv, err := expand(chosen, args, found.base, slow, selectedArgs)
+	var files []string
+	if proj.failed != nil && chosen.name == proj.failed.scope {
+		files = proj.failed.files
+	}
+	argv, err := expand(chosen, args, found.base, slow, selectedArgs, files)
 	found.argv = argv
 	return found, err
 }
@@ -121,6 +125,16 @@ func definition(chosen leaf, argv []string, relative string) map[string]any {
 	}
 	material := map[string]any{"name": chosen.name, "kind": chosen.kind, "run": chosen.run, "words": argv, "cwd": relative,
 		"judge": chosen.judge, "evidence": evidence, "veto": veto, "timeout": timeout, "env": chosen.env, "expect": expect}
+	// Each enters the key only when set, so a scope without them keeps its key.
+	if len(chosen.envUnset) > 0 {
+		material["env_unset"] = chosen.envUnset
+	}
+	if chosen.umask != "" {
+		material["umask"] = chosen.umask
+	}
+	if chosen.runTmpdir {
+		material["run_tmpdir"] = true
+	}
 	if adapter := judge.AdapterVersion(judge.Kind(chosen.judge)); adapter != 0 {
 		material["adapter_version"] = adapter
 		if chosen.selector != "" {
@@ -179,10 +193,20 @@ func setEnv(env []string, name, value string) []string {
 	return append(kept, name+"="+value)
 }
 
-// withEnv is env with every variable of a leaf's `env` set, by name.
-func withEnv(env []string, chosen map[string]string) []string {
-	for _, name := range sortedKeys(chosen) {
-		env = setEnv(env, name, chosen[name])
+// withEnv is env without the variables of a leaf's `env_unset` and with every variable of its
+// `env` set, by name.
+func withEnv(env []string, chosen leaf) []string {
+	if len(chosen.envUnset) > 0 {
+		kept := make([]string, 0, len(env))
+		for _, entry := range env {
+			if name, _, _ := strings.Cut(entry, "="); !slices.Contains(chosen.envUnset, name) {
+				kept = append(kept, entry)
+			}
+		}
+		env = kept
+	}
+	for _, name := range sortedKeys(chosen.env) {
+		env = setEnv(env, name, chosen.env[name])
 	}
 	return env
 }
@@ -240,7 +264,7 @@ func (proj *project) runNode(chosen leaf, args []string, gate string, checked bo
 	if gate != "" {
 		run.facts["step"], run.facts["gate_run_id"] = chosen.name, gate
 	}
-	run.env = withEnv(proj.commandEnv(), chosen.env)
+	run.env = withEnv(proj.commandEnv(), chosen)
 	if !checked {
 		for _, each := range chosen.requires {
 			if stopped, done := run.require(each); done {

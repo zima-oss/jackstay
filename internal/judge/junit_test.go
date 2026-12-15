@@ -311,3 +311,21 @@ func TestJUnitNotesOnlyARepeatThatMixesSkippedAndRunOccurrences(t *testing.T) {
 		t.Fatalf("words %q", words)
 	}
 }
+
+func TestJUnitNamesTheFilesOfFailedCases(t *testing.T) {
+	const report = `<testsuites>
+<testsuite name="src/a.test.ts" tests="2" failures="1"><testcase classname="src/a.test.ts" name="one"><failure/></testcase>
+<testcase classname="src/a.test.ts" name="two"/></testsuite>
+<testsuite name="b" tests="2" errors="1" skipped="1"><testcase classname="b.Suite" file="tests/b_test.py" name="three"><error/></testcase>
+<testcase classname="src/c.test.ts" name="four"><skipped/></testcase></testsuite>
+</testsuites>`
+	facts := readJUnit(strings.NewReader(report))
+	slices.Sort(facts.FailedFiles)
+	if !slices.Equal(facts.FailedFiles, []string{"src/a.test.ts", "tests/b_test.py"}) || facts.FailedFilesUnnamed {
+		t.Fatalf("failed files %v (unnamed %v)", facts.FailedFiles, facts.FailedFilesUnnamed)
+	}
+	unnamed := readJUnit(strings.NewReader(`<testsuite tests="1" failures="1"><testcase name="x"><failure/></testcase></testsuite>`))
+	if len(unnamed.FailedFiles) != 0 || !unnamed.FailedFilesUnnamed {
+		t.Fatalf("a failed case without a file: %v (unnamed %v)", unnamed.FailedFiles, unnamed.FailedFilesUnnamed)
+	}
+}

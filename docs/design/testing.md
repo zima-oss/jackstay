@@ -97,6 +97,14 @@ composite with no command of its own; a scope with `run` may also have `deps`, w
   section 3; one that fails or times out makes the outcome `not-started` with its `why`. Only a
   scope with `run` takes it in schema 3 ([land.md](land.md) section 7.1).
 - `env`: variables set for the run, recorded.
+- `env_unset`, `umask`, `run_tmpdir` ([#187](https://github.com/zima-oss/jackstay/issues/187)):
+  names taken out of the command's environment (also its `requires` checks'); the command's umask
+  in octal, set by starting the command as `/bin/sh -c 'umask "$1" && shift && exec "$@"'` (exec
+  keeps the process; jackstay's own umask never changes, as its goroutines write files meanwhile);
+  TMPDIR made the run's own folder, the one `JACKSTAY_RUN_TMP` and `{run_tmp}` name, and so
+  `$TMPDIR` in leftover globs (0700, removed after the run unless a leftover is found in it).
+  `TRACEPARENT`, set by telemetry, cannot be unset. Each is recorded and, only when set, enters the
+  key, so a scope without them keeps its key.
 - `lock`: whether the scope takes the machine-wide lock when `lock.enabled` is true (default true
   for `full`, `display`, `changed`, steps and `x-` scopes; false for `focused`, `quick`); a scope
   with no `run` takes none, and each of its deps takes it by its own `lock`.
@@ -174,6 +182,14 @@ matching test or descendant; ancestor setup alone is a no-match. The `jest-test`
 expands a relative file and literal full assertion name. Jest evidence must identify the
 selected file and a unique matching assertion. An unrelated witnessed result makes an otherwise
 successful invocation unjudged. Typed selectors require a standalone `focused` or `x-…` scope.
+
+A failed JUnit run records `failed_files`: the `file` attribute, else the `classname`, of each
+failed or errored case, at most 1,000, with `failed_files_unnamed` when a case names none.
+`jst test SCOPE --failed` puts them, one word each, where the scope's words hold `{files}` (a whole
+run puts nothing there). It takes the scope's last run in the same worktree, which must have failed
+on HEAD or a commit in HEAD's history. The rerun is narrowed and marked `partial: failed-rerun`, with
+`files` and `failed_from`; it stores no receipt, and it never stands for `gate` or `changed`:
+`--failed` refuses those names and scopes with deps.
 
 Go JSON and JUnit scope timings are an opt-in run-log field bounded to 512 samples from a
 counted fresh pass. JUnit uses the reported case `time`, with its suite path, class and test

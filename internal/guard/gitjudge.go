@@ -84,7 +84,7 @@ var gitChecks = map[string][]gitCheck{
 		{"card-push-unreadable-config", (*gitJob).cardPushUnreadable}},
 	"branch":         {{"git-branch-reset", (*gitJob).branchMoves}, {"git-branch-force-delete", (*gitJob).branchDeletes}},
 	"stash":          {{"git-stash-drop", (*gitJob).stashDrop}, {"git-stash-clear", (*gitJob).stashClear}},
-	"worktree":       {{"git-worktree-force", (*gitJob).worktree}},
+	"worktree":       {{"git-worktree-force", (*gitJob).worktree}, {hintWorktree, (*gitJob).worktreeHint}},
 	"update-ref":     {{"git-update-ref-delete", (*gitJob).updateRefDeletes}, {"git-update-ref-move", (*gitJob).updateRefMoves}, {"git-branch-reset", (*gitJob).updateRefMovesBranch}},
 	"filter-branch":  {{"git-filter-branch", func(_ *gitJob, found report) { found("", "") }}},
 	"filter-repo":    {{"git-filter-repo", (*gitJob).filterRepo}},
