@@ -688,6 +688,9 @@ func (shower lastShower) run(record Record) int {
 		data, _ := json.Marshal(leftovers)
 		fmt.Fprintf(out, "leftovers: %s\n", data)
 	}
+	if load, ok := LoadOf(record["load"]); ok && load.Words() != "" {
+		fmt.Fprintln(out, load.Words())
+	}
 	tail := ""
 	if count, present := record["evidence_count"]; present && count != nil {
 		tail += ", tests counted: " + valueText(count)

@@ -459,6 +459,11 @@ func TestATimeoutStopsTheWholeTree(t *testing.T) {
 	if _, stored := run["stored"]; stored {
 		t.Fatal("a timed-out run speaks of a receipt")
 	}
+	// The load at the start, at the timeout and at the end, with the CPU count, is recorded and said.
+	if load, ok := receipts.LoadOf(run["load"]); !ok || load.Start == nil || load.Timeout == nil || load.End == nil {
+		t.Fatalf("the record's load: %v", run["load"])
+	}
+	w.expectSaid("at the timeout")
 	// Survivors are named.
 	w.overrides["hang"] = func(order launch) *launched {
 		order.stopping()

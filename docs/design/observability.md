@@ -92,6 +92,7 @@ recorded (one machine), `jackstay.project` (the project's name, `config.ProjectN
 | `jackstay.codex.thread_id` | string | agent span |
 | `jackstay.review.task`, `jackstay.review.round`, `jackstay.review.attempt`, `jackstay.review.store` | string/int | review phases; `jackstay.review.store` is the round's folder (the link into jackstay's store, section 9) |
 | `jackstay.test.scope`, `jackstay.test.key`, `jackstay.test.run_id`, `jackstay.test.output` | string | test phases; `jackstay.test.output` is the kept output's path |
+| `jackstay.test.cpus`, `jackstay.test.load.start`, `jackstay.test.load.timeout`, `jackstay.test.load.end` | int, double list | `test.run`: the logical CPUs and the 1-, 5- and 15-minute load averages at the run's start, timeout and end (the run line's `load`) |
 | `jackstay.bg.id`, `jackstay.bg.name` | string | `jst bg` |
 | `jackstay.github.operation`, `jackstay.github.repository`, `jackstay.github.pull_request` | string, string, int | `jst checks` and `jst land status`/`find`: the subcommand; with `jst land`, the repository and number of a resolved pull request |
 | `jackstay.lock.name`, `jackstay.lock.path`, `jackstay.wait.gave_up` | string/bool | wait spans |
@@ -313,7 +314,7 @@ Each is a test over a journal produced by the instrumented code, asserting the a
 | A3 | Why did the guard fail open or crash, and which process called it (parent pid and argv, inherited trace, version)? | `jst stats guard` (failures with caller and stack head); `jst log --outcome error --command guard` |
 | A4 | How fast is the guard: calls, median and p95 latency, by version? | `jst stats guard` |
 | A5 | What do refusals cost: per rule, how many, share, how often the agent retried (another call in the same session within 2 minutes whose command differs and is allowed) and how long it took, how often it gave up; by project? | `jst stats refusals` |
-| A6 | Which test steps are flaky: same key and head, different outcomes? What did failed and stopped runs cost in time, per project? | `jst stats flaky`, `jst stats tests` |
+| A6 | Which test steps are flaky: same key and head, different outcomes? What did failed and stopped runs cost in time, per project, and how many failed under load? | `jst stats flaky`, `jst stats tests` |
 | A7 | Where do commands spend time: each phase's count, median, p95; each lock's waits (count, total, p95, gave-ups)? | `jst stats phases` |
 | A8 | What does a review cost and does it converge: rounds and attempts per task, findings per round by severity, Codex failures by `error.type`, tokens (input, cached, output, reasoning), minutes? | `jst stats reviews` |
 | A9 | What is asked to run outside jst: Bash calls with `run_in_background` not through `jst bg`, **as requests** with the guard's decision on each (the guard sees a request, not a start: a refused or later blocked call never ran), per session and project; beside them the confirmed starts of `jst bg` (its spans), its deadlines hit and orphans stopped. | `jst stats background` |

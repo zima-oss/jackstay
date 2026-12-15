@@ -323,6 +323,18 @@ func TestAFailureRemovesTheReceiptAndSaysWhatWentWrong(t *testing.T) {
 	if lines[len(lines)-1] != "outcome=failed (0 s, exit 1)" || !strings.Contains(out.String(), "| x.swift:1: error: nope") {
 		t.Fatalf("last said:\n%s", out.String())
 	}
+	// The machine's load at the start and the end, with its CPU count: in the record, said before
+	// the outcome line, and by `jst test last`.
+	load, ok := LoadOf(run["load"])
+	if !ok || load.Start == nil || load.End == nil {
+		t.Fatalf("the record's load: %v", run["load"])
+	}
+	if !strings.Contains(said, "machine load (1/5/15-minute averages, ") || !strings.Contains(out.String(), load.Words()) {
+		t.Fatalf("the load not said:\n%s\nlast:\n%s", said, out.String())
+	}
+	if start, _ := LoadOf(w.lastRecord(EventStart)["load"]); start.CPUs != load.CPUs || start.Start == nil {
+		t.Fatalf("the start line's load: %v", w.lastRecord(EventStart)["load"])
+	}
 }
 
 func TestReceiptRulesAfterThePass(t *testing.T) {

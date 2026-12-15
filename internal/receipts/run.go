@@ -448,6 +448,7 @@ type ran struct {
 	setAside   bool
 	outcome    supervise.Outcome
 	firstStop  time.Time
+	load       *RunLoad
 }
 
 // command runs the command for the key in its group with the terminal, judges it, records it and
@@ -540,8 +541,9 @@ func (run *session) command(evidenceJudge *Evidence, key Key, keyErr error, held
 		env = setEnv(env, supervise.SessionsFileVariable, sessionsFile)
 	}
 	did.started = run.clock.Now()
+	did.load = StartLoad()
 	startFields := map[string]any{"run_id": did.runID, "pid": run.pid,
-		"started_epoch": epochOf(did.started), "locked": did.facts["locked"]}
+		"started_epoch": epochOf(did.started), "locked": did.facts["locked"], "load": did.load}
 	if kind != "" {
 		startFields["judge"] = string(kind)
 		startFields["adapter_version"] = judge.AdapterVersion(kind)
@@ -561,6 +563,7 @@ func (run *session) command(evidenceJudge *Evidence, key Key, keyErr error, held
 			}
 		}})
 	did.ended = run.clock.Now()
+	did.load.Ended()
 	did.outcome = outcome
 	if _, at, asked := run.signals.First(); asked {
 		did.firstStop = at
@@ -799,7 +802,7 @@ func (run *session) notAPass(did *ran, outcome string, status int, fields map[st
 // line writes the run's line; whether it was written.
 func (run *session) line(did *ran, outcome string, more map[string]any) bool {
 	fields := map[string]any{"outcome": outcome, "started_epoch": epochOf(did.started), "ended_epoch": epochOf(did.ended),
-		"seconds": secondsBetween(did.started, did.ended)}
+		"seconds": secondsBetween(did.started, did.ended), "load": did.load}
 	for name, value := range did.facts {
 		fields[name] = value
 	}
@@ -843,5 +846,10 @@ func (run *session) last(did *ran, written bool, words string) {
 		run.notLogged("this run")
 	}
 	run.sayUnlogged()
+	if !strings.HasPrefix(words, "outcome=passed") && !strings.HasPrefix(words, "outcome=exited-0") && did.load != nil {
+		if load := did.load.Words(); load != "" {
+			run.say("%s", load)
+		}
+	}
 	run.say("%s", words)
 }

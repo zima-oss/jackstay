@@ -9,6 +9,11 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
+- Test runs record the machine's load: the 1-, 5- and 15-minute load averages at the start, at the
+  end and at a scope's timeout, with the logical CPU count, in the run log (`load`) and on the
+  run's span. A run that did not pass says it before its outcome line, `jst test last` shows it,
+  and `jst stats tests` counts the runs that failed or timed out while the 1-minute load was at
+  least the CPU count. [#189](https://github.com/zima-oss/jackstay/issues/189)
 - Guard hints: four rules that warn by default and name the jst command to use instead.
   `sleep-wait` (a plain `sleep N`: `jst wait … --timeout S`), `poll-loop` (a `while`/`until` loop
   that sleeps, or that runs `jst wait`/`jst procs` and throws its status away: one `jst wait`),

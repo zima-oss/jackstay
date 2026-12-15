@@ -73,6 +73,11 @@ const (
 	AttrTestOutcome = "jackstay.test.outcome"
 	AttrTestCount   = "jackstay.test.count"
 	AttrTestStep    = "jackstay.test.step"
+	// AttrTestCPUs and the load averages (1, 5, 15 minutes) at a run's start, timeout and end.
+	AttrTestCPUs        = "jackstay.test.cpus"
+	AttrTestLoadStart   = "jackstay.test.load.start"
+	AttrTestLoadTimeout = "jackstay.test.load.timeout"
+	AttrTestLoadEnd     = "jackstay.test.load.end"
 
 	AttrGitHubOperation  = "jackstay.github.operation"
 	AttrGitHubRepository = "jackstay.github.repository"
@@ -141,6 +146,7 @@ var kinds = map[string]Kind{
 	AttrReviewOutcome: Plain, AttrReviewDisposition: Plain, AttrReviewReviewer: Plain,
 	AttrTestScope: Plain, AttrTestKey: Identity, AttrTestHead: Identity, AttrTestRunID: Identity,
 	AttrTestOutput: Plain, AttrTestOutcome: Plain, AttrTestCount: Plain, AttrTestStep: Plain,
+	AttrTestCPUs: Plain, AttrTestLoadStart: Plain, AttrTestLoadTimeout: Plain, AttrTestLoadEnd: Plain,
 	AttrGitHubOperation: Plain, AttrGitHubRepository: Identity, AttrGitHubPull: Identity,
 	AttrBgID: Identity, AttrBgName: Plain, AttrBgDeadline: Plain, AttrBgGroup: Plain, AttrBgFiles: Plain, AttrBgGone: Plain, AttrBgLooked: Plain,
 	AttrLockName: Plain, AttrLockPath: Plain, AttrLockHolderPID: Identity, AttrLockQueued: Plain,
