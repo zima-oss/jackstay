@@ -165,4 +165,8 @@ func TestJUnitRepeatWithASkippedOccurrenceIsSaidAndRecorded(t *testing.T) {
 	if err != nil || json.Unmarshal(data, &receipt) != nil || receipt.RepeatsWithSkip != 1 {
 		t.Fatalf("receipt %q: %s (%v)", stored, data, err)
 	}
+	world.stderr.Reset()
+	world.expectStatus(world.jst("full"), 0)
+	world.expectLast("outcome=reused")
+	world.expectSaid("note:    1 test case repeats inside its suite with a skipped occurrence")
 }

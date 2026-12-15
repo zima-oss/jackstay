@@ -299,6 +299,9 @@ func (run *session) printReuse(receipt *Receipt) {
 	run.say("REUSED: nothing was run. An identical tree passed this command before; this is that run's receipt.")
 	run.say("  command: %s", strings.Join(run.asked.argv, " "))
 	run.say("  passed:  %s, took %g s, tests counted: %d", receipt.Ended, receipt.Seconds, receipt.EvidenceCount)
+	if receipt.RepeatsWithSkip > 0 {
+		run.say("  note:    %s", judge.RepeatsWithSkipWords(receipt.RepeatsWithSkip))
+	}
 	run.say("  where:   %s at %s (branch %s)", receipt.Worktree, cut(receipt.Head, 12), branch)
 	run.say("  receipt: %s", receipt.Path)
 	run.say("  to run it anyway: jst test --no-reuse -- ...")

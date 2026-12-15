@@ -309,7 +309,8 @@ no test is `nothing-run`.
   looks (a TestNG retry analyzer skips the failed attempt). The outcome stands, and jackstay says so:
   `jst test: 1 test case repeats inside its suite with a skipped occurrence: a retry (a TestNG
   retryAnalyzer) looks the same, so the first attempt may have failed`. The run record and the
-  receipt hold the number of such cases as `repeats_with_skip`.
+  receipt hold the number of such cases as `repeats_with_skip`, and a run that reuses the receipt
+  says the line again.
 - `empty_exit: 5` accepts pytest's no-tests-collected status only with a valid empty report.
 
 **JUnit XML (Vitest)**: install Vitest in the project, then:

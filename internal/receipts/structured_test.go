@@ -148,6 +148,12 @@ func TestDirectStructuredRunSaysARepeatWithASkippedOccurrence(t *testing.T) {
 	if receipt, why := store.Read(record.Text("key")); receipt == nil || receipt.RepeatsWithSkip != 1 {
 		t.Fatalf("receipt %+v (%s)", receipt, why)
 	}
+	world.stderr.Reset()
+	world.fake = &fakeRun{}
+	if status := world.test("--", "testng-wrapper"); status != 0 || world.fake.calls != 0 ||
+		!strings.Contains(world.stderr.String(), "note:    1 test case repeats inside its suite with a skipped occurrence") {
+		t.Fatalf("reuse: status %d, calls %d: %s", status, world.fake.calls, world.stderr.String())
+	}
 }
 
 // A wrapper that runs `swift test` takes the swift-test judge, and the

@@ -99,6 +99,9 @@ func (run *leafRun) lookUp(key receipts.Key, underLock bool) bool {
 	run.say("REUSED: nothing was run. An identical tree passed this scope before; this is that run's receipt.")
 	run.say("  scope:   %s (%s)", run.leaf.name, shellWords(run.words.argv))
 	run.say("  passed:  %s, took %s s, tests counted: %d", receipt.Ended, formatSeconds(receipt.Seconds), receipt.EvidenceCount)
+	if receipt.RepeatsWithSkip > 0 {
+		run.say("  note:    %s", judge.RepeatsWithSkipWords(receipt.RepeatsWithSkip))
+	}
 	run.say("  where:   %s at %s (branch %s)", receipt.Worktree, head, branch)
 	run.say("  receipt: %s", receipt.Path)
 	run.say("  to run it anyway: jst test %s --no-reuse", run.leaf.name)
