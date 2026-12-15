@@ -103,6 +103,10 @@ func (proj *project) wordsOf(chosen leaf, args []string) (words, error) {
 		files = proj.failed.files
 	}
 	argv, err := expand(chosen, args, found.base, slow, selectedArgs, files)
+	if err == nil && len(proj.options.filters) > 0 && chosen.scope != "" {
+		// Only a scope that runs one command and declares `focus` gets here (focusScopeRefusal).
+		argv = append(argv, focusWords(chosen.focus, proj.options.filters)...)
+	}
 	found.argv = argv
 	return found, err
 }

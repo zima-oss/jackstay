@@ -27,7 +27,8 @@ var everySection = map[string]any{
 	"adopt":    map[string]any{},
 	"chat":     map[string]any{"enabled": true, "codex_bridge": map[string]any{"enabled": true}, "claude_code": map[string]any{"enabled": true}},
 	"land":     map[string]any{"autonomy": "merge-when-green"},
-	"test": map[string]any{"scopes": map[string]any{"gate": map[string]any{}, "quick": map[string]any{}},
+	"test": map[string]any{"scopes": map[string]any{"gate": map[string]any{}, "quick": map[string]any{},
+		"x-unit": map[string]any{"run": []any{"swift", "test"}, "focus": []any{"--filter", "{pattern}"}}},
 		"selection": map[string]any{"order": []string{"quick", "gate"}}},
 }
 

@@ -9,6 +9,12 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
+- `jst test SCOPE --filter PATTERN` runs some of a scope's tests through its runner's own filter:
+  a scope's `focus` names the words one pattern becomes (`["--filter", "{pattern}"]` for
+  `swift test`), added at the end of its words once per `--filter`. The run goes through the
+  scope's judge, is recorded as `partial: focused` with the patterns, and is never the scope's
+  pass: no receipt, no cache entry, and `jst test passed` stays false. The guard's `test-runner`
+  hint and the AGENTS block name it. [#193](https://github.com/zima-oss/jackstay/issues/193)
 - Test runs record the machine's load: the 1-, 5- and 15-minute load averages at the start, at the
   end and at a scope's timeout, with the logical CPU count, in the run log (`load`) and on the
   run's span. A run that did not pass says it before its outcome line, `jst test last` shows it,

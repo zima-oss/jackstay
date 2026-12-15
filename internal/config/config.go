@@ -352,7 +352,7 @@ var testRun = object(
 
 // testScope is a scope: a run, and the systems CI runs it on (`ci`) and it runs on (`systems`).
 var testScope = func() *schemaType {
-	scope := object("ci", texts(), "systems", texts())
+	scope := object("ci", texts(), "systems", texts(), "focus", texts())
 	maps.Copy(scope.keys, testRun.keys)
 	return scope
 }()

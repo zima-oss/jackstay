@@ -25,7 +25,8 @@ const waitAdvice = "`jst wait … --timeout S` returns as soon as what you wait 
 
 // testRunnerAdvice is what a raw test runner is told; testRunnerInstead adds the command itself,
 // given to jst.
-const testRunnerAdvice = "`jst test SCOPE` (`jst test list` names the project's scopes and what each runs)"
+const testRunnerAdvice = "`jst test SCOPE` (`jst test list` names the project's scopes and what each runs); " +
+	"for some of its tests, `jst test SCOPE --filter PATTERN` with the pattern the runner's filter takes"
 
 func testRunnerInstead(shown string) string {
 	return testRunnerAdvice + "; for this exact command, `jst test -- " + shown + "`"

@@ -219,7 +219,7 @@ var umaskPattern = regexp.MustCompile(`^0?[0-7]{3}$`)
 // listOnlyKeys are the keys that belong to a step running a command, never to a list of steps.
 var listOnlyKeys = []string{"judge", "evidence", "veto", "env", "base", "slow", "expect", "cwd", "durations", "timeout", "report", "reports", "empty_exit",
 	"lock_wait", "lock", "selector", "xcresult_bundles", "cache", "toolchain", "inputs", "exclude", "refs", "merge_bases",
-	"env_unset", "umask", "run_tmpdir"}
+	"env_unset", "umask", "run_tmpdir", "focus"}
 
 func definitionProblems(section map[string]any, kind, name string, entry map[string]any) []string {
 	here := fmt.Sprintf("test.%s.%s", kind, name)
@@ -250,6 +250,7 @@ func definitionProblems(section map[string]any, kind, name string, entry map[str
 		found = append(found, fmt.Sprintf("`%s.judge` must be one of %s", here, joinComma(judges)))
 	}
 	found = append(found, config.TestAdapterProblems(here, judgeName, entry)...)
+	found = append(found, focusProblems(here, entry)...)
 	used := map[string]bool{}
 	for _, token := range placeholdersOf(words) {
 		used[token] = true
@@ -458,6 +459,8 @@ type leaf struct {
 	envUnset  []string
 	umask     string
 	runTmpdir bool
+	// focus is the words a --filter pattern becomes ({pattern} in them); none when undeclared.
+	focus     []string
 	base      string
 	slow      slowRule
 	durations bool
@@ -507,6 +510,7 @@ func resolve(section map[string]any, name, kind string, entry map[string]any) le
 	resolved.envUnset = textsOf(entry["env_unset"])
 	resolved.umask = textOf(entry["umask"])
 	resolved.runTmpdir = entry["run_tmpdir"] == true
+	resolved.focus = textsOf(entry["focus"])
 	rule := objectOf(entry["slow"])
 	resolved.slow.classSeconds, resolved.slow.hasClassSeconds = numberOf(rule["class_seconds"])
 	resolved.slow.caseSeconds, resolved.slow.hasCaseSeconds = numberOf(rule["case_seconds"])

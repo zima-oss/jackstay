@@ -392,6 +392,43 @@ mixed-engine scopes keep the text judge. [Swift evidence pilot](../design/swift-
 
 ## Run one test, and time each case
 
+### Focus a scope with the runner's own filter
+
+To run some of a scope's tests, give the scope the words its runner's filter takes, with
+`{pattern}` where the pattern goes:
+
+```json
+"x-unit": {
+  "run": ["swift", "test"],
+  "judge": "swift-test",
+  "focus": ["--filter", "{pattern}"]
+}
+```
+
+```sh
+jst test x-unit --filter ParserTests
+jst test x-unit --filter 'ParserTests/testEmpty' --filter LexerTests
+```
+
+Each `--filter PATTERN` (or `--filter=PATTERN`) adds the scope's `focus` words at the end of its
+own, the pattern as given: the first line runs `swift test --filter ParserTests`, through the
+scope's judge, environment, timeout and lock, and prints one result line. Other runners say their
+own words: `["-run", "{pattern}"]` for `go test`, `["-k", "{pattern}"]` for pytest,
+`["-Dtest={pattern}"]` for Maven Surefire.
+
+A focused run is evidence for those tests only. Its run line holds `"partial": "focused"` and
+`focus` (the patterns) and is `narrowed`; it writes no receipt, no cache entry and no `{slow}`
+durations; `jst test passed` and `jst land` never count it. Its last line says so and names the
+next step:
+
+```text
+jst test: outcome=passed (3.1 s, counted=12; partial: a focused run (--filter ParserTests), not a pass of `x-unit`; next: jst test x-unit)
+```
+
+A pattern that selects no test ends `nothing-run`. `--filter` is for a scope that runs one command
+here, never `gate`, a scope with deps, `--failed`, `--base` or test names. A scope whose words hold
+`{tests}` (a `focused` scope) takes literal names instead, and cannot also have `focus`.
+
 ### Select a Go test by ID
 
 A `focused` or `x-…` scope with `selector: "go-test"` takes one ID,

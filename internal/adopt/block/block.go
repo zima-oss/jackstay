@@ -160,6 +160,13 @@ func testText(config map[string]any) string {
 	if section(section(config, "test"), "selection") != nil {
 		text += "\n  Preview path-based selection with `jst test plan changed --base REF`."
 	}
+	for _, scope := range scopes {
+		if entry, _ := scope.(map[string]any); entry["focus"] != nil {
+			text += "\n  Some of a scope's tests, instead of the runner's own filter: `jst test SCOPE --filter PATTERN`\n" +
+				"  (a scope with `focus`; recorded as focused, never the scope's pass)."
+			break
+		}
+	}
 	return text + " No scope fits: `jst test -- COMMAND`.\n" + evidenceText
 }
 

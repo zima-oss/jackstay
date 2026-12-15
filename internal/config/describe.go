@@ -181,6 +181,7 @@ var keyDescriptions = map[string]string{
 	"test.scopes.*.durations":                  "Records each test class's seconds for `{slow}` (default on for `full` and `display` under `swift-test`).",
 	"test.scopes.*.empty_exit":                 "Reads this exit status (1 to 125) as no tests collected when the JUnit report confirms zero cases (`junit` only).",
 	"test.scopes.*.env":                        "Sets these environment variables for the run; they are recorded.",
+	"test.scopes.*.focus":                      "Lists the words one `jst test SCOPE --filter PATTERN` adds to the scope's, {pattern} standing for the pattern as given (`[\"--filter\", \"{pattern}\"]` for `swift test`). A focused run is recorded as partial and never the scope's pass.",
 	"test.scopes.*.env_unset":                  "Lists environment variables taken out of the command's environment (and its `requires` checks'), such as one the developer's shell exports that the tests must not see. Recorded; when set, part of the scope's key.",
 	"test.scopes.*.run_tmpdir":                 "Makes TMPDIR the run's own folder: created mode 0700, the folder `$JACKSTAY_RUN_TMP` and `{run_tmp}` in leftover globs name (and `$TMPDIR` in them then), removed after the run unless a leftover is found in it. Recorded; when true, part of the scope's key.",
 	"test.scopes.*.umask":                      "Sets the command's umask, in octal (`\"022\"`, to match CI's file modes). Recorded; when set, part of the scope's key.",
