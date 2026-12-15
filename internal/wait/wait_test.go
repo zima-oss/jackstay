@@ -2,6 +2,7 @@ package wait
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/zima-oss/jackstay/internal/cli"
+	"github.com/zima-oss/jackstay/internal/flock"
 )
 
 // fakeWorld moves only when the wait pauses: each pause may change files or end processes.
@@ -410,6 +412,7 @@ func TestTail(t *testing.T) {
 }
 
 func TestBadRequestsAre2(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
 	cases := [][]string{
 		{}, {"--pid", "1", "--file", "x"}, {"--line", "x"}, {"--quiet", "1"}, {"--file", "x", "--fail", "e"},
 		{"--line", "(", "--in", "x"}, {"--file", "x", "--timeout", "-1"}, {"--nonsense"},
@@ -522,5 +525,128 @@ func TestAnExistingLogReplacedByFIFODoesNotHoldItsTail(t *testing.T) {
 	}
 	if code, out := world.wait("--line", "ready", "--in", log, "--timeout", "1"); code != 3 {
 		t.Fatalf("wait = %d: %s, want its normal deadline", code, out)
+	}
+}
+
+func TestAnUnknownOptionNamesWhatToGiveInstead(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	var stdout, stderr bytes.Buffer
+	code := command([]string{"--timeout", "60", "--log", "x.log", "--match", "never"}, nil, &stdout, &stderr)
+	if code != 2 || !strings.Contains(stderr.String(), "jst wait: --log is not an option of jst wait; the file to read is --in PATH") {
+		t.Fatalf("%d %q", code, stderr.String())
+	}
+	stderr.Reset()
+	if code := command([]string{"--nonsense"}, nil, &stdout, &stderr); code != 2 || strings.Contains(stderr.String(), "is not an option of jst wait") {
+		t.Fatalf("a hint for an option nobody spells that way: %d %q", code, stderr.String())
+	}
+	// A value that looks like an option is not the one refused.
+	stderr.Reset()
+	code = command([]string{"--line", "--match", "--in", "x.log", "--log", "y"}, nil, &stdout, &stderr)
+	if code != 2 || strings.Contains(stderr.String(), "--match is not") || !strings.Contains(stderr.String(), "--log is not an option") {
+		t.Fatalf("the refused option: %d %q", code, stderr.String())
+	}
+}
+
+func TestOnlyWrongRequestsInARowCount(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wrong.json")
+	now := time.Unix(10_000, 0)
+	for round := 0; round < 3; round++ {
+		for call := 1; call <= repeatLimit; call++ {
+			if got := countWrong(path, 7, "same", now); got != call {
+				t.Fatalf("round %d call %d: %d", round, call, got)
+			}
+		}
+		if round == 0 {
+			countWrong(path, 7, "another", now) // a different request between
+		} else {
+			forgetCaller(path, 7) // a good request between
+		}
+	}
+	if got := countWrong(path, 8, "same", now); got != 1 {
+		t.Fatalf("another caller: %d", got)
+	}
+	// A caller that read the clock before a later one took the lock keeps the later one's entry.
+	countWrong(path, 9, "same", now.Add(time.Second))
+	countWrong(path, 10, "same", now)
+	if got := countWrong(path, 9, "same", now.Add(2*time.Second)); got != 2 {
+		t.Fatalf("a newer entry was dropped: %d", got)
+	}
+	forgetCaller(path, 7)
+	if entries := readRecord(path); len(entries) != 3 || entries[0].Caller != 8 {
+		t.Fatalf("a good request forgets only its caller: %+v", entries)
+	}
+}
+
+func TestALoopOnAWrongRequestIsSlowedAndSaysSo(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wrong.json")
+	args := []string{"--timeout", "60", "--log", "x.log"}
+	now := time.Unix(10_000, 0)
+	var paused []time.Duration
+	pause := func(length time.Duration) { paused = append(paused, length) }
+	for call := 1; call <= repeatLimit; call++ {
+		var stderr bytes.Buffer
+		if code := wrongAgain(args, &stderr, path, now, pause); code != 2 || stderr.Len() != 0 || len(paused) != 0 {
+			t.Fatalf("call %d: %d %q %v", call, code, stderr.String(), paused)
+		}
+		now = now.Add(time.Second)
+	}
+	var stderr bytes.Buffer
+	if code := wrongAgain(args, &stderr, path, now, pause); code != 2 || len(paused) != 1 || paused[0] != repeatPause ||
+		!strings.Contains(stderr.String(), "came 6 times in a row from one caller: a loop is calling it") {
+		t.Fatalf("past the limit: %d %q %v", code, stderr.String(), paused)
+	}
+	// Within the window the loop is still slowed; a gap longer than it starts the count again.
+	now = now.Add(repeatWindow)
+	if wrongAgain(args, &stderr, path, now, pause); len(paused) != 2 {
+		t.Fatalf("within the window: %v", paused)
+	}
+	now = now.Add(repeatWindow + time.Second)
+	stderr.Reset()
+	if wrongAgain(args, &stderr, path, now, pause); len(paused) != 2 || stderr.Len() != 0 {
+		t.Fatalf("after a gap: %q %v", stderr.String(), paused)
+	}
+}
+
+func TestTheWrongRequestRecordIsChangedOnlyUnderItsLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wrong.json")
+	now := time.Unix(10_000, 0)
+	countWrong(path, 7, "same", now)
+	held, err := flock.TryFile(path + ".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(path)
+	countWrong(path, 8, "same", now)
+	forgetCaller(path, 7)
+	after, _ := os.ReadFile(path)
+	held.Release()
+	if !bytes.Equal(before, after) {
+		t.Fatalf("changed under another's lock: %s -> %s", before, after)
+	}
+	if forgetCaller(path, 7); len(readRecord(path)) != 0 {
+		t.Fatalf("once the lock is free: %+v", readRecord(path))
+	}
+}
+
+func TestTheWrongRequestRecordIsBounded(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wrong.json")
+	now := time.Unix(10_000, 0)
+	for each := 0; each < repeatKept+10; each++ {
+		countWrong(path, each, "request", now)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []repeatEntry
+	if err := json.Unmarshal(data, &entries); err != nil || len(entries) != repeatKept {
+		t.Fatalf("%d entries, %v", len(entries), err)
+	}
+	if got := countWrong(path, repeatKept+9, "request", now); got != 2 {
+		t.Fatalf("the newest is kept: %d", got)
+	}
+	write(t, path, "not json")
+	if got := countWrong(path, 1, "request", now); got != 1 {
+		t.Fatalf("an unreadable record starts empty: %d", got)
 	}
 }
