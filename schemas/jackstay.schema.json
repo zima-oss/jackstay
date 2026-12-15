@@ -1189,6 +1189,14 @@
                 "exclusiveMinimum": 0,
                 "type": "number"
               },
+              "merge_bases": {
+                "description": "Adds HEAD's merge base with each of these refs to the scope's test cache key: name the default branch (`origin/main`) when the words diff against it with `...` without `{base}`.",
+                "items": {
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "refs": {
                 "description": "Adds the commit of each of these refs to the scope's test cache key: name the default branch (`origin/main`) when the words read it without `{base}`.",
                 "items": {
@@ -1452,6 +1460,13 @@
               "lock_wait": {
                 "exclusiveMinimum": 0,
                 "type": "number"
+              },
+              "merge_bases": {
+                "items": {
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "type": "array"
               },
               "refs": {
                 "items": {

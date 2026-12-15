@@ -188,6 +188,7 @@ var keyDescriptions = map[string]string{
 	"test.scopes.*.judge":                      "Says how the run's outcome is read: `swift-test`, `steps`, `exit`, `go-json`, `junit`, `jest-json`, `trx` or `xcresult-json` (default `test.judge`, else `exit`). A scope with `kind: check` is always judged by `exit`: an explicit judge other than `exit` is refused.",
 	"test.scopes.*.lock":                       "Takes the machine-wide lock when `lock.enabled` is true (default true, false for `focused` and `quick`).",
 	"test.scopes.*.lock_wait":                  "Gives up waiting for the lock after this many seconds (default the scope's timeout).",
+	"test.scopes.*.merge_bases":                "Adds HEAD's merge base with each of these refs to the scope's test cache key: name the default branch (`origin/main`) when the words diff against it with `...` without `{base}`.",
 	"test.scopes.*.refs":                       "Adds the commit of each of these refs to the scope's test cache key: name the default branch (`origin/main`) when the words read it without `{base}`.",
 	"test.scopes.*.report":                     "Names the report file a file-based judge reads; `{report}` in the words gives its path.",
 	"test.scopes.*.reports":                    "Names several report files instead of `report`: up to 32 for `junit`, or `summary.json` and `tests.json` for `xcresult-json`.",

@@ -72,10 +72,11 @@ would be skipped on a fresh checkout and leave its dependants without the files 
 "x-lint":    {"run": ["pnpm", "lint"], "kind": "check", "deps": ["x-install"]}
 ```
 
-A setup step passes on exit 0 and is never cached. Its hash does not enter its dependants' keys:
-theirs already cover what it reads, such as `pnpm-lock.yaml` under `receipts.inputs`. Before each
-dependant, jackstay looks the dependant up first. The setup step runs just before the first
-dependant that has no entry, and its line says which one and why
+A setup step passes on exit 0 and is never cached. It gives its dependants' keys nothing of its
+own: theirs already cover what it reads, such as `pnpm-lock.yaml` under `receipts.inputs` (a
+`"cache": false` scope under it still keeps them out). When a dependant has passed its `requires`,
+jackstay looks it up. The setup step runs immediately before the first dependant that has no entry, and
+its line says which one and why
 (`x-unit runs: not in the cache: no entry`). When every dependant comes from the cache, it does
 not run: `step x-install: not run (every dependant came from the cache: x-unit, x-lint)`, and its
 line is `not-needed`, which counts as a pass. A setup step that fails fails the run.
@@ -83,8 +84,8 @@ line is `not-needed`, which counts as a pass. A setup step that fails fails the 
 It runs at its place, every time, when nothing is looked up (`--no-reuse`, a no-reuse branch, a
 cache that is off), and when no scope with `run` names it in its `deps`, directly or through
 others: a gate that lists it beside the scopes that need it (`"steps": ["x-install", "x-unit"]`)
-gives it no dependant. A dependant's `requires` must not need what the setup step makes: when every
-dependant is cached they run without it.
+gives it no dependant. A dependant's `requires` run before the setup step, so they must not need
+what it makes.
 
 ## Narrow a scope's files: `inputs` and `exclude`
 
@@ -117,17 +118,19 @@ key:
 "x-changed": {"run": ["scripts/changed.sh", "{base}"], "base": "origin/main", "kind": "check"}
 ```
 
-or name the ref in its `refs`, whose commit then enters its key:
+or name the ref in its `refs`, whose commit then enters its key, and, for a `...` diff, in its
+`merge_bases`, which adds HEAD's merge base with it (a rebase can move it while the tree and the
+branch's tip stay the same):
 
 ```json
 "x-changed": {"run": ["sh", "-c", "git diff --name-only origin/main... | scripts/check.sh"], "kind": "check",
-              "refs": ["origin/main"]}
+              "refs": ["origin/main"], "merge_bases": ["origin/main"]}
 ```
 
 `receipts.refs` and `receipts.merge_bases` do the same for every scope. `jst check` warns about a
 scope whose words name the default branch (`origin/main`, `main...`, `origin/HEAD`, or the branch
-`origin/HEAD` points at) without `{base}`, without the ref in its key and without
-`"cache": false`.
+`origin/HEAD` points at) without `{base}`, without that ref in its key and without
+`"cache": false`. `main` and `origin/main` are two refs: a fetch moves one and not the other.
 
 ## Add what the machine contributes: `toolchain`
 

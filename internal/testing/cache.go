@@ -116,7 +116,8 @@ func (cache *nodeCache) lookupRefusal() string {
 	return ""
 }
 
-// composite records a composite's hashes: those of its deps that are eligible here.
+// composite records a composite's hashes: those of its deps that are eligible here. A setup step
+// records its deps' the same way (outcomes nil), and never a hash of its own.
 func (cache *nodeCache) composite(name string, entry map[string]any, outcomes map[string]string) {
 	if cache.off != "" {
 		return
@@ -157,7 +158,7 @@ type cacheNode struct {
 	missed string
 }
 
-// setupOff is why a setup step has no hash: it gives its dependants none either.
+// setupOff is why a setup step has no hash: its dependants get its deps' hashes, not one of its own.
 const setupOff = "a setup step never enters the cache, nor its dependants' keys"
 
 // node is a node's hash, or why it has none (also recorded, for its dependants).
@@ -166,7 +167,7 @@ func (cache *nodeCache) node(name string, chosen leaf, found words, entry map[st
 		return nil, cache.off
 	}
 	if chosen.stepKind == config.StepKindSetup {
-		cache.nodes[name] = nodeHashes{}
+		cache.composite(name, entry, nil)
 		return nil, setupOff
 	}
 	node := &cacheNode{cache: cache, name: name, chosen: chosen, found: found, entry: entry, env: env}
@@ -286,7 +287,8 @@ func (node *cacheNode) materialNow(deps []string) (testcache.Material, []string,
 			return testcache.Material{}, nil, err
 		}
 	}
-	for _, name := range append(textsOf(section["merge_bases"]), textsOf(command["merge_bases"])...) {
+	ownMergeBases := append(textsOf(command["merge_bases"]), textsOf(node.entry["merge_bases"])...)
+	for _, name := range append(textsOf(section["merge_bases"]), ownMergeBases...) {
 		if mergeBases[name], err = cache.ask("merge-base", "HEAD", name); err != nil {
 			return testcache.Material{}, nil, err
 		}

@@ -302,6 +302,7 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `scopes.*.kind` | string | `test`: must count tests to pass (its judge cannot be `exit`); `check` (a linter, an audit, a build): passes on exit 0; `setup` (an install, a restore): passes on exit 0, never enters the test cache nor its dependants' keys, and in a run with deps runs only when a dependant does not come from the cache. Undeclared, a run that counts no tests ends `exited-0`, not a pass (schema 3). |
 | `scopes.*.lock` | boolean | Takes the machine-wide lock when `lock.enabled` is true (default true, false for `focused` and `quick`). |
 | `scopes.*.lock_wait` | number | Gives up waiting for the lock after this many seconds (default the scope's timeout). |
+| `scopes.*.merge_bases` | list of strings | Adds HEAD's merge base with each of these refs to the scope's test cache key: name the default branch (`origin/main`) when the words diff against it with `...` without `{base}`. |
 | `scopes.*.refs` | list of strings | Adds the commit of each of these refs to the scope's test cache key: name the default branch (`origin/main`) when the words read it without `{base}`. |
 | `scopes.*.report` | string | Names the report file a file-based judge reads; `{report}` in the words gives its path. |
 | `scopes.*.reports` | list of strings | Names several report files instead of `report`: up to 32 for `junit`, or `summary.json` and `tests.json` for `xcresult-json`. |

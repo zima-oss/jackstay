@@ -347,6 +347,7 @@ var testRun = object(
 	"report", str(), "reports", texts(), "empty_exit", integer(), "xcresult_bundles", texts(),
 	"requires", list(object("run", texts(), "why", str(), "timeout", number())), "deps", texts(),
 	"kind", str(), "cache", boolean(), "toolchain", list(texts()), "inputs", texts(), "exclude", texts(), "refs", texts(),
+	"merge_bases", texts(),
 )
 
 // testScope is a scope: a run, and the systems CI runs it on (`ci`) and it runs on (`systems`).
@@ -890,7 +891,7 @@ const (
 func ExitKind(kind string) bool { return kind == StepKindCheck || kind == StepKindSetup }
 
 // cacheKeys are a step's keys that shape its test cache key, which a setup step does not have.
-var cacheKeys = []string{"cache", "inputs", "exclude", "refs", "toolchain"}
+var cacheKeys = []string{"cache", "inputs", "exclude", "refs", "merge_bases", "toolchain"}
 
 func stepKindProblems(test map[string]any, kind, name string, entry map[string]any) []string {
 	value, present := entry["kind"]

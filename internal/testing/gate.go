@@ -136,7 +136,7 @@ func (proj *project) gate(label string, asked []string, split *partition) int {
 	}
 	cache := proj.openCache()
 	outcomes := map[string]string{}
-	setups := proj.newSetupRun(nodes, order, cache)
+	setups := proj.newSetupRun(nodes, order, cache, state, outcomes)
 	// uncounted says a node ended exited-0 or has such a dep anywhere below it.
 	uncounted := map[string]bool{}
 	ended := false
@@ -159,18 +159,13 @@ func (proj *project) gate(label string, asked []string, split *partition) int {
 			}
 			line = step{"step": name, "outcome": outcome, "seconds": 0, "composite": true}
 			cache.composite(name, entry, outcomes)
-		case setups.deferred(name, entry, len(state.steps)):
+		case setups.deferred(name, entry):
 			line = step{"step": name, "outcome": outcomeNotNeeded, "seconds": 0}
+		case setups.blocked(name):
+			line = step{"step": name, "outcome": outcomeNotRun, "seconds": 0}
 		default:
-			ready, signalled := setups.before(name, kind, entry, gateID, state, outcomes)
-			if signalled != nil {
-				return *signalled
-			}
-			if !ready {
-				line = step{"step": name, "outcome": outcomeNotRun, "seconds": 0}
-				break
-			}
-			if line, signalled = proj.gateStep(name, kind, entry, gateID, cache); signalled != nil {
+			var signalled *int
+			if line, signalled = proj.gateStep(name, kind, entry, gateID, cache, setups); signalled != nil {
 				return *signalled
 			}
 		}
@@ -184,7 +179,7 @@ func (proj *project) gate(label string, asked []string, split *partition) int {
 			ended = true
 		}
 	}
-	setups.finish(state)
+	setups.finish()
 	state.settle(asked, outcomes)
 	if split != nil && !slices.Contains(failureOrder, state.outcome) {
 		switch {
@@ -239,9 +234,10 @@ func nonNil(names []string) []string {
 	return names
 }
 
-// gateStep runs one node with `run`: its `requires`, then the command, unless the test cache holds
-// a pass of its hash. signalled is set when jackstay was asked to stop: the status it ends with.
-func (proj *project) gateStep(name, kind string, entry map[string]any, gateID string, cache *nodeCache) (step, *int) {
+// gateStep runs one node with `run`: its `requires`, the setup steps it waits for unless the test
+// cache holds a pass of its hash (setups; nil for a setup step itself), then the command, unless the
+// cache holds that pass. signalled is set when jackstay was asked to stop: the status it ends with.
+func (proj *project) gateStep(name, kind string, entry map[string]any, gateID string, cache *nodeCache, setups *setupRun) (step, *int) {
 	chosen := resolve(proj.section, name, kind, entry)
 	found, err := proj.wordsOf(chosen, proj.argumentsOf(name))
 	if err != nil {
@@ -270,6 +266,18 @@ func (proj *project) gateStep(name, kind string, entry map[string]any, gateID st
 	}
 	proj.say("step %s: %s", name, shellWords(found.argv))
 	node, cacheOff := cache.node(name, chosen, found, entry, withEnv(proj.commandEnv(), chosen.env))
+	if setups != nil {
+		ran, ok, signalled := setups.runFor(name, node, cacheOff, gateID)
+		switch {
+		case signalled != nil:
+			return nil, signalled
+		case !ok:
+			return step{"step": name, "outcome": outcomeNotRun, "seconds": 0}, nil
+		case ran:
+			// What the setup step made may be in the node's toolchain: its hash is taken again.
+			node, cacheOff = cache.node(name, chosen, found, entry, withEnv(proj.commandEnv(), chosen.env))
+		}
+	}
 	if cacheOff != "" && cacheOff != cache.off {
 		proj.say("step %s: cache=off (%s)", name, cacheOff)
 	}

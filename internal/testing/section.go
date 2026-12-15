@@ -214,7 +214,7 @@ func expectProblems(values []string, where string) []string {
 
 // listOnlyKeys are the keys that belong to a step running a command, never to a list of steps.
 var listOnlyKeys = []string{"judge", "evidence", "veto", "env", "base", "slow", "expect", "cwd", "durations", "timeout", "report", "reports", "empty_exit",
-	"lock_wait", "lock", "selector", "xcresult_bundles", "cache", "toolchain", "inputs", "exclude", "refs"}
+	"lock_wait", "lock", "selector", "xcresult_bundles", "cache", "toolchain", "inputs", "exclude", "refs", "merge_bases"}
 
 func definitionProblems(section map[string]any, kind, name string, entry map[string]any) []string {
 	here := fmt.Sprintf("test.%s.%s", kind, name)

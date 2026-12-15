@@ -265,6 +265,10 @@ func TestAStepThatReadsTheDefaultBranchWithoutItInItsKeyIsNamed(t *testing.T) {
 		{"origin/HEAD", map[string]any{"run": argv("git", "log", "origin/HEAD..")}, nil, branches, true},
 		{"the configured default branch", map[string]any{"run": argv("git", "diff", "develop...")}, nil, []string{"develop", "main"}, true},
 		{"its own refs", map[string]any{"run": diff, "refs": argv("origin/main")}, nil, branches, false},
+		{"its own merge bases", map[string]any{"run": diff, "merge_bases": argv("refs/remotes/origin/main")}, nil, branches, false},
+		{"another ref of the branch", map[string]any{"run": diff}, map[string]any{"refs": argv("main")}, branches, true},
+		{"origin/HEAD keyed as the default's remote ref", map[string]any{"run": argv("git", "log", "origin/HEAD..")},
+			map[string]any{"refs": argv("origin/main")}, branches, false},
 		{"{base}", map[string]any{"run": argv("git", "diff", "{base}...")}, nil, branches, false},
 		{"cache false", map[string]any{"run": diff, "cache": false}, nil, branches, false},
 		{"a setup step", map[string]any{"run": diff, "kind": "setup"}, nil, branches, false},
@@ -282,5 +286,22 @@ func TestAStepThatReadsTheDefaultBranchWithoutItInItsKeyIsNamed(t *testing.T) {
 		if each.warned && len(warnings) == 1 && !strings.Contains(warnings[0], "`test.steps.diff` reads the default branch") {
 			t.Errorf("%s: %q", each.what, warnings[0])
 		}
+	}
+}
+
+func TestAnUncachedDepOfASetupStepKeepsItsDependantsOut(t *testing.T) {
+	section := map[string]any{"timeout": 600, "scopes": map[string]any{
+		"x-build": map[string]any{"run": counted("build", "true"), "judge": "exit", "kind": "check", "cache": false},
+		"x-setup": map[string]any{"run": counted("setup", "true"), "kind": "setup", "deps": argv("x-build")},
+		"x-unit":  map[string]any{"run": counted("unit", "true"), "judge": "exit", "kind": "check", "deps": argv("x-setup")},
+	}}
+	w := newCacheWorld(t, section, nil)
+	for range 2 {
+		w.expectStatus(w.jst("x-unit", "--commit", "HEAD"), 0)
+	}
+	w.expectCounters("build setup unit", 2, 2, 2)
+	w.expectSaid("step x-unit: cache=off (its dep x-setup has no hash)")
+	if line := w.stepOf("x-setup"); line["why"] != "x-unit runs: cache=off: its dep x-setup has no hash" {
+		t.Fatalf("the setup step: %v", line)
 	}
 }
