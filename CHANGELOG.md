@@ -32,6 +32,11 @@ What changed in each jackstay release, newest first. The form follows
   `main`. A push to `main` no longer publishes it, and `pages.yml` run by hand redeploys only the
   latest release's tag. The site's `/install.sh` is the latest release's copy.
 
+### Security
+
+- Raised `golang.org/x/net` to v0.65.0 and the Go toolchain to go1.27.5, which fix GO-2026-7052
+  (HTTP/2 in `golang.org/x/net` and in the standard library).
+
 ## 0.6.3 — 2026-12-01
 
 ### Added
