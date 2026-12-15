@@ -33,7 +33,7 @@ is history.
 ## 1. Layout: one module, one binary
 
 ```
-go.mod             module github.com/zima-oss/jackstay (go 1.27.0; the toolchain line pins go1.27.4)
+go.mod             module github.com/zima-oss/jackstay (go 1.27.0; the toolchain line pins go1.27.5)
 cmd/jst/main.go    the binary `jst`; imports every command's package, which registers itself
 cmd/jst-licences   a release helper: goreleaser runs it with `go run` (section 6); not installed
 cmd/jst-sitelinks  a docs helper: `just docs` runs it with `go run` on the built site (section 6); not installed
@@ -1240,7 +1240,7 @@ Each was the newest release at its source when pinned:
 
 | what | version | released |
 |------|---------|----------|
-| Go (`go.mod`: `go 1.27.0`, `toolchain go1.27.4`) | 1.27.4 | latest stable on go.dev/dl when pinned |
+| Go (`go.mod`: `go 1.27.0`, `toolchain go1.27.5`) | 1.27.5 | latest stable on go.dev/dl when pinned |
 | mvdan.cc/sh/v3 (the guard's parser) | v3.14.1 | 2026-09-06 |
 | golang.org/x/sys (`flock`, the process table on darwin) | v0.50.0 | 2026-11-06 |
 | golang.org/x/sync (`errgroup`) | v0.25.0 | 2026-10-15 |
