@@ -846,7 +846,8 @@ func (run *session) last(did *ran, written bool, words string) {
 		run.notLogged("this run")
 	}
 	run.sayUnlogged()
-	if !strings.HasPrefix(words, "outcome=passed") && !strings.HasPrefix(words, "outcome=exited-0") && did.load != nil {
+	// "outcome=passed (" exactly: passed-on-retry is not a pass, and says its load too.
+	if !strings.HasPrefix(words, "outcome=passed (") && !strings.HasPrefix(words, "outcome=exited-0") && did.load != nil {
 		if load := did.load.Words(); load != "" {
 			run.say("%s", load)
 		}

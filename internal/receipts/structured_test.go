@@ -111,6 +111,9 @@ func TestDirectStructuredRunPassedOnRetryIsNoPass(t *testing.T) {
 	if record.Text("outcome") != OutcomePassedOnRetry || record["stored"] == true || !strings.Contains(world.stderr.String(), "1 test passed only on retry") {
 		t.Fatalf("record %v: %s", record, world.stderr.String())
 	}
+	if !strings.Contains(world.stderr.String(), "machine load (1/5/15-minute averages, ") {
+		t.Fatalf("a pass only on retry did not say the load: %s", world.stderr.String())
+	}
 	world.fake = &fakeRun{during: world.fake.during}
 	if status := world.test("--", "surefire-wrapper"); status != StatusPassedOnRetry || world.fake.calls != 1 {
 		t.Fatalf("a retried pass was reused: status %d, calls %d", status, world.fake.calls)

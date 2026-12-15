@@ -204,6 +204,10 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	_ = watching.Wait()
 	did.ended = run.clock.Now()
 	did.load.Ended()
+	if !launchedRun.timedOut {
+		// The timeout was reached as the command ended by itself: no timeout to speak of.
+		did.load.Timeout = nil
+	}
 	if !launchedRun.outcome.Ended.IsZero() {
 		did.ended = launchedRun.outcome.Ended
 	}
