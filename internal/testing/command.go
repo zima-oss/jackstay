@@ -102,7 +102,7 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 			values["report_dir"] = report.Directory()
 		}
 		argv = slices.Clone(argv)
-		for index := 1; index < len(argv); index++ {
+		for index := 1; index < len(argv)-run.words.focused; index++ {
 			argv[index] = replacePlaceholders(argv[index], values)
 		}
 	}
@@ -324,7 +324,9 @@ func (did *ran) judged(launchedRun launched, reader *judge.Reader, seen *leftove
 			recordCaseDurations(more, samples, truncated)
 		}
 	}
-	if did.leaf.durations && did.leaf.judge == string(judge.SwiftTest) && (verdict.Outcome == judge.Passed || verdict.Outcome == judge.Failed) {
+	// A focused run holds part of a class, so its times never count for {slow}.
+	if did.leaf.durations && did.leaf.judge == string(judge.SwiftTest) && !did.focused() &&
+		(verdict.Outcome == judge.Passed || verdict.Outcome == judge.Failed) {
 		scope := did.leaf.scope
 		if scope == "" {
 			scope = did.leaf.name
@@ -344,7 +346,10 @@ func (did *ran) judged(launchedRun launched, reader *judge.Reader, seen *leftove
 	switch verdict.Outcome {
 	case judge.Passed:
 		stored, whyNot, kind := "", "a partial rerun (--failed) is not the scope's pass", receipts.NotStoredPartial
-		if did.partial() == nil {
+		if did.focused() {
+			whyNot = "a focused run (--filter) is not the scope's pass"
+		}
+		if did.partial() == nil && !did.focused() {
 			stored, whyNot, kind = did.storeReceipt(verdict.Counted, verdict.RepeatsWithSkip)
 		}
 		more["stored"], more["not_stored"] = stored != "", nullableText(whyNot)
@@ -453,6 +458,10 @@ func (did *ran) finish(outcome string, status int, more map[string]any, words st
 	if set := did.partial(); set != nil {
 		fields["partial"], fields["files"], fields["failed_from"] = partialFailedRerun, set.files, set.runID
 		words = partialWords(words, set)
+	}
+	if did.focused() {
+		fields["partial"], fields["focus"] = partialFocused, did.options.filters
+		words = focusedWords(words, did.leaf.name, did.options.filters)
 	}
 	written := did.log(receipts.EventRun, did.words.argv, did.keyValue(), fields)
 	whole := did.kept.Close()

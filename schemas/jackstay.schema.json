@@ -1169,6 +1169,14 @@
                 },
                 "type": "array"
               },
+              "focus": {
+                "description": "Lists the words one `jst test SCOPE --filter PATTERN` adds to the scope's, {pattern} standing for the pattern as given (`[\"--filter\", \"{pattern}\"]` for `swift test`). A focused run is recorded as partial and never the scope's pass.",
+                "items": {
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "inputs": {
                 "description": "Lists the paths or globs (`docs/**`) whose tracked files feed the scope's test cache key instead of `receipts.inputs`; `receipts.exclude` still applies. Its deps' hashes, the toolchain, env and refs feed it as before.",
                 "items": {

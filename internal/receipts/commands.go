@@ -677,7 +677,7 @@ func (shower lastShower) run(record Record) int {
 	if record.Text("scope") != "" || record.Text("step") != "" {
 		var parts []string
 		for _, name := range []string{"scope", "step", "gate_run_id", "judge", "counted", "bundles", "swift_testing",
-			"skipped", "timed_out", "survivors", "left_running"} {
+			"skipped", "timed_out", "survivors", "left_running", "partial", "focus"} {
 			if value, present := record[name]; present && value != nil {
 				parts = append(parts, name+"="+valueText(value))
 			}

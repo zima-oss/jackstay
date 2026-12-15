@@ -320,7 +320,8 @@ removed after the run unless it holds leftovers) in its environment. `leftovers`
 
 `run` lines of a scope carry `scope`, `judge`, `counted`, `bundles`, `swift_testing`,
 `timed_out`, `survivors`, `leftovers`, `gate_run_id`/`step`, and `lock_waited_seconds` (the wait,
-apart from the run), `killed`, `left_running`, `run_tmp_kept`, `quick`, `env`, `timeout`. Every `start` line, and every `run` line of a scope
+apart from the run), `killed`, `left_running`, `run_tmp_kept`, `quick`, `env`, `timeout`, and for a part of the scope `partial` (`failed-rerun` with
+`files`, or `focused` with `focus`, the `--filter` patterns). Every `start` line, and every `run` line of a scope
 or of `jst test --`, carries `load`: `cpus` (the logical CPUs, `runtime.NumCPU`) and the 1-, 5- and
 15-minute load averages at `start`, `end` and, at a scope's timeout, `timeout` (`getloadavg`'s
 `vm.loadavg` on macOS, sysinfo(2) on Linux; a moment the system would not give is absent). A run that

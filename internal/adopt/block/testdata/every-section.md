@@ -10,7 +10,9 @@
   `jst test:` line. After a failure, `jst test last`, not a rerun (a run not logged names its
   output file).
   Before a pull request: `jst test gate --commit HEAD` (on a clean copy of the commit).
-  Preview path-based selection with `jst test plan changed --base REF`. No scope fits: `jst test -- COMMAND`.
+  Preview path-based selection with `jst test plan changed --base REF`.
+  Some of a scope's tests, instead of the runner's own filter: `jst test SCOPE --filter PATTERN`
+  (a scope with `focus`; recorded as focused, never the scope's pass). No scope fits: `jst test -- COMMAND`.
   `jst test` records evidence the agent sandbox may only read: run it outside the sandbox.
 - **Instead of `gh pr checks --watch` or `gh run watch`**, run `jst checks wait` or
   `jst checks run-wait`; `jst checks status` reads them once. jackstay acts as `github.account`.

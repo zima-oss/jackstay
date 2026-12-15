@@ -81,6 +81,8 @@ type options struct {
 	hasWait   bool
 	// failed reruns only the files that failed in the scope's last run here (failed.go).
 	failed bool
+	// filters are the --filter patterns: the scope's `focus` words once for each (focus.go).
+	filters []string
 }
 
 // refusal is a scope that cannot be run as asked; nothing ran. Its text says why.
@@ -111,6 +113,11 @@ func parse(args []string) (scope string, rest []string, chosen options, err erro
 			chosen.keepGoing = true
 		case word == "--failed":
 			chosen.failed = true
+		case strings.HasPrefix(word, "--filter="):
+			chosen.filters = append(chosen.filters, strings.TrimPrefix(word, "--filter="))
+		case word == "--filter" && index+1 < len(args):
+			chosen.filters = append(chosen.filters, args[index+1])
+			index++
 		case (word == "--project" || word == "--base" || word == "--wait" || word == "--commit") && index+1 < len(args):
 			value := args[index+1]
 			index++
@@ -341,6 +348,9 @@ func (base *tester) scope(args []string) int {
 	if err == nil && chosen.failed {
 		err = failedRefusal(name, rest, chosen, base.pin != nil)
 	}
+	if err == nil {
+		err = focusRefusal(name, rest, chosen)
+	}
 	// Judged in the checkout, before a clean copy of the range's head is made.
 	var wholeBase, wholeMergeBase string
 	wholeRange := false
@@ -470,6 +480,10 @@ func (base *tester) scope(args []string) int {
 		case chosen.failed:
 			proj.failed, err = proj.failedSetOf(name, entry)
 			// Part of the scope: no receipt is looked up for it, and none is written (command.go).
+			proj.narrowed, proj.options.noReuse = true, true
+		case len(chosen.filters) > 0:
+			err = focusScopeRefusal(name, entry, proj.operatingSystem)
+			// Part of the scope, as --failed: no receipt is looked up for it, and none is written.
 			proj.narrowed, proj.options.noReuse = true, true
 		}
 	}

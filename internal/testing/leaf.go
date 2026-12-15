@@ -56,6 +56,9 @@ type words struct {
 	classes       []slowClass
 	note          string
 	quick         string
+	// focused is how many words at the end the --filter patterns added: the patterns as given, which
+	// no placeholder is replaced in.
+	focused int
 }
 
 // wordsOf is a leaf's words as they would run now; a refusal when the call cannot fill them.
@@ -103,6 +106,11 @@ func (proj *project) wordsOf(chosen leaf, args []string) (words, error) {
 		files = proj.failed.files
 	}
 	argv, err := expand(chosen, args, found.base, slow, selectedArgs, files)
+	if err == nil && len(proj.options.filters) > 0 && chosen.scope != "" {
+		// Only a scope that runs one command and declares `focus` gets here (focusScopeRefusal).
+		added := focusWords(chosen.focus, proj.options.filters)
+		argv, found.focused = append(argv, added...), len(added)
+	}
 	found.argv = argv
 	return found, err
 }
