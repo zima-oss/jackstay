@@ -7,7 +7,7 @@ Date: 2026-12-15.
 Since 0.6.3, `jackstay.json` gained keys that 0.6.3 does not know:
 - on a test scope or step: `inputs`, `exclude`, `refs`, `merge_bases`, `env_unset`, `umask`,
   `run_tmpdir`;
-- on a scope: `focus`;
+- on a scope: `focus`, and the placeholder `{files}` in its `run` (0.6.3 refuses it as unknown);
 - the step kind `setup`;
 - `lock.scope`;
 - the guard rule ids `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`.

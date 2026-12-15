@@ -52,10 +52,11 @@ of them still downloads an older jackstay.
 
 0.7.0 reads `"jackstay_schema": 4`, and files at 1 to 3 as before. The keys 0.7.0 adds need 4
 (`lock.scope`, a scope's or step's `inputs`, `exclude`, `refs`, `merge_bases`, `env_unset`,
-`umask`, `run_tmpdir`, `"kind": "setup"`, a scope's `focus`, and `guard.rules` entries for the new
-hints; the [table](adopt.md#versions-of-the-file) lists them), so 0.6.x refuses such a file with
-"upgrade jackstay" rather than an unknown key. Move a project's pin to 0.7.0 and land the workflows
-that download it before you add one; `jst adopt` then moves the file to 4.
+`umask`, `run_tmpdir`, `"kind": "setup"`, a scope's `focus`, `{files}` in a scope's `run`, and
+`guard.rules` entries for the new hints; the [table](adopt.md#versions-of-the-file) lists them),
+so 0.6.x refuses such a file with "upgrade jackstay" rather than an unknown key or placeholder.
+Move a project's pin to 0.7.0 and land the workflows that download it before you add one;
+`jst adopt` then moves the file to 4.
 
 ## Upgrading to 0.6.3
 

@@ -171,11 +171,11 @@ The file is read strictly: one JSON object, no key twice in one object, every nu
 `procs`, `release`, `github`, `review` and `adopt` need 2. The sections and keys a jackstay before
 0.6.0 does not know (`config.Stage3Sections`, `config.Schema3Keys`) need 3, and the keys and values
 a jackstay before 0.7.0 refuses (`config.Schema4Keys`: new keys of `lock`, of a test scope or step,
-`"kind": "setup"` and the newer guard rule ids in `guard.rules`) need 4. A file for a later
-jackstay is refused with the advice to upgrade, never half-read. `project`, a non-empty string,
-names the project. Without it the name is the main checkout's folder name, else the folder's own.
-Inside a clean copy that `--commit` made, the copy's marker names the project
-([discard-and-clean-gate.md](discard-and-clean-gate.md) section 3).
+`"kind": "setup"`, `{files}` in a scope's `run` and the newer guard rule ids in `guard.rules`)
+need 4. A file for a later jackstay is refused with the advice to upgrade, never half-read.
+`project`, a non-empty string, names the project. Without it the name is the main checkout's
+folder name, else the folder's own. Inside a clean copy that `--commit` made, the copy's marker
+names the project ([discard-and-clean-gate.md](discard-and-clean-gate.md) section 3).
 
 Every section is optional. Keys, types and defaults are one table, `config.Table` in
 `internal/config`; a new key goes into it with the command that reads it.
