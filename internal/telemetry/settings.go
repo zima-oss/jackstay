@@ -28,12 +28,12 @@ type Settings struct {
 	commands  mask.Mode
 }
 
-// resolveProject finds the project (given, or the jackstay.json around the working folder), its
-// journal folder and its `telemetry` settings; a process with no project writes under `.all`
-// with the defaults. Nothing here fails: a jackstay.json that cannot be read gives the defaults.
-func resolveProject(name, root string) Settings {
+// resolveProject finds the project (given, or with discover the jackstay.json around the working
+// folder), its journal folder and its `telemetry` settings; a process with no project writes under
+// `.all` with the defaults. Nothing here fails: a jackstay.json that cannot be read gives the defaults.
+func resolveProject(name, root string, discover bool) Settings {
 	settings := Settings{retention: journal.DefaultRetention, commands: mask.Masked}
-	if root == "" && name == "" {
+	if root == "" && name == "" && discover {
 		if folder, err := os.Getwd(); err == nil {
 			root, _ = config.Find(folder)
 		}

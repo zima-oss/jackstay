@@ -278,6 +278,37 @@ func TestHookWarnsOfANearWildcardAndKeepsTheOtherRules(t *testing.T) {
 	}
 }
 
+// A call outside an adopted project makes no folder for its directory in the jackstay home: its
+// journal goes under `.all` (#183). An adopted project's mark names its checkout.
+func TestHookMakesAFolderOnlyForAnAdoptedProject(t *testing.T) {
+	home, stray, adopted := t.TempDir(), t.TempDir(), t.TempDir()
+	writeConfig(t, adopted, `{"jackstay_schema": 1, "project": "elsewhere"}`)
+	t.Chdir(adopted) // the hook's own folder is a project; the call's is not
+	runHook(t, home, bashCall("git status", stray), "")
+	entries, err := os.ReadDir(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.Name() != ".all" {
+			t.Fatalf("a folder %s was made for a directory that is no project", entry.Name())
+		}
+	}
+	if len(readLog(t, home)) != 1 {
+		t.Fatal("the call is not in the shared journal")
+	}
+	folder := t.TempDir()
+	writeConfig(t, folder, `{"jackstay_schema": 1, "project": "demo"}`)
+	runHook(t, home, bashCall("git status", folder), "")
+	mark, err := os.ReadFile(filepath.Join(home, "demo", "guard-seen"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(string(mark), "jackstay.json")); err != nil {
+		t.Fatalf("the mark %q names no adopted checkout: %v", mark, err)
+	}
+}
+
 func TestHookMarksEveryCallWithASessionAndOnlyThose(t *testing.T) {
 	home, folder := t.TempDir(), t.TempDir()
 	writeConfig(t, folder, `{"jackstay_schema": 1, "project": "demo"}`)

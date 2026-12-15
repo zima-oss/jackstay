@@ -68,6 +68,13 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Fixed
 
+- The guard no longer makes a folder in `~/.jackstay` for a directory that is no adopted project
+  (a temporary folder, a session's notes folder, a one-off clone): such a call journals under
+  `.all`. `jst doctor` and `jst setup` count a project folder only when the project is expected or
+  its guard was called in a checkout that still has a `jackstay.json`, so folders an older jst made
+  for other directories, and the test cache's folder, no longer add sandbox grants or doctor
+  problems. An adopted project counts again once its guard is next called.
+  [#183](https://github.com/zima-oss/jackstay/issues/183)
 - `jst land` no longer stops with `moved` after it pushed new commits to an open change itself: it
   waits for the host to show the head it pushed, and goes on from there. A head that is neither the
   one before the push nor the pushed one is someone else's push and still stops with `moved`. When

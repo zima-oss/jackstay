@@ -74,3 +74,24 @@ func TestFixPrunesTheCacheAndSaysWhatItRemoved(t *testing.T) {
 		t.Fatalf("%+v", failed)
 	}
 }
+
+// A project folder with an older, empty mark gets no grant, but its evidence is still guarded: an
+// entry letting the sandbox write its receipts is reported (#183).
+func TestDiagnoseGuardsTheEvidenceOfAFolderWithAnOlderMark(t *testing.T) {
+	given := inputs(t, t.TempDir())
+	receipts := filepath.Join(given.Home, "widgets", "receipts")
+	given.Settings = filepath.Join(t.TempDir(), "settings.json")
+	write(t, given.Settings, `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": [`+
+		quotedList(append(SandboxGrants(given.Home, SandboxProjects(given.Home, nil)), receipts)...)+`]}}}`)
+	report := Diagnose(given)
+	var exposed bool
+	for _, problem := range report.Problems {
+		if problem.Kind == "sandbox-blocks-state" {
+			t.Fatalf("a folder with an older mark asked for grants: %s", problem.Text)
+		}
+		exposed = exposed || (problem.Kind == "sandbox-writes-evidence" && strings.Contains(problem.Text, receipts))
+	}
+	if !exposed {
+		t.Fatalf("the writable receipts were not reported: %+v", report.Problems)
+	}
+}

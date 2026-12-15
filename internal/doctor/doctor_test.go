@@ -284,11 +284,19 @@ func TestSandbox(t *testing.T) {
 
 func TestSandboxGrantsAndEvidence(t *testing.T) {
 	home := filepath.Join(realPath(t.TempDir()), ".jackstay")
-	for _, folder := range []string{"app", ".all", ".trash", "node"} {
+	for _, folder := range []string{"app", ".all", ".trash", "node", "cache", "tmp", "gone"} {
 		if err := os.MkdirAll(filepath.Join(home, folder), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// node's guard was heard from a checkout with a jackstay.json; tmp's mark is an older jst's (no
+	// checkout), gone's names a checkout no longer adopted, cache has no mark: none of them is a
+	// project (#183).
+	checkout := t.TempDir()
+	write(t, filepath.Join(checkout, "jackstay.json"), "{}")
+	write(t, filepath.Join(home, "node", "guard-seen"), checkout)
+	write(t, filepath.Join(home, "tmp", "guard-seen"), "")
+	write(t, filepath.Join(home, "gone", "guard-seen"), t.TempDir())
 	// Expected names are stored as marker names already: one with capitals stays as it is.
 	projects := SandboxProjects(home, []string{"service", "app", homedir.MarkerName("My App")})
 	wantProjects := []string{"app", "node", "service", homedir.MarkerName("My App")}
