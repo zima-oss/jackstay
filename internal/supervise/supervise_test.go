@@ -833,3 +833,29 @@ func TestExecutableUsesTheChildDirectoryAndPath(t *testing.T) {
 		})
 	}
 }
+
+// A start without a umask holds the lock a umask start takes, so it never sees another command's
+// mask; a umask start sets the mask for its start alone.
+func TestAStartWaitsForAnotherStartsUmask(t *testing.T) {
+	_, _ = startWithUmask(nil, func() (*os.Process, error) {
+		if umaskMutex.TryLock() {
+			umaskMutex.Unlock()
+			t.Error("a umask start could set jackstay's umask during a start without one")
+		}
+		return nil, nil
+	})
+	if !umaskMutex.TryLock() {
+		t.Fatal("the start kept the lock")
+	}
+	umaskMutex.Unlock()
+	own := syscall.Umask(0o022)
+	syscall.Umask(own)
+	seen := -1
+	_, _ = startWithUmask(new(0o077), func() (*os.Process, error) {
+		seen = syscall.Umask(0o077)
+		return nil, nil
+	})
+	if now := syscall.Umask(own); seen != 0o077 || now != own {
+		t.Fatalf("the start saw %o; after it %o, was %o", seen, now, own)
+	}
+}
