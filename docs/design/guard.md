@@ -76,7 +76,7 @@ column is the gist of its `Instead`.
 | `sleep-wait` | `sleep N` (warns by default) | inside a `while`/`until` loop (the loop's row); a `sleep` handed to jst (`jst bg … -- sleep`) | `jst wait … --timeout S` (`--pid`, `--file`, `--line RE --in FILE`, `--quiet`) |
 | `poll-loop` | a `while`/`until` loop that runs `sleep`, or runs `jst wait`/`jst procs` with its status thrown away (`\|\| true`, `\|\| :`, `!`) (warns by default) | a loop whose condition is the `jst wait` itself | `jst wait --line RE --in FILE` or `jst wait --pid PID`, once, with `--timeout S` |
 | `test-runner` | a raw test runner, found from the parsed words: `go test`, `swift test`, `pytest`, `python -m pytest`, `npm`/`pnpm`/`yarn`/`bun test`, `vitest`, `npx vitest`, `xcodebuild … test`, `mvn`/`gradle` with a `test` task, `cargo test`, `dotnet test` (warns by default) | anything handed to jst (`jst test -- …`, `jst bg …`); `--help`, `--version`; the word `test` as an option's value | `jst test SCOPE`; `jst test -- COMMAND` with the command as written |
-| `git-worktree` | `git worktree add`, `git worktree remove` without `--force` (warns by default) | `list`, `prune`, `lock`, `move`; `-h`/`--help`; a forced remove (`git-worktree-force`) | `jst start NAME`; `jst tidy --fix --worktree PATH` |
+| `git-worktree` | `git worktree add`, `git worktree remove` without `--force` (warns by default) | `list`, `prune`, `lock`, `move`; `-h`/`--help`; a forced remove (`git-worktree-force`) | `jst start NAME`; `jst tidy --fix --worktree PATH` (or `--branch NAME`) |
 | `project:<id>` | a project's `guard.deny` rules | the rule's `unless` | the rule's `instead` |
 
 Every row's level is `refuse` by default and can be set per project to `warn` or `off` in

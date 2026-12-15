@@ -152,7 +152,7 @@ var table = []Rule{
 		Instead: testRunnerAdvice + "; for any command, `jst test -- COMMAND`"},
 	{ID: hintWorktree, Program: "git worktree",
 		Why:     "jst start makes the branch and its worktree where the project keeps them, on the default branch as fetched, and jst tidy removes one only once its work is done",
-		Instead: "`jst start NAME` makes a branch and its worktree; `jst tidy --fix --branch NAME` removes them once merged"},
+		Instead: "`jst start NAME` makes a branch and its worktree; `jst tidy --fix --worktree PATH` (or `--branch NAME`) removes them once merged"},
 	{ID: "zsh-glob", Program: "zsh",
 		Why: "zsh takes it for a file pattern and stops the command with `no matches found`", Instead: "quote the pattern"},
 }

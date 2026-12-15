@@ -63,7 +63,7 @@ to use next time.
 | `sleep-wait` | a plain `sleep N` | `jst wait … --timeout S`: `--pid`, `--file`, `--line RE --in FILE`, `--quiet` |
 | `poll-loop` | a `while` or `until` loop that runs `sleep`, or that runs `jst wait` or `jst procs` and throws the exit status away (`\|\| true`, `\|\| :`, `!`) | `jst wait --line RE --in FILE` or `jst wait --pid PID`, with `--timeout S`, once |
 | `test-runner` | a raw test runner: `go test`, `swift test`, `pytest` (and `python -m pytest`), `npm test`, `pnpm test`, `yarn test`, `bun test`, `vitest`, `xcodebuild test`, `mvn test`, `gradle test`, `cargo test`, `dotnet test` | `jst test SCOPE`, or `jst test -- COMMAND` with the command as written |
-| `git-worktree` | `git worktree add`, `git worktree remove` (without `--force`, which `git-worktree-force` judges) | `jst start NAME`; `jst tidy --fix --branch NAME` |
+| `git-worktree` | `git worktree add`, `git worktree remove` (without `--force`, which `git-worktree-force` judges) | `jst start NAME`; `jst tidy --fix --worktree PATH` (or `--branch NAME`) |
 
 The runner is found from the parsed line, as every rule is: `echo "go test"`, `grep 'swift test'`
 or `go vet` are not runners, and a sleep inside a loop is the loop's one warning. A command handed
