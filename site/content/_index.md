@@ -1,6 +1,6 @@
 ---
 title: jackstay
-description: Stops coding agents' destructive commands, counts the tests a change passed, lands it when its checks pass, and keeps parallel sessions apart.
+description: "For parallel coding agents: jst counts each test pass at a commit, records every command in a queryable journal, ties changes to task cards, reviews them with Claude Code or Codex, and lands them once required checks pass. With the test cache on, proven passes are reused, not rerun; each session gets its own worktree; commands that destroy work are refused."
 layout: hextra-home
 jackstay_source: site/content/_index.md
 ---
