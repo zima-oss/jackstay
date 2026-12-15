@@ -366,7 +366,11 @@ func lockEnabled(proj *project) bool { return proj.loaded.Section("lock")["enabl
 // ends here (it gave up, the lock cannot be used, or it was stopped while it waited).
 func (run *leafRun) takeLock() (*flock.Held, *result) {
 	scope := textOf(run.loaded.Section("lock")["scope"])
-	path, err := flock.PathFor(run.ctx, scope, run.root)
+	checkout := run.root
+	if run.checkout != "" {
+		checkout = run.checkout
+	}
+	path, err := flock.PathFor(run.ctx, scope, checkout)
 	if err != nil {
 		ended := run.notStarted(err.Error())
 		return nil, &ended

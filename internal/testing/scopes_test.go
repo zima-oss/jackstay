@@ -412,6 +412,11 @@ func TestARepositoryScopedLockIsTheRepositorysOwn(t *testing.T) {
 		!strings.Contains(said, "the last to take the lock: project demo: full in /second") {
 		t.Fatalf("stderr:\n%s", said)
 	}
+	// A clean copy is a repository of its own: its run still waits for the checkout's lock.
+	w.expectStatus(w.jst("full", "--commit", "HEAD", "--wait", "0"), 75)
+	if said := w.stderr.String(); !strings.Contains(said, "another heavy run of this repository") {
+		t.Fatalf("the clean copy did not wait for the repository's lock; stderr:\n%s", said)
+	}
 	held.Release()
 	w.expectStatus(w.jst("full"), 0)
 	if got := w.read("held"); !strings.HasPrefix(got, repository+":") {
