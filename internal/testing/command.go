@@ -306,10 +306,10 @@ func (did *ran) judged(launchedRun launched, reader *judge.Reader, seen *leftove
 	case judge.ExitedZero:
 		more["stored"], more["not_stored"] = false, "judge `exit` counts no tests"
 		more["not_stored_kind"] = receipts.NotStoredNoEvidence
-		if did.leaf.stepKind == config.StepKindCheck {
-			// A check (a linter, an audit, a build) passes on exit 0 (land.md section 7.1).
-			more["kind"] = config.StepKindCheck
-			return did.finish(receipts.OutcomePassed, 0, more, fmt.Sprintf("outcome=passed (a check: it ended 0, %s s)", took))
+		if config.ExitKind(did.leaf.stepKind) {
+			// A check (a linter, an audit, a build) or a setup step passes on exit 0 (land.md section 7.1).
+			more["kind"] = did.leaf.stepKind
+			return did.finish(receipts.OutcomePassed, 0, more, fmt.Sprintf("outcome=passed (a %s: it ended 0, %s s)", did.leaf.stepKind, took))
 		}
 		did.say("the command ended 0; its judge is `exit`, which counts no tests: this is not a pass.")
 		return did.finish(receipts.OutcomeExited0, 0, more, fmt.Sprintf("outcome=exited-0 (no test count: not proof that tests ran), %s s", took))

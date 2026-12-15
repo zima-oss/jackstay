@@ -320,11 +320,12 @@ store.
 | `deps` | scope or step names | `[]` | what must pass first, in the order given |
 | `ci` | systems | `[]`: not in CI | the systems whose CI job runs this scope (section 7.4) |
 | `systems` | systems | any | the systems the scope runs on at all |
-| `kind` | `test` or `check` | undeclared | a scope with `run`: `test` must count tests to pass, `check` passes on exit 0 (below) |
+| `kind` | `test`, `check` or `setup` | undeclared | a scope with `run`: `test` must count tests to pass, `check` and `setup` pass on exit 0 (below) |
 
 A system is Go's name for it: `darwin`, `linux`. The four keys need `"jackstay_schema": 3`
 ([W-090](../decisions/W-090-the-shape-of-0-6-0.md#compatibility)). The cache's keys of a scope,
-`cache` and `toolchain` (section 7.3), come with 0.6.2.
+`cache` and `toolchain` (section 7.3), come with 0.6.2; `inputs`, `exclude`, `refs`,
+`merge_bases` and the kind `setup` with 0.7.0.
 
 ```json
 "scopes": {
@@ -348,6 +349,9 @@ may say `kind`:
 - `test`: it must count tests to pass, so its judge cannot be `exit` (`jst check` refuses it).
 - `check` (a linter, an audit, a build): it passes on exit 0. Its judge can only be `exit`; its
   node is `passed`, with no receipt: there is no count to record.
+- `setup` (an install, a package restore): judged as a `check`, and kept out of the cache in a way
+  of its own (section 7.3). It takes none of the cache's keys (`cache`, `inputs`, `exclude`,
+  `refs`, `merge_bases`, `toolchain`).
 
 A scope that does not say `kind` and counts no tests ends `exited-0`, not a pass, as before. So a
 gate passes when every `test` scope passed and every `check` scope exited 0. `kind` needs schema 3.
@@ -460,7 +464,7 @@ nodes with their deps, then the groups, as `here:`, `left to CI:` and `elsewhere
 Built in 0.6.2 for the nodes of a graph run (a scope with deps, a list of steps, `jst test changed`
 with a split, `jst test uncovered`, `jst test ci` and the pinned gate). A scope run alone, with no
 deps, is not cached; it keeps receipts reuse (section 7.7). Two keys of a scope with `run` belong
-to it: `cache` and `toolchain` (below).
+to it: `cache` and `toolchain` (below); 0.7.0 adds `inputs`, `exclude`, `refs` and `merge_bases`.
 
 A node with `run` has a **hash**: SHA-256 over
 
@@ -471,15 +475,18 @@ A node with `run` has a **hash**: SHA-256 over
   `leftovers` of the section; `requires`; and its `toolchain` commands;
 - its inputs at HEAD: each tracked file under `receipts.inputs`, less `receipts.exclude`, by path,
   mode and blob id, from one `git ls-tree` per run, so no file is read; plus the content of
-  `receipts.extra_files`;
+  `receipts.extra_files`. A scope's own `inputs` (paths or globs such as `docs/**`) replace
+  `receipts.inputs` for it, and its own `exclude` adds to `receipts.exclude`; both then enter its
+  definition. A scope with neither has the hash it had before they existed;
 - what the receipts key reads of the machine (implementation.md section 9.2): the output of each
   `receipts.toolchain` command, the variables matching `receipts.env`, the system's version and
   build, the machine kind; and jackstay's version;
 - the output of each of the node's own `toolchain` commands (`"toolchain": [["xcrun", "swift",
   "--version"]]`): a key that only this node and its dependants take. A project-declared key is a
   command that prints it;
-- the commits of `receipts.refs` and the command's `refs`, HEAD's merge bases with
-  `receipts.merge_bases` and the command's `merge_bases`, and, for a `{base}` in its words, the
+- the commits of `receipts.refs`, the command's `refs` and the scope's own `refs`, HEAD's merge
+  bases with `receipts.merge_bases`, the command's `merge_bases` and the scope's own
+  `merge_bases`, and, for a `{base}` in its words, the
   base's tip and its merge base with HEAD;
 - the hash of each dep, in declared order. A composite dep contributes the hashes of its own deps
   that are eligible here. So a node's key includes its deps' keys, chained: a dep that changes
@@ -544,6 +551,24 @@ would skip it and leave the scopes after it without its files.
 **Not cached.** A scope with `"cache": false`, and every scope that depends on one, directly or
 through others, is neither read from nor written to the cache: it runs every time. A composite
 takes neither key.
+
+**Setup steps** (`"kind": "setup"`, after the always-run setup tasks of Bazel, Nx and Turborepo).
+An install or a restore is cheap and idempotent and makes what its dependants use, so it is never
+read from nor written to the cache, and it gives its dependants' hashes nothing of its own: their
+own inputs cover what it reads (a lockfile under `receipts.inputs`). Its deps' hashes, or their
+lack of one, pass through it as through a composite, so a `"cache": false` build under it still
+keeps its dependants out. In a run that looks the cache up, it waits at its place in the walk. When
+a node with `run` that depends on it, directly or through others, has passed its `requires` and is
+about to look its hash up, it is looked up first; the first one with no entry (or no hash) has the
+setup step run immediately before its command, its line saying `why` (`x-unit runs: not in the cache: no
+entry`), and its hash taken again. When every such node comes from the cache, the setup step does not run: its line is
+`not-needed`, which counts as a pass, with `why` (`every dependant came from the cache: x-unit,
+x-docs`). A setup step that fails fails the run, and its dependants are `not-run`. With no lookups
+(`--no-reuse`, a no-reuse branch, a cache that is off), or when no node with `run` depends on it (a
+list that names it beside the others), it runs at its place. A dependant's `requires` run before the
+setup step: they must not need what it makes. Between that lookup and the node's own an entry can
+go (a prune by another process, the age limit passed): the node then runs without its setup step,
+a stated limit.
 
 **The store.** No key of `jackstay.json` names it: it is `JACKSTAY_CACHE` (an absolute path), else
 `<jackstay home>/cache`, so `~/.jackstay/cache`, the same folder for every checkout and clean copy

@@ -287,7 +287,7 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `scopes` | map of objects | Declares the scopes `jst test <scope>` runs: `focused`, `changed`, `quick`, `full`, `display`, `gate`, or `x-` extras. |
 | `scopes.*` | object | Defines one scope: the command it runs or the steps it lists, how it is judged, and when the project runs it. |
 | `scopes.*.base` | string | Gives the ref that `{base}` in the words stands for; `--base REF` overrides it. |
-| `scopes.*.cache` | boolean | `false` keeps the scope, and every scope that depends on it, out of the test cache: it runs every time (default true). Set it on a build whose files other scopes use, and on a scope that reads the network. |
+| `scopes.*.cache` | boolean | `false` keeps the scope, and every scope that depends on it, out of the test cache: it runs every time (default true). Set it on a build whose files other scopes use, and on a scope that reads the network; an install its dependants need is `kind: setup`. |
 | `scopes.*.ci` | list of strings | Lists the systems (`linux`, `darwin`) whose CI job, `jst test ci (SYSTEM)`, runs this scope and what it depends on; CI is the gate for them. |
 | `scopes.*.cwd` | string | Runs the command in this folder of the checkout instead of its root. |
 | `scopes.*.deps` | list of strings | Names the scopes or steps that must pass before this one, in this order; each runs once per run of `jst test`. |
@@ -295,11 +295,15 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `scopes.*.empty_exit` | integer | Reads this exit status (1 to 125) as no tests collected when the JUnit report confirms zero cases (`junit` only). |
 | `scopes.*.env` | map of strings | Sets these environment variables for the run; they are recorded. |
 | `scopes.*.evidence` | regex | Counts the tests a run passed from the lines this pattern matches (RE2, one group for the number); the `steps` judge needs it. |
+| `scopes.*.exclude` | list of strings | Leaves these globs out of the files that feed the scope's test cache key, in addition to `receipts.exclude`. |
 | `scopes.*.expect` | list of strings | Lists the engines (`xctest`, `swift-testing`) whose markers a `swift-test` run must show (default `test.expect`, else `xctest`). |
+| `scopes.*.inputs` | list of strings | Lists the paths or globs (`docs/**`) whose tracked files feed the scope's test cache key instead of `receipts.inputs`; `receipts.exclude` still applies. Its deps' hashes, the toolchain, env and refs feed it as before. |
 | `scopes.*.judge` | string | Says how the run's outcome is read: `swift-test`, `steps`, `exit`, `go-json`, `junit`, `jest-json`, `trx` or `xcresult-json` (default `test.judge`, else `exit`). A scope with `kind: check` is always judged by `exit`: an explicit judge other than `exit` is refused. |
-| `scopes.*.kind` | string | `test`: must count tests to pass (its judge cannot be `exit`); `check` (a linter, an audit, a build): passes on exit 0. Undeclared, a run that counts no tests ends `exited-0`, not a pass (schema 3). |
+| `scopes.*.kind` | string | `test`: must count tests to pass (its judge cannot be `exit`); `check` (a linter, an audit, a build): passes on exit 0; `setup` (an install, a restore): passes on exit 0, never enters the test cache nor its dependants' keys, and in a run with deps runs only when a dependant does not come from the cache. Undeclared, a run that counts no tests ends `exited-0`, not a pass (schema 3). |
 | `scopes.*.lock` | boolean | Takes the machine-wide lock when `lock.enabled` is true (default true, false for `focused` and `quick`). |
 | `scopes.*.lock_wait` | number | Gives up waiting for the lock after this many seconds (default the scope's timeout). |
+| `scopes.*.merge_bases` | list of strings | Adds HEAD's merge base with each of these refs to the scope's test cache key: name the default branch (`origin/main`) when the words diff against it with `...` without `{base}`. |
+| `scopes.*.refs` | list of strings | Adds the commit of each of these refs to the scope's test cache key: name the default branch (`origin/main`) when the words read it without `{base}`. |
 | `scopes.*.report` | string | Names the report file a file-based judge reads; `{report}` in the words gives its path. |
 | `scopes.*.reports` | list of strings | Names several report files instead of `report`: up to 32 for `junit`, or `summary.json` and `tests.json` for `xcresult-json`. |
 | `scopes.*.requires` | list of objects | Lists checks run first; one that fails or times out makes the outcome `not-started` and nothing runs. |

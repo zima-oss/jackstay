@@ -214,7 +214,7 @@ func expectProblems(values []string, where string) []string {
 
 // listOnlyKeys are the keys that belong to a step running a command, never to a list of steps.
 var listOnlyKeys = []string{"judge", "evidence", "veto", "env", "base", "slow", "expect", "cwd", "durations", "timeout", "report", "reports", "empty_exit",
-	"lock_wait", "lock", "selector", "xcresult_bundles", "cache", "toolchain"}
+	"lock_wait", "lock", "selector", "xcresult_bundles", "cache", "toolchain", "inputs", "exclude", "refs", "merge_bases"}
 
 func definitionProblems(section map[string]any, kind, name string, entry map[string]any) []string {
 	here := fmt.Sprintf("test.%s.%s", kind, name)
@@ -297,6 +297,9 @@ func definitionProblems(section map[string]any, kind, name string, entry map[str
 			found = append(found, fmt.Sprintf("`%s.expect` is for the `swift-test` judge", here))
 		}
 	}
+	if inputs, present := entry["inputs"]; present && len(textsOf(inputs)) == 0 {
+		found = append(found, fmt.Sprintf("`%s.inputs` names no path: list the files the scope reads (`docs/**`), or leave it out for receipts.inputs", here))
+	}
 	for index, command := range items(entry["toolchain"]) {
 		if len(textsOf(command)) == 0 {
 			found = append(found, fmt.Sprintf("`%s.toolchain[%d]` is an empty command: each is a list of words, such as [\"swift\", \"--version\"]", here, index))
@@ -365,8 +368,8 @@ func requiresProblems(here string, entry map[string]any) []string {
 }
 
 func judgeOf(section, entry map[string]any) string {
-	if entry["kind"] == config.StepKindCheck {
-		return "exit" // a check is judged by its status, never by a test judge
+	if config.ExitKind(textOf(entry["kind"])) {
+		return "exit" // a check or a setup step is judged by its status, never by a test judge
 	}
 	if judge, present := entry["judge"]; present {
 		return textOf(judge)
@@ -427,7 +430,7 @@ type leaf struct {
 	expect    []string
 	requires  []check
 	when      string
-	// stepKind is `kind` (land.md section 7.1): "test", "check" or "" undeclared.
+	// stepKind is `kind` (land.md section 7.1): "test", "check", "setup" or "" undeclared.
 	stepKind string
 }
 

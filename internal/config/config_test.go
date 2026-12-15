@@ -248,12 +248,15 @@ func TestCardsRejectsAPatternThatCanMatchEmptyText(t *testing.T) {
 
 func TestStepKindsAreChecked(t *testing.T) {
 	for text, want := range map[string]string{
-		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["true"], "kind": "lint"}}}}`:                     "must be \"test\" or \"check\"",
+		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["true"], "kind": "lint"}}}}`:                     "must be \"test\", \"check\" or \"setup\"",
 		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"deps": ["b"], "kind": "check"}, "b": {"run": ["x"]}}}}`: "is for a scope with `run`",
 		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["true"], "kind": "test"}}}}`:                     "which counts none",
 		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["true"], "kind": "check"}}}}`:                    "",
 		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["go"], "judge": "go-json", "kind": "check"}}}}`:  "can only be `exit`",
 		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["go"], "judge": "go-json", "kind": "test"}}}}`:   "",
+		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["pnpm", "install"], "kind": "setup"}}}}`:         "",
+		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["go"], "judge": "go-json", "kind": "setup"}}}}`:  "is \"setup\", which is judged by its exit status",
+		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["x"], "kind": "setup", "inputs": ["y"]}}}}`:      "a setup step never enters the test cache, so it has no use for `inputs`",
 	} {
 		parsed, err := Parse([]byte(text))
 		if err != nil {
