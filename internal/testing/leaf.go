@@ -472,8 +472,8 @@ func (out *sink) Line(stream supervise.Stream, text string) error {
 // judgeOptions are the leaf's judge: its kind, engines, evidence, and its own veto with the
 // receipts entry's.
 func (run *leafRun) judgeOptions() judge.Options {
-	if run.leaf.stepKind == config.StepKindCheck {
-		// A check is its exit status alone: no evidence, veto or report changes it (land.md 7.1).
+	if config.ExitKind(run.leaf.stepKind) {
+		// A check or a setup step is its exit status alone: no evidence, veto or report changes it (land.md 7.1).
 		return judge.Options{Kind: judge.Exit}
 	}
 	options := judge.Options{Kind: judge.Kind(run.leaf.judge), Evidence: run.leaf.evidence, EmptyExit: run.leaf.emptyExit}

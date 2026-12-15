@@ -84,6 +84,26 @@ func TestCheckNotesAPinThatDiffersFromTheInstalledRelease(t *testing.T) {
 	}
 }
 
+// A step that reads the default branch without {base}, and without the ref in its cache key, is a
+// warning; the file stays usable (exit 0).
+func TestCheckWarnsOfAStepThatReadsTheDefaultBranchOutsideItsKey(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	folder := t.TempDir()
+	for refs, warned := range map[string]bool{``: true, `, "refs": ["origin/main"]`: false} {
+		text := `{"jackstay_schema": 3, "test": {"timeout": 60, "scopes": {"x-changed": {"run": ["git", "diff", "origin/main..."]` + refs + `}}}}`
+		if err := os.WriteFile(filepath.Join(folder, "jackstay.json"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var out, errs bytes.Buffer
+		if code := run([]string{folder}, nil, &out, &errs); code != 0 {
+			t.Fatalf("refs %q: exit %d: %s", refs, code, errs.String())
+		}
+		if got := strings.Contains(out.String(), "jst check: warning: `test.scopes.x-changed` reads the default branch"); got != warned {
+			t.Errorf("refs %q: %q", refs, out.String())
+		}
+	}
+}
+
 func TestReleaseValidator(t *testing.T) {
 	t.Setenv("JACKSTAY_HOME", t.TempDir())
 	folder := t.TempDir()
