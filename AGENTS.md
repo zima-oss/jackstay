@@ -33,7 +33,7 @@ the same rules hold.
   identifiers and private pilot repository references out of tracked files and commit metadata.
   The one exception is `github.account` in `jackstay.json`: the login jackstay itself acts as.
 
-<!-- jackstay-adopt: begin agents-block sha256:60a8c8e1cd04 — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
+<!-- jackstay-adopt: begin agents-block sha256:d0c37929ac4e — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
 ## jst: the tools for working on this project
 
 `jst` is installed here; use it before a hand-written shell loop. `jst help` lists the commands,
@@ -66,6 +66,7 @@ the same rules hold.
   the expected digest, revision and key from a trusted source, never from the receipt.
 - **A step that says `cached`** reused a pass: `jst cache show HASH` shows what it covered;
   `jst cache prune` clears old entries.
+- **A heavy command** the other worktrees of this repository must not overlap: `jst lock -- COMMAND`.
 - **When the guard refuses** a command, run what it names instead, never a workaround. Read a
   `jst guard let this command run, with a warning` line before going on.
 - **Land a change**: `jst land --title T` pushes, opens the change request, waits for the required

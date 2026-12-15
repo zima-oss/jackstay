@@ -1,6 +1,6 @@
 {
   "$schema": "./schemas/jackstay.schema.json",
-  "jackstay_schema": 3,
+  "jackstay_schema": 4,
   "project": "jackstay",
   "github": {
     "account": "zimajava",
@@ -63,6 +63,17 @@
         "kind": "check",
         "ci": [
           "linux"
+        ],
+        "inputs": [
+          "**/*.go",
+          "cmd",
+          "internal",
+          "bench",
+          "go.mod",
+          "go.sum",
+          ".golangci.yml",
+          "justfile",
+          "install.sh"
         ]
       },
       "x-sec": {
@@ -88,18 +99,36 @@
         "kind": "check",
         "ci": [
           "linux"
+        ],
+        "inputs": [
+          "docs",
+          "site",
+          "CONTRIBUTING.md",
+          "SECURITY.md",
+          "CODE_OF_CONDUCT.md",
+          "LICENSE",
+          "install.sh",
+          "justfile",
+          "go.mod",
+          "go.sum",
+          "cmd/jst-sitelinks",
+          "internal/sitelinks"
         ]
       },
       "gate": {
         "deps": [
           "x-check",
+          "x-docs",
           "x-go",
-          "x-sec",
-          "x-docs"
+          "x-sec"
         ],
         "when": "before a finished step is pushed (W-040): every scope; on a Mac it also tests the *_darwin.go code no CI job reaches. Before an install or a tag, `jst test uncovered` runs the same on a Mac and records the pass the install needs"
       }
     }
+  },
+  "lock": {
+    "enabled": true,
+    "scope": "repository"
   },
   "ids": {
     "W": {
