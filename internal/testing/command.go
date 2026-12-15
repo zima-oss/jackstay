@@ -268,6 +268,10 @@ func (did *ran) judged(launchedRun launched, reader *judge.Reader, seen *leftove
 	if judge.AdapterVersion(judge.Kind(did.leaf.judge)) != 0 && verdict.Counting {
 		more["skipped"] = verdict.Skipped
 	}
+	if verdict.RepeatsWithSkip > 0 {
+		more["repeats_with_skip"] = verdict.RepeatsWithSkip
+		did.say("%s", judge.RepeatsWithSkipWords(verdict.RepeatsWithSkip))
+	}
 	if launchedRun.timedOut {
 		more["timed_out"] = true
 		more["killed"] = launchedRun.killed
@@ -327,7 +331,7 @@ func (did *ran) judged(launchedRun launched, reader *judge.Reader, seen *leftove
 	}
 	switch verdict.Outcome {
 	case judge.Passed:
-		stored, whyNot, kind := did.storeReceipt(verdict.Counted)
+		stored, whyNot, kind := did.storeReceipt(verdict.Counted, verdict.RepeatsWithSkip)
 		more["stored"], more["not_stored"] = stored != "", nullableText(whyNot)
 		if kind != "" {
 			more["not_stored_kind"] = kind
@@ -458,7 +462,7 @@ func (did *ran) finish(outcome string, status int, more map[string]any, words st
 
 // storeReceipt writes the receipt of a counted pass when every rule allows it: (path, why not,
 // the kind of why not).
-func (did *ran) storeReceipt(counted int) (stored, whyNot, kind string) {
+func (did *ran) storeReceipt(counted, repeatsWithSkip int) (stored, whyNot, kind string) {
 	if did.keyErr != nil {
 		return "", did.keyErr.Error(), receipts.NotStoredNoKey
 	}
@@ -491,7 +495,8 @@ func (did *ran) storeReceipt(counted int) (stored, whyNot, kind string) {
 		Command: slices.Clone(did.words.argv), Seconds: secondsBetween(did.started, did.ended), EvidenceCount: counted,
 		Started: did.started.Format("2006-01-02T15:04:05-0700"), StartedEpoch: epochText(did.started),
 		Ended: did.ended.Format("2006-01-02T15:04:05-0700"), EndedEpoch: epochText(did.ended), Material: did.key.Material,
-		Jackstay: version.Version, RunID: did.runID, Worktree: where.Worktree, Head: where.Head, Branch: where.Branch}
+		Jackstay: version.Version, RunID: did.runID, Worktree: where.Worktree, Head: where.Head, Branch: where.Branch,
+		RepeatsWithSkip: repeatsWithSkip}
 	place, err := did.store.Write(receipt)
 	if err != nil {
 		return "", fmt.Sprintf("the receipt could not be written: %v", err), receipts.NotStoredWriteFailed

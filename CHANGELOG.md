@@ -39,6 +39,14 @@ What changed in each jackstay release, newest first. The form follows
 - A run's own folder (`$JACKSTAY_RUN_TMP`, `{run_tmp}`) is `$TMPDIR/jst-NUMBER`, about 35
   characters shorter than `jackstay-run-<run id>.NUMBER`, so a socket under it fits.
   [#187](https://github.com/zima-oss/jackstay/issues/187)
+- The JUnit judge counts a test name repeated inside one `<testsuite>` (a Vitest `it.each` title
+  without placeholders, a truncated parameter) once for each time it appears, each with its own
+  result; before, the report was `unjudged`. The same name in two suites of a report, or in two
+  reports of a scope, is still `unjudged`. A TestNG retry analyzer's skipped first attempt is now
+  counted as a skipped case, so such a run can be `passed`; a name that repeats with both a
+  skipped and a run occurrence is said in the output (`… may have failed`) and counted as
+  `repeats_with_skip` in the run record and the receipt.
+  [#190](https://github.com/zima-oss/jackstay/issues/190)
 - `jst wait` slows a loop that sends it the same wrong request: past 5 in a row from one caller,
   each within a minute of the last, it says a loop is calling, records the outcome `looping`, and
   answers after a 10-second pause, instead of ending at once thousands of times unnoticed. An
