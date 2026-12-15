@@ -20,7 +20,9 @@ frameworks and parallel agents is crowded, and jackstay's chat and status are li
   counted, reviewed and landed on evidence, and that evidence covers the whole process, not only
   tests. "For parallel coding agents" names the category once; neither "framework" nor "parallel
   agents" leads.
-- Under that headline, all of jackstay is told in these groups, in this order:
+- Under that headline, everything jackstay can do is told, in these groups and in this order.
+  Usage decides only the order and which savings are claimed, never what is left out; an opt-in or
+  experimental feature is named as such.
   1. **Evidence of the work**: counted tests at a commit and the gate; cold reviews with recorded
      rounds; the journal, in which every command, guard decision, test run, wait and land is an
      OpenTelemetry span, read with `jst log` and `jst stats`; `jst owner`, which finds what the
@@ -35,6 +37,8 @@ frameworks and parallel agents is crowded, and jackstay's chat and status are li
      and `jst bg` with deadlines, `jst status` and compaction briefs; the chat as opt-in.
   6. **Kept work**: the guard; `jst discard` and `jst trash`, which delete with a log, and
      `jst trash restore` where `trash.keep` (experimental) kept a copy.
+  7. **Adoption and health**: `jst adopt` and profiles; `jst doctor`, `jst check`, `jst setup`;
+     the install; any shell, with or without an agent.
 - The guard is described as keeping work, never as security. `SECURITY.md` is unchanged.
 - A claim of savings cites a measurement and names no project. Savings of agent tokens or context
   are not claimed until they are measured. A feature is described as available only once it is
@@ -44,6 +48,7 @@ frameworks and parallel agents is crowded, and jackstay's chat and status are li
 
 ## Consequences
 
-- The README, the home page's cards and the guide's daily work follow the groups' order.
+- The README's "What jst does" section, the home page's cards and the guide's index cover every
+  command family `jst help` lists, in the groups' order, each linking to its guide page.
 - A new feature is placed in one of the groups; a new description of jackstay starts from the
   change flow and backs a number with its measurement.
