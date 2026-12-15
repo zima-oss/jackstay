@@ -485,7 +485,7 @@ func (fix fixture) repository(t *testing.T, name string) string {
 	os.MkdirAll(root, 0o700)
 	gitIn(t, root, "init", "-q", "-b", "main")
 	os.WriteFile(filepath.Join(root, "jackstay.json"),
-		[]byte(`{"jackstay_schema": 1, "project": "`+name+`", "lock": {"scope": "repository"}}`), 0o600)
+		[]byte(`{"jackstay_schema": 4, "project": "`+name+`", "lock": {"scope": "repository"}}`), 0o600)
 	gitIn(t, root, "add", "-A")
 	gitIn(t, root, "commit", "-q", "-m", "one")
 	return root

@@ -452,11 +452,12 @@
       "type": "object"
     },
     "jackstay_schema": {
-      "description": "Says which jackstay the file was written for (1 to 3), so an older jackstay refuses keys it does not know instead of half-reading them.",
+      "description": "Says which jackstay the file was written for (1 to 4), so an older jackstay refuses keys it does not know instead of half-reading them.",
       "enum": [
         1,
         2,
-        3
+        3,
+        4
       ],
       "type": "integer"
     },

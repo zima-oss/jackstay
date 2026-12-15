@@ -72,7 +72,7 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 		// The upgrade is due by the project's own file, never by a schema this plan would raise: a
 		// schema-2 file whose workflows download a pinned jackstay. Without a pin no workflow of
 		// jackstay's downloads one yet, so the file moves to schema 3 with this apply's own pin.
-		if schema, _ := original.Get("jackstay_schema"); pin != "" && fmt.Sprint(schema) != fmt.Sprint(config.Schema) {
+		if pin != "" && schemaBelow(original, 3) {
 			if !planner.options.landNow {
 				// The workflows are those the coming policy needs; Make judges from this whole plan
 				// whether step 1 is done, and plans again with landNow if it is. A schema-3 key this

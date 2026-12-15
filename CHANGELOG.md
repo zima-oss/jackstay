@@ -59,6 +59,14 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Changed
 
+- `jackstay.json` has schema 4. The keys this release adds need `"jackstay_schema": 4`:
+  `lock.scope`; a test scope's or step's `inputs`, `exclude`, `refs`, `merge_bases`, `env_unset`,
+  `umask`, `run_tmpdir` and `"kind": "setup"`; a scope's `focus`; and the `guard.rules` entries
+  `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`. `jst check` names them in
+  a file at 1 to 3, which 0.6.x would refuse as an unknown key or rule id; with 4, 0.6.x refuses
+  the file with "upgrade jackstay" instead. Files at 1 to 3 without those keys keep working unchanged. `jst adopt` writes 4 into a
+  new file from 0.7.0, moves a file to 4 only when it adds such a key, and refuses to add one while
+  `adopt.pin` is older than 0.7.0. [#55](https://github.com/zima-oss/jackstay/issues/55)
 - A run's own folder (`$JACKSTAY_RUN_TMP`, `{run_tmp}`) is `$TMPDIR/jst-NUMBER`, about 35
   characters shorter than `jackstay-run-<run id>.NUMBER`, so a socket under it fits.
   [#187](https://github.com/zima-oss/jackstay/issues/187)

@@ -173,7 +173,7 @@ func TestEachLevelOfAHintRow(t *testing.T) {
 			t.Errorf("%s by default: warned of %v, refused %v", id, got, refused)
 		}
 		for level, refuses := range map[string]bool{"refuse": true, "off": false} {
-			writeConfig(t, folder, `{"jackstay_schema": 2, "guard": {"rules": {"`+id+`": {"level": "`+level+`"}}}}`)
+			writeConfig(t, folder, `{"jackstay_schema": 4, "guard": {"rules": {"`+id+`": {"level": "`+level+`"}}}}`)
 			got, refused := hintsThroughHook(t, line, folder)
 			if refused != refuses || (level == "off" && len(got) != 0) || (level == "refuse" && !slices.Equal(got, []string{id})) {
 				t.Errorf("%s set %s: warned of %v, refused %v", id, level, got, refused)

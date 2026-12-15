@@ -69,7 +69,7 @@ var keyDescriptions = map[string]string{
 	"ids.*.also_in":                        "Names files whose numbers of this series also count as taken (an old ledger's rows), written from the repository's root.",
 	"ids.*.files":                          "Gives the path pattern of the series' files, with `{n}` once in the file's name where the number is.",
 	"ids.*.width":                          "Pads the number with zeros to this many digits, 1 to 9 (default 1).",
-	"jackstay_schema":                      "Says which jackstay the file was written for (1 to 3), so an older jackstay refuses keys it does not know instead of half-reading them.",
+	"jackstay_schema":                      "Says which jackstay the file was written for (1 to 4), so an older jackstay refuses keys it does not know instead of half-reading them.",
 	"lock":                                 "Turns on the lock that heavy test runs take in turn: the machine's, or the repository's.",
 	"lock.also_hold":                       "Names older lock files that a locked run holds together with the shared lock.",
 	"lock.also_hold[]":                     "Defines one older lock: its file and the variable its script reads.",

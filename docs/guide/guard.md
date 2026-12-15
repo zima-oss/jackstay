@@ -71,7 +71,8 @@ or `go vet` are not runners, and a sleep inside a loop is the loop's one warning
 to jst (`jst test -- go test ./...`, `jst bg … -- sleep 30`) is jst's own and is never warned of.
 The hints come only through the hook, that is to an agent's shell tool; your own terminal never
 sees them, and `jst guard check` prints them on standard error and exits 0. Set any of them to
-`off` or `refuse` in `guard.rules`.
+`off` or `refuse` in `guard.rules`; such an entry needs `"jackstay_schema": 4` (jackstay 0.7.0 or
+later).
 
 What is let through matters as much: `git branch -D` of a branch that adds nothing to the default
 branch (after a squash merge), `git checkout -- <path>` where nothing is uncommitted, `rm -r` of a

@@ -46,10 +46,13 @@ func EditorSchemaURL(release string) string {
 }
 
 // Schema is the newest jackstay.json this jackstay reads.
-const Schema = 3
+const Schema = 4
 
 // Schema3Release is the first jackstay that reads "jackstay_schema": 3.
 const Schema3Release = "0.6.0"
+
+// Schema4Release is the first jackstay that reads "jackstay_schema": 4.
+const Schema4Release = "0.7.0"
 
 // Stage1Sections need "jackstay_schema": 2.
 var Stage1Sections = []string{"cards", "ids", "records", "changes", "procs", "release", "github", "review", "adopt"}
@@ -106,6 +109,53 @@ func Schema3Keys(config Config) []string {
 		for _, key := range append([]string{"judge"}, stage3RunKeys[1:]...) {
 			if has(command, key) {
 				found = append(found, fmt.Sprintf("receipts.commands[%d].%s", index, key))
+			}
+		}
+	}
+	return found
+}
+
+// stage4RunKeys are the keys of a test scope or step that need "jackstay_schema": 4, and
+// stage4ScopeKeys those of a scope alone: what jackstay 0.6.x refuses as unknown.
+var (
+	stage4RunKeys   = []string{"inputs", "exclude", "refs", "merge_bases", "env_unset", "umask", "run_tmpdir"}
+	stage4ScopeKeys = []string{"focus"}
+)
+
+// stage4GuardRules are the ids of the built-in guard rules added in schema 4: jackstay 0.6.x
+// refuses them in `guard.rules` as no built-in rule's id.
+var stage4GuardRules = []string{"sleep-wait", "poll-loop", "test-runner", "git-worktree", "gh-watch"}
+
+// Schema4Keys are the keys of config that need "jackstay_schema": 4, by their path: what a
+// jackstay before 0.7.0 does not know. A value it does not know is named with its key
+// (`test.scopes.NAME.kind: "setup"`).
+func Schema4Keys(config Config) []string {
+	var found []string
+	if has(objectOf(config["lock"]), "scope") {
+		found = append(found, "lock.scope")
+	}
+	rules := objectOf(objectOf(config["guard"])["rules"])
+	for _, id := range sortedKeys(rules) {
+		if slices.Contains(stage4GuardRules, id) {
+			found = append(found, "guard.rules."+id)
+		}
+	}
+	test := objectOf(config["test"])
+	for _, kind := range []string{"scopes", "steps"} {
+		runs := objectOf(test[kind])
+		for _, name := range sortedKeys(runs) {
+			run := objectOf(runs[name])
+			keys := stage4RunKeys
+			if kind == "scopes" {
+				keys = append(slices.Clone(stage4RunKeys), stage4ScopeKeys...)
+			}
+			for _, key := range keys {
+				if has(run, key) {
+					found = append(found, fmt.Sprintf("test.%s.%s.%s", kind, name, key))
+				}
+			}
+			if run["kind"] == StepKindSetup {
+				found = append(found, fmt.Sprintf("test.%s.%s.kind: %q", kind, name, StepKindSetup))
 			}
 		}
 	}
@@ -668,6 +718,12 @@ func SectionProblems(config Config) Problems {
 			if newer := Schema3Keys(config); len(newer) > 0 {
 				top = append(top, fmt.Sprintf("`%s` need `\"jackstay_schema\": 3` (jackstay %s or later; older ones refuse the file)",
 					strings.Join(newer, "`, `"), Schema3Release))
+			}
+		}
+		if isInt(schema) && schemaNumber < 4 || isOne {
+			if newer := Schema4Keys(config); len(newer) > 0 {
+				top = append(top, fmt.Sprintf("`%s` need `\"jackstay_schema\": 4` (jackstay %s or later; older ones refuse the file)",
+					strings.Join(newer, "`, `"), Schema4Release))
 			}
 		}
 	}

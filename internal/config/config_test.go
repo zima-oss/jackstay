@@ -254,9 +254,9 @@ func TestStepKindsAreChecked(t *testing.T) {
 		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["true"], "kind": "check"}}}}`:                    "",
 		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["go"], "judge": "go-json", "kind": "check"}}}}`:  "can only be `exit`",
 		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["go"], "judge": "go-json", "kind": "test"}}}}`:   "",
-		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["pnpm", "install"], "kind": "setup"}}}}`:         "",
-		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["go"], "judge": "go-json", "kind": "setup"}}}}`:  "is \"setup\", which is judged by its exit status",
-		`{"jackstay_schema": 3, "test": {"scopes": {"a": {"run": ["x"], "kind": "setup", "inputs": ["y"]}}}}`:      "a setup step never enters the test cache, so it has no use for `inputs`",
+		`{"jackstay_schema": 4, "test": {"scopes": {"a": {"run": ["pnpm", "install"], "kind": "setup"}}}}`:         "",
+		`{"jackstay_schema": 4, "test": {"scopes": {"a": {"run": ["go"], "judge": "go-json", "kind": "setup"}}}}`:  "is \"setup\", which is judged by its exit status",
+		`{"jackstay_schema": 4, "test": {"scopes": {"a": {"run": ["x"], "kind": "setup", "inputs": ["y"]}}}}`:      "a setup step never enters the test cache, so it has no use for `inputs`",
 	} {
 		parsed, err := Parse([]byte(text))
 		if err != nil {
@@ -271,10 +271,10 @@ func TestStepKindsAreChecked(t *testing.T) {
 
 func TestTheLockScopeIsTheMachineOrTheRepository(t *testing.T) {
 	for text, want := range map[string]string{
-		`{"jackstay_schema": 3, "lock": {"enabled": true, "scope": "repository"}}`: "",
-		`{"jackstay_schema": 3, "lock": {"enabled": true, "scope": "machine"}}`:    "",
+		`{"jackstay_schema": 4, "lock": {"enabled": true, "scope": "repository"}}`: "",
+		`{"jackstay_schema": 4, "lock": {"enabled": true, "scope": "machine"}}`:    "",
 		`{"jackstay_schema": 3, "lock": {"enabled": true}}`:                        "",
-		`{"jackstay_schema": 3, "lock": {"enabled": true, "scope": "worktree"}}`:   "`lock.scope` must be \"machine\" or \"repository\"",
+		`{"jackstay_schema": 4, "lock": {"enabled": true, "scope": "worktree"}}`:   "`lock.scope` must be \"machine\" or \"repository\"",
 	} {
 		parsed, err := Parse([]byte(text))
 		if err != nil {
