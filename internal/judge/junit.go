@@ -57,6 +57,8 @@ type junitParser struct {
 	withTimings      bool
 	timings          []JUnitCaseDuration
 	timingsTruncated bool
+	// owners holds the <testsuite> element in which each identity of this report first appeared.
+	owners map[string]*junitElement
 }
 
 // readJUnit decodes one bounded JUnit XML report. It only trusts a complete document whose
@@ -81,7 +83,7 @@ func readJUnitReport(report io.Reader, cases map[string]struct{}, withTimings bo
 	}
 	limited := &io.LimitedReader{R: report, N: junitReportLimit + 1}
 	decoder := xml.NewDecoder(limited)
-	parser := junitParser{cases: cases, withTimings: withTimings}
+	parser := junitParser{cases: cases, owners: make(map[string]*junitElement), withTimings: withTimings}
 	for {
 		token, err := decoder.Token()
 		if err != nil {
@@ -175,10 +177,16 @@ func (parser *junitParser) start(element xml.StartElement) error {
 		if err != nil {
 			return err
 		}
-		if _, duplicate := parser.cases[identity]; duplicate {
-			return errors.New("the JUnit XML report repeats a test case")
+		// A case's parent is always a <testsuite> (junitChildAllowed). Runners repeat a name inside
+		// one suite (parameterised titles without placeholders, truncated values), so each repeat
+		// there is another occurrence with its own outcome. The same identity in another suite
+		// element is a merged or doubled report.
+		suite := parser.stack[len(parser.stack)-1]
+		if _, seen := parser.cases[identity]; seen && parser.owners[identity] != suite {
+			return errors.New("the JUnit XML report repeats a test case across suites")
 		}
 		parser.cases[identity] = struct{}{}
+		parser.owners[identity] = suite
 		if parser.withTimings {
 			var value string
 			seen := false

@@ -301,6 +301,10 @@ no test is `nothing-run`.
   `JACKSTAY_TEST_REPORT`. The judge reads the file after the command exits.
 - Executed cases are counted. An all-skipped or empty report is `nothing-run`; a missing,
   unreadable or incomplete one is `unjudged` when the command otherwise succeeds.
+- A case is named by its suite path, class and name. A name repeated inside one `<testsuite>`
+  element, such as a Vitest `it.each` title without placeholders, is counted once for each time it
+  appears, each with its own result. The same name in two `<testsuite>` elements, or in two of a
+  scope's reports, is `unjudged`: it is how one report merged or copied into another looks.
 - `empty_exit: 5` accepts pytest's no-tests-collected status only with a valid empty report.
 
 **JUnit XML (Vitest)**: install Vitest in the project, then:
@@ -314,7 +318,7 @@ Checked with Vitest 5.1.1: a failed case exits 1, and a `--testNamePattern` that
 or `--passWithNoTests` with no matching file, exits 0 and is `nothing-run`. For a fixed shard plan,
 write each shard to its own named file under `{report_dir}` and list every file in `reports`; your
 command must check each shard's exit status. jackstay requires every declared file and refuses a
-case that appears in two. See [Vitest's reporter guide](https://vitest.dev/guide/reporters).
+case that appears in two of them. See [Vitest's reporter guide](https://vitest.dev/guide/reporters).
 
 **JUnit XML (Maven Surefire)**: several files, listed in `reports` and written to `{report_dir}`:
 [Maven Surefire](maven-surefire.md).
@@ -342,7 +346,8 @@ case that appears in two. See [Vitest's reporter guide](https://vitest.dev/guide
 **Retries.** Turn retries off where a pass must be a first-attempt pass. A Jest run with a repeated
 assertion is `passed-on-retry`; a skipped or todo assertion with repeated invocations is
 `unjudged`. Vitest JUnit and MSTest TRX can fold a failed first attempt and a later pass into one
-result, so with retries on they cannot prove a first-attempt pass.
+result, and a TestNG retry analyzer writes each attempt as a repeat of one name (counted as
+separate cases), so with retries on they cannot prove a first-attempt pass.
 [Jest CLI](https://jestjs.io/docs/cli) · [VSTest logger](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-test-vstest)
 
 For `jst test -- COMMAND`, declare the same `judge` and report settings in `receipts.commands`.

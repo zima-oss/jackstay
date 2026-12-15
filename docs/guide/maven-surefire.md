@@ -113,8 +113,10 @@ cases. It still counts every case and checks the results inside each one.
 
 TestNG's `retryAnalyzer` works differently. The pinned producer test also covers a TestNG retry that
 fails once and then passes. Surefire 3.5.4 writes both attempts under the same test case identity,
-with the first attempt skipped. jackstay returns `unjudged` because it cannot tell which attempt
-gives the final result. Do not use TestNG retries in a scope that requires a counted pass.
+with the first attempt skipped. JUnit XML cannot tell that from a test name repeated inside one
+suite, so jackstay counts each attempt as its own case: the run above is `passed`, with one case
+counted and one skipped, and nothing marks the retry. Do not use TestNG retries in a scope that
+requires a first-attempt pass.
 
 ## Not covered yet
 

@@ -9,6 +9,12 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Changed
 
+- The JUnit judge counts a test name repeated inside one `<testsuite>` (a Vitest `it.each` title
+  without placeholders, a truncated parameter) once for each time it appears, each with its own
+  result; before, the report was `unjudged`. The same name in two suites of a report, or in two
+  reports of a scope, is still `unjudged`. A TestNG retry analyzer's skipped first attempt is now
+  counted as a skipped case, so such a run can be `passed`.
+  [#190](https://github.com/zima-oss/jackstay/issues/190)
 - The documentation site is published only with a release, so it always matches the latest
   released version: `release.yml` ends by calling `pages.yml`, which builds the release's tag, not
   `main`. A push to `main` no longer publishes it, and `pages.yml` run by hand redeploys only the
