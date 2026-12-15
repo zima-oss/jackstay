@@ -16,7 +16,7 @@ Install `jst` and bring one project under it.
 ## Daily work
 
 The commands an agent or a person runs while changing code, in the order a change goes: tested
-and counted, reviewed, landed on that evidence. Proven passes are reused, and work is not lost.
+and counted, reviewed, landed on confirmed checks. Proven passes are reused, and work is not lost.
 
 - [Tests](tests.md): scopes, counted evidence, receipts and the gate.
 - [Reviews](review.md): cold reviews by Codex or Claude Code, and the check of a round.

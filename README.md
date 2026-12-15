@@ -3,11 +3,12 @@
 jackstay is for parallel coding agents: `jst` runs your tests and counts each pass at a commit,
 reviews changes with Claude Code or Codex, and lands them only on that evidence. A test scope
 passes only on the tests it counted, and a gate runs every scope it depends on. `jst review` sends
-the change to a cold reviewer and records the round. `jst land` lands a change only once its
-required checks are confirmed. Proven passes are reused instead of rerun: with the test cache on,
-a nine-minute gate (550.6 s) on one pnpm/vitest monorepo reran in four seconds (3.8 s) with
-nothing changed (0.6.3). Each session works in its own worktree, `jst wait` replaces sleep loops,
-and commands that destroy work are refused, with what to run instead.
+the change to a cold reviewer and records the round; `jst review check` says whether it is clear.
+`jst land` lands a change only once its required checks are confirmed; run `jst review check`
+before it to require a clear review too. Proven passes are reused instead of rerun: with the test
+cache on, a nine-minute gate (550.6 s) on one pnpm/vitest monorepo reran in four seconds (3.8 s)
+with nothing changed (0.6.3). Each session works in its own worktree, `jst wait` replaces sleep
+loops, and commands that destroy work are refused, with what to run instead.
 
 ```sh
 script=$(curl -q --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/zima-oss/jackstay/main/install.sh) && sh -c "$script"
