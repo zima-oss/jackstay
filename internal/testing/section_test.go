@@ -109,6 +109,7 @@ func TestBadSections(t *testing.T) {
 		{scope("full", map[string]any{"run": argv("x"), "env": map[string]any{"JACKSTAY_RUN_ID": "1"}}), "jackstay's own"},
 		{scope("full", map[string]any{"run": argv("x"), "env": map[string]any{"1BAD": "1"}}), "not the name of an environment variable"},
 		{scope("full", map[string]any{"run": argv("x"), "env_unset": argv("JACKSTAY_RUN_ID")}), "`test.scopes.full.env_unset`: JACKSTAY_RUN_ID is jackstay's own"},
+		{scope("full", map[string]any{"run": argv("x"), "env_unset": argv("TRACEPARENT")}), "TRACEPARENT is jackstay's own"},
 		{scope("full", map[string]any{"run": argv("x"), "env_unset": argv("1BAD")}), "env_unset`: '1BAD' is not the name"},
 		{scope("full", map[string]any{"run": argv("x"), "env_unset": argv("A"), "env": map[string]any{"A": "1"}}), "A is also set by `env`"},
 		{scope("full", map[string]any{"run": argv("x"), "umask": "22"}), "`test.scopes.full.umask` must be an octal mask"},

@@ -167,6 +167,22 @@ func TestIntegrationALeftoverAttributedByTheRunID(t *testing.T) {
 	if _, err := os.Stat(wanted); err != nil {
 		t.Fatal("jackstay deleted the leftover")
 	}
+	// Under run_tmpdir, $TMPDIR in the glob is the command's: the run's own folder, then kept.
+	w.configure(map[string]any{"judge": "swift-test", "timeout": 600,
+		"scopes": map[string]any{"full": map[string]any{"run": argv("sh", "-c",
+			`touch "$TMPDIR/left-$JACKSTAY_RUN_ID.plist"; cat "$SIDE/pkg-filtered-xctest.log"`), "run_tmpdir": true}},
+		"leftovers": []any{map[string]any{"glob": "$TMPDIR/left-{run_id}.plist", "fail": true}}}, nil)
+	w.expectStatus(w.jst("full"), 1)
+	w.expectLast("outcome=failed", "left behind")
+	run = w.lastRecord("run")
+	wanted = filepath.Join(run.Text("run_tmp"), "left-"+run.Text("run_id")+".plist")
+	leftovers, _ = run["leftovers"].(map[string]any)
+	if failed, _ := leftovers["failed"].([]any); len(failed) != 1 || failed[0] != wanted || run.Text("run_tmp_kept") != run.Text("run_tmp") {
+		t.Fatalf("the record under run_tmpdir: %v, want %s", run, wanted)
+	}
+	if _, err := os.Stat(wanted); err != nil {
+		t.Fatal("jackstay deleted the leftover in the run's own folder")
+	}
 }
 
 // A scope unsets a variable, sets its umask and runs with TMPDIR its own folder: no wrapper.

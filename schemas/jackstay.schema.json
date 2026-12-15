@@ -1272,7 +1272,7 @@
                 "type": "array"
               },
               "run_tmpdir": {
-                "description": "Makes TMPDIR the run's own folder: created mode 0700, the folder `$JACKSTAY_RUN_TMP` and `{run_tmp}` in leftover globs name, removed after the run unless a leftover is found in it. Recorded; when true, part of the scope's key.",
+                "description": "Makes TMPDIR the run's own folder: created mode 0700, the folder `$JACKSTAY_RUN_TMP` and `{run_tmp}` in leftover globs name (and `$TMPDIR` in them then), removed after the run unless a leftover is found in it. Recorded; when true, part of the scope's key.",
                 "type": "boolean"
               },
               "selector": {

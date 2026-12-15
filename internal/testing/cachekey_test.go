@@ -401,27 +401,29 @@ func TestASetupStepRunsWhenADependantsRequiresMoveARefOfItsKey(t *testing.T) {
 }
 
 // env_unset, umask and run_tmpdir can change a test's outcome: each one set changes the scope's
-// key, and each one left out keeps it (TestAScopeWithoutTheNewKeysKeepsItsKey pins that key).
+// definition, which both keys hash, and each one left out leaves it as it was
+// (TestAScopeWithoutTheNewKeysKeepsItsKey pins that key).
 func TestTheEnvironmentKeysEnterTheScopesKey(t *testing.T) {
-	section := cacheSection()
-	scopes := section["scopes"].(map[string]any)
-	for name, value := range map[string]any{"env_unset": argv("DEMO_SECRET"), "umask": "022", "run_tmpdir": true} {
-		changed := map[string]any{}
-		for key, entry := range scopes["x-a"].(map[string]any) {
-			changed[key] = entry
+	section := map[string]any{"judge": "exit"}
+	entry := map[string]any{"run": argv("true")}
+	digest := func(chosen leaf) string {
+		data, err := json.Marshal(definition(chosen, chosen.run, "."))
+		if err != nil {
+			t.Fatal(err)
 		}
-		changed[name] = value
-		scopes["x-"+strings.ReplaceAll(name, "_", "-")] = changed
+		sum := sha256.Sum256(data)
+		return hex.EncodeToString(sum[:])
 	}
-	w := newCacheWorld(t, section, nil)
-	// One world: jackstay.json is an input, so the four are compared with each other.
-	plain := w.materialDigest("x-a")
-	seen := map[string]string{plain: "x-a"}
-	for _, name := range []string{"x-env-unset", "x-umask", "x-run-tmpdir"} {
-		digest := w.materialDigest(name)
-		if other, taken := seen[digest]; taken {
-			t.Errorf("%s has the key of %s", name, other)
+	plain := resolve(section, "x-a", kindScope, entry)
+	for _, absent := range []string{"env_unset", "umask", "run_tmpdir"} {
+		if _, present := definition(plain, plain.run, ".")[absent]; present {
+			t.Errorf("%s is in the definition of a scope without it", absent)
 		}
-		seen[digest] = name
+	}
+	for name, value := range map[string]any{"env_unset": argv("DEMO_SECRET"), "umask": "022", "run_tmpdir": true} {
+		changed := map[string]any{"run": argv("true"), name: value}
+		if digest(resolve(section, "x-a", kindScope, changed)) == digest(plain) {
+			t.Errorf("%s does not change the scope's key", name)
+		}
 	}
 }

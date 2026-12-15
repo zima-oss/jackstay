@@ -955,14 +955,16 @@ func (reading *output) finish(bound <-chan time.Time, within time.Duration) (str
 		" after the stop: something still holds it open", reading.sink.firstProblem()
 }
 
-// umaskMutex keeps one start at a time between setting jackstay's umask and restoring it.
-var umaskMutex sync.Mutex
+// umaskMutex keeps every other start out while jackstay's umask is set for one command's.
+var umaskMutex sync.RWMutex
 
 // startWithUmask starts a process with mask as its umask: a child inherits its parent's, and Go
 // starts a process with no way to set it for the child alone, so jackstay's own is set for the
-// start and restored at once (nil mask: start leaves it as it is).
+// start and restored at once (nil mask: start leaves it as it is, and only waits for such a start).
 func startWithUmask(mask *int, start func() (*os.Process, error)) (*os.Process, error) {
 	if mask == nil {
+		umaskMutex.RLock()
+		defer umaskMutex.RUnlock()
 		return start()
 	}
 	umaskMutex.Lock()

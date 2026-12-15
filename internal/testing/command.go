@@ -144,7 +144,12 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	}
 	did.facts = map[string]any{"run_id": did.runID, "pid": run.pid, "locked": locked, "evidence": evidence,
 		"receipt_removed": did.setAside, "output": output, "run_tmp": runTmp}
-	seen := newLeftovers(leftoverRules(run.section), did.runID, runTmp, run.tmpdir, func(started, ended time.Time) []string {
+	// $TMPDIR in a leftover glob is the command's: the run's own folder under run_tmpdir.
+	tmpdir := run.tmpdir
+	if run.leaf.runTmpdir {
+		tmpdir = runTmp + "/"
+	}
+	seen := newLeftovers(leftoverRules(run.section), did.runID, runTmp, tmpdir, func(started, ended time.Time) []string {
 		return overlappingRuns(receipts.ReadRecords(run.logPaths()), did.runID, run.runLog.Inside, started, ended, run.clock.Now(), run.alive)
 	})
 	did.started = run.clock.Now()

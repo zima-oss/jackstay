@@ -11,6 +11,7 @@ import (
 
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/judge"
+	"github.com/zima-oss/jackstay/internal/telemetry"
 	"github.com/zima-oss/jackstay/internal/testreport"
 )
 
@@ -327,7 +328,7 @@ func definitionProblems(section map[string]any, kind, name string, entry map[str
 		switch {
 		case !variable.MatchString(name):
 			found = append(found, fmt.Sprintf("`%s.env_unset`: '%s' is not the name of an environment variable", here, name))
-		case strings.HasPrefix(name, "JACKSTAY_"):
+		case strings.HasPrefix(name, "JACKSTAY_") || name == telemetry.TraceparentVariable:
 			found = append(found, fmt.Sprintf("`%s.env_unset`: %s is jackstay's own", here, name))
 		case has(objectOf(entry["env"]), name):
 			found = append(found, fmt.Sprintf("`%s.env_unset`: %s is also set by `env`; name it in one of them", here, name))
