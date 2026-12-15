@@ -52,6 +52,26 @@ The built-in rules, by id:
 | `env-split-string` | `env -S STRING` it cannot split | the command without `env -S` |
 | `zsh-glob` | in zsh, an unquoted pattern that matches no file (`--include=*.go`): zsh would stop the command | the same command with the word quoted |
 
+### Hints: the jst command for a raw one
+
+Four rules warn by default rather than refuse: the command is harmless, and jst has one that does
+the same with a deadline or with evidence. The command runs, and the agent is told which jst command
+to use next time.
+
+| Rule | Warns of | Suggests |
+|---|---|---|
+| `sleep-wait` | a plain `sleep N` | `jst wait … --timeout S`: `--pid`, `--file`, `--line RE --in FILE`, `--quiet` |
+| `poll-loop` | a `while` or `until` loop that runs `sleep`, or that runs `jst wait` or `jst procs` and throws the exit status away (`\|\| true`, `\|\| :`, `!`) | `jst wait --line RE --in FILE` or `jst wait --pid PID`, with `--timeout S`, once |
+| `test-runner` | a raw test runner: `go test`, `swift test`, `pytest` (and `python -m pytest`), `npm test`, `pnpm test`, `yarn test`, `bun test`, `vitest`, `xcodebuild test`, `mvn test`, `gradle test`, `cargo test`, `dotnet test` | `jst test SCOPE`, or `jst test -- COMMAND` with the command as written |
+| `git-worktree` | `git worktree add`, `git worktree remove` (without `--force`, which `git-worktree-force` judges) | `jst start NAME`; `jst tidy --fix --branch NAME` |
+
+The runner is found from the parsed line, as every rule is: `echo "go test"`, `grep 'swift test'`
+or `go vet` are not runners, and a sleep inside a loop is the loop's one warning. A command handed
+to jst (`jst test -- go test ./...`, `jst bg … -- sleep 30`) is jst's own and is never warned of.
+The hints come only through the hook, that is to an agent's shell tool; your own terminal never
+sees them, and `jst guard check` prints them on standard error and exits 0. Set any of them to
+`off` or `refuse` in `guard.rules`.
+
 What is let through matters as much: `git branch -D` of a branch that adds nothing to the default
 branch (after a squash merge), `git checkout -- <path>` where nothing is uncommitted, `rm -r` of a
 named folder in a temporary folder (`/tmp`, `$TMPDIR`, `/var/folders/…/T`; not a pattern like
@@ -80,7 +100,7 @@ that an agent must not rephrase it to get around the guard.
 ### Levels, and your own rules
 
 Every rule refuses by default, except `zsh-glob` and `git-stash-drop`, which warn (a dropped
-stash stays reachable to `git fsck` for weeks). A project sets levels in
+stash stays reachable to `git fsck` for weeks), and the four hints above, which warn. A project sets levels in
 `jackstay.json`:
 
 ```json

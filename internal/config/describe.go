@@ -62,7 +62,7 @@ var keyDescriptions = map[string]string{
 	"guard.regenerable":                    "Adds folder names that may always be deleted inside the project, beside the built-in ones (`.build`, `node_modules`, …); `jst tidy` reads them too.",
 	"guard.rules":                          "Sets the level and path exceptions of built-in guard rules, by rule id.",
 	"guard.rules.*":                        "Sets one built-in rule's level and, for `rm-recursive` and `find-delete`, its path exceptions.",
-	"guard.rules.*.level":                  "Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`, `warn` for `zsh-glob`).",
+	"guard.rules.*.level":                  "Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner` and `git-worktree`).",
 	"guard.rules.*.paths":                  "Allows a recursive delete under these folders, written below the project's top or below `~/` (only `rm-recursive` and `find-delete`).",
 	"ids":                                  "Declares the number series that `jst id` hands out, by series name.",
 	"ids.*":                                "Defines one number series: where its files are and how its numbers are written.",

@@ -58,7 +58,7 @@ column is the gist of its `Instead`.
 | `git-branch-force-delete` | `git branch -D` (or `-d --force`) | when another branch, tag or remote ref still holds the branch's commits; when the branch adds nothing to the default branch (below); `-D -r`; a warning when the host merged its pull request with this tip (below) | `jst tidy --branch <name>` (section 8.4 of `implementation.md`); `git branch -d`; `git fetch` first after a squash merge; `git tag archive/<name> <name>` first |
 | `git-branch-reset` | `git checkout -B`, `git switch -C`, `git branch -f`, `-M`/`-C` over an existing branch, `git update-ref refs/heads/<name>` | when the branch does not exist yet, or another ref holds its commits | `git tag archive/<name> <name>` first; `-b` / `-c` |
 | `git-stash-drop`, `git-stash-clear` | `git stash drop`, `git stash clear` | `apply`, `pop`, `list`, `branch` | `git stash apply`; `git stash branch <name>` |
-| `git-worktree-force` | `git worktree remove --force` | when git reports nothing uncommitted and nothing untracked in that worktree; a warning when the host merged the pull request of its branch with this tip and only untracked files are there (below) | `jst tidy --worktree <path>`; `git worktree remove <path>` without `--force` |
+| `git-worktree-force` | `git worktree remove --force` | when git reports nothing uncommitted and nothing untracked in that worktree; a warning when the host merged the pull request of its branch with this tip and only untracked files are there (below) | `jst tidy --worktree <path>` |
 | `git-update-ref-delete` | `git update-ref -d` / `--delete` / `--stdin` | other `update-ref` forms | `git branch -d`; `git tag -d` |
 | `git-update-ref-move` | `git update-ref` of a ref other than a branch, a remote-tracking ref or a new tag | a branch (judged by `git-branch-reset`), `refs/remotes/…`, a tag that does not exist yet | `git branch -f` (refused when that loses commits); `git tag -f` |
 | `git-filter-branch`, `git-filter-repo` | `git filter-branch`, `git filter-repo` (also `git-filter-repo`) | `filter-repo --analyze` / `--dry-run` only | the owner runs the rewrite in their own terminal |
@@ -73,13 +73,19 @@ column is the gist of its `Instead`.
 | `find-delete` | `find … -delete` | when it starts in a folder that could be removed whole, without `-L`/`-H`/`-follow`; `find -name <regenerable> -delete` (below) | `find … -print` first, then `jst trash` |
 | `env-split-string` | `env -S STRING` it cannot split, or with `${VAR}` not known (section 2a) | a STRING it splits | the command itself, without `env -S` |
 | `zsh-glob` | in zsh (the account's shell, or `zsh -c`), an unquoted `*`, `?` or `[` in an option (`--include=*.swift`), in the pattern a program is given (`find`'s `-name`/`-path`…, `grep`'s `--include`/`--exclude`/`--exclude-dir`, `rg`'s `-g`/`--glob`), or in a word that matches no file where the command runs | quoted or escaped; behind `noglob`; inside `[[ ]]`; in `bash -c`/`sh -c`; glob qualifiers (`*(N)`); brace expansion (`{a,b}/*.x`) unless one of the patterns it makes matches no file; anything after `setopt`/`unsetopt`/`emulate`/`set` in the line; a word with a variable in it; a `**` pattern; where the folder is not known | the same command with the word quoted, given in the refusal |
+| `sleep-wait` | `sleep N` (warns by default) | inside a `while`/`until` loop (the loop's row); a `sleep` handed to jst (`jst bg … -- sleep`) | `jst wait … --timeout S` (`--pid`, `--file`, `--line RE --in FILE`, `--quiet`) |
+| `poll-loop` | a `while`/`until` loop that runs `sleep`, or runs `jst wait`/`jst procs` with its status thrown away (`\|\| true`, `\|\| :`, `!`) (warns by default) | a loop whose condition is the `jst wait` itself | `jst wait --line RE --in FILE` or `jst wait --pid PID`, once, with `--timeout S` |
+| `test-runner` | a raw test runner, found from the parsed words: `go test`, `swift test`, `pytest`, `python -m pytest`, `npm`/`pnpm`/`yarn`/`bun test`, `vitest`, `npx vitest`, `xcodebuild … test`, `mvn`/`gradle` with a `test` task, `cargo test`, `dotnet test` (warns by default) | anything handed to jst (`jst test -- …`, `jst bg …`); `--help`, `--version`; the word `test` as an option's value | `jst test SCOPE`; `jst test -- COMMAND` with the command as written |
+| `git-worktree` | `git worktree add`, `git worktree remove` without `--force` (warns by default) | `list`, `prune`, `lock`, `move`; `-h`/`--help`; a forced remove (`git-worktree-force`) | `jst start NAME`; `jst tidy --fix --worktree PATH` |
 | `project:<id>` | a project's `guard.deny` rules | the rule's `unless` | the rule's `instead` |
 
 Every row's level is `refuse` by default and can be set per project to `warn` or `off` in
 `guard.rules`, with path exceptions for `rm-recursive` and `find-delete`
 ([discard-and-clean-gate.md](discard-and-clean-gate.md) section 9); `zsh-glob`,
 `git-stash-drop` is `warn` by default (a dropped stash stays reachable to
-`git fsck`; `git-stash-clear` refuses), and `git-config-alias`, `git-config-worktree`, `env-split-string` and
+`git fsck`; `git-stash-clear` refuses), so are the hints `sleep-wait`, `poll-loop`, `test-runner`
+and `git-worktree` (issue #79: the command is harmless, and jst has one with a deadline or with
+evidence), and `git-config-alias`, `git-config-worktree`, `env-split-string` and
 `card-push-unreadable-config` cannot be changed. zsh aborts an unquoted pattern that matches
 nothing (`no matches found`), so a `zsh-glob` refusal ends "quote the pattern and run the command
 again", not "ask the owner".
