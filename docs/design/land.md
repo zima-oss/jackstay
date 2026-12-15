@@ -331,7 +331,9 @@ store.
 A system is Go's name for it: `darwin`, `linux`. The four keys need `"jackstay_schema": 3`
 ([W-090](../decisions/W-090-the-shape-of-0-6-0.md#compatibility)). The cache's keys of a scope,
 `cache` and `toolchain` (section 7.3), come with 0.6.2; `inputs`, `exclude`, `refs`,
-`merge_bases` and the kind `setup` with 0.7.0.
+`merge_bases` and the kind `setup` with 0.7.0. Those 0.7.0 keys, like a scope's or step's
+`env_unset`, `umask` and `run_tmpdir` and a scope's `focus`, need `"jackstay_schema": 4`
+([W-136](../decisions/W-136-schema-4.md)).
 
 ```json
 "scopes": {

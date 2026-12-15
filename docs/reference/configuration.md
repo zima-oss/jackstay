@@ -10,7 +10,7 @@ key's description in `internal/config/describe.go`, not here.
 | Key | Type | What it does |
 |---|---|---|
 | `$schema` | string | Points editors at the JSON Schema of one jackstay release, for completion and early diagnostics; `jst check` stays the judge. |
-| `jackstay_schema` | integer | Says which jackstay the file was written for (1 to 3), so an older jackstay refuses keys it does not know instead of half-reading them. One of `1`, `2`, `3`. |
+| `jackstay_schema` | integer | Says which jackstay the file was written for (1 to 4), so an older jackstay refuses keys it does not know instead of half-reading them. One of `1`, `2`, `3`, `4`. |
 | `project` | string | Names the project; without it the name is the main checkout's folder name. |
 
 ## `adopt`

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/receipts"
 	"github.com/zima-oss/jackstay/internal/supervise"
@@ -138,20 +139,28 @@ func newWorld(t *testing.T, test map[string]any, more map[string]any) *world {
 		overrides: map[string]override{}, alive: func(int) bool { return false }}
 }
 
-// configText is a jackstay.json with the test section and the other sections given.
+// configText is a jackstay.json with the test section and the other sections given: schema 4 when
+// they use its keys, else schema 3, the text the cache keys of TestAScopeWithoutTheNewKeysKeepsItsKey
+// were taken with.
 func configText(t *testing.T, test map[string]any, more map[string]any) string {
 	t.Helper()
-	config := map[string]any{"jackstay_schema": 3, "project": "demo",
+	settings := map[string]any{"jackstay_schema": 3, "project": "demo",
 		"receipts": map[string]any{"inputs": []any{"."}, "toolchain": []any{}, "env": []any{"DEMO_*"}}}
 	if test != nil {
-		config["test"] = test
+		settings["test"] = test
 	}
 	for name, value := range more {
-		config[name] = value
+		settings[name] = value
 	}
-	data, err := json.MarshalIndent(config, "", " ")
+	data, err := json.MarshalIndent(settings, "", " ")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if parsed, err := config.Parse(data); err == nil && len(config.Schema4Keys(parsed)) > 0 {
+		settings["jackstay_schema"] = 4
+		if data, err = json.MarshalIndent(settings, "", " "); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return string(data)
 }

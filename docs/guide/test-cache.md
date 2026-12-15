@@ -64,7 +64,8 @@ result changes with the advisory database while the repository stays the same.
 An install or a package restore (`pnpm install --frozen-lockfile`) is usually the root of the
 graph. With `"cache": false` it would turn the cache off for every scope after it; cached, it
 would be skipped on a fresh checkout and leave its dependants without the files it makes. Mark it
-`"kind": "setup"` instead:
+`"kind": "setup"` instead (it needs `"jackstay_schema": 4`, as do the `inputs`, `exclude`, `refs`
+and `merge_bases` below):
 
 ```json
 "x-install": {"run": ["pnpm", "install", "--frozen-lockfile"], "kind": "setup"},

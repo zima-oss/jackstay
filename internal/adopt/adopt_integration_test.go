@@ -41,6 +41,17 @@ func TestAGitProjectWithNoJackstayJSONGetsOne(t *testing.T) {
 		!strings.Contains(text, `"jackstay_schema": 3`) {
 		t.Fatalf("jackstay 0.6.0 wrote:\n%s", text)
 	}
+	for version, schema := range map[string]string{"0.6.3": "3", "0.7.0": "4"} {
+		if err := os.Remove(filepath.Join(root, "jackstay.json")); err != nil {
+			t.Fatal(err)
+		}
+		options.Version = version
+		applyTwice(t, options)
+		if text = read(t, root, "jackstay.json"); !strings.Contains(text, `"jackstay_schema": `+schema) ||
+			!strings.Contains(text, "/v"+version+"/schemas/jackstay.schema.json") {
+			t.Fatalf("jackstay %s wrote:\n%s", version, text)
+		}
+	}
 }
 
 func TestAFolderInNoProjectIsAUsageError(t *testing.T) {

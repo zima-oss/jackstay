@@ -90,7 +90,7 @@ func TestCheckWarnsOfAStepThatReadsTheDefaultBranchOutsideItsKey(t *testing.T) {
 	t.Setenv("JACKSTAY_HOME", t.TempDir())
 	folder := t.TempDir()
 	for refs, warned := range map[string]bool{``: true, `, "refs": ["origin/main"]`: false} {
-		text := `{"jackstay_schema": 3, "test": {"timeout": 60, "scopes": {"x-changed": {"run": ["git", "diff", "origin/main..."]` + refs + `}}}}`
+		text := `{"jackstay_schema": 4, "test": {"timeout": 60, "scopes": {"x-changed": {"run": ["git", "diff", "origin/main..."]` + refs + `}}}}`
 		if err := os.WriteFile(filepath.Join(folder, "jackstay.json"), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}

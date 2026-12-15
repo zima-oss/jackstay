@@ -129,6 +129,8 @@ The keys of a scope or a step:
   `"umask": "022"` matches CI's file modes; `"run_tmpdir": true` gives each run a private TMPDIR,
   the run's own folder (mode 0700, the one `{run_tmp}` names in leftover globs, and `$TMPDIR` in
   them then), removed after the run unless a leftover is found in it. Each is recorded on the run's line and, when set, is part of the scope's cache key.
+  These three, a scope's `focus`, a scope's or step's `inputs`, `exclude`, `refs` and
+  `merge_bases`, and `"kind": "setup"` need `"jackstay_schema": 4` (jackstay 0.7.0 or later).
 
 
 ### The gate
@@ -606,7 +608,8 @@ that), not before. `--also-hold` also holds a project's older lock file, so its 
 jackstay exclude each other. The lock is advisory: a command run without it is not stopped. Every
 flag and exit status: `jst lock --help`.
 
-The lock is the machine's unless the project scopes it to its repository:
+The lock is the machine's unless the project scopes it to its repository (`lock.scope` needs
+`"jackstay_schema": 4`):
 
 ```json
 "lock": {"enabled": true, "scope": "repository"}
