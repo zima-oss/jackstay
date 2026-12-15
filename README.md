@@ -7,8 +7,8 @@ and lands them only on that evidence. The evidence covers the whole process, not
 - **Evidence of the work.** A test scope passes only on the tests it counted, at a commit, and a
   gate runs every scope it depends on. `jst review` sends a change to a cold reviewer and records
   each round; `jst review check` says whether it is clear. Every command, guard decision, test run,
-  wait and land is recorded in a local journal of OpenTelemetry spans, which `jst log`, `jst stats`
-  and `jst owner` read.
+  wait and land is recorded in a local journal of OpenTelemetry spans, which `jst log` and
+  `jst stats` read; `jst owner` finds what you said in an agent session.
 - **Changes tied to tasks.** `Card:` lines in commits, checked in CI; numbered records and cards
   (`jst id`, `jst new`, `jst cards`); changelog entries (`jst changes`) and releases
   (`jst release`).

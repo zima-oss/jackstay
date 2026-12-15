@@ -23,7 +23,8 @@ frameworks and parallel agents is crowded, and jackstay's chat and status are li
 - Under that headline, all of jackstay is told in these groups, in this order:
   1. **Evidence of the work**: counted tests at a commit and the gate; cold reviews with recorded
      rounds; the journal, in which every command, guard decision, test run, wait and land is an
-     OpenTelemetry span, read with `jst log`, `jst stats` and `jst owner`.
+     OpenTelemetry span, read with `jst log` and `jst stats`; `jst owner`, which finds what the
+     owner said in a session.
   2. **Changes tied to tasks**: `Card:` lines in commits, checked in CI; numbered records and cards
      (`jst id`, `jst new`, `jst cards`); changelog entries (`jst changes`); releases
      (`jst release`).

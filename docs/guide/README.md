@@ -21,7 +21,7 @@ and landed on evidence; that evidence covers the whole process, and work is not 
 - [Tests](tests.md): scopes, counted evidence, receipts and the gate.
 - [Reviews](review.md): cold reviews by Codex or Claude Code, and the check of a round.
 - [What jackstay did](observability.md): the journal of every command, guard decision, test run,
-  wait and land, read with `jst log`, `jst stats` and `jst owner`.
+  wait and land, read with `jst log` and `jst stats`; `jst owner` for what you said in a session.
 - [Numbers, records and cards](records.md): changes tied to tasks: `Card:` lines checked in CI,
   shared IDs, numbered records and cards.
 - [Changelogs and releases](releases.md): entries, preparation and publication.
