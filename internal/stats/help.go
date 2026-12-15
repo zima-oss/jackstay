@@ -8,7 +8,8 @@ clipped to the range. Without REPORT, the list of reports:
   guard        calls by outcome, answer latency by version, failures with caller and stack
   refusals     per rule: refusals, share, retried within 2 minutes, given up
   flaky        test runs of one key and head with both a pass and a failure
-  tests        per project: runs by outcome, time in failed and stopped runs
+  tests        per project: runs by outcome, time in failed and stopped runs; under load: runs that
+               failed or timed out while the 1-minute load average was at least the CPU count
   phases       each phase's and lock wait's count, median, p95, max
   reviews      per task: rounds, attempts, Codex runs and failures, tokens, minutes
   background   jst bg starts and ends; background asked for outside jst bg

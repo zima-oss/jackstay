@@ -35,6 +35,7 @@ type ran struct {
 	facts    map[string]any
 	setAside bool
 	veto     *regexp.Regexp
+	load     *receipts.RunLoad
 }
 
 // command runs the leaf's words in a session of their own, judges and records the run, and
@@ -164,11 +165,13 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 		return overlappingRuns(receipts.ReadRecords(run.logPaths()), did.runID, run.runLog.Inside, started, ended, run.clock.Now(), run.alive)
 	})
 	did.started = run.clock.Now()
+	did.load = receipts.StartLoad()
 	scopeFacts["lock_waited_seconds"] = secondsBetween(asked, did.started)
 	for name, value := range scopeFacts {
 		did.facts[name] = value
 	}
-	startFields := map[string]any{"run_id": did.runID, "pid": run.pid, "locked": locked, "started_epoch": epochText(did.started)}
+	startFields := map[string]any{"run_id": did.runID, "pid": run.pid, "locked": locked, "started_epoch": epochText(did.started),
+		"load": did.load}
 	for name, value := range scopeFacts {
 		startFields[name] = value
 	}
@@ -192,6 +195,7 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	if notFound == nil {
 		launchedRun, runErr = run.launch(run.signals, launch{spec: spec, timeout: timeout, stopping: func() {
 			reader.Stopping()
+			did.load.TimedOut()
 			run.say("the run reached its timeout of %s s; stopping the whole run (SIGTERM, then SIGKILL after %s).",
 				formatSeconds(run.leaf.timeout), supervise.Seconds(supervise.SessionGrace))
 		}})
@@ -199,6 +203,11 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	close(done)
 	_ = watching.Wait()
 	did.ended = run.clock.Now()
+	did.load.Ended()
+	if !launchedRun.timedOut {
+		// The timeout was reached as the command ended by itself: no timeout to speak of.
+		did.load.Timeout = nil
+	}
 	if !launchedRun.outcome.Ended.IsZero() {
 		did.ended = launchedRun.outcome.Ended
 	}
@@ -430,7 +439,7 @@ func (did *ran) finish(outcome string, status int, more map[string]any, words st
 	}
 	seconds := secondsBetween(did.started, did.ended)
 	fields := map[string]any{"outcome": outcome, "started_epoch": epochText(did.started), "ended_epoch": epochText(did.ended),
-		"seconds": seconds}
+		"seconds": seconds, "load": did.load}
 	for name, value := range did.facts {
 		fields[name] = value
 	}
@@ -464,6 +473,11 @@ func (did *ran) finish(outcome string, status int, more map[string]any, words st
 	}
 	if !written {
 		did.notLogged("this run")
+	}
+	if notAPass && did.load != nil {
+		if load := did.load.Words(); load != "" {
+			did.say("%s", load)
+		}
 	}
 	did.say("%s", words)
 	counted, _ := more["counted"].(int)

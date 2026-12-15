@@ -34,6 +34,18 @@ After a run, `jst test last` shows it again (outcome, what went wrong, where the
 running anything; a run that warns it was not logged names its output file instead. Every run's output is kept in `~/.jackstay/<project>/outputs/` (the newest 30). A
 run that did not pass prints up to 40 lines that say what went wrong.
 
+Each run records the machine's load: the 1-, 5- and 15-minute load averages at its start, at its
+end and, for a run that reached its timeout, at that moment, with the number of logical CPUs. A run
+that did not pass says it before its outcome line, and `jst test last` shows it:
+
+```text
+jst test: machine load (1/5/15-minute averages, 10 CPUs): 41.2 30.5 20.1 at start, 201 150 80 at the timeout, 190 155 82 at end; the 1-minute load reached 201, 20.1 times the CPUs
+```
+
+A test that fails only when the machine is busy shows it here, rather than hiding behind a rerun.
+`jst stats tests` counts, per project, the runs that failed or timed out while the 1-minute load
+was at least the CPU count (`under load`).
+
 ## Run any command
 
 ```sh
