@@ -427,7 +427,8 @@ next step:
 jst test: outcome=passed (3.1 s, counted=12; partial: a focused run (--filter ParserTests), not a pass of `x-unit`; next: jst test x-unit)
 ```
 
-A pattern that selects no test ends `nothing-run`. `--filter` is for a scope that runs one command
+A pattern that selects no test ends `nothing-run` where the scope's judge counts tests; under
+judge `exit`, which counts none, a focused run is `exited-0` at best. `--filter` is for a scope that runs one command
 here, never `gate`, a scope with deps, `--failed`, `--base` or test names. A scope whose words hold
 `{tests}` (a `focused` scope) takes literal names instead, and cannot also have `focus`.
 

@@ -43,7 +43,8 @@ given: ` + "`jst test x-unit --filter ParserTests`" + ` runs what ` + "`swift te
 through the scope's judge, environment and lock. The run is focused: its line holds partial
 "focused" and focus (the patterns), it is narrowed, it writes no receipt, no cache entry and no
 {slow} durations, and it is never the scope's pass for ` + "`jst test passed`" + ` or ` + "`jst land`" + `. Its last line
-says so and names the next step, the whole scope. A filter that selects no test ends nothing-run.
+says so and names the next step, the whole scope. A filter that selects no test ends nothing-run where the judge counts tests (judge exit
+counts none: exited-0 at best).
 Not for gate, a scope with deps, --failed, --base or test names, nor for judge go-json (a -run
 pattern naming no subtest still passes its parent: use the go-test selector).
 
