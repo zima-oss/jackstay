@@ -183,7 +183,7 @@ func command(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jst wait:", wrong.words)
 	} else if err != nil {
 		// The flag package has said what was wrong; say what to give instead when it is known.
-		hint(args, stderr)
+		hint(err, stderr)
 	}
 	if err == nil && asked.within != "" {
 		if info, statErr := os.Stat(asked.within); statErr == nil && !info.Mode().IsRegular() {
@@ -194,6 +194,7 @@ func command(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return wrongAgain(args, stderr, repeatPath(), time.Now(), time.Sleep)
 	}
+	forgetCaller(repeatPath(), os.Getppid())
 	return run(asked, realWorld{}, stdout)
 }
 

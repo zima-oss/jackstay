@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -539,6 +538,36 @@ func TestAnUnknownOptionNamesWhatToGiveInstead(t *testing.T) {
 	if code := command([]string{"--nonsense"}, nil, &stdout, &stderr); code != 2 || strings.Contains(stderr.String(), "is not an option of jst wait") {
 		t.Fatalf("a hint for an option nobody spells that way: %d %q", code, stderr.String())
 	}
+	// A value that looks like an option is not the one refused.
+	stderr.Reset()
+	code = command([]string{"--line", "--match", "--in", "x.log", "--log", "y"}, nil, &stdout, &stderr)
+	if code != 2 || strings.Contains(stderr.String(), "--match is not") || !strings.Contains(stderr.String(), "--log is not an option") {
+		t.Fatalf("the refused option: %d %q", code, stderr.String())
+	}
+}
+
+func TestOnlyWrongRequestsInARowCount(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wrong.json")
+	now := time.Unix(10_000, 0)
+	for round := 0; round < 3; round++ {
+		for call := 1; call <= repeatLimit; call++ {
+			if got := countWrong(path, 7, "same", now); got != call {
+				t.Fatalf("round %d call %d: %d", round, call, got)
+			}
+		}
+		if round == 0 {
+			countWrong(path, 7, "another", now) // a different request between
+		} else {
+			forgetCaller(path, 7) // a good request between
+		}
+	}
+	if got := countWrong(path, 8, "same", now); got != 1 {
+		t.Fatalf("another caller: %d", got)
+	}
+	forgetCaller(path, 7)
+	if entries := readRecord(path); len(entries) != 1 || entries[0].Caller != 8 {
+		t.Fatalf("a good request forgets only its caller: %+v", entries)
+	}
 }
 
 func TestALoopOnAWrongRequestIsSlowedAndSaysSo(t *testing.T) {
@@ -575,7 +604,7 @@ func TestTheWrongRequestRecordIsBounded(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "wrong.json")
 	now := time.Unix(10_000, 0)
 	for each := 0; each < repeatKept+10; each++ {
-		countWrong(path, repeatKey(1, []string{strconv.Itoa(each)}), now)
+		countWrong(path, each, "request", now)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -585,11 +614,11 @@ func TestTheWrongRequestRecordIsBounded(t *testing.T) {
 	if err := json.Unmarshal(data, &entries); err != nil || len(entries) != repeatKept {
 		t.Fatalf("%d entries, %v", len(entries), err)
 	}
-	if got := countWrong(path, repeatKey(1, []string{strconv.Itoa(repeatKept + 9)}), now); got != 2 {
+	if got := countWrong(path, repeatKept+9, "request", now); got != 2 {
 		t.Fatalf("the newest is kept: %d", got)
 	}
 	write(t, path, "not json")
-	if got := countWrong(path, "key", now); got != 1 {
+	if got := countWrong(path, 1, "request", now); got != 1 {
 		t.Fatalf("an unreadable record starts empty: %d", got)
 	}
 }

@@ -19,7 +19,7 @@ import (
 
 // A caller that loops on a wrong request spins: each call ends at once with 2, and a loop that
 // throws the answer away calls again (#194). jst wait counts the same wrong request from the same
-// parent process; past repeatLimit in a row, each no more than repeatWindow after the last, it
+// parent process, with no other request between; past repeatLimit in a row, each no more than repeatWindow after the last, it
 // says a loop is calling it, marks its span `looping`, and pauses repeatPause before answering. A
 // fixed back-off, as service managers apply past a start limit: such a loop slows to a few calls a
 // minute instead of dozens a second. A person or an agent correcting a request calls from a new
@@ -45,29 +45,27 @@ var guesses = map[string]string{
 	"for":     "jst wait has no plain pause: wait for what you are waiting on (--pid, --line, --gone)",
 }
 
-// hint names what to give instead of the first option jst wait does not have and knows a better
-// spelling for.
-func hint(args []string, stderr io.Writer) {
-	for _, word := range args {
-		if word == "--" {
-			return
-		}
-		if !strings.HasPrefix(word, "-") {
-			continue
-		}
-		name, _, _ := strings.Cut(strings.TrimLeft(word, "-"), "=")
-		if instead, known := guesses[name]; known {
-			fmt.Fprintf(stderr, "jst wait: %s is not an option of jst wait; %s\n", word, instead)
-			return
-		}
+// undefinedPrefix starts the flag package's error for an option that is not defined.
+const undefinedPrefix = "flag provided but not defined: -"
+
+// hint names what to give instead of the option the flag package refused, when jst wait knows a
+// better spelling for it.
+func hint(err error, stderr io.Writer) {
+	name, refused := strings.CutPrefix(err.Error(), undefinedPrefix)
+	if !refused {
+		return
+	}
+	if instead, known := guesses[strings.TrimLeft(name, "-")]; known {
+		fmt.Fprintf(stderr, "jst wait: --%s is not an option of jst wait; %s\n", strings.TrimLeft(name, "-"), instead)
 	}
 }
 
-// repeatEntry is one wrong request: how many times in a row it came, and when last.
+// repeatEntry is a caller's last wrong request: how many times in a row it came, and when last.
 type repeatEntry struct {
-	Key   string    `json:"key"`
-	Count int       `json:"count"`
-	Last  time.Time `json:"last"`
+	Caller  int       `json:"caller"`
+	Request string    `json:"request"`
+	Count   int       `json:"count"`
+	Last    time.Time `json:"last"`
 }
 
 // repeatPath is the record of wrong requests: in the temporary folder, which an agent's sandbox
@@ -76,33 +74,41 @@ func repeatPath() string {
 	return filepath.Join(os.TempDir(), "jackstay-wait-wrong-"+strconv.Itoa(os.Getuid())+".json")
 }
 
-// repeatKey is a wrong request from one parent process.
-func repeatKey(parent int, args []string) string {
-	sum := sha256.Sum256([]byte(strconv.Itoa(parent) + "\x00" + strings.Join(args, "\x00")))
+// requestDigest names a request's arguments.
+func requestDigest(args []string) string {
+	sum := sha256.Sum256([]byte(strings.Join(args, "\x00")))
 	return hex.EncodeToString(sum[:])
 }
 
-// countWrong records one more wrong request of key and says how many times in a row it has come.
-// The record is best effort: one that cannot be read starts empty, one that cannot be written
-// counts this call alone.
-func countWrong(path, key string, now time.Time) int {
+// readRecord reads the record; one that cannot be read is empty (the record is best effort).
+func readRecord(path string) []repeatEntry {
 	var entries []repeatEntry
 	if data, err := os.ReadFile(path); err == nil { // #nosec G304 -- jackstay's own record
 		_ = json.Unmarshal(data, &entries)
 	}
+	return entries
+}
+
+// countWrong records a wrong request from caller and says how many times in a row the caller has
+// sent it: a different request, a good one (forgetCaller) or a gap over repeatWindow starts again
+// at 1. A record that cannot be written counts this call alone.
+func countWrong(path string, caller int, request string, now time.Time) int {
+	entries := readRecord(path)
 	kept := make([]repeatEntry, 0, len(entries)+1)
 	count := 1
 	for _, entry := range entries {
 		if now.Sub(entry.Last) > repeatWindow || entry.Last.After(now) {
 			continue
 		}
-		if entry.Key == key {
-			count = entry.Count + 1
+		if entry.Caller == caller {
+			if entry.Request == request {
+				count = entry.Count + 1
+			}
 			continue
 		}
 		kept = append(kept, entry)
 	}
-	kept = append(kept, repeatEntry{Key: key, Count: count, Last: now})
+	kept = append(kept, repeatEntry{Caller: caller, Request: request, Count: count, Last: now})
 	if len(kept) > repeatKept {
 		kept = kept[len(kept)-repeatKept:]
 	}
@@ -110,6 +116,24 @@ func countWrong(path, key string, now time.Time) int {
 		writeRecord(path, data)
 	}
 	return count
+}
+
+// forgetCaller ends caller's streak of wrong requests: it has sent a good one. The record is
+// written only when it holds the caller.
+func forgetCaller(path string, caller int) {
+	entries := readRecord(path)
+	kept := make([]repeatEntry, 0, len(entries))
+	for _, entry := range entries {
+		if entry.Caller != caller {
+			kept = append(kept, entry)
+		}
+	}
+	if len(kept) == len(entries) {
+		return
+	}
+	if data, err := json.Marshal(kept); err == nil {
+		writeRecord(path, data)
+	}
 }
 
 // writeRecord replaces the record whole, so that a reader never sees half of it.
@@ -127,7 +151,7 @@ func writeRecord(path string, data []byte) {
 
 // wrongAgain answers a wrong request with 2, after a pause when the same caller keeps sending it.
 func wrongAgain(args []string, stderr io.Writer, path string, now time.Time, pause func(time.Duration)) int {
-	times := countWrong(path, repeatKey(os.Getppid(), args), now)
+	times := countWrong(path, os.Getppid(), requestDigest(args), now)
 	if times > repeatLimit {
 		fmt.Fprintf(stderr, "jst wait: the same wrong request came %d times in a row from one caller: a loop is calling it and it cannot succeed; fix the call (answering after a %s pause)\n",
 			times, repeatPause)
