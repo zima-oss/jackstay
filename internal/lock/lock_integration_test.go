@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -463,5 +464,134 @@ func TestTheCallersWordsInTheNote(t *testing.T) {
 	}
 	if done := fix.run(t, nil, "lock"); done.status != 2 || !strings.Contains(done.stderr, "usage") {
 		t.Fatalf("%+v", done)
+	}
+}
+
+// gitIn runs git in dir for a fixture repository.
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	command := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid"}, args...)...)
+	command.Dir = dir
+	command.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	if out, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+}
+
+// repository makes a repository at name whose jackstay.json sets lock.scope, committed.
+func (fix fixture) repository(t *testing.T, name string) string {
+	t.Helper()
+	root := fix.path(name)
+	os.MkdirAll(root, 0o700)
+	gitIn(t, root, "init", "-q", "-b", "main")
+	os.WriteFile(filepath.Join(root, "jackstay.json"),
+		[]byte(`{"jackstay_schema": 1, "project": "`+name+`", "lock": {"scope": "repository"}}`), 0o600)
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-q", "-m", "one")
+	return root
+}
+
+// holdIn starts `jst lock` in dir holding lock until the test writes NAME.go.
+func (fix fixture) holdIn(t *testing.T, dir, lock, name string) *exec.Cmd {
+	t.Helper()
+	holder := fix.command(dir, nil, "lock", "--", "sh", "-c", loop, fix.path(name+".go"))
+	if err := holder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		os.WriteFile(fix.path(name+".go"), nil, 0o600)
+		_ = holder.Process.Kill()
+		_, _ = holder.Process.Wait()
+	})
+	waitFor(t, "the holder's command runs", func() bool {
+		note := flock.HolderNote(lock)
+		return strings.Contains(note, fmt.Sprintf("(the lock's %d)", holder.Process.Pid)) && strings.Contains(note, "process group")
+	})
+	return holder
+}
+
+func TestARepositorysWorktreesTakeTurnsAndOtherRepositoriesDoNot(t *testing.T) {
+	fix := newFixture(t)
+	root := fix.repository(t, "repo")
+	worktree := fix.path("second")
+	gitIn(t, root, "worktree", "add", "-q", "-b", "second", worktree)
+	other := fix.repository(t, "other")
+	shared := filepath.Join(root, ".git", "jackstay", "heavy-suite.lock")
+	holder := fix.holdIn(t, root, shared, "head")
+
+	// Another repository, and a folder of no repository (the machine's lock), do not wait.
+	if done := fix.runIn(t, other, nil, "lock", "--wait", "0", "--", "true"); done.status != 0 {
+		t.Fatalf("another repository waited: %+v", done)
+	}
+	if done := fix.run(t, nil, "lock", "--wait", "0", "--", "true"); done.status != 0 {
+		t.Fatalf("the machine's lock waited: %+v", done)
+	}
+	if flock.IsHeld(fix.lock) {
+		t.Fatal("the machine's lock is held")
+	}
+
+	// The second worktree waits for the first, says so and names the holder.
+	gaveUp := fix.runIn(t, worktree, nil, "lock", "--wait", "0.3", "--", "true")
+	if gaveUp.status != 75 || !strings.Contains(gaveUp.stderr, "another heavy run of this repository") ||
+		!strings.Contains(gaveUp.stderr, fmt.Sprintf("(the lock's %d)", holder.Process.Pid)) ||
+		!strings.Contains(gaveUp.stderr, "project repo: sh -c ") {
+		t.Fatalf("%+v", gaveUp)
+	}
+	if told := fix.runIn(t, worktree, nil, "lock", "status"); !strings.Contains(told.stdout, "jst lock: "+shared) ||
+		!strings.Contains(told.stdout, "running: project repo: ") {
+		t.Fatalf("status %+v", told)
+	}
+
+	// The holder ends: the waiting worktree goes next.
+	seen := fix.path("seen")
+	waiter := fix.command(worktree, nil, "lock", "--", "sh", "-c", `: > "$0"`, seen)
+	said, err := os.Create(fix.path("waiter.said"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiter.Stderr = said
+	if err := waiter.Start(); err != nil {
+		t.Fatal(err)
+	}
+	said.Close()
+	waitFor(t, "the worktree says it waits", func() bool { return strings.Contains(fix.said("waiter"), "waiting for") })
+	fix.release(t, "head", holder)
+	if err := waiter.Wait(); err != nil || !strings.Contains(fix.said("waiter"), "starting.") {
+		t.Fatalf("%v: %q", err, fix.said("waiter"))
+	}
+	if _, err := os.Stat(seen); err != nil {
+		t.Fatal("the waiting worktree did not run")
+	}
+
+	// A holder killed outright leaves its note but not its lock: the next run goes at once.
+	stale := fix.holdIn(t, worktree, shared, "stale")
+	group := 0
+	if found := regexp.MustCompile(`process group (\d+)`).FindStringSubmatch(flock.HolderNote(shared)); found != nil {
+		group, _ = strconv.Atoi(found[1])
+	}
+	if err := stale.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = stale.Process.Wait()
+	if done := fix.runIn(t, root, nil, "lock", "--wait", "0", "--", "true"); done.status != 0 {
+		t.Fatalf("a dead holder's lock was waited for: %+v", done)
+	}
+	// The killed holder's command outlives it: it is ended here, so the test leaves nothing running.
+	os.WriteFile(fix.path("stale.go"), nil, 0o600)
+	waitFor(t, "the killed holder's command ends", func() bool { return group == 0 || unix.Kill(-group, 0) != nil })
+}
+
+func TestWithoutTheScopeTheRepositoryHasNoLockOfItsOwn(t *testing.T) {
+	fix := newFixture(t)
+	root := fix.repository(t, "repo")
+	os.WriteFile(filepath.Join(root, "jackstay.json"), []byte(`{"jackstay_schema": 1, "project": "repo"}`), 0o600)
+	if done := fix.runIn(t, root, nil, "lock", "--", "true"); done.status != 0 || done.stderr != "" {
+		t.Fatalf("%+v", done)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".git", "jackstay")); err == nil {
+		t.Fatal("a lock was made in the repository without lock.scope")
+	}
+	if !strings.HasPrefix(flock.HolderNote(fix.lock), "project repo: ") {
+		t.Fatalf("the machine's lock was not taken: %q", flock.HolderNote(fix.lock))
 	}
 }

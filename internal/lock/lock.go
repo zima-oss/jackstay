@@ -60,8 +60,8 @@ const usage = `usage: jst lock [--project NAME] [--wait SECONDS] [--also-hold PA
 
 func init() {
 	cli.Register(
-		cli.Command{Name: "lock", Summary: "run a heavy command holding the machine-wide lock, in its turn", Usage: commandHelp, Run: command},
-		cli.Command{Name: "lock status", Summary: "who runs under the machine-wide lock and who waits", Usage: statusHelp, Run: statusCommand},
+		cli.Command{Name: "lock", Summary: "run a heavy command holding the machine's or the repository's lock, in its turn", Usage: commandHelp, Run: command},
+		cli.Command{Name: "lock status", Summary: "who runs under the lock and who waits", Usage: statusHelp, Run: statusCommand},
 	)
 }
 
@@ -160,6 +160,17 @@ func (found project) alsoHold() []flock.Older {
 	return older
 }
 
+// scope is lock.scope: the machine's lock ("") or the repository's.
+func (found project) scope() string {
+	scope, _ := found.config.Section("lock")["scope"].(string)
+	return scope
+}
+
+// lockPath is the lock of the project's lock.scope.
+func (found project) lockPath() (string, error) {
+	return flock.PathFor(context.Background(), found.scope(), found.here)
+}
+
 func (found project) name() string {
 	if found.here == "" {
 		return "unknown"
@@ -198,7 +209,7 @@ func statusCommand(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "jst lock: %v\n", err)
 		return statusUnusable
 	}
-	path, err := flock.Path()
+	path, err := found.lockPath()
 	if err != nil {
 		fmt.Fprintf(stderr, "jst lock: %v\n", err)
 		return statusUnusable
@@ -246,11 +257,11 @@ func command(args []string, _ io.Reader, _, stderr io.Writer) int {
 	if asked.noteWords == "" {
 		asked.noteWords = os.Getenv(NoteWordsVariable)
 	}
-	path, err := flock.Path()
+	path, err := found.lockPath()
 	if err != nil {
 		return unusable("jst lock: " + err.Error())
 	}
-	runner := &locked{asked: asked, lock: path, older: append(found.alsoHold(), asked.alsoHold...), here: found.here,
+	runner := &locked{asked: asked, lock: path, scope: found.scope(), older: append(found.alsoHold(), asked.alsoHold...), here: found.here,
 		stderr: stderr, clock: supervise.RealClock()}
 	return runner.run()
 }
@@ -259,6 +270,7 @@ func command(args []string, _ io.Reader, _, stderr io.Writer) int {
 type locked struct {
 	asked  request
 	lock   string
+	scope  string
 	older  []flock.Older
 	here   string
 	stderr io.Writer
@@ -291,7 +303,7 @@ func (run *locked) run() int {
 		defer signal.Reset(unix.SIGTSTP)
 	}
 	who := whoWords(run.asked.project, run.asked.argv, run.asked.noteWords, run.here)
-	held, err := flock.Acquire(signals.Context(), flock.Request{Lock: run.lock, Older: plan.Older,
+	held, err := flock.Acquire(signals.Context(), flock.Request{Lock: run.lock, Older: plan.Older, Scope: run.scope,
 		Words: fmt.Sprintf("%s (process %d), since %s", who, self, time.Now().Format("2006-01-02 15:04:05")),
 		Wait:  run.asked.wait, Bounded: run.asked.bounded, Out: run.stderr})
 	var gaveUp *flock.GaveUp

@@ -17,8 +17,8 @@ the class in any target, Target.Class or Class a whole class (` + "`A|B`" + ` is
 arguments). A scope with the go-test or jest-test selector takes exactly one ID, matched whole:
 PACKAGE::TestName[/subtest] or FILE::full test name. Other scopes take no names.
   --no-reuse      run even when a receipt of this tree could be reused
-  --wait S        give up waiting for the machine-wide lock after S seconds
-  --lock          take the machine-wide lock; --no-lock: do not (default: the scope's lock)
+  --wait S        give up waiting for the lock after S seconds
+  --lock          take the lock (lock.scope's); --no-lock: do not (default: the scope's lock)
   --project NAME  the project's name in the record (default jackstay.json's)
   --base REF      the scope's {base} or the base for automatic selection
   --keep-going    a scope with deps: after a failure, run the steps that do not depend on it

@@ -470,7 +470,7 @@ var Table = object(
 		// W-053, docs/design/discard-and-clean-gate.md section 9: a level per built-in rule.
 		"rules", mapOf(object("level", str(), "paths", texts())),
 	),
-	"lock", object("enabled", boolean(), "also_hold", list(object("path", str(), "held_env", str()))),
+	"lock", object("enabled", boolean(), "scope", str(), "also_hold", list(object("path", str(), "held_env", str()))),
 	"receipts", object(
 		"inputs", texts(), "extra_files", texts(), "exclude", texts(), "env", texts(), "refs", texts(), "merge_bases", texts(),
 		"toolchain", list(texts()), "include_head", boolean(), "no_reuse_branches", texts(), "max_age_hours", number(),
@@ -782,6 +782,9 @@ func sectionCheck(section string, config Config) []string {
 			found = append(found, "`receipts.env` must be written out (it may be empty) when a command has `\"reuse\": true`")
 		}
 	case "lock":
+		if scope, present := objectOf(config["lock"])["scope"].(string); present && scope != "machine" && scope != "repository" {
+			found = append(found, fmt.Sprintf("`lock.scope` must be \"machine\" or \"repository\": %q", scope))
+		}
 		for index, rawEntry := range items(objectOf(config["lock"])["also_hold"]) {
 			entry := objectOf(rawEntry)
 			here := fmt.Sprintf("lock.also_hold[%d]", index)

@@ -397,6 +397,36 @@ func TestAHeldLockGivesUpAfterItsWait(t *testing.T) {
 	}
 }
 
+func TestARepositoryScopedLockIsTheRepositorysOwn(t *testing.T) {
+	w := newWorld(t, lockSection(), map[string]any{"lock": map[string]any{"enabled": true, "scope": "repository"}})
+	machine := filepath.Join(t.TempDir(), "suite.lock")
+	t.Setenv(flock.PathVariable, machine)
+	repository := filepath.Join(flock.RealPath(filepath.Join(w.repo.Root, ".git")), "jackstay", "heavy-suite.lock")
+	held, err := flock.Acquire(t.Context(), flock.Request{Lock: repository, Words: "the test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	held.WriteNote("project demo: full in /second, the command's process group 7 (the lock's 6), since then")
+	w.expectStatus(w.jst("full", "--wait", "0"), 75)
+	if said := w.stderr.String(); !strings.Contains(said, "another heavy run of this repository") ||
+		!strings.Contains(said, "the last to take the lock: project demo: full in /second") {
+		t.Fatalf("stderr:\n%s", said)
+	}
+	// A clean copy is a repository of its own: its run still waits for the checkout's lock.
+	w.expectStatus(w.jst("full", "--commit", "HEAD", "--wait", "0"), 75)
+	if said := w.stderr.String(); !strings.Contains(said, "another heavy run of this repository") {
+		t.Fatalf("the clean copy did not wait for the repository's lock; stderr:\n%s", said)
+	}
+	held.Release()
+	w.expectStatus(w.jst("full"), 0)
+	if got := w.read("held"); !strings.HasPrefix(got, repository+":") {
+		t.Fatalf("the scope held %q, not the repository's lock", got)
+	}
+	if _, err := os.Stat(machine); err == nil {
+		t.Fatal("the machine's lock was taken too")
+	}
+}
+
 func treeSection() map[string]any {
 	return map[string]any{"judge": "swift-test", "scopes": map[string]any{
 		"x-hang":  map[string]any{"run": argv("hang", "x"), "timeout": 2},

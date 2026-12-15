@@ -499,6 +499,18 @@ that), not before. `--also-hold` also holds a project's older lock file, so its 
 jackstay exclude each other. The lock is advisory: a command run without it is not stopped. Every
 flag and exit status: `jst lock --help`.
 
+The lock is the machine's unless the project scopes it to its repository:
+
+```json
+"lock": {"enabled": true, "scope": "repository"}
+```
+
+Then the locked runs of the repository's worktrees take turns by one lock file in its common git
+folder (`.git/jackstay/heavy-suite.lock`), which suits state that the worktrees share outside
+their folders, such as a package store or a port. Other repositories run at the same time. A
+waiting run says `waiting for another heavy run of this repository` and who took the lock last;
+`jst lock status` in any worktree shows the repository's lock.
+
 ## Measuring: `jst baseline`
 
 ```sh
