@@ -85,6 +85,12 @@
           ".golangci.yml",
           "justfile",
           "install.sh"
+        ],
+        "toolchain": [
+          [
+            "shellcheck",
+            "--version"
+          ]
         ]
       },
       "x-sec": {
