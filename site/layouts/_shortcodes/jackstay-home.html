@@ -38,7 +38,7 @@
         <div class="jackstay-route-links"><a href="{{ "guide/start/getting-started/" | relURL }}">Getting started</a><a href="{{ "guide/start/install/" | relURL }}">Install</a></div>
       </div>
       <div class="jackstay-route">
-        <div><h3>Evidence of the work</h3><p>Test runs counted from any runner's structured report (JUnit, Maven Surefire, Xcode xcresult, Go, Jest, VSTest TRX, SwiftPM); clean-copy runs of a commit; the gate as a graph, run the same way in CI, with <code>jst test uncovered</code>, <code>jst test plan</code> and <code>jst test passed</code>; portable receipts; flaky tests from <code>jst stats flaky</code>. Cold reviews by Codex or Claude Code in recorded rounds, on a read-only snapshot, with <code>jst review check</code>. A journal of every command as OpenTelemetry spans, read with <code>jst log</code> and <code>jst stats</code>; <code>jst owner</code> and <code>jst baseline</code>.</p></div>
+        <div><h3>Evidence of the work</h3><p>Test runs counted from any runner's structured report (JUnit, Maven Surefire, Xcode xcresult, Go, Jest, VSTest TRX, SwiftPM); clean-copy runs of a commit; the gate as a graph, run the same way in CI, with <code>jst test uncovered</code>, <code>jst test plan</code> and <code>jst test passed</code>; portable receipts; flaky tests from <code>jst stats flaky</code>; focused reruns with <code>jst test SCOPE --failed</code> and <code>--filter</code>; a declared run environment (<code>env_unset</code>, <code>umask</code>, a private TMPDIR), with the machine's load recorded on each run. Cold reviews by Codex or Claude Code in recorded rounds, on a read-only snapshot, with <code>jst review check</code>. A journal of every command as OpenTelemetry spans, read with <code>jst log</code> and <code>jst stats</code>; <code>jst owner</code> and <code>jst baseline</code>.</p></div>
         <div class="jackstay-route-links"><a href="{{ "guide/daily-work/tests/" | relURL }}">Tests</a><a href="{{ "guide/daily-work/review/" | relURL }}">Reviews</a><a href="{{ "guide/daily-work/observability/" | relURL }}">The journal</a></div>
       </div>
       <div class="jackstay-route">
@@ -50,7 +50,7 @@
         <div class="jackstay-route-links"><a href="{{ "guide/daily-work/branches-and-github/" | relURL }}">Landing</a></div>
       </div>
       <div class="jackstay-route">
-        <div><h3>Savings</h3><p>The test cache and restartable gates (opt-in) reuse proven passes instead of rerunning them; a passing <code>jst test changed</code> counts for landing; <code>jst cache</code> shows and prunes entries; the machine-wide lock (opt-in) makes heavy runs take turns.</p></div>
+        <div><h3>Savings</h3><p>The test cache and restartable gates (opt-in) reuse proven passes instead of rerunning them; a passing <code>jst test changed</code> counts for landing; <code>jst stats saved</code> measures what the cache saved; <code>jst cache</code> shows and prunes entries; the lock (opt-in) makes heavy runs take turns, on the whole machine or per repository.</p></div>
         <div class="jackstay-route-links"><a href="{{ "guide/daily-work/test-cache/" | relURL }}">The test cache</a><a href="{{ "guide/daily-work/tests/" | relURL }}">The lock</a></div>
       </div>
       <div class="jackstay-route">
@@ -58,12 +58,12 @@
         <div class="jackstay-route-links"><a href="{{ "guide/daily-work/branches-and-github/" | relURL }}">Worktrees</a><a href="{{ "guide/daily-work/background/" | relURL }}">Waiting and deadlines</a><a href="{{ "guide/agents/status/" | relURL }}">jst status</a><a href="{{ "guide/agents/context-brief/" | relURL }}">Briefs</a><a href="{{ "guide/agents/session-chat/" | relURL }}">Session chat</a></div>
       </div>
       <div class="jackstay-route">
-        <div><h3>Kept work</h3><p>The guard hook refuses commands that destroy work and names what to run instead, with a project's own deny rules and a warn or refuse level per rule. <code>jst discard</code> and <code>jst trash</code> log every deletion; with <code>trash.keep</code> on (experimental), <code>jst trash restore</code> puts a copy back.</p></div>
+        <div><h3>Kept work</h3><p>The guard hook refuses commands that destroy work and names what to run instead, with a project's own deny rules and a warn or refuse level per rule. Hints warn of a raw test runner, <code>sleep</code>, a polling loop, <code>git worktree</code> or <code>gh run watch</code> and name the jst command. <code>jst discard</code> and <code>jst trash</code> log every deletion; with <code>trash.keep</code> on (experimental), <code>jst trash restore</code> puts a copy back.</p></div>
         <div class="jackstay-route-links"><a href="{{ "guide/daily-work/guard/" | relURL }}">The guard</a></div>
       </div>
       <div class="jackstay-route">
         <div><h3>Adoption and health</h3><p><code>jst adopt</code> writes <code>jackstay.json</code>, the AGENTS block, the guard hook and workflows; profiles carry a team's rules. <code>jst doctor</code>, <code>jst check</code> and <code>jst setup</code> check and repair the machine, sandbox included. An atomic, versioned install, signed and notarised on macOS; Linux too. Any shell, with or without an agent.</p></div>
-        <div class="jackstay-route-links"><a href="{{ "guide/start/adopt/" | relURL }}">Adopting a project</a><a href="{{ "guide/configuration/" | relURL }}">Configuration</a><a href="{{ "guide/reference/commands/" | relURL }}">Commands</a><a href="{{ "guide/upgrading/" | relURL }}">Upgrading from 0.5.x</a></div>
+        <div class="jackstay-route-links"><a href="{{ "guide/start/adopt/" | relURL }}">Adopting a project</a><a href="{{ "guide/configuration/" | relURL }}">Configuration</a><a href="{{ "guide/reference/commands/" | relURL }}">Commands</a><a href="{{ "guide/upgrading/" | relURL }}">Upgrading</a></div>
       </div>
     </div>
   </section>

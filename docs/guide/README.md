@@ -22,13 +22,15 @@ is not lost.
 
 - [Tests](tests.md): any command as the runner, counted from structured reports (JUnit, Xcode
   xcresult, Go, Jest, VSTest TRX, SwiftPM); scopes, clean-copy runs of a commit, the gate as a
-  graph run the same way in CI, receipts, the machine-wide lock (opt-in) and `jst baseline`.
+  graph run the same way in CI, focused reruns (`--failed`, `--filter`), a declared run
+  environment, the machine's load on each run, receipts, the lock (opt-in, per machine or per
+  repository) and `jst baseline`.
 - [Maven Surefire](maven-surefire.md): judging separate XML reports.
 - [Reviews](review.md): cold reviews by Codex or Claude Code in recorded rounds, on a read-only
   snapshot, with severities, and the check that a change is reviewed and clear.
 - [What jackstay did](observability.md): the journal of every command, guard decision, test run,
   wait and land as OpenTelemetry spans, read with `jst log` and `jst stats` (flaky tests among its
-  reports); `jst owner` for what you said in a session.
+  reports, `jst stats saved` what the cache saved); `jst owner` for what you said in a session.
 - [Numbers, records and cards](records.md): changes tied to tasks: `Card:` lines checked in CI,
   `jst cards`, numbers from one counter, numbered records and the tree's rules.
 - [Changelogs and releases](releases.md): entries, preparation, the release pull request,
@@ -37,11 +39,13 @@ is not lost.
   with `jst land` once its checks are confirmed, when it stops for a person, tidying up.
 - [The test cache and restartable gates](test-cache.md): once you opt in, a gate can reuse a
   pass on the same inputs instead of running it again; skipped nodes, `cache: false`,
-  `toolchain`, `jst cache`, and the run-state folder for a script.
+  `toolchain`, a scope's own `inputs`, `refs` and `merge_bases`, setup steps, why a node missed,
+  `jst cache`, and the run-state folder for a script.
 - [Background processes and waiting](background.md): deadlines with `jst bg`, `jst procs`, and
   `jst wait` for a process, a file, a line or quiet.
 - [The guard, discard and trash](guard.md): keeping work: commands that would destroy uncommitted
-  edits, branches or folders are refused, a project's own rules and levels, each deletion logged,
+  edits, branches or folders are refused, hints that name the jst command for a raw one, a
+  project's own rules and levels, each deletion logged,
   and copies kept with `trash.keep` (experimental).
 - [A Homebrew tap formula](homebrew-tap.md): for maintainers of another install channel.
 
