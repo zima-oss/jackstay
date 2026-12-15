@@ -520,7 +520,7 @@ moved", never re-checked, and the refusal names what it looked for.
   --change N|URL   an existing open change request from this branch
   --title T        the new change request's title
   --body-file F    its description, from a file (without it, one from the branch's commits,
-                   with the newest Card line their bodies hold)
+                   with the newest Changes: and Card lines their bodies hold)
   --card ID        the card the change is for (repeatable), or none with --reason; needed only
                    where neither the commits nor --body-file give a Card line; on an open
                    change request it replaces the Card line of the description
