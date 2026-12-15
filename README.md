@@ -1,9 +1,10 @@
 # jackstay
 
 jackstay keeps the work you and your coding agents have proven: it is not done twice and it is not
-lost. Its one binary, `jst`, records each test run as counted evidence, tied to the commit, its
-inputs, the toolchain and the environment. A pass on the same inputs is not run again: on one
-pnpm/vitest monorepo, a nine-minute gate (550.6 s) reruns in four seconds (3.8 s) when nothing
+lost. Its one binary, `jst`, runs your test scopes, counts the tests each one passed and records
+the outcome, tied to the commit, its inputs, the toolchain and the environment. With the test
+cache on, a scope of a gate that passed on the same inputs is not run again: on one pnpm/vitest
+monorepo, a nine-minute gate (550.6 s) reruns in four seconds (3.8 s) when nothing
 changed, every scope served from the cache (0.6.3). `jst land` lands a change once its checks are
 confirmed, with no one rerunning them. The guard refuses shell commands that destroy uncommitted
 edits, branches or folders, and names what to run instead; background processes get a deadline.
