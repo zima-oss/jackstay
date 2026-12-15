@@ -340,6 +340,8 @@ usage:
     --lines N        log lines shown per failed check
     --any-head       follow the head when it moves, instead of ending with 4
   status [PR|URL]    the checks as they are now; nothing is waited for
+                     (both: a check the base requires that has not registered, or a workflow
+                     run of the pull request still in flight, is pending, not GREEN)
   run-wait WORKFLOW  wait for a workflow run to complete
     --ref BRANCH|SHA the run's branch or commit (a SHA prefix of 7 or more); default the newest
     --repo URL       https://github.com/OWNER/REPO (default: this checkout's)
