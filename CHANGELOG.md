@@ -7,6 +7,11 @@ What changed in each jackstay release, newest first. The form follows
 
 ## Unreleased
 
+### Security
+
+- Raised `golang.org/x/net` to v0.65.0 and the Go toolchain to go1.27.5, which fix GO-2026-7052
+  (HTTP/2 in `golang.org/x/net` and in the standard library).
+
 ### Changed
 
 - The JUnit judge counts a test name repeated inside one `<testsuite>` (a Vitest `it.each` title
