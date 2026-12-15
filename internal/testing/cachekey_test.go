@@ -376,3 +376,26 @@ func TestASetupStepRunsWhenADependantsRequiresChangeItsKey(t *testing.T) {
 		t.Fatalf("the setup step: %v", line)
 	}
 }
+
+func TestASetupStepRunsWhenADependantsRequiresMoveARefOfItsKey(t *testing.T) {
+	section := setupSection()
+	docs := objectOf(objectOf(section["scopes"])["x-docs"])
+	docs["refs"] = argv("side")
+	docs["requires"] = []any{map[string]any{"run": argv("sh", "-c", `test ! -f "$SIDE/bump" || git update-ref refs/heads/side HEAD`),
+		"why": "side cannot be moved"}}
+	w := newCacheWorld(t, section, nil)
+	w.repo.Git("branch", "side", "main")
+	if err := os.WriteFile(w.at("tool"), []byte("tool 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		w.expectStatus(w.jst("x-top"), 0)
+	}
+	w.expectCounters("setup unit docs", 1, 1, 1)
+	w.flag("bump", true)
+	w.expectStatus(w.jst("x-top"), 0)
+	w.expectCounters("setup unit docs", 2, 1, 2)
+	if line := w.stepOf("x-setup"); line["why"] != "x-docs runs: not in the cache: no entry" {
+		t.Fatalf("the setup step: %v", line)
+	}
+}
