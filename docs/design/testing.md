@@ -99,7 +99,8 @@ composite with no command of its own; a scope with `run` may also have `deps`, w
 - `env`: variables set for the run, recorded.
 - `env_unset`, `umask`, `run_tmpdir` ([#187](https://github.com/zima-oss/jackstay/issues/187)):
   names taken out of the command's environment (also its `requires` checks'); the command's umask
-  in octal, set by jackstay's own umask for the instant of the start, under a lock, and restored;
+  in octal, set by starting the command as `/bin/sh -c 'umask "$1" && shift && exec "$@"'` (exec
+  keeps the process; jackstay's own umask never changes, as its goroutines write files meanwhile);
   TMPDIR made the run's own folder, the one `JACKSTAY_RUN_TMP` and `{run_tmp}` name, and so
   `$TMPDIR` in leftover globs (0700, removed after the run unless a leftover is found in it).
   `TRACEPARENT`, set by telemetry, cannot be unset. Each is recorded and, only when set, enters the

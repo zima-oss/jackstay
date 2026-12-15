@@ -189,7 +189,8 @@ func TestIntegrationALeftoverAttributedByTheRunID(t *testing.T) {
 func TestIntegrationAScopeUnsetsAVariableSetsItsUmaskAndGetsItsOwnTmpdir(t *testing.T) {
 	w, _ := realWorld(t, map[string]any{"timeout": 600, "scopes": map[string]any{
 		"x-env": map[string]any{"run": argv("sh", "-c", `umask > "$SIDE/mask"; echo "${DEMO_SECRET-unset}" > "$SIDE/secret"; `+
-			`echo "$TMPDIR" > "$SIDE/tmp"; ls -ld "$TMPDIR" | cut -c1-10 > "$SIDE/mode"; echo "ran 1 tests"`),
+			`echo "$TMPDIR" > "$SIDE/tmp"; ls -ld "$TMPDIR" | cut -c1-10 > "$SIDE/mode"; printf '%s|%s' "$1" "$2" > "$SIDE/words"; `+
+			`echo "ran 1 tests"`, "sh", `an "argument" with spaces`, `it's $HOME; *`),
 			"judge": "steps", "evidence": "ran ([0-9]+) tests",
 			"env_unset": argv("DEMO_SECRET"), "umask": "027", "run_tmpdir": true},
 		"x-plain": map[string]any{"run": argv("sh", "-c", `echo "${DEMO_SECRET-unset}" > "$SIDE/secret"; echo "$TMPDIR" > "$SIDE/tmp"; `+
@@ -211,6 +212,12 @@ func TestIntegrationAScopeUnsetsAVariableSetsItsUmaskAndGetsItsOwnTmpdir(t *test
 	}
 	if _, err := os.Stat(tmp); err == nil {
 		t.Fatal("the run's TMPDIR was not removed")
+	}
+	if name := filepath.Base(tmp); !strings.HasPrefix(name, "jst-") || len(name) > 14 {
+		t.Fatalf("the run's folder is not short: %s", name)
+	}
+	if words := w.read("words"); words != `an "argument" with spaces|it's $HOME; *` {
+		t.Fatalf("the words under the umask: %q", words)
 	}
 	if run.Text("umask") != "027" || run["run_tmpdir"] != true || !strings.Contains(strings.Join(textsOf(run["env_unset"]), ","), "DEMO_SECRET") {
 		t.Fatalf("the record does not hold the settings: %v", run)

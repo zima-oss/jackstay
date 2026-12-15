@@ -36,6 +36,9 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Changed
 
+- A run's own folder (`$JACKSTAY_RUN_TMP`, `{run_tmp}`) is `$TMPDIR/jst-NUMBER`, about 35
+  characters shorter than `jackstay-run-<run id>.NUMBER`, so a socket under it fits.
+  [#187](https://github.com/zima-oss/jackstay/issues/187)
 - The documentation site is published only with a release, so it always matches the latest
   released version: `release.yml` ends by calling `pages.yml`, which builds the release's tag, not
   `main`. A push to `main` no longer publishes it, and `pages.yml` run by hand redeploys only the

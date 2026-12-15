@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -54,7 +53,8 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 		did.setAside = removed
 	}
 	did.runID = receipts.RunID(run.clock.Now(), run.pid)
-	runTmp, err := os.MkdirTemp(run.tmpdir, "jackstay-run-"+did.runID+".")
+	// A short name (`jst-` and a random number), so a socket under a run_tmpdir TMPDIR still fits.
+	runTmp, err := os.MkdirTemp(run.tmpdir, "jst-")
 	if err != nil {
 		return run.notStarted(fmt.Sprintf("no run folder could be made in %s (%v)", run.tmpdir, err))
 	}
@@ -116,12 +116,9 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	if len(run.leaf.envUnset) > 0 {
 		scopeFacts["env_unset"] = run.leaf.envUnset
 	}
-	var umask *int
 	if run.leaf.umask != "" {
 		scopeFacts["umask"] = run.leaf.umask
-		mask, _ := strconv.ParseUint(run.leaf.umask, 8, 32) // checked by umaskPattern
-		value := int(mask)
-		umask = &value
+		argv = withUmask(run.leaf.umask, argv)
 	}
 	if run.leaf.runTmpdir {
 		scopeFacts["run_tmpdir"] = true
@@ -164,7 +161,7 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	if !run.log(receipts.EventStart, run.words.argv, run.keyValue(), startFields) {
 		run.notLogged("the start of this run")
 	}
-	spec := supervise.Spec{Argv: argv, Env: env, Umask: umask, Dir: run.runCwd, Mode: supervise.Session,
+	spec := supervise.Spec{Argv: argv, Env: env, Dir: run.runCwd, Mode: supervise.Session,
 		Output: &sink{stdout: run.stdout, stderr: run.stderr, kept: did.kept, reader: reader}, Grace: supervise.SessionGrace,
 		Settle: settle, Say: run.stderr, Who: "jst test", Clock: run.clock, System: run.system,
 		RecordSessionIn: run.getenv(supervise.SessionsFileVariable),
@@ -492,4 +489,14 @@ func recordCaseDurations[Sample any](record map[string]any, samples []Sample, tr
 	if truncated {
 		record["case_durations_truncated"] = true
 	}
+}
+
+// umaskScript sets the umask its first argument names and becomes the rest: exec keeps the
+// process, so its session, tree and start time are the command's own.
+const umaskScript = `umask "$1" && shift && exec "$@"`
+
+// withUmask is argv started under umask by /bin/sh, its words passed through untouched; jackstay's
+// own umask never changes (other goroutines write its files meanwhile).
+func withUmask(umask string, argv []string) []string {
+	return append([]string{"/bin/sh", "-c", umaskScript, "jst-umask", umask}, argv...)
 }

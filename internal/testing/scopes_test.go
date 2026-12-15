@@ -607,3 +607,19 @@ func TestShellQuote(t *testing.T) {
 		t.Fatalf("quoted as %s", got)
 	}
 }
+
+// A scope with a umask starts under /bin/sh, which execs its words; one without starts its words.
+func TestOnlyAScopeWithAUmaskStartsUnderTheShell(t *testing.T) {
+	w := newWorld(t, map[string]any{"judge": "exit", "timeout": 600, "scopes": map[string]any{
+		"x-mask":  map[string]any{"run": argv("true", "a b"), "umask": "022"},
+		"x-plain": map[string]any{"run": argv("true", "a b")}}}, nil)
+	w.expectStatus(w.jst("x-mask"), 0)
+	if got := w.launches[len(w.launches)-1].spec.Argv; strings.Join(got, "|") !=
+		`/bin/sh|-c|umask "$1" && shift && exec "$@"|jst-umask|022|true|a b` {
+		t.Fatalf("the words under a umask: %q", got)
+	}
+	w.expectStatus(w.jst("x-plain"), 0)
+	if got := w.launches[len(w.launches)-1].spec.Argv; strings.Join(got, "|") != "true|a b" {
+		t.Fatalf("the words without a umask: %q", got)
+	}
+}
