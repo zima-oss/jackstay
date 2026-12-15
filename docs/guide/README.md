@@ -19,9 +19,9 @@ The commands an agent or a person runs while changing code: tests that count, a 
 run twice, a change landed on confirmed checks, and work that is not lost.
 
 - [Tests](tests.md): scopes, counted evidence, receipts and the gate.
-- [The test cache and restartable gates](test-cache.md): once you opt in, a gate's pass reused on
-  the same inputs instead of run again; skipped nodes, `cache: false`, `toolchain`, `jst cache`,
-  and the run-state folder for a script.
+- [The test cache and restartable gates](test-cache.md): once you opt in, a gate can reuse a
+  pass on the same inputs instead of running it again; skipped nodes, `cache: false`,
+  `toolchain`, `jst cache`, and the run-state folder for a script.
 - [Branches and GitHub](branches-and-github.md): a worktree per task, CI checks, landing a change
   with `jst land` once its checks are confirmed, tidying up.
 - [Reviews](review.md): cold reviews by Codex or Claude Code, and the check of a round.

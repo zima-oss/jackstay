@@ -9,7 +9,8 @@ recorded commands", "Safe, provable work") and did not say the same thing. What 
 grown past that: the test cache reuses a pass it can prove, and on one monorepo with a long gate a
 full run of 550.6 s took 3.8 s on an unchanged tree, every scope served from the cache (0.6.3).
 `jst land` lands a change on confirmed checks, so no one reruns them by hand. Speed alone would put
-jackstay beside build systems built for it; what differs is that every result is counted evidence.
+jackstay beside build systems built for it; what differs is that every pass is counted evidence,
+tied to the commit and its inputs.
 
 ## Decision
 
@@ -19,7 +20,7 @@ jackstay beside build systems built for it; what differs is that every result is
   commands that destroy work, `jst discard` and `jst trash` log each deletion, background processes
   get a deadline.
 - The guard is described as keeping work from loss, never as security. `SECURITY.md` is unchanged.
-- jackstay is not compared on speed alone. Its difference is that every result is counted evidence,
+- jackstay is not compared on speed alone. Its difference is that every pass is counted evidence,
   which is why a pass can be skipped and a change can land without a person rerunning its checks.
 - A claim of savings cites a measurement and names no project. Savings of agent tokens or context
   are not claimed until they are measured. A feature is described as available only once it is
