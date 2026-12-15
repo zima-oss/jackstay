@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/homedir"
 	"github.com/zima-oss/jackstay/internal/procs"
 )
@@ -50,6 +51,29 @@ func Path() (string, error) {
 		return "", &Unusable{Words: err.Error()}
 	}
 	return path, nil
+}
+
+// Scopes of the lock (`lock.scope`): one lock for the machine, or one per repository.
+const (
+	ScopeMachine    = "machine"
+	ScopeRepository = "repository"
+)
+
+// RepositoryFolder is the folder in a repository's common git folder that holds its lock.
+const RepositoryFolder = "jackstay"
+
+// PathFor is the lock a run in dir takes under scope: Path for the machine ("" is the machine too),
+// or `<git common folder>/jackstay/heavy-suite.lock` for the repository, one file for every worktree
+// of it (JACKSTAY_LOCK names the machine's lock only).
+func PathFor(ctx context.Context, scope, dir string) (string, error) {
+	if scope != ScopeRepository {
+		return Path()
+	}
+	common, err := (gitcli.Git{Dir: dir}).CommonDir(ctx)
+	if err != nil || common == "" {
+		return "", &Unusable{Words: fmt.Sprintf("lock.scope is %q, but the repository of %s cannot be found: %v", scope, dir, err)}
+	}
+	return filepath.Join(RealPath(common), RepositoryFolder, FileName), nil
 }
 
 // HolderPath is where the holder's words are kept beside a lock.
@@ -110,6 +134,8 @@ type Request struct {
 	Older []string
 	// Words say who this run is, for the tickets (`project P: COMMAND in DIR (process N), since …`).
 	Words string
+	// Scope is the lock's scope (ScopeRepository or the machine's), for the waiting run's words.
+	Scope string
 	// Wait bounds the wait when Bounded; without it a run waits as long as it takes.
 	Wait    time.Duration
 	Bounded bool
@@ -242,6 +268,9 @@ func openFailure(path string, err error) error {
 func (wait *waiter) take(ctx context.Context, path string, immediate bool) (*os.File, error) {
 	clock, schedule := wait.request.Clock, wait.request.Schedule
 	whom := "another heavy run on this machine"
+	if wait.request.Scope == ScopeRepository {
+		whom = "another heavy run of this repository"
+	}
 	if path != wait.request.Lock {
 		whom = fmt.Sprintf("a run that holds the project's earlier lock %s (the shared lock is not held meanwhile)", path)
 	}

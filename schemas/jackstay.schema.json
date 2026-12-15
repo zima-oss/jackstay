@@ -519,7 +519,7 @@
     },
     "lock": {
       "additionalProperties": false,
-      "description": "Turns on the machine-wide lock that heavy test runs take in turn.",
+      "description": "Turns on the lock that heavy test runs take in turn: the machine's, or the repository's.",
       "properties": {
         "also_hold": {
           "description": "Names older lock files that a locked run holds together with the shared lock.",
@@ -542,8 +542,17 @@
           "type": "array"
         },
         "enabled": {
-          "description": "Makes `jst test` take the machine-wide lock for this project (off by default; `--lock` and `--no-lock` decide one call).",
+          "description": "Makes `jst test` take the lock for this project (off by default; `--lock` and `--no-lock` decide one call).",
           "type": "boolean"
+        },
+        "scope": {
+          "description": "Says which runs take turns: `machine` (default), every locked run on the machine; `repository`, the locked runs of this repository's worktrees, by a lock file in its common git folder, while other repositories run at the same time.",
+          "enum": [
+            "machine",
+            "repository"
+          ],
+          "pattern": "\\S",
+          "type": "string"
         }
       },
       "type": "object"
@@ -1181,7 +1190,7 @@
                 "type": "string"
               },
               "lock": {
-                "description": "Takes the machine-wide lock when `lock.enabled` is true (default true, false for `focused` and `quick`).",
+                "description": "Takes the lock (`lock.scope`) when `lock.enabled` is true (default true, false for `focused` and `quick`).",
                 "type": "boolean"
               },
               "lock_wait": {

@@ -3,6 +3,9 @@ package lock
 // commandHelp is `jst lock --help`.
 const commandHelp = `usage: jst lock [--project NAME] [--wait SECONDS] [--also-hold PATH=VARIABLE]... [--note-words WORDS] -- COMMAND [ARG ...]
 
+The lock is the machine's; with jackstay.json's "lock": {"scope": "repository"} it is the
+repository's, one file in its common git folder that every worktree of it shares.
+
   --project NAME            the project in the holder's note (default: jackstay.json's, else the
                             main checkout's folder name)
   --wait SECONDS            give up after that long, having run nothing (default: no limit)

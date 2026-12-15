@@ -150,12 +150,15 @@ type tester struct {
 	getenv         func(string) string
 	environ        []string
 	here           string
-	pid            int
-	tmpdir         string
-	launch         func(*supervise.Signals, launch) (launched, error)
-	listen         func(context.Context, supervise.Clock) *supervise.Signals
-	acquire        func(context.Context, flock.Request) (*flock.Held, error)
-	endBy          func(syscall.Signal) int
+	// checkout is the folder jackstay was called in when a clean copy runs instead ("" otherwise):
+	// the repository whose lock a run takes, as the copy is a repository of its own.
+	checkout string
+	pid      int
+	tmpdir   string
+	launch   func(*supervise.Signals, launch) (launched, error)
+	listen   func(context.Context, supervise.Clock) *supervise.Signals
+	acquire  func(context.Context, flock.Request) (*flock.Held, error)
+	endBy    func(syscall.Signal) int
 	// firstStop is the first request to stop jackstay and when it came (Signals.First).
 	firstStop func(*supervise.Signals) (syscall.Signal, time.Time, bool)
 	// git runs git in a folder; alive says whether a pid lives; logPaths are the run log's files.
@@ -376,7 +379,7 @@ func (base *tester) scope(args []string) int {
 					base.say("run state for %s: %s", chosen.commit, state.Folder)
 				}
 			}
-			base.here = inside
+			base.checkout, base.here = base.here, inside
 		}
 	}
 	var proj *project

@@ -362,10 +362,15 @@ func nullableText(value string) any {
 // lockEnabled is lock.enabled (W-005: off unless the project turns it on).
 func lockEnabled(proj *project) bool { return proj.loaded.Section("lock")["enabled"] == true }
 
-// takeLock waits for the machine-wide lock and the project's older ones; a result when the run
+// takeLock waits for the lock of lock.scope (the machine's or the repository's) and the project's older ones; a result when the run
 // ends here (it gave up, the lock cannot be used, or it was stopped while it waited).
 func (run *leafRun) takeLock() (*flock.Held, *result) {
-	path, err := flock.Path()
+	scope := textOf(run.loaded.Section("lock")["scope"])
+	checkout := run.root
+	if run.checkout != "" {
+		checkout = run.checkout
+	}
+	path, err := flock.PathFor(run.ctx, scope, checkout)
 	if err != nil {
 		ended := run.notStarted(err.Error())
 		return nil, &ended
@@ -390,7 +395,7 @@ func (run *leafRun) takeLock() (*flock.Held, *result) {
 	if run.options.hasWait {
 		wait, bounded = run.options.wait, true
 	}
-	held, err := run.acquire(run.signals.Context(), flock.Request{Lock: path, Older: plan.Older,
+	held, err := run.acquire(run.signals.Context(), flock.Request{Lock: path, Older: plan.Older, Scope: scope,
 		Words: fmt.Sprintf("%s (process %d), since %s", who, run.pid, began.Format("2006-01-02 15:04:05")),
 		Wait:  time.Duration(wait * float64(time.Second)), Bounded: bounded, Out: run.stderr})
 	waited := secondsBetween(began, run.clock.Now())

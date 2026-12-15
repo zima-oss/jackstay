@@ -327,6 +327,31 @@ func TestPathIsJackstayLockOrUnderTheHome(t *testing.T) {
 	}
 }
 
+func TestAWaitForTheRepositorysLockSaysSoAndWhoHoldsIt(t *testing.T) {
+	lock := filepath.Join(t.TempDir(), "jackstay", "heavy-suite.lock")
+	holder := holdFile(t, lock)
+	os.WriteFile(HolderPath(lock), []byte("project demo: pnpm test in /second, the command's process group 7 (the lock's 6), since then\n"), 0o600)
+	clock := newFakeClock()
+	clock.hook = func(count int) {
+		if count == 2 {
+			_ = holder.Close() // the holder ends: its lock is free
+		}
+	}
+	var out bytes.Buffer
+	asked := request(lock, clock, &out)
+	asked.Scope = ScopeRepository
+	held, err := Acquire(context.Background(), asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+	said := out.String()
+	if !strings.Contains(said, "jst lock: waiting for another heavy run of this repository") ||
+		!strings.Contains(said, "the last to take the lock: project demo: pnpm test in /second") || !strings.Contains(said, "starting.") {
+		t.Fatalf("said %q", said)
+	}
+}
+
 // table is a fake process table: self (100) under 50 under 10.
 func table() map[int]procs.Process {
 	return map[int]procs.Process{
