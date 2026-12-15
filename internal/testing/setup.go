@@ -20,6 +20,7 @@ import (
 // setupRun is the setup steps of one graph run.
 type setupRun struct {
 	proj     *project
+	nodes    *graph
 	cache    *nodeCache
 	order    []string
 	state    *gateState
@@ -38,7 +39,7 @@ func isSetup(entry map[string]any) bool { return textOf(entry["kind"]) == config
 // newSetupRun finds the setup steps of the run's order and their dependants; none wait when the
 // run looks nothing up.
 func (proj *project) newSetupRun(nodes *graph, order []string, cache *nodeCache, state *gateState, outcomes map[string]string) *setupRun {
-	setups := &setupRun{proj: proj, cache: cache, order: order, state: state, outcomes: outcomes, dependants: map[string][]string{},
+	setups := &setupRun{proj: proj, nodes: nodes, cache: cache, order: order, state: state, outcomes: outcomes, dependants: map[string][]string{},
 		waiting: map[string]int{}}
 	if cache.off != "" || cache.noLookups != "" {
 		return setups
@@ -55,14 +56,19 @@ func (proj *project) newSetupRun(nodes *graph, order []string, cache *nodeCache,
 	return setups
 }
 
-// under are the setup steps a node depends on, directly or through other nodes, in the run's order.
+// under are the setup steps a node depends on, directly or through other nodes, in the run's
+// order: through eligible nodes only, as the walk goes (a dep of a node skipped on this system is
+// not one of the run's).
 func (setups *setupRun) under(name string) []string {
 	below := map[string]bool{}
 	var visit func(node string)
 	visit = func(node string) {
+		if !setups.nodes.eligible(node) {
+			return
+		}
 		_, entry := find(setups.proj.section, node)
 		for _, dep := range depsOf(entry) {
-			if !below[dep] {
+			if !below[dep] && setups.nodes.eligible(dep) {
 				below[dep] = true
 				visit(dep)
 			}
@@ -90,11 +96,12 @@ func (setups *setupRun) deferred(name string, entry map[string]any) bool {
 	return true
 }
 
-// blocked says a setup step the node depends on ran and did not pass.
+// blocked says a setup step the node depends on ended and did not pass.
 func (setups *setupRun) blocked(name string) bool {
 	return slices.ContainsFunc(setups.under(name), func(setup string) bool {
+		outcome, ended := setups.outcomes[setup]
 		_, waits := setups.waiting[setup]
-		return !waits && !passing(setups.outcomes[setup])
+		return ended && !waits && !passing(outcome)
 	})
 }
 

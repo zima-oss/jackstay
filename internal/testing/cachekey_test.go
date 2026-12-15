@@ -267,6 +267,12 @@ func TestAStepThatReadsTheDefaultBranchWithoutItInItsKeyIsNamed(t *testing.T) {
 		{"its own refs", map[string]any{"run": diff, "refs": argv("origin/main")}, nil, branches, false},
 		{"its own merge bases", map[string]any{"run": diff, "merge_bases": argv("refs/remotes/origin/main")}, nil, branches, false},
 		{"another ref of the branch", map[string]any{"run": diff}, map[string]any{"refs": argv("main")}, branches, true},
+		{"a second ref after a keyed one", map[string]any{"run": argv("git", "diff", "main", "origin/main")},
+			map[string]any{"refs": argv("main")}, branches, true},
+		{"a second ref in a range", map[string]any{"run": argv("sh", "-c", "git diff main..origin/main")},
+			map[string]any{"refs": argv("main")}, branches, true},
+		{"both refs keyed", map[string]any{"run": argv("sh", "-c", "git diff main..origin/main")},
+			map[string]any{"refs": argv("main", "origin/main")}, branches, false},
 		{"origin/HEAD keyed as the default's remote ref", map[string]any{"run": argv("git", "log", "origin/HEAD..")},
 			map[string]any{"refs": argv("origin/main")}, branches, false},
 		{"{base}", map[string]any{"run": argv("git", "diff", "{base}...")}, nil, branches, false},
@@ -302,6 +308,71 @@ func TestAnUncachedDepOfASetupStepKeepsItsDependantsOut(t *testing.T) {
 	w.expectCounters("build setup unit", 2, 2, 2)
 	w.expectSaid("step x-unit: cache=off (its dep x-setup has no hash)")
 	if line := w.stepOf("x-setup"); line["why"] != "x-unit runs: cache=off: its dep x-setup has no hash" {
+		t.Fatalf("the setup step: %v", line)
+	}
+}
+
+func TestASetupStepUnderANodeSkippedForTheSystemDoesNotHoldBackTheRun(t *testing.T) {
+	check := func(name string, deps ...string) map[string]any {
+		return map[string]any{"run": counted(name, "true"), "judge": "exit", "kind": "check", "deps": argv(deps...)}
+	}
+	mac := check("mac", "x-install")
+	mac["systems"] = argv("darwin")
+	section := map[string]any{"timeout": 600, "scopes": map[string]any{
+		"x-install": map[string]any{"run": counted("install", "true"), "kind": "setup"},
+		"x-lin":     check("lin"),
+		"x-mac":     mac,
+		"x-mixed":   map[string]any{"deps": argv("x-lin", "x-mac")},
+		"x-check":   check("check", "x-mixed"),
+		"gate":      map[string]any{"steps": argv("x-check", "x-install")},
+	}}
+	w := newCacheWorld(t, section, nil)
+	w.system = "linux"
+	w.expectStatus(w.jst("gate", "--commit", "HEAD"), 0)
+	w.expectCounters("lin check install mac", 1, 1, 1, 0)
+	if line := w.stepOf("x-check"); line["outcome"] != "passed" {
+		t.Fatalf("x-check: %v", line)
+	}
+}
+
+func TestAScopesOwnMergeBasesAreInItsKey(t *testing.T) {
+	check := func(name string) map[string]any {
+		return map[string]any{"run": counted(name, "true"), "judge": "exit", "kind": "check"}
+	}
+	diffs := check("diffs")
+	diffs["merge_bases"] = argv("main")
+	section := map[string]any{"timeout": 600, "scopes": map[string]any{
+		"x-diffs": diffs, "x-other": check("other"), "x-top": map[string]any{"deps": argv("x-diffs", "x-other")}}}
+	w := newCacheWorld(t, section, nil)
+	w.expectStatus(w.jst("x-top", "--commit", "HEAD"), 0)
+	// main moves; HEAD's merge base with it does not.
+	w.repo.Git("checkout", "-q", "main")
+	w.repo.Commit("on main", map[string]string{"Sources/main.swift": "let m = 1\n"})
+	w.repo.Git("checkout", "-q", "work")
+	w.expectStatus(w.jst("x-top", "--commit", "HEAD"), 0)
+	w.expectCounters("diffs other", 1, 1)
+	// A merge that keeps the tree moves the merge base alone.
+	w.repo.Git("merge", "-q", "-s", "ours", "-m", "take main's history", "main")
+	w.expectStatus(w.jst("x-top", "--commit", "HEAD"), 0)
+	w.expectCounters("diffs other", 2, 1)
+}
+
+func TestASetupStepRunsWhenADependantsRequiresChangeItsKey(t *testing.T) {
+	section := setupSection()
+	docs := objectOf(objectOf(section["scopes"])["x-docs"])
+	docs["requires"] = []any{map[string]any{"run": argv("sh", "-c", `test ! -f "$SIDE/bump" || echo "tool 2" > "$SIDE/tool"`),
+		"why": "the tool cannot be bumped"}}
+	w := newCacheWorld(t, section, nil)
+	if err := os.WriteFile(w.at("tool"), []byte("tool 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.expectStatus(w.jst("x-top", "--commit", "HEAD"), 0)
+	w.expectStatus(w.jst("x-top", "--commit", "HEAD"), 0)
+	w.expectCounters("setup unit docs", 1, 1, 1)
+	w.flag("bump", true)
+	w.expectStatus(w.jst("x-top", "--commit", "HEAD"), 0)
+	w.expectCounters("setup unit docs", 2, 1, 2)
+	if line := w.stepOf("x-setup"); line["why"] != "x-docs runs: not in the cache: no entry" {
 		t.Fatalf("the setup step: %v", line)
 	}
 }

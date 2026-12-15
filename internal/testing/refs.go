@@ -2,29 +2,28 @@ package scopes
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/receipts"
 )
 
-// branchNamed finds the refs a word names that stand for the default branch: `origin/main`,
-// `refs/heads/main`, `origin/HEAD`, a range such as `main...`, or the bare name; not a path such
-// as `cmd/main` or `main.go`. Its group is the ref.
-func branchNamed(branches []string) *regexp.Regexp {
-	var names []string
-	for _, branch := range branches {
-		if branch != "" {
-			names = append(names, regexp.QuoteMeta(branch))
+// refsIn are the pieces of a word that may be refs: the word split at every character other than
+// a letter, a digit, `_`, `.`, `/` and `-`, then at `..` (so `main...HEAD` gives `main` and `HEAD`,
+// and `git diff main origin/main` gives both refs).
+func refsIn(word string) []string {
+	var found []string
+	fields := strings.FieldsFunc(word, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_./-", r))
+	})
+	for _, field := range fields {
+		for _, piece := range strings.Split(field, "..") {
+			if piece = strings.Trim(piece, "."); piece != "" {
+				found = append(found, piece)
+			}
 		}
 	}
-	if len(names) == 0 {
-		return nil
-	}
-	const edge = `[^A-Za-z0-9_./-]`
-	return regexp.MustCompile(`(?:^|` + edge + `)((?:refs/remotes/)?origin/HEAD|(?:refs/remotes/origin/|origin/|refs/heads/)?(?:` +
-		strings.Join(names, "|") + `))(?:\.\.|$|` + edge + `)`)
+	return found
 }
 
 // sameRef is a ref in one spelling: `refs/remotes/origin/main` is `origin/main`, `refs/heads/main`
@@ -38,17 +37,21 @@ func sameRef(ref, defaultBranch string) string {
 }
 
 // DefaultBranchWarnings are the scopes and steps whose words name the default branch (by one of
-// branches, the first the default) without {base}, while that ref does not feed their test cache
-// key (their own `refs` or `merge_bases`, receipts.refs or receipts.merge_bases, or those of their
+// branches, the first the default: `main`, `origin/main`, `origin/HEAD`, in any spelling, alone
+// or in a range) without {base}, while that very ref does not feed their test cache key (their
+// own `refs` or `merge_bases`, receipts.refs or receipts.merge_bases, or those of their
 // receipts.commands entry): a stored pass of theirs could stand in for a run after the branch
 // moved. A local branch and its remote ref are two refs. A step with `"cache": false` and a setup
 // step never come from the cache and are not named.
 func DefaultBranchWarnings(test, receiptsSection map[string]any, branches []string) []string {
-	named := branchNamed(branches)
-	if named == nil {
+	if len(branches) == 0 {
 		return nil
 	}
 	defaultBranch := branches[0]
+	defaults := map[string]bool{}
+	for _, branch := range branches {
+		defaults[branch], defaults["origin/"+branch] = true, true
+	}
 	var found []string
 	for _, kind := range []string{"scopes", "steps"} {
 		entries := objectOf(test[kind])
@@ -69,8 +72,8 @@ func DefaultBranchWarnings(test, receiptsSection map[string]any, branches []stri
 			}
 			var unkeyed []string
 			for _, word := range words {
-				for _, match := range named.FindAllStringSubmatch(word, -1) {
-					if ref := sameRef(match[1], defaultBranch); !keyed[ref] && !slices.Contains(unkeyed, ref) {
+				for _, piece := range refsIn(word) {
+					if ref := sameRef(piece, defaultBranch); defaults[ref] && !keyed[ref] && !slices.Contains(unkeyed, ref) {
 						unkeyed = append(unkeyed, ref)
 					}
 				}
