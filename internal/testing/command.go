@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -57,6 +58,10 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	runTmp, err := os.MkdirTemp(run.tmpdir, "jst-")
 	if err != nil {
 		return run.notStarted(fmt.Sprintf("no run folder could be made in %s (%v)", run.tmpdir, err))
+	}
+	// Absolute, so the command (in its own folder) and the leftover checks name one folder.
+	if absolute, absErr := filepath.Abs(runTmp); absErr == nil {
+		runTmp = absolute
 	}
 	did.runTmp = runTmp
 	options := run.judgeOptions()

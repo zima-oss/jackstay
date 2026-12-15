@@ -340,6 +340,9 @@ func definitionProblems(section map[string]any, kind, name string, entry map[str
 	if entry["run_tmpdir"] == true && has(objectOf(entry["env"]), "TMPDIR") {
 		found = append(found, fmt.Sprintf("`%s.run_tmpdir` sets TMPDIR to the run's own folder, and `env` sets it too; keep one", here))
 	}
+	if entry["run_tmpdir"] == true && slices.Contains(textsOf(entry["env_unset"]), "TMPDIR") {
+		found = append(found, fmt.Sprintf("`%s.run_tmpdir` sets TMPDIR to the run's own folder, and `env_unset` takes it out; keep one", here))
+	}
 	if entry["durations"] == true {
 		switch {
 		case judgeName != string(judge.SwiftTest) && judgeName != string(judge.GoJSON) && judgeName != string(judge.JUnit) && judgeName != string(judge.XCResultJSON):

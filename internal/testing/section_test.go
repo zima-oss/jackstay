@@ -116,6 +116,7 @@ func TestBadSections(t *testing.T) {
 		{scope("full", map[string]any{"run": argv("x"), "umask": "0789"}), "must be an octal mask"},
 		{scope("full", map[string]any{"run": argv("x"), "umask": "0022", "env_unset": argv("NPM_TOKEN"), "run_tmpdir": true}), ""},
 		{scope("full", map[string]any{"run": argv("x"), "run_tmpdir": true, "env": map[string]any{"TMPDIR": "/x"}}), "keep one"},
+		{scope("full", map[string]any{"run": argv("x"), "run_tmpdir": true, "env_unset": argv("TMPDIR")}), "`env_unset` takes it out"},
 		{map[string]any{"scopes": map[string]any{"gate": map[string]any{"steps": argv("full"), "umask": "022"},
 			"full": map[string]any{"run": argv("x")}}}, "each step has its own"},
 		{scope("full", map[string]any{"run": argv("x"), "cwd": "../other"}), "inside the checkout"},
