@@ -15,16 +15,16 @@ Install `jst` and bring one project under it.
 
 ## Daily work
 
-The commands an agent or a person runs while changing code: tests that count, a pass that is not
-run twice, a change landed on confirmed checks, and work that is not lost.
+The commands an agent or a person runs while changing code, in the order a change goes: tested
+and counted, reviewed, landed on that evidence. Proven passes are reused, and work is not lost.
 
 - [Tests](tests.md): scopes, counted evidence, receipts and the gate.
+- [Reviews](review.md): cold reviews by Codex or Claude Code, and the check of a round.
+- [Branches and GitHub](branches-and-github.md): a worktree per task, CI checks, landing a change
+  with `jst land` once its checks are confirmed, tidying up.
 - [The test cache and restartable gates](test-cache.md): once you opt in, a gate can reuse a
   pass on the same inputs instead of running it again; skipped nodes, `cache: false`,
   `toolchain`, `jst cache`, and the run-state folder for a script.
-- [Branches and GitHub](branches-and-github.md): a worktree per task, CI checks, landing a change
-  with `jst land` once its checks are confirmed, tidying up.
-- [Reviews](review.md): cold reviews by Codex or Claude Code, and the check of a round.
 - [The guard, discard and trash](guard.md): keeping work: commands that would destroy uncommitted
   edits, branches or folders are refused, and each deletion is logged.
 - [Background processes and waiting](background.md): deadlines, cleanup, waiting for a file or

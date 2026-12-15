@@ -1,6 +1,6 @@
 ---
 title: jackstay
-description: Work that is proven is not done twice and is not lost. jackstay counts the tests a change passed and, with its cache on, can reuse a pass on the same inputs, lands a change once its checks are confirmed, and refuses commands that destroy uncommitted work.
+description: "For parallel coding agents: jst runs your tests and counts each pass at a commit, reviews changes with Claude Code or Codex, and lands them only on that evidence. Proven passes are reused instead of rerun, each session works in its own worktree, and commands that destroy work are refused."
 layout: hextra-home
 jackstay_source: site/content/_index.md
 ---

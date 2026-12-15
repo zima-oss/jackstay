@@ -1,8 +1,8 @@
 <div class="jackstay-home">
   <section class="jackstay-hero" aria-labelledby="jackstay-title">
     <div class="jackstay-hero-copy">
-      <h1 id="jackstay-title">Proven work is not done twice and not lost</h1>
-      <p class="jackstay-intro">jackstay records each test run, and a test scope passes only on the tests it counted; with the test cache on, a gate can reuse a pass on the same inputs instead of running it again: on one pnpm/vitest monorepo, a nine-minute gate reruns in four seconds when nothing changed (0.6.3). A change lands once its checks are confirmed, and the guard refuses commands that destroy uncommitted work. One Go binary, <code>jst</code>, on macOS and Linux, for one developer with coding agents or a large repository with a long gate.</p>
+      <h1 id="jackstay-title">Changes tested, reviewed and landed on evidence</h1>
+      <p class="jackstay-intro">For parallel coding agents: <code>jst</code> runs your tests and counts each pass at a commit, reviews changes with Claude Code or Codex, and lands them only on that evidence. Proven passes are reused instead of rerun: on one pnpm/vitest monorepo, a nine-minute gate reran in four seconds with nothing changed (0.6.3). Each session works in its own worktree, and commands that destroy work are refused. One Go binary on macOS and Linux.</p>
       <div class="jackstay-actions">
         <a class="jackstay-primary" href="{{ "guide/start/getting-started/" | relURL }}">Start in five minutes</a>
         <a class="jackstay-secondary" href="{{ "guide/" | relURL }}">Read the guide</a>
@@ -38,11 +38,11 @@
         <div class="jackstay-route-links"><a href="{{ "guide/start/getting-started/" | relURL }}">Getting started</a><a href="{{ "guide/start/adopt/" | relURL }}">Adopting a project</a></div>
       </div>
       <div class="jackstay-route">
-        <div><h3>Daily work</h3><p>Counted tests and the cache that reuses their passes, landing with <code>jst land</code> on confirmed checks, reviews, and the guard that keeps uncommitted work.</p></div>
-        <div class="jackstay-route-links"><a href="{{ "guide/daily-work/tests/" | relURL }}">Tests</a><a href="{{ "guide/daily-work/test-cache/" | relURL }}">The test cache</a><a href="{{ "guide/daily-work/branches-and-github/" | relURL }}">Landing</a><a href="{{ "guide/daily-work/review/" | relURL }}">Reviews</a><a href="{{ "guide/daily-work/guard/" | relURL }}">The guard</a></div>
+        <div><h3>Daily work</h3><p>Counted tests and the gate, cold reviews, landing with <code>jst land</code> on confirmed checks, the cache that reuses proven passes, and the guard that keeps work.</p></div>
+        <div class="jackstay-route-links"><a href="{{ "guide/daily-work/tests/" | relURL }}">Tests</a><a href="{{ "guide/daily-work/review/" | relURL }}">Reviews</a><a href="{{ "guide/daily-work/branches-and-github/" | relURL }}">Landing</a><a href="{{ "guide/daily-work/test-cache/" | relURL }}">The test cache</a><a href="{{ "guide/daily-work/guard/" | relURL }}">The guard</a></div>
       </div>
       <div class="jackstay-route">
-        <div><h3>Several agents</h3><p>Sessions in parallel that see each other: chat that rings Claude Code, <code>jst status</code>, compaction briefs, Claude Code and Codex.</p></div>
+        <div><h3>Several agents</h3><p>Sessions in parallel: chat that rings Claude Code, <code>jst status</code>, compaction briefs, Claude Code and Codex.</p></div>
         <div class="jackstay-route-links"><a href="{{ "guide/agents/session-chat/" | relURL }}">Session chat</a><a href="{{ "guide/agents/status/" | relURL }}">jst status</a></div>
       </div>
       <div class="jackstay-route">

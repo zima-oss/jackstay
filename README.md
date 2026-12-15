@@ -1,15 +1,13 @@
 # jackstay
 
-jackstay keeps the work you and your coding agents have proven: it is not done twice and it is not
-lost. Its one binary, `jst`, runs your test scopes and records each outcome, tied to the commit;
-a test scope passes only when the tests it ran were counted. With the test cache on, a gate can
-reuse a pass on the same inputs, toolchain and environment instead of running it again: on one
-pnpm/vitest monorepo, a nine-minute gate (550.6 s) reruns in four seconds (3.8 s) when nothing
-changed, every scope served from the cache (0.6.3). `jst land` lands a change once its checks are
-confirmed, with no one rerunning them. The guard refuses shell commands that destroy uncommitted
-edits, branches or folders, and names what to run instead; background processes get a deadline.
-Each task is one command with a one-line result, `jst wait` replaces sleep loops, and parallel
-agent sessions see and message each other.
+jackstay is for parallel coding agents: `jst` runs your tests and counts each pass at a commit,
+reviews changes with Claude Code or Codex, and lands them only on that evidence. A test scope
+passes only on the tests it counted, and a gate runs every scope it depends on. `jst review` sends
+the change to a cold reviewer and records the round. `jst land` lands a change only once its
+required checks are confirmed. Proven passes are reused instead of rerun: with the test cache on,
+a nine-minute gate (550.6 s) on one pnpm/vitest monorepo reran in four seconds (3.8 s) with
+nothing changed (0.6.3). Each session works in its own worktree, `jst wait` replaces sleep loops,
+and commands that destroy work are refused, with what to run instead.
 
 ```sh
 script=$(curl -q --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/zima-oss/jackstay/main/install.sh) && sh -c "$script"
@@ -34,9 +32,10 @@ well as a large repository with a long gate.
 - [Start in five minutes](docs/guide/getting-started.md): install, adopt, a counted test run, a
   guard check.
 - [Install](docs/guide/install.md): read the script first, other ways, update, remove.
-- [Tests](docs/guide/tests.md) and [the test cache](docs/guide/test-cache.md): counted evidence,
-  and passes reused instead of run again.
+- [Tests](docs/guide/tests.md): scopes, counted passes and the gate.
+- [Reviews](docs/guide/review.md): cold reviews by Codex or Claude Code, one recorded round each.
 - [Landing a change](docs/guide/branches-and-github.md#jst-land): CI checks and `jst land`.
+- [The test cache](docs/guide/test-cache.md): proven passes reused instead of rerun.
 - [The guide](docs/guide/README.md): every task, one page each.
 - [Changelog](CHANGELOG.md): what changed in each release, and how to upgrade.
 - [Security notes](SECURITY.md): what the guard does and does not protect, and how to report a
