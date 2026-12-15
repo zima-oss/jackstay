@@ -50,6 +50,16 @@ What changed in each jackstay release, newest first. The form follows
   `main`. A push to `main` no longer publishes it, and `pages.yml` run by hand redeploys only the
   latest release's tag. The site's `/install.sh` is the latest release's copy.
 
+### Fixed
+
+- The guard no longer makes a folder in `~/.jackstay` for a directory that is no adopted project
+  (a temporary folder, a session's notes folder, a one-off clone): such a call journals under
+  `.all`. `jst doctor` and `jst setup` count a project folder only when the project is expected or
+  its guard was called in a checkout that still has a `jackstay.json`, so folders an older jst made
+  for other directories, and the test cache's folder, no longer add sandbox grants or doctor
+  problems. An adopted project counts again once its guard is next called.
+  [#183](https://github.com/zima-oss/jackstay/issues/183)
+
 ### Security
 
 - Raised `golang.org/x/net` to v0.65.0 and the Go toolchain to go1.27.5, which fix GO-2026-7052

@@ -25,8 +25,9 @@ as `additionalContext`, with no `permissionDecision`, so the call goes through t
 permission flow unchanged. The projects' settings name the hook as `"$HOME/.local/bin/jst-guard"`
 with a timeout of 10 s; `jst-guard` is `jst guard` by argv[0] (`implementation.md` section 7.1). The hook also
 fires for subagents' Bash calls and in worktrees. A call whose `tool_name` is not `Bash` is not
-checked and is recorded as `ignored_tool`. Every call that carries a `session_id` touches
-`~/.jackstay/<project>/guard-seen`; a payload piped in by hand has none and leaves no mark, so a
+checked and is recorded as `ignored_tool`. Every call in an adopted project that carries a
+`session_id` touches `~/.jackstay/<project>/guard-seen`, which names the checkout it was called
+in; a call outside an adopted project makes no project folder and journals under `.all`. A payload piped in by hand has none and leaves no mark, so a
 probe does not make `jst doctor` call a hook alive. The hook sees only the `Bash` tool: a shell
 command run by another tool (Claude Code's Monitor) is not checked. `jst guard check [--cwd DIR] --
 COMMAND` judges one command the same way from a terminal: exit 0 allowed, 2 refused, the reason on

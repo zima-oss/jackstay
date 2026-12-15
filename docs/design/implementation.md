@@ -142,7 +142,7 @@ every other character is `%XX` of its UTF-8 bytes; an empty name is `unknown`.
     <project>/outputs/<run_id>.log          the output of the newest runs (section 9)
     <project>/durations.jsonl               per-class durations (testing.md section 4)
     <project>/clean-copies/                 copies `--commit` makes (discard-and-clean-gate.md)
-    <project>/guard-seen                    touched by every hook call from a session (guard.md)
+    <project>/guard-seen                    touched by every hook call from a session; names the checkout (guard.md)
     <project>/ids/<series>.jsonl            the number counters (`jst id`)
     <project>/reviews/                      `jst review`'s rounds (review.md)
     <project>/telemetry/                    the project's journal (observability.md)
@@ -894,7 +894,7 @@ the home itself, else narrowing the entry by hand.
 | on macOS: the signing setting, the identity, the live signature (section 7.4) | `codesign-setting-unreadable`, `codesign-identity-invalid`, `codesign-uninspected`, `binary-not-signed` |
 | the guard's spans of the last 7 days in every project's journal | `failed-open`, `config-error` per project; ignored tools as a fact |
 | each project's `guard-seen` mark and the expected list | note `guard-quiet` (quiet over 3 days); `expected-never-called`; `guard-never-called` (no mark, nothing expected); `expected-unreadable` |
-| `~/.claude/settings.json`'s sandbox enabled and a grant (for each project folder and expected project) not writable by it | `sandbox-blocks-state` |
+| `~/.claude/settings.json`'s sandbox enabled and a grant (for each adopted project's folder, whose `guard-seen` names a checkout with a jackstay.json, and each expected project) not writable by it | `sandbox-blocks-state` |
 | an `allowWrite` entry covering or reaching into an evidence path no `denyWrite` covers | `sandbox-writes-evidence` |
 | the lock and its queue, or else the lock's folder, can be written | `lock-unwritable` |
 | the project around the working folder is adopted (`adopt.Check`, [adopt.md](adopt.md) section 10) | `adoption` |
