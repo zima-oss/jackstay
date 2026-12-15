@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/zima-oss/jackstay/internal/cli"
+	"github.com/zima-oss/jackstay/internal/flock"
 )
 
 // fakeWorld moves only when the wait pauses: each pause may change files or end processes.
@@ -588,15 +589,36 @@ func TestALoopOnAWrongRequestIsSlowedAndSaysSo(t *testing.T) {
 		!strings.Contains(stderr.String(), "came 6 times in a row from one caller: a loop is calling it") {
 		t.Fatalf("past the limit: %d %q %v", code, stderr.String(), paused)
 	}
-	// Another request from the same caller is counted on its own.
-	stderr.Reset()
-	if wrongAgain([]string{"--pid", "0"}, &stderr, path, now, pause); len(paused) != 1 || stderr.Len() != 0 {
-		t.Fatalf("another request: %q %v", stderr.String(), paused)
+	// Within the window the loop is still slowed; a gap longer than it starts the count again.
+	now = now.Add(repeatWindow)
+	if wrongAgain(args, &stderr, path, now, pause); len(paused) != 2 {
+		t.Fatalf("within the window: %v", paused)
 	}
-	// A gap longer than the window starts the count again.
 	now = now.Add(repeatWindow + time.Second)
-	if wrongAgain(args, &stderr, path, now, pause); len(paused) != 1 {
-		t.Fatalf("after a gap: %v", paused)
+	stderr.Reset()
+	if wrongAgain(args, &stderr, path, now, pause); len(paused) != 2 || stderr.Len() != 0 {
+		t.Fatalf("after a gap: %q %v", stderr.String(), paused)
+	}
+}
+
+func TestTheWrongRequestRecordIsChangedOnlyUnderItsLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wrong.json")
+	now := time.Unix(10_000, 0)
+	countWrong(path, 7, "same", now)
+	held, err := flock.TryFile(path + ".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(path)
+	countWrong(path, 8, "same", now)
+	forgetCaller(path, 7)
+	after, _ := os.ReadFile(path)
+	held.Release()
+	if !bytes.Equal(before, after) {
+		t.Fatalf("changed under another's lock: %s -> %s", before, after)
+	}
+	if forgetCaller(path, 7); len(readRecord(path)) != 0 {
+		t.Fatalf("once the lock is free: %+v", readRecord(path))
 	}
 }
 

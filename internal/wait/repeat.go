@@ -1,6 +1,7 @@
 package wait
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,13 +15,14 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/telemetry"
 )
 
 // A caller that loops on a wrong request spins: each call ends at once with 2, and a loop that
 // throws the answer away calls again (#194). jst wait counts the same wrong request from the same
-// parent process, with no other request between; past repeatLimit in a row, each no more than repeatWindow after the last, it
-// says a loop is calling it, marks its span `looping`, and pauses repeatPause before answering. A
+// parent process, with no other request between; past repeatLimit in a row, each no more than
+// repeatWindow after the last, it says a loop is calling it, marks its span `looping`, and pauses repeatPause before answering. A
 // fixed back-off, as service managers apply past a start limit: such a loop slows to a few calls a
 // minute instead of dozens a second. A person or an agent correcting a request calls from a new
 // shell each time, a new parent, and is never counted.
@@ -28,8 +30,10 @@ const (
 	repeatLimit  = 5
 	repeatWindow = time.Minute
 	repeatPause  = 10 * time.Second
-	// repeatKept bounds the record: the newest wrong requests, one entry each.
+	// repeatKept bounds the record: the newest callers, one entry each.
 	repeatKept = 64
+	// repeatLockWait bounds the wait for the record's lock.
+	repeatLockWait = time.Second
 )
 
 // guesses are options reached for that jst wait spells otherwise, with what to give instead.
@@ -89,51 +93,78 @@ func readRecord(path string) []repeatEntry {
 	return entries
 }
 
+// updateRecord changes the record under its lock, so that two callers' changes do not undo each
+// other; change returns nil to leave it as it is. A lock not had within repeatLockWait leaves the
+// record alone.
+func updateRecord(path string, change func([]repeatEntry) []repeatEntry) {
+	ctx, cancel := context.WithTimeout(context.Background(), repeatLockWait)
+	defer cancel()
+	held, err := flock.WaitFile(ctx, path+".lock")
+	if err != nil {
+		return
+	}
+	defer held.Release()
+	if changed := change(readRecord(path)); changed != nil {
+		if data, err := json.Marshal(changed); err == nil {
+			writeRecord(path, data)
+		}
+	}
+}
+
 // countWrong records a wrong request from caller and says how many times in a row the caller has
 // sent it: a different request, a good one (forgetCaller) or a gap over repeatWindow starts again
-// at 1. A record that cannot be written counts this call alone.
+// at 1. A record that cannot be changed counts this call alone.
 func countWrong(path string, caller int, request string, now time.Time) int {
-	entries := readRecord(path)
-	kept := make([]repeatEntry, 0, len(entries)+1)
 	count := 1
-	for _, entry := range entries {
-		if now.Sub(entry.Last) > repeatWindow || entry.Last.After(now) {
-			continue
-		}
-		if entry.Caller == caller {
-			if entry.Request == request {
-				count = entry.Count + 1
+	updateRecord(path, func(entries []repeatEntry) []repeatEntry {
+		kept := make([]repeatEntry, 0, len(entries)+1)
+		for _, entry := range entries {
+			if now.Sub(entry.Last) > repeatWindow || entry.Last.After(now) {
+				continue
 			}
-			continue
+			if entry.Caller == caller {
+				if entry.Request == request {
+					count = entry.Count + 1
+				}
+				continue
+			}
+			kept = append(kept, entry)
 		}
-		kept = append(kept, entry)
-	}
-	kept = append(kept, repeatEntry{Caller: caller, Request: request, Count: count, Last: now})
-	if len(kept) > repeatKept {
-		kept = kept[len(kept)-repeatKept:]
-	}
-	if data, err := json.Marshal(kept); err == nil {
-		writeRecord(path, data)
-	}
+		kept = append(kept, repeatEntry{Caller: caller, Request: request, Count: count, Last: now})
+		if len(kept) > repeatKept {
+			kept = kept[len(kept)-repeatKept:]
+		}
+		return kept
+	})
 	return count
 }
 
-// forgetCaller ends caller's streak of wrong requests: it has sent a good one. The record is
-// written only when it holds the caller.
+// forgetCaller ends caller's streak of wrong requests: it has sent a good one. A record without
+// the caller is neither locked nor written.
 func forgetCaller(path string, caller int) {
-	entries := readRecord(path)
-	kept := make([]repeatEntry, 0, len(entries))
-	for _, entry := range entries {
-		if entry.Caller != caller {
-			kept = append(kept, entry)
+	holds := func(entries []repeatEntry) bool {
+		for _, entry := range entries {
+			if entry.Caller == caller {
+				return true
+			}
 		}
+		return false
 	}
-	if len(kept) == len(entries) {
+	if !holds(readRecord(path)) {
 		return
 	}
-	if data, err := json.Marshal(kept); err == nil {
-		writeRecord(path, data)
-	}
+	updateRecord(path, func(entries []repeatEntry) []repeatEntry {
+		if !holds(entries) {
+			return nil
+		}
+		kept := make([]repeatEntry, 0, len(entries))
+		for _, entry := range entries {
+			if entry.Caller != caller {
+				kept = append(kept, entry)
+			}
+		}
+		return kept
+	})
 }
 
 // writeRecord replaces the record whole, so that a reader never sees half of it.
