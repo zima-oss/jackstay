@@ -624,3 +624,14 @@ func TestOnlyAScopeWithAUmaskStartsUnderTheShell(t *testing.T) {
 		t.Fatalf("the words without a umask: %q", got)
 	}
 }
+
+// A umask scope whose program cannot be found does not start: nothing is launched, so nothing
+// can find the program later and run it without its mask.
+func TestAUmaskScopeWhoseProgramIsMissingLaunchesNothing(t *testing.T) {
+	w := newWorld(t, map[string]any{"judge": "exit", "timeout": 600, "scopes": map[string]any{
+		"x-mask": map[string]any{"run": argv("no-such-program-anywhere"), "umask": "022"}}}, nil)
+	w.expectStatus(w.jst("x-mask"), 127)
+	if len(w.launches) != 0 {
+		t.Fatalf("launched: %+v", w.launches[0].spec.Argv)
+	}
+}
