@@ -118,7 +118,8 @@ func movedError(before, now hosting.Change) error {
 	case before.Base != now.Base:
 		return failf(exitMoved, "the base of #%d changed from %s to %s; run it again", before.Number, before.Base, now.Base)
 	case before.BaseSHA != now.BaseSHA:
-		return failf(exitMoved, "%s moved (from %s to %s) after the checks of #%d were read; run it again",
+		return failf(exitMoved, "%s moved (from %s to %s) after the checks of #%d were read: "+
+			"merge it in (`jst sync`), run the gate again, then jst land again",
 			before.Base, short(before.BaseSHA, 8), short(now.BaseSHA, 8), before.Number)
 	case before.TestMerge != now.TestMerge:
 		return failf(exitMoved, "the test merge of #%d changed after its checks were read; run it again", before.Number)
@@ -274,8 +275,9 @@ type ready struct {
 }
 
 // prepareLanding is steps 2 to 5 of docs/design/land.md section 3.1: policy, checks, freshness
-// (back to step 2 after an update), and the recheck just before a merge.
-func (work *session) prepareLanding(number int, deadline time.Time) (ready, int, error) {
+// (back to step 2 after an update), and the recheck just before a merge. A pushed head ("" for
+// none) binds the first read: a change at another head stops with moved.
+func (work *session) prepareLanding(number int, pushed string, deadline time.Time) (ready, int, error) {
 	for {
 		if !work.deps.Clock.Now().Before(deadline) {
 			return ready{}, 0, failf(exitPending, "#%d was not judged ready within %s", number, humanSeconds(work.options.timeout))
@@ -284,6 +286,11 @@ func (work *session) prepareLanding(number int, deadline time.Time) (ready, int,
 		if err != nil {
 			return ready{}, 0, err
 		}
+		if pushed != "" && change.HeadSHA != pushed {
+			return ready{}, 0, movedError(hosting.Change{Number: number, HeadSHA: pushed}, change)
+		}
+		pushed = "" // an update of the branch on the host moves it after this
+
 		if change.State != "open" {
 			return ready{}, 0, failf(exitRefused, "#%d is %s", number, change.State)
 		}

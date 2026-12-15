@@ -436,7 +436,8 @@ func (work *session) run() (int, error) {
 	}
 	deadline := work.deps.Clock.Now().Add(work.options.timeout)
 
-	ready, code, err := work.prepareLanding(change.Number, deadline)
+	// The policy is judged on the head this call pushed: any other is someone else's push.
+	ready, code, err := work.prepareLanding(change.Number, pushed, deadline)
 	if err != nil || code != exitLanded {
 		return code, err
 	}
@@ -448,7 +449,7 @@ func (work *session) run() (int, error) {
 		if err := work.askPerson(ready.change.Number); err != nil {
 			return 0, err
 		}
-		if ready, code, err = work.prepareLanding(change.Number, deadline); err != nil || code != exitLanded {
+		if ready, code, err = work.prepareLanding(change.Number, "", deadline); err != nil || code != exitLanded {
 			return code, err
 		}
 	}
@@ -464,6 +465,12 @@ func (work *session) awaitPushedHead(before hosting.Change, pushed string) (host
 		now, err := work.readChange(before.Number)
 		if err != nil {
 			return hosting.Change{}, err
+		}
+		if now.Body != before.Body {
+			// A --card line is written over the description read before the push: not over an edit.
+			edited := before
+			edited.Body = now.Body
+			return hosting.Change{}, movedError(before, edited)
 		}
 		switch now.HeadSHA {
 		case pushed:

@@ -766,6 +766,55 @@ func TestAForeignPushAfterThisCallsPushIsMoved(t *testing.T) {
 	land.noMerge()
 }
 
+// A foreign push right after the host showed this call's push is a move too: the policy is judged
+// only on the head this call pushed.
+func TestAForeignPushAfterThePushShowedIsMoved(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	pushed := land.openBehindTheBranch()
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		switch read {
+		case 1: // the wait for the push
+			host.change.HeadSHA = pushed
+		case 2: // the policy's first read
+			host.change.HeadSHA = strings.Repeat("e", 40)
+		}
+	}
+	out := land.expect(4, "moved", "--title", "a feature")
+	contains(t, out, "the head of #7 moved from "+short(pushed, 8))
+	land.noMerge()
+}
+
+// A description edited while the push shows is not written over by --card: moved.
+func TestADescriptionEditedWhileThePushShowsIsMoved(t *testing.T) {
+	land := newLandRepo(t, cardSettings, firstCard, nil)
+	land.host.template.Body = "Card: APP-1\n"
+	land.openBehindTheBranch()
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		if read == 1 {
+			host.change.Body = "Edited.\n\nCard: APP-1\n"
+		}
+	}
+	out := land.expect(4, "moved", "--card", "APP-1")
+	contains(t, out, "the description of #7 was edited")
+	if len(land.host.descriptions) != 0 {
+		t.Fatalf("the description was written over: %q", land.host.descriptions)
+	}
+}
+
+// The base seen moved by the recheck's last read of the change says what to do, as the tip does.
+func TestABaseMovedAtTheLastReadNamesSync(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	// Reads: 1 the policy, 2 and 3 the wait, 4 mergeability, 5 and 6 the recheck.
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		if read == 6 {
+			host.change.BaseSHA = strings.Repeat("d", 40)
+		}
+	}
+	out := land.expect(4, "moved", "--title", "a feature")
+	contains(t, out, "`jst sync`")
+	land.noMerge()
+}
+
 func TestTheHeadMovingBetweenTheWaitAndTheRecheckIsMoved(t *testing.T) {
 	land := newLandRepo(t, greenSettings, nil, nil)
 	// Reads: 1 the policy, 2 and 3 the wait (green), 4 mergeability, 5 the recheck.
