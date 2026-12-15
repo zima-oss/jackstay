@@ -39,6 +39,13 @@ Opt-in and experimental features are marked so; `jst help` lists every command.
   `jst test plan` prints the words a scope would run, and
   [`jst test passed`](docs/guide/tests.md#did-a-scope-pass-on-a-commit) says from the log whether a
   scope passed on a commit.
+- [Focused reruns](docs/guide/tests.md#rerun-the-failed-files): `jst test SCOPE --failed` reruns
+  the files that failed last time, and
+  [`--filter PATTERN`](docs/guide/tests.md#focus-a-scope-with-the-runners-own-filter) passes a
+  pattern to the runner's own filter.
+- [A declared run environment](docs/guide/tests.md#declare-scopes): `env_unset`, `umask` and a
+  private TMPDIR per run, without a wrapper script; each run records the machine's load averages
+  and CPU count.
 - [Receipts](docs/guide/tests.md#receipts): portable records of a pass, exported and verified
   against digests (`jst receipts`).
 - [Flaky tests](docs/guide/observability.md#count-over-the-journal-jst-stats): `jst stats flaky`
@@ -83,10 +90,12 @@ Opt-in and experimental features are marked so; `jst help` lists every command.
   seconds (3.8 s) with nothing changed (0.6.3).
 - [Landing without reruns](docs/guide/branches-and-github.md#jst-land): a passing `jst test changed`
   at the head counts for `jst land`.
+- [`jst stats saved`](docs/guide/observability.md#what-the-cache-saved-jst-stats-saved): the time
+  the cache saved, measured from the journal.
 - [`jst cache show` and `jst cache prune`](docs/guide/test-cache.md#look-at-the-cache-and-prune-it):
   what a pass covered, and clearing old entries.
 - [The machine-wide lock](docs/guide/tests.md#the-machine-wide-lock-jst-lock) (opt-in): heavy runs
-  from many sessions take turns.
+  from many sessions take turns, on the whole machine or per repository.
 
 **Parallel sessions**
 
@@ -105,6 +114,8 @@ Opt-in and experimental features are marked so; `jst help` lists every command.
   as a hook in [Claude Code](docs/guide/claude-code.md) or [Codex](docs/guide/codex.md); a project
   adds [its own deny rules and sets each rule to warn or
   refuse](docs/guide/guard.md#levels-and-your-own-rules).
+- [Hints](docs/guide/guard.md#hints-the-jst-command-for-a-raw-one) warn of a raw test runner,
+  `sleep`, a polling loop, `git worktree` or `gh run watch`, and name the jst command to run.
 - [`jst discard` and `jst trash`](docs/guide/guard.md#drop-uncommitted-changes-jst-discard) log
   every deletion; with `trash.keep` on (experimental) they keep a copy that `jst trash restore` puts
   back.
