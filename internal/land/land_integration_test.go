@@ -784,6 +784,38 @@ func TestAForeignPushAfterThePushShowedIsMoved(t *testing.T) {
 	land.noMerge()
 }
 
+// The landing stays bound to its head when the base moves and the policy is judged again: a push
+// from elsewhere before that read is moved, not judged and merged.
+func TestAForeignPushBeforeThePolicyIsJudgedAgainIsMoved(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	moved := land.advanceMain("c.txt")
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		switch read {
+		case 3: // after the checks of the first look were read
+			host.change.BaseSHA = moved
+		case 6: // the policy's read at the new base
+			host.change.HeadSHA = strings.Repeat("e", 40)
+		}
+	}
+	out := land.expect(4, "moved", "--title", "a feature")
+	contains(t, out, "the head of #7 moved")
+	land.noMerge()
+}
+
+// After a person confirmed, the change is judged again at the head they were shown.
+func TestAForeignPushWhileThePersonAnswersIsMoved(t *testing.T) {
+	land := newLandRepo(t, deploySettings, nil, map[string]string{"deploy/x": "x\n"})
+	land.terminal, land.stdin = true, "7\n"
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		if read == 5 { // the first read after the answer
+			host.change.HeadSHA = strings.Repeat("e", 40)
+		}
+	}
+	out := land.expect(4, "moved", "--confirm", "--title", "a feature")
+	contains(t, out, "the head of #7 moved")
+	land.noMerge()
+}
+
 // A description edited while the push shows is not written over by --card: moved.
 func TestADescriptionEditedWhileThePushShowsIsMoved(t *testing.T) {
 	land := newLandRepo(t, cardSettings, firstCard, nil)

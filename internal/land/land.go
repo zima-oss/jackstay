@@ -449,7 +449,8 @@ func (work *session) run() (int, error) {
 		if err := work.askPerson(ready.change.Number); err != nil {
 			return 0, err
 		}
-		if ready, code, err = work.prepareLanding(change.Number, "", deadline); err != nil || code != exitLanded {
+		// Bound to the head the person was shown: any other is a move.
+		if ready, code, err = work.prepareLanding(change.Number, ready.change.HeadSHA, deadline); err != nil || code != exitLanded {
 			return code, err
 		}
 	}

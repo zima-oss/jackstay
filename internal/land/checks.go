@@ -275,9 +275,11 @@ type ready struct {
 }
 
 // prepareLanding is steps 2 to 5 of docs/design/land.md section 3.1: policy, checks, freshness
-// (back to step 2 after an update), and the recheck just before a merge. A pushed head ("" for
-// none) binds the first read: a change at another head stops with moved.
-func (work *session) prepareLanding(number int, pushed string, deadline time.Time) (ready, int, error) {
+// (back to step 2 after an update), and the recheck just before a merge. The landing is bound to
+// one head: expected (the head this call pushed, or the one a person confirmed; "" takes the
+// first read's), which only jst land's own update of the branch moves. A change at any other head
+// stops with moved.
+func (work *session) prepareLanding(number int, expected string, deadline time.Time) (ready, int, error) {
 	for {
 		if !work.deps.Clock.Now().Before(deadline) {
 			return ready{}, 0, failf(exitPending, "#%d was not judged ready within %s", number, humanSeconds(work.options.timeout))
@@ -286,10 +288,10 @@ func (work *session) prepareLanding(number int, pushed string, deadline time.Tim
 		if err != nil {
 			return ready{}, 0, err
 		}
-		if pushed != "" && change.HeadSHA != pushed {
-			return ready{}, 0, movedError(hosting.Change{Number: number, HeadSHA: pushed}, change)
+		if expected != "" && change.HeadSHA != expected {
+			return ready{}, 0, movedError(hosting.Change{Number: number, HeadSHA: expected}, change)
 		}
-		pushed = "" // an update of the branch on the host moves it after this
+		expected = change.HeadSHA
 
 		if change.State != "open" {
 			return ready{}, 0, failf(exitRefused, "#%d is %s", number, change.State)
@@ -341,7 +343,7 @@ func (work *session) prepareLanding(number int, pushed string, deadline time.Tim
 			return ready{}, 0, failf(exitPending, "the host has not said whether #%d merges", number)
 		}
 		if mergeable.Behind && rules.UpToDateRead && rules.UpToDate {
-			if err := work.updateBranch(mergeable, deadline); err != nil {
+			if expected, err = work.updateBranch(mergeable, deadline); err != nil {
 				return ready{}, 0, err
 			}
 			continue
@@ -375,28 +377,28 @@ func (work *session) mergeable(number int, deadline time.Time) (hosting.Change, 
 }
 
 // updateBranch is step 4: the base merged into the change's branch on the host, at the head that
-// was checked, and the new head waited for.
-func (work *session) updateBranch(change hosting.Change, deadline time.Time) error {
+// was checked, and the new head waited for: the head the landing is bound to from then on.
+func (work *session) updateBranch(change hosting.Change, deadline time.Time) (string, error) {
 	work.say("#%d is behind %s and its rules require it up to date: updating the branch on the host", change.Number, change.Base)
 	if err := work.host.UpdateBranch(work.ctx, change, change.HeadSHA); err != nil {
-		return fmt.Errorf("the update of #%d's branch: %w", change.Number, err)
+		return "", fmt.Errorf("the update of #%d's branch: %w", change.Number, err)
 	}
 	limit := earlier(deadline, work.deps.Clock.Now().Add(mergeableWait))
 	for {
 		now, err := work.readChange(change.Number)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if now.HeadSHA != change.HeadSHA {
 			work.say("#%d: the branch is at %s now; judging it again", change.Number, short(now.HeadSHA, 8))
-			return nil
+			return now.HeadSHA, nil
 		}
 		more, err := work.sleepUntil(limit, mergeableStep)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if !more {
-			return failf(exitPending, "#%d: the update of its branch has not shown on the host within %s", change.Number, humanSeconds(mergeableWait))
+			return "", failf(exitPending, "#%d: the update of its branch has not shown on the host within %s", change.Number, humanSeconds(mergeableWait))
 		}
 	}
 }
