@@ -844,6 +844,35 @@ func TestAForeignPushDuringTheBranchUpdateIsMoved(t *testing.T) {
 	land.noMerge()
 }
 
+// A merge of another branch into the head, pushed elsewhere during the update, is not the update
+// either: the update merges the base.
+func TestAForeignMergeDuringTheBranchUpdateIsMoved(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	fresh := requiresTest
+	fresh.UpToDate = true
+	land.host.rules = []hosting.Rules{fresh}
+	land.host.template.BaseSHA = land.advanceMain("c.txt")
+	land.host.template.Behind = true
+	land.host.onUpdate = func(host *fakeHost) error {
+		place := land.side()
+		land.GitIn(place, "fetch", "-q", "origin")
+		land.GitIn(place, "checkout", "-q", "-B", "other", "origin/feat~1")
+		if err := os.WriteFile(filepath.Join(place, "d.txt"), []byte("other\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		land.GitIn(place, "add", "-A")
+		land.GitIn(place, "commit", "-q", "-m", "another feature")
+		land.GitIn(place, "checkout", "-q", "-B", "feat", "origin/feat")
+		land.GitIn(place, "merge", "-q", "--no-edit", "other")
+		land.GitIn(place, "push", "-q", "origin", "feat")
+		host.change.HeadSHA, host.change.Behind = land.remoteBranch("feat"), false
+		return nil
+	}
+	out := land.expect(4, "moved", "--title", "a feature")
+	contains(t, out, "not the update of its branch")
+	land.noMerge()
+}
+
 // After a person confirmed, the change is judged again at the head they were shown.
 func TestAForeignPushWhileThePersonAnswersIsMoved(t *testing.T) {
 	land := newLandRepo(t, deploySettings, nil, map[string]string{"deploy/x": "x\n"})
