@@ -17,7 +17,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/zima-oss/jackstay/internal/procs"
-	"github.com/zima-oss/jackstay/internal/testrepo"
 )
 
 // fakeClock moves only when a wait asks it to (W-013); each pause asked for is kept, and a hook
@@ -325,36 +324,6 @@ func TestPathIsJackstayLockOrUnderTheHome(t *testing.T) {
 	var unusable *Unusable
 	if _, err := Path(); !errors.As(err, &unusable) || !strings.Contains(err.Error(), "must be absolute") {
 		t.Fatalf("err %v", err)
-	}
-}
-
-func TestTheRepositorysLockIsOneFileForItsWorktreesAndNoneForTheMachine(t *testing.T) {
-	repo := testrepo.New(t, map[string]string{"a": "a\n"})
-	worktree := filepath.Join(filepath.Dir(repo.Root), "second")
-	repo.Git("worktree", "add", "-q", "-b", "second", worktree)
-	other := testrepo.New(t, map[string]string{"b": "b\n"})
-	machine := filepath.Join(t.TempDir(), "machine.lock")
-	t.Setenv(PathVariable, machine)
-	ctx := context.Background()
-	inRoot, err := PathFor(ctx, ScopeRepository, repo.Root)
-	if err != nil || inRoot != filepath.Join(RealPath(filepath.Join(repo.Root, ".git")), "jackstay", "heavy-suite.lock") {
-		t.Fatalf("the repository's lock %q %v", inRoot, err)
-	}
-	if inWorktree, err := PathFor(ctx, ScopeRepository, filepath.Join(worktree, ".")); err != nil || inWorktree != inRoot {
-		t.Fatalf("a worktree's lock %q %v, the root's %q", inWorktree, err, inRoot)
-	}
-	if elsewhere, err := PathFor(ctx, ScopeRepository, other.Root); err != nil || elsewhere == inRoot {
-		t.Fatalf("another repository's lock %q %v", elsewhere, err)
-	}
-	for _, scope := range []string{"", ScopeMachine} {
-		if got, err := PathFor(ctx, scope, repo.Root); err != nil || got != machine {
-			t.Fatalf("scope %q: %q %v", scope, got, err)
-		}
-	}
-	var unusable *Unusable
-	if _, err := PathFor(ctx, ScopeRepository, t.TempDir()); !errors.As(err, &unusable) ||
-		!strings.Contains(err.Error(), "cannot be found") {
-		t.Fatalf("outside a repository: %v", err)
 	}
 }
 

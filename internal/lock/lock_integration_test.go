@@ -545,15 +545,19 @@ func TestARepositorysWorktreesTakeTurnsAndOtherRepositoriesDoNot(t *testing.T) {
 	// The holder ends: the waiting worktree goes next.
 	seen := fix.path("seen")
 	waiter := fix.command(worktree, nil, "lock", "--", "sh", "-c", `: > "$0"`, seen)
-	var said bytes.Buffer
-	waiter.Stderr = &said
+	said, err := os.Create(fix.path("waiter.said"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiter.Stderr = said
 	if err := waiter.Start(); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the worktree waits", func() bool { return len(flock.Waiting(shared)) == 1 })
+	said.Close()
+	waitFor(t, "the worktree says it waits", func() bool { return strings.Contains(fix.said("waiter"), "waiting for") })
 	fix.release(t, "head", holder)
-	if err := waiter.Wait(); err != nil || !strings.Contains(said.String(), "starting.") {
-		t.Fatalf("%v: %q", err, said.String())
+	if err := waiter.Wait(); err != nil || !strings.Contains(fix.said("waiter"), "starting.") {
+		t.Fatalf("%v: %q", err, fix.said("waiter"))
 	}
 	if _, err := os.Stat(seen); err != nil {
 		t.Fatal("the waiting worktree did not run")
