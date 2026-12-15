@@ -17,9 +17,10 @@ frameworks and parallel agents is crowded, and jackstay's chat and status are li
 ## Decision
 
 - jackstay is described by its evidence and the change flow: a coding agent's change is tested,
-  counted, reviewed and landed on evidence, and that evidence covers the whole process, not only
-  tests. "For parallel coding agents" names the category once; neither "framework" nor "parallel
-  agents" leads.
+  counted and reviewed, and it lands once its required checks pass; the evidence covers the whole
+  process, not only tests. `jst land` waits for the required checks; a clear review is required by
+  running `jst review check` before it, and no text says that landing checks the review. "For
+  parallel coding agents" names the category once; neither "framework" nor "parallel agents" leads.
 - Under that headline, everything jackstay can do is told, in these groups and in this order.
   Usage decides only the order and which savings are claimed, never what is left out; an opt-in or
   experimental feature is named as such.

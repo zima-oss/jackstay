@@ -2,7 +2,7 @@
   <section class="jackstay-hero" aria-labelledby="jackstay-title">
     <div class="jackstay-hero-copy">
       <h1 id="jackstay-title">Changes tested, reviewed and landed on evidence</h1>
-      <p class="jackstay-intro">For parallel coding agents: <code>jst</code> counts each test pass at a commit, records every command in a queryable journal, ties changes to task cards, reviews them with Claude Code or Codex and lands them only on that evidence. With the test cache on, proven passes are reused instead of rerun: on one pnpm/vitest monorepo, a nine-minute gate reran in four seconds with nothing changed (0.6.3). Each session works in its own worktree, and commands that destroy work are refused. One Go binary on macOS and Linux.</p>
+      <p class="jackstay-intro">For parallel coding agents: <code>jst</code> counts each test pass at a commit, records every command in a queryable journal, ties changes to task cards, reviews them with Claude Code or Codex, and lands them once required checks pass. With the test cache on, proven passes are reused, not rerun: on one pnpm/vitest monorepo, a nine-minute gate reran in four seconds with nothing changed (0.6.3). Each session gets its own worktree, and commands that destroy work are refused. One Go binary on macOS and Linux.</p>
       <div class="jackstay-actions">
         <a class="jackstay-primary" href="{{ "guide/start/getting-started/" | relURL }}">Start in five minutes</a>
         <a class="jackstay-secondary" href="{{ "guide/" | relURL }}">Read the guide</a>

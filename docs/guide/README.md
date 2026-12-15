@@ -16,8 +16,9 @@ Install `jst` and bring one project under it.
 
 ## Daily work
 
-The commands an agent or a person runs while changing code. A change is tested, counted, reviewed
-and landed on evidence; that evidence covers the whole process, and work is not lost.
+The commands an agent or a person runs while changing code. A change is tested, counted and
+reviewed, and lands once its required checks pass; the evidence covers the whole process, and work
+is not lost.
 
 - [Tests](tests.md): any command as the runner, counted from structured reports (JUnit, Xcode
   xcresult, Go, Jest, VSTest TRX, SwiftPM); scopes, clean-copy runs of a commit, the gate as a
