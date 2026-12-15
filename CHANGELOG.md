@@ -55,8 +55,8 @@ What changed in each jackstay release, newest first. The form follows
 - `jst land` no longer stops with `moved` after it pushed new commits to an open change itself: it
   waits for the host to show the head it pushed, and goes on from there. A head that is neither the
   one before the push nor the pushed one is someone else's push and still stops with `moved`. When
-  the base moved after the change was judged, the message says what to do: `jst sync`, the gate
-  again, then `jst land` again. [#182](https://github.com/zima-oss/jackstay/issues/182)
+  the base moved after the change was judged, the message says what to do: merge the base in
+  (`jst sync` for the default branch), the gate again, then `jst land` again. [#182](https://github.com/zima-oss/jackstay/issues/182)
 - A description `jst land` builds from several commits keeps their newest `Changes:` line, as it
   keeps their `Card:` line, so the changelog rule judges what the commits say.
   [#181](https://github.com/zima-oss/jackstay/issues/181)

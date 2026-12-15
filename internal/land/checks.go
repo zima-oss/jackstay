@@ -119,7 +119,7 @@ func movedError(before, now hosting.Change) error {
 		return failf(exitMoved, "the base of #%d changed from %s to %s; run it again", before.Number, before.Base, now.Base)
 	case before.BaseSHA != now.BaseSHA:
 		return failf(exitMoved, "%s moved (from %s to %s) after the checks of #%d were read: "+
-			"merge it in (`jst sync`), run the gate again, then jst land again",
+			"merge it into the branch (`jst sync` does that for the default branch), run the gate again, then jst land again",
 			before.Base, short(before.BaseSHA, 8), short(now.BaseSHA, 8), before.Number)
 	case before.TestMerge != now.TestMerge:
 		return failf(exitMoved, "the test merge of #%d changed after its checks were read; run it again", before.Number)
