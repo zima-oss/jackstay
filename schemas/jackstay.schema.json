@@ -397,7 +397,7 @@
             "description": "Sets one built-in rule's level and, for `rm-recursive` and `find-delete`, its path exceptions.",
             "properties": {
               "level": {
-                "description": "Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`, `warn` for `zsh-glob`).",
+                "description": "Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner` and `git-worktree`).",
                 "enum": [
                   "refuse",
                   "warn",
@@ -1140,6 +1140,14 @@
                 "description": "Sets these environment variables for the run; they are recorded.",
                 "type": "object"
               },
+              "env_unset": {
+                "description": "Lists environment variables taken out of the command's environment (and its `requires` checks'), such as one the developer's shell exports that the tests must not see. Recorded; when set, part of the scope's key.",
+                "items": {
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "evidence": {
                 "description": "Counts the tests a run passed from the lines this pattern matches (RE2, one group for the number); the `steps` judge needs it. Go RE2 regular expression; validate with jst check.",
                 "minLength": 1,
@@ -1256,12 +1264,16 @@
                 "type": "array"
               },
               "run": {
-                "description": "Runs these words, with placeholders such as `{tests}`, `{base}`, `{slow}` and `{report}` filled in.",
+                "description": "Runs these words, with placeholders such as `{tests}`, `{base}`, `{slow}` and `{report}` filled in; `{files}`, a word of a `junit` scope, is the files `--failed` reruns (none on a whole run).",
                 "items": {
                   "pattern": "\\S",
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "run_tmpdir": {
+                "description": "Makes TMPDIR the run's own folder: created mode 0700, the folder `$JACKSTAY_RUN_TMP` and `{run_tmp}` in leftover globs name (and `$TMPDIR` in them then), removed after the run unless a leftover is found in it. Recorded; when true, part of the scope's key.",
+                "type": "boolean"
               },
               "selector": {
                 "description": "Expands one test ID into the runner's filter: `go-test` or `jest-test`, for a `focused` or `x-` scope.",
@@ -1324,6 +1336,11 @@
                   "type": "array"
                 },
                 "type": "array"
+              },
+              "umask": {
+                "description": "Sets the command's umask, in octal (`\"022\"`, to match CI's file modes). Recorded; when set, part of the scope's key.",
+                "pattern": "^0?[0-7]{3}$",
+                "type": "string"
               },
               "veto": {
                 "description": "Fails a run when a line of its output matches this pattern (RE2), whatever its status. Go RE2 regular expression; validate with jst check.",
@@ -1418,6 +1435,13 @@
                   "type": "string"
                 },
                 "type": "object"
+              },
+              "env_unset": {
+                "items": {
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "type": "array"
               },
               "evidence": {
                 "description": "Go RE2 regular expression; validate with jst check.",
@@ -1526,6 +1550,9 @@
                 },
                 "type": "array"
               },
+              "run_tmpdir": {
+                "type": "boolean"
+              },
               "selector": {
                 "pattern": "\\S",
                 "type": "string"
@@ -1564,6 +1591,10 @@
                   "type": "array"
                 },
                 "type": "array"
+              },
+              "umask": {
+                "pattern": "^0?[0-7]{3}$",
+                "type": "string"
               },
               "veto": {
                 "description": "Go RE2 regular expression; validate with jst check.",

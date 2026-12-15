@@ -112,6 +112,11 @@ The keys of a scope or a step:
 - `timeout`: seconds; the whole process tree is stopped at it.
 - `requires`: checks run first; each has 60 seconds unless it gives its own `timeout`.
 - `env`, `lock`, `when`.
+- `env_unset`, `umask`, `run_tmpdir`: the command's environment without a wrapper script.
+  `"env_unset": ["NPM_TOKEN"]` takes a variable the shell exports out of what the tests see;
+  `"umask": "022"` matches CI's file modes; `"run_tmpdir": true` gives each run a private TMPDIR,
+  the run's own folder (mode 0700, the one `{run_tmp}` names in leftover globs, and `$TMPDIR` in
+  them then), removed after the run unless a leftover is found in it. Each is recorded on the run's line and, when set, is part of the scope's cache key.
 
 
 ### The gate
@@ -426,6 +431,56 @@ its reports at `run.case_durations` in `jst test last --scope SCOPE --json`: eac
 path, `class`, `test` and `seconds`. Skipped cases and cases without a valid `time` have none, and a
 reused run has none. The time is the producer's, which can include setup and teardown.
 [pytest time reporting](https://docs.pytest.org/en/stable/how-to/output.html#creating-junitxml-format-files)
+
+### Rerun the failed files
+
+When a `junit` scope fails in a few files of a large suite, `jst test SCOPE --failed` reruns only
+those files. The scope says where they go with `{files}`, a word of its own among the arguments:
+
+```json
+"x-unit": {
+  "run": ["pnpm", "vitest", "run", "--reporter=junit", "--outputFile={report}", "{files}"],
+  "judge": "junit",
+  "report": "junit.xml"
+}
+```
+
+A whole run gives `{files}` no words. `--failed` fills it with the files of the failed and errored
+cases of the scope's last run in this checkout (a gate's step counts), one word per file, sorted.
+A case's file is its `file` attribute, else its `classname`. Run the scope in the folder those
+names are relative to:
+
+| Runner | Report setting | What `{files}` gets |
+|---|---|---|
+| vitest | `--reporter=junit` | the file path as vitest writes it in `classname`; vitest's positional filters match on that path |
+| jest with jest-junit | `classNameTemplate: "{filepath}"` | the test file's path, which jest reads as a path pattern |
+| pytest | `-o junit_family=xunit1` (writes `file`) | the test module's path |
+| go via gotestsum | `--junitfile {report}` | the package import path, which `go test` takes |
+
+A runner whose report names no file of a failed case (SwiftPM's xUnit output names `Module.Class`,
+and `swift test` takes no file arguments) cannot use `--failed`.
+
+jackstay says which run it uses, its id and commit, and refuses (nothing runs) when:
+
+- no run of the scope in this checkout is in the record, or the last one passed;
+- the last run ended otherwise than `failed`, or its report did not name a file for every failed
+  case (or named more than 1,000 files);
+- the last run failed but its report holds no failed case: nothing to rerun;
+- the last run was on a commit that is not HEAD or in HEAD's history (another branch, a rebase, a
+  reset). New commits and uncommitted edits since are allowed: they are the fix being tried, and
+  the line says how many commits lie between.
+
+`--failed` is for a scope that runs one command here, never `gate`, a scope with deps, `--commit`,
+`--base` or test names. The rerun is evidence for those files only. Its run line holds
+`"partial": "failed-rerun"`, `files` and `failed_from` (the run it reran) and is `narrowed`; it
+writes no receipt; `jst test passed` and `jst land` never count it. Its last line says it is partial
+and names the next step:
+
+```text
+jst test: outcome=passed (41.2 s, counted=12; partial: a rerun of 2 failed file(s), not a pass of `x-unit`; next: jst test x-unit)
+```
+
+A rerun that still fails records its own failed files, so the next `--failed` reruns what is left.
 
 ## Receipts
 

@@ -36,22 +36,32 @@ func Folders(scope Scope) ([]string, error) {
 		found, _ := filepath.Glob(filepath.Join(home, "*", telemetry.FolderName))
 		return found, nil
 	}
-	name := scope.Project
-	if name == "" {
-		if folder, err := os.Getwd(); err == nil {
-			if root, place := config.Find(folder); place != "" {
-				loaded := config.Config{}
-				if data, err := os.ReadFile(place); err == nil { // #nosec G304 -- the project's jackstay.json
-					loaded, _ = config.Parse(data)
-				}
-				name = config.ProjectName(root, loaded, root)
-			}
-		}
-	}
+	name := ProjectName(scope)
 	if name == "" {
 		return []string{filepath.Join(home, homedir.Shared, telemetry.FolderName)}, nil
 	}
 	return []string{filepath.Join(home, homedir.MarkerName(name), telemetry.FolderName)}, nil
+}
+
+// ProjectName is the one project a scope names: --project, else the project around the working
+// folder; "" outside one (and for every project, which names none).
+func ProjectName(scope Scope) string {
+	if scope.All || scope.Project != "" {
+		return scope.Project
+	}
+	folder, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	root, place := config.Find(folder)
+	if place == "" {
+		return ""
+	}
+	loaded := config.Config{}
+	if data, err := os.ReadFile(place); err == nil { // #nosec G304 -- the project's jackstay.json
+		loaded, _ = config.Parse(data)
+	}
+	return config.ProjectName(root, loaded, root)
 }
 
 // ParseTime reads `2h`, `7d`, `90m` (before now) or an RFC 3339 time.

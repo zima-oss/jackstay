@@ -79,6 +79,10 @@ type Facts struct {
 	Retried int
 	// NoMatch is set when the output says the runner's filter matched no test.
 	NoMatch bool
+	// FailedFiles are the files of a JUnit report's failed or errored cases (for `jst test SCOPE
+	// --failed`); FailedFilesUnnamed says some failed case's file is not among them.
+	FailedFiles        []string
+	FailedFilesUnnamed bool
 }
 
 // NothingMatched is the reason of a nothing-run whose filter selected no test.

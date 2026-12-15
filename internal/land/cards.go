@@ -68,10 +68,13 @@ func withoutCardLines(body string) string {
 }
 
 // lastCardLine is a text's last `Card:` line, trimmed ("" without one).
-func lastCardLine(text string) string {
+func lastCardLine(text string) string { return lastLineWith(text, "Card:") }
+
+// lastLineWith is a text's last line that starts with prefix, trimmed ("" without one).
+func lastLineWith(text, prefix string) string {
 	found := ""
 	for _, each := range strings.Split(text, "\n") {
-		if each = strings.TrimSpace(each); strings.HasPrefix(each, "Card:") {
+		if each = strings.TrimSpace(each); strings.HasPrefix(each, prefix) {
 			found = each
 		}
 	}

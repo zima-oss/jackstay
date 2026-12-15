@@ -607,3 +607,31 @@ func TestShellQuote(t *testing.T) {
 		t.Fatalf("quoted as %s", got)
 	}
 }
+
+// A scope with a umask starts under /bin/sh, which execs its words; one without starts its words.
+func TestOnlyAScopeWithAUmaskStartsUnderTheShell(t *testing.T) {
+	w := newWorld(t, map[string]any{"judge": "exit", "timeout": 600, "scopes": map[string]any{
+		"x-mask":  map[string]any{"run": argv("true", "a b"), "umask": "022"},
+		"x-plain": map[string]any{"run": argv("true", "a b")}}}, nil)
+	w.expectStatus(w.jst("x-mask"), 0)
+	// The shell is given the program's path, found as supervise finds it.
+	if got := w.launches[len(w.launches)-1].spec.Argv; len(got) != 7 || !filepath.IsAbs(got[5]) || filepath.Base(got[5]) != "true" ||
+		strings.Join(append(got[:5:5], got[6]), "|") != `/bin/sh|-c|umask "$1" && shift && exec "$@"|jst-umask|022|a b` {
+		t.Fatalf("the words under a umask: %q", got)
+	}
+	w.expectStatus(w.jst("x-plain"), 0)
+	if got := w.launches[len(w.launches)-1].spec.Argv; strings.Join(got, "|") != "true|a b" {
+		t.Fatalf("the words without a umask: %q", got)
+	}
+}
+
+// A umask scope whose program cannot be found does not start: nothing is launched, so nothing
+// can find the program later and run it without its mask.
+func TestAUmaskScopeWhoseProgramIsMissingLaunchesNothing(t *testing.T) {
+	w := newWorld(t, map[string]any{"judge": "exit", "timeout": 600, "scopes": map[string]any{
+		"x-mask": map[string]any{"run": argv("no-such-program-anywhere"), "umask": "022"}}}, nil)
+	w.expectStatus(w.jst("x-mask"), 127)
+	if len(w.launches) != 0 {
+		t.Fatalf("launched: %+v", w.launches[0].spec.Argv)
+	}
+}

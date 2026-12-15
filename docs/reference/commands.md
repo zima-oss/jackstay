@@ -35,7 +35,7 @@ Run a test scope or command, judged, recorded and keyed by the tree.
 
 ```text
 usage: jst test SCOPE [ARGS...] [--no-reuse] [--wait S] [--base REF] [--lock | --no-lock]
-                [--keep-going] [--commit REV]
+                [--keep-going] [--commit REV] [--failed]
        jst test [--no-reuse] [--lock | --no-lock] [--project NAME] [--wait SECONDS] -- COMMAND [ARG ...]
 
 Runs a scope (`jst test list`) or, after --, any command. Only the outcome passed is a pass: read
@@ -56,6 +56,23 @@ PACKAGE::TestName[/subtest] or FILE::full test name. Other scopes take no names.
   --base REF      the scope's {base} or the base for automatic selection
   --keep-going    a scope with deps: after a failure, run the steps that do not depend on it
   --commit REV    run on a clean copy of REV that jackstay makes and then removes
+  --failed        rerun only the files that failed in the scope's last run here (below)
+
+--failed: a scope judged junit whose words hold {files} (a word of its own, among the arguments)
+gets there the files of the failed cases of its last run in this checkout (a case's file
+attribute, else its classname), one word per file; a whole run gets none. It names the run it
+uses and refuses when that run passed, ended otherwise than failed, has no report naming every
+failed file, or was on a commit outside HEAD's history (commits and edits since are the fix being
+tried). The rerun is partial: its line holds partial, files and failed_from, it is narrowed, it
+writes no receipt and no cache entry, and it is never the scope's pass for `jst test passed`
+or `jst land`. Its last line says so and names the next step, the whole scope. Not for gate, a
+scope with deps, --commit, --base or test names.
+
+A scope or step shapes its command's environment: "env" sets variables, "env_unset" (a list of
+names) takes them out of what jackstay passes on, "umask" (octal, such as "022") is the command's
+file mode mask, and "run_tmpdir": true makes TMPDIR the run's own folder (mode 0700, the one
+$JACKSTAY_RUN_TMP and {run_tmp} in leftover globs name, and $TMPDIR in them then; removed after the
+run unless a leftover is found in it). Each is recorded on the run's log line and, when set, enters the scope's key.
 
 A run on a clean copy (--commit, or changed BASE..REV) gives its commands $JACKSTAY_RUN_STATE: a
 folder kept per project and commit, outside the copy and the same on every copy of that commit, for a
@@ -634,7 +651,7 @@ moved", never re-checked, and the refusal names what it looked for.
   --change N|URL   an existing open change request from this branch
   --title T        the new change request's title
   --body-file F    its description, from a file (without it, one from the branch's commits,
-                   with the newest Card line their bodies hold)
+                   with the newest Changes: and Card lines their bodies hold)
   --card ID        the card the change is for (repeatable), or none with --reason; needed only
                    where neither the commits nor --body-file give a Card line; on an open
                    change request it replaces the Card line of the description
@@ -1083,6 +1100,9 @@ clipped to the range. Without REPORT, the list of reports:
   background   jst bg starts and ends; background asked for outside jst bg
   sessions     per Claude session: jackstay's time, refusals; --claude adds the session's tokens and cost
   load         per project and day: busy time, the most commands at once
+  saved        per project: test-cache hits and receipt reuses with the seconds they saved, runs,
+               cache misses and the top reasons, steps that did not look it up; from the run
+               log. The seconds are recorded estimates: how long the stored pass took
   --since DUR|TIME   the start of the range (default 30d); --until TIME: its end
   --project P        that project's; --all-projects: every project's
   --session ID       one Claude session's

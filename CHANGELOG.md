@@ -9,6 +9,14 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
+- Guard hints: four rules that warn by default and name the jst command to use instead.
+  `sleep-wait` (a plain `sleep N`: `jst wait … --timeout S`), `poll-loop` (a `while`/`until` loop
+  that sleeps, or that runs `jst wait`/`jst procs` and throws its status away: one `jst wait`),
+  `test-runner` (a raw `go test`, `swift test`, `pytest`, `npm test`, `xcodebuild test`, `mvn test`,
+  `gradle test`, `cargo test`, `dotnet test` and the like, found from the parsed line:
+  `jst test SCOPE` or `jst test -- COMMAND`) and `git-worktree` (`git worktree add`/`remove`:
+  `jst start`, `jst tidy --fix`). A command handed to jst is never warned of. Each takes a level in
+  `guard.rules`; an older jst rejects these ids there. [#79](https://github.com/zima-oss/jackstay/issues/79)
 - A test scope or step may be `"kind": "setup"` (an install, a package restore). It passes on exit
   0, is never cached and gives its dependants' cache keys nothing of its own. In a run with deps it
   runs immediately before the first dependant that is not in the cache, and its line says which
@@ -26,11 +34,19 @@ What changed in each jackstay release, newest first. The form follows
   a file in its common git folder that all its worktrees share, instead of the machine's: runs of
   one repository take turns and other repositories do not wait. The waiting run says so and who
   holds the lock. [#186](https://github.com/zima-oss/jackstay/issues/186)
+- A test scope or step may name `env_unset` (variables taken out of its command's environment),
+  `umask` (an octal string such as `"022"`) and `"run_tmpdir": true` (TMPDIR is the run's own
+  folder, mode 0700, the one `{run_tmp}` names, removed after the run). Each is recorded on the
+  run's line and, when set, enters the scope's key; a scope without them keeps its key.
+  [#187](https://github.com/zima-oss/jackstay/issues/187)
 - A node that runs in a graph says why it was not served from the cache, and its record line keeps
   it as `cache_miss`; the run's last line marks cached nodes `(cached)`.
 
 ### Changed
 
+- A run's own folder (`$JACKSTAY_RUN_TMP`, `{run_tmp}`) is `$TMPDIR/jst-NUMBER`, about 35
+  characters shorter than `jackstay-run-<run id>.NUMBER`, so a socket under it fits.
+  [#187](https://github.com/zima-oss/jackstay/issues/187)
 - The JUnit judge counts a test name repeated inside one `<testsuite>` (a Vitest `it.each` title
   without placeholders, a truncated parameter) once for each time it appears, each with its own
   result; before, the report was `unjudged`. The same name in two suites of a report, or in two
@@ -59,6 +75,15 @@ What changed in each jackstay release, newest first. The form follows
   for other directories, and the test cache's folder, no longer add sandbox grants or doctor
   problems. An adopted project counts again once its guard is next called.
   [#183](https://github.com/zima-oss/jackstay/issues/183)
+- `jst land` no longer stops with `moved` after it pushed new commits to an open change itself: it
+  waits for the host to show the head it pushed, and goes on from there. A head that is neither the
+  one before the push nor the pushed one is someone else's push and still stops with `moved`. When
+  the base moved after the change was judged, the message says what to do: merge the base in
+  (`jst sync` for the default branch), the gate again, then `jst land` again.
+  [#182](https://github.com/zima-oss/jackstay/issues/182)
+- A description `jst land` builds from several commits keeps their newest `Changes:` line, as it
+  keeps their `Card:` line, so the changelog rule judges what the commits say.
+  [#181](https://github.com/zima-oss/jackstay/issues/181)
 
 ### Security
 

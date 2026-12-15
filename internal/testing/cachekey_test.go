@@ -29,7 +29,7 @@ func (w *world) materialDigest(name string) string {
 		if err != nil {
 			w.t.Fatal(err)
 		}
-		node, why := cache.node(each, chosen, found, entry, withEnv(proj.commandEnv(), chosen.env))
+		node, why := cache.node(each, chosen, found, entry, withEnv(proj.commandEnv(), chosen))
 		if node == nil {
 			w.t.Fatalf("no hash for %s: %s", each, why)
 		}
@@ -397,5 +397,33 @@ func TestASetupStepRunsWhenADependantsRequiresMoveARefOfItsKey(t *testing.T) {
 	w.expectCounters("setup unit docs", 2, 1, 2)
 	if line := w.stepOf("x-setup"); line["why"] != "x-docs runs: not in the cache: no entry" {
 		t.Fatalf("the setup step: %v", line)
+	}
+}
+
+// env_unset, umask and run_tmpdir can change a test's outcome: each one set changes the scope's
+// definition, which both keys hash, and each one left out leaves it as it was
+// (TestAScopeWithoutTheNewKeysKeepsItsKey pins that key).
+func TestTheEnvironmentKeysEnterTheScopesKey(t *testing.T) {
+	section := map[string]any{"judge": "exit"}
+	entry := map[string]any{"run": argv("true")}
+	digest := func(chosen leaf) string {
+		data, err := json.Marshal(definition(chosen, chosen.run, "."))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(data)
+		return hex.EncodeToString(sum[:])
+	}
+	plain := resolve(section, "x-a", kindScope, entry)
+	for _, absent := range []string{"env_unset", "umask", "run_tmpdir"} {
+		if _, present := definition(plain, plain.run, ".")[absent]; present {
+			t.Errorf("%s is in the definition of a scope without it", absent)
+		}
+	}
+	for name, value := range map[string]any{"env_unset": argv("DEMO_SECRET"), "umask": "022", "run_tmpdir": true} {
+		changed := map[string]any{"run": argv("true"), name: value}
+		if digest(resolve(section, "x-a", kindScope, changed)) == digest(plain) {
+			t.Errorf("%s does not change the scope's key", name)
+		}
 	}
 }

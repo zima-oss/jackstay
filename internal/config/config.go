@@ -347,7 +347,7 @@ var testRun = object(
 	"report", str(), "reports", texts(), "empty_exit", integer(), "xcresult_bundles", texts(),
 	"requires", list(object("run", texts(), "why", str(), "timeout", number())), "deps", texts(),
 	"kind", str(), "cache", boolean(), "toolchain", list(texts()), "inputs", texts(), "exclude", texts(), "refs", texts(),
-	"merge_bases", texts(),
+	"merge_bases", texts(), "env_unset", texts(), "umask", str(), "run_tmpdir", boolean(),
 )
 
 // testScope is a scope: a run, and the systems CI runs it on (`ci`) and it runs on (`systems`).
@@ -1224,7 +1224,7 @@ var GuardRules = func() map[string]GuardRule {
 	for _, id := range []string{"rm-recursive", "find-delete"} {
 		rules[id] = GuardRule{Configurable: true, Paths: true, Default: LevelRefuse}
 	}
-	for _, id := range []string{"zsh-glob", "git-stash-drop"} {
+	for _, id := range []string{"zsh-glob", "git-stash-drop", "sleep-wait", "poll-loop", "test-runner", "git-worktree"} {
 		rules[id] = GuardRule{Configurable: true, Default: LevelWarn}
 	}
 	for _, id := range []string{"git-config-alias", "git-config-worktree", "env-split-string", "card-push-unreadable-config"} {

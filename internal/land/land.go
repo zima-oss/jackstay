@@ -402,7 +402,11 @@ func (work *session) run() (int, error) {
 	}
 
 	// Step 1: push and open.
+	pushed := ""
 	if ahead != 0 {
+		if pushed, err = work.gitLine("rev-parse", "refs/heads/"+work.branch); err != nil {
+			return 0, failf(exitRefused, "%s cannot be read: %v", work.branch, err)
+		}
 		if err := work.push(ahead < 0); err != nil {
 			return 0, err
 		}
@@ -413,6 +417,11 @@ func (work *session) run() (int, error) {
 		}
 	} else {
 		work.say("change #%d already open into %s", change.Number, work.base)
+		if pushed != "" && change.HeadSHA != pushed {
+			if change, err = work.awaitPushedHead(change, pushed); err != nil {
+				return 0, err
+			}
+		}
 		if body != "" && body != change.Body {
 			if err := work.host.SetDescription(work.ctx, change, body); err != nil {
 				return 0, fmt.Errorf("the description of #%d could not be updated: %w", change.Number, err)
@@ -427,7 +436,13 @@ func (work *session) run() (int, error) {
 	}
 	deadline := work.deps.Clock.Now().Add(work.options.timeout)
 
-	ready, code, err := work.prepareLanding(change.Number, deadline)
+	// The policy is judged on the head this call pushed, else the head read before anything was
+	// done: any other is someone else's push.
+	expected := pushed
+	if expected == "" {
+		expected = change.HeadSHA
+	}
+	ready, code, err := work.prepareLanding(change.Number, expected, deadline)
 	if err != nil || code != exitLanded {
 		return code, err
 	}
@@ -439,11 +454,47 @@ func (work *session) run() (int, error) {
 		if err := work.askPerson(ready.change.Number); err != nil {
 			return 0, err
 		}
-		if ready, code, err = work.prepareLanding(change.Number, deadline); err != nil || code != exitLanded {
+		// Bound to the head the person was shown: any other is a move.
+		if ready, code, err = work.prepareLanding(change.Number, ready.change.HeadSHA, deadline); err != nil || code != exitLanded {
 			return code, err
 		}
 	}
 	return work.finish(ready, deadline)
+}
+
+// awaitPushedHead is the open change once the host shows it at pushed, the head this call pushed
+// (a host shows a push a moment later). Its head before the push is not a move yet; any other
+// head is someone else's push, which is.
+func (work *session) awaitPushedHead(before hosting.Change, pushed string) (hosting.Change, error) {
+	limit := work.deps.Clock.Now().Add(mergeableWait)
+	for {
+		now, err := work.readChange(before.Number)
+		if err != nil {
+			return hosting.Change{}, err
+		}
+		if now.Body != before.Body {
+			// A --card line is written over the description read before the push: not over an edit.
+			edited := before
+			edited.Body = now.Body
+			return hosting.Change{}, movedError(before, edited)
+		}
+		switch now.HeadSHA {
+		case pushed:
+			return now, nil
+		case before.HeadSHA:
+		default:
+			return hosting.Change{}, failf(exitMoved, "the head of #%d is %s, not %s, which this call pushed: someone else pushed "+
+				"to %s; run it again", now.Number, short(now.HeadSHA, 8), short(pushed, 8), work.branch)
+		}
+		more, err := work.sleepUntil(limit, mergeableStep)
+		if err != nil {
+			return hosting.Change{}, err
+		}
+		if !more {
+			return hosting.Change{}, failf(exitPending, "#%d: the push of %s has not shown on the host within %s",
+				before.Number, short(pushed, 8), humanSeconds(mergeableWait))
+		}
+	}
 }
 
 // askPerson asks the person at the terminal to type the change's number.

@@ -35,6 +35,8 @@ const (
 	NotStoredFailedSince    = "failed-since"
 	NotStoredWriteFailed    = "write-failed"
 	NotStoredNoEvidence     = "no-evidence"
+	// NotStoredPartial is a pass of part of a scope (`jst test SCOPE --failed`), never the scope's.
+	NotStoredPartial = "partial"
 )
 
 // RunLogPath is `<jackstay home>/.all/runs.jsonl`.

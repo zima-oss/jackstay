@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -53,9 +54,14 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 		did.setAside = removed
 	}
 	did.runID = receipts.RunID(run.clock.Now(), run.pid)
-	runTmp, err := os.MkdirTemp(run.tmpdir, "jackstay-run-"+did.runID+".")
+	// A short name (`jst-` and a random number), so a socket under a run_tmpdir TMPDIR still fits.
+	runTmp, err := os.MkdirTemp(run.tmpdir, "jst-")
 	if err != nil {
 		return run.notStarted(fmt.Sprintf("no run folder could be made in %s (%v)", run.tmpdir, err))
+	}
+	// Absolute, so the command (in its own folder) and the leftover checks name one folder.
+	if absolute, absErr := filepath.Abs(runTmp); absErr == nil {
+		runTmp = absolute
 	}
 	did.runTmp = runTmp
 	options := run.judgeOptions()
@@ -69,6 +75,10 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	}
 	env := setEnv(setEnv(run.env, supervise.RunIDVariable, did.runID), supervise.RunProjectVariable, run.name)
 	env = setEnv(setEnv(env, RunIDVariable, did.runID), RunTmpVariable, runTmp)
+	if run.leaf.runTmpdir {
+		// The run's own folder (0700, removed after the run) is its TMPDIR, as {run_tmp} names it.
+		env = setEnv(env, "TMPDIR", runTmp)
+	}
 	argv := run.words.argv
 	var report *testreport.Report
 	if testreport.FileJudge(string(options.Kind)) {
@@ -108,6 +118,25 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	if len(run.leaf.env) > 0 {
 		scopeFacts["env"] = run.leaf.env
 	}
+	if len(run.leaf.envUnset) > 0 {
+		scopeFacts["env_unset"] = run.leaf.envUnset
+	}
+	// notFound is a umask run's program that cannot be found: the run does not start, as supervise
+	// would refuse it, and is never started later without its mask.
+	var notFound error
+	if run.leaf.umask != "" {
+		scopeFacts["umask"] = run.leaf.umask
+		// The program is found as supervise finds it (never an implicit relative one from PATH),
+		// and the shell is given its path.
+		path, err := supervise.Executable(argv[0], run.runCwd, env)
+		if err != nil {
+			notFound = &supervise.StartError{Command: argv[0], Err: err}
+		}
+		argv = withUmask(run.leaf.umask, append([]string{path}, argv[1:]...))
+	}
+	if run.leaf.runTmpdir {
+		scopeFacts["run_tmpdir"] = true
+	}
 	if run.words.quick != "" {
 		scopeFacts["quick"] = run.words.quick
 		run.say("quick=%s", run.words.quick)
@@ -126,7 +155,12 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	}
 	did.facts = map[string]any{"run_id": did.runID, "pid": run.pid, "locked": locked, "evidence": evidence,
 		"receipt_removed": did.setAside, "output": output, "run_tmp": runTmp}
-	seen := newLeftovers(leftoverRules(run.section), did.runID, runTmp, run.tmpdir, func(started, ended time.Time) []string {
+	// $TMPDIR in a leftover glob is the command's: the run's own folder under run_tmpdir.
+	tmpdir := run.tmpdir
+	if run.leaf.runTmpdir {
+		tmpdir = runTmp + "/"
+	}
+	seen := newLeftovers(leftoverRules(run.section), did.runID, runTmp, tmpdir, func(started, ended time.Time) []string {
 		return overlappingRuns(receipts.ReadRecords(run.logPaths()), did.runID, run.runLog.Inside, started, ended, run.clock.Now(), run.alive)
 	})
 	did.started = run.clock.Now()
@@ -154,11 +188,14 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	timeout := time.Duration(run.leaf.timeout * float64(time.Second))
 	done := make(chan struct{})
 	watching := watchStops(run.signals, reader, done)
-	launchedRun, runErr := run.launch(run.signals, launch{spec: spec, timeout: timeout, stopping: func() {
-		reader.Stopping()
-		run.say("the run reached its timeout of %s s; stopping the whole run (SIGTERM, then SIGKILL after %s).",
-			formatSeconds(run.leaf.timeout), supervise.Seconds(supervise.SessionGrace))
-	}})
+	launchedRun, runErr := launched{}, notFound
+	if notFound == nil {
+		launchedRun, runErr = run.launch(run.signals, launch{spec: spec, timeout: timeout, stopping: func() {
+			reader.Stopping()
+			run.say("the run reached its timeout of %s s; stopping the whole run (SIGTERM, then SIGKILL after %s).",
+				formatSeconds(run.leaf.timeout), supervise.Seconds(supervise.SessionGrace))
+		}})
+	}
 	close(done)
 	_ = watching.Wait()
 	did.ended = run.clock.Now()
@@ -231,6 +268,9 @@ func (did *ran) judged(launchedRun launched, reader *judge.Reader, seen *leftove
 	if judge.AdapterVersion(judge.Kind(did.leaf.judge)) != 0 && verdict.Counting {
 		more["skipped"] = verdict.Skipped
 	}
+	if judge.Kind(did.leaf.judge) == judge.JUnit {
+		recordFailedFiles(more, reader, verdict.Outcome)
+	}
 	if verdict.RepeatsWithSkip > 0 {
 		more["repeats_with_skip"] = verdict.RepeatsWithSkip
 		did.say("%s", judge.RepeatsWithSkipWords(verdict.RepeatsWithSkip))
@@ -294,7 +334,10 @@ func (did *ran) judged(launchedRun launched, reader *judge.Reader, seen *leftove
 	}
 	switch verdict.Outcome {
 	case judge.Passed:
-		stored, whyNot, kind := did.storeReceipt(verdict.Counted, verdict.RepeatsWithSkip)
+		stored, whyNot, kind := "", "a partial rerun (--failed) is not the scope's pass", receipts.NotStoredPartial
+		if did.partial() == nil {
+			stored, whyNot, kind = did.storeReceipt(verdict.Counted, verdict.RepeatsWithSkip)
+		}
 		more["stored"], more["not_stored"] = stored != "", nullableText(whyNot)
 		if kind != "" {
 			more["not_stored_kind"] = kind
@@ -398,6 +441,10 @@ func (did *ran) finish(outcome string, status int, more map[string]any, words st
 	if did.gate == "" {
 		did.endFields(fields, []string{did.leaf.name}, nil)
 	}
+	if set := did.partial(); set != nil {
+		fields["partial"], fields["files"], fields["failed_from"] = partialFailedRerun, set.files, set.runID
+		words = partialWords(words, set)
+	}
 	written := did.log(receipts.EventRun, did.words.argv, did.keyValue(), fields)
 	whole := did.kept.Close()
 	if did.kept != nil {
@@ -474,4 +521,14 @@ func recordCaseDurations[Sample any](record map[string]any, samples []Sample, tr
 	if truncated {
 		record["case_durations_truncated"] = true
 	}
+}
+
+// umaskScript sets the umask its first argument names and becomes the rest: exec keeps the
+// process, so its session, tree and start time are the command's own.
+const umaskScript = `umask "$1" && shift && exec "$@"`
+
+// withUmask is argv started under umask by /bin/sh, its words passed through untouched; jackstay's
+// own umask never changes (other goroutines write its files meanwhile).
+func withUmask(umask string, argv []string) []string {
+	return append([]string{"/bin/sh", "-c", umaskScript, "jst-umask", umask}, argv...)
 }
