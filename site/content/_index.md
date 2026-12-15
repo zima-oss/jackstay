@@ -1,6 +1,6 @@
 ---
 title: jackstay
-description: Stops coding agents' destructive commands, counts the tests a change passed, lands it when its checks pass, and keeps parallel sessions apart.
+description: Work that is proven is not done twice and is not lost. jackstay counts the tests a change passed and reuses a pass on the same inputs, lands a change once its checks are confirmed, and refuses commands that destroy uncommitted work.
 layout: hextra-home
 jackstay_source: site/content/_index.md
 ---
