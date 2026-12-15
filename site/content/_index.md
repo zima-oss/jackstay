@@ -1,6 +1,6 @@
 ---
 title: jackstay
-description: "For parallel coding agents: jst runs your tests and counts each pass at a commit, reviews changes with Claude Code or Codex, and lands them only on that evidence. With the test cache on, proven passes are reused instead of rerun, each session works in its own worktree, and commands that destroy work are refused."
+description: "For parallel coding agents: jst counts each test pass at a commit, records every command in a queryable journal, ties changes to task cards, reviews them with Claude Code or Codex and lands them only on that evidence. With the test cache on, proven passes are reused instead of rerun, each session works in its own worktree, and commands that destroy work are refused."
 layout: hextra-home
 jackstay_source: site/content/_index.md
 ---

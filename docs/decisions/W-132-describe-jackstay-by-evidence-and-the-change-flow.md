@@ -8,32 +8,41 @@ The README, the documentation site and the repository's description led with saf
 recorded commands", "Safe, provable work") and did not say the same thing. Over four weeks of use
 by coding agents, the commands called most were `jst test` (2,614 calls), `jst review` (1,243),
 `jst wait` (1,082) and `jst land` (1,052), and 225 lands were merged: agents use jackstay to get a
-change tested, reviewed and landed. The test cache saves time where nothing changed (a gate of
-550.6 s reran in 3.8 s on an unchanged tree, 0.6.3), but across projects the savings so far are
-small, and other tools already lead with reuse. The space of agent frameworks and parallel agents
-is crowded, and jackstay's chat and status are little used.
+change tested, reviewed and landed. The journal recorded about 142,000 spans across projects in
+those weeks, and those spans are what such numbers are measured from. The test cache saves time
+where nothing changed (a gate of 550.6 s reran in 3.8 s on an unchanged tree, 0.6.3), but across
+projects the savings so far are small, and other tools already lead with reuse. The space of agent
+frameworks and parallel agents is crowded, and jackstay's chat and status are little used.
 
 ## Decision
 
 - jackstay is described by its evidence and the change flow: a coding agent's change is tested,
-  counted, reviewed and landed on evidence. What follows is told in this order:
-  1. a counted pass at a commit, and a gate;
-  2. a cold review by Codex or Claude Code, with a recorded round;
-  3. `jst land` lands only on confirmed checks;
-  4. proven passes are reused instead of rerun, backed by a measurement;
-  5. each session works in its own worktree, and `jst wait` replaces sleep loops;
-  6. commands that destroy work are refused.
-- Reuse is a consequence of the evidence, not the headline. Neither "framework" nor "parallel
-  agents" leads; "for parallel coding agents" names the category once.
+  counted, reviewed and landed on evidence, and that evidence covers the whole process, not only
+  tests. "For parallel coding agents" names the category once; neither "framework" nor "parallel
+  agents" leads.
+- Under that headline, all of jackstay is told in these groups, in this order:
+  1. **Evidence of the work**: counted tests at a commit and the gate; cold reviews with recorded
+     rounds; the journal, in which every command, guard decision, test run, wait and land is an
+     OpenTelemetry span, read with `jst log`, `jst stats` and `jst owner`.
+  2. **Changes tied to tasks**: `Card:` lines in commits, checked in CI; numbered records and cards
+     (`jst id`, `jst new`, `jst cards`); changelog entries (`jst changes`); releases
+     (`jst release`).
+  3. **Landing on evidence**: `jst land` and `jst checks`.
+  4. **Savings**: the test cache and restartable gates, backed by a measurement. Reuse is a
+     consequence of the evidence, not the headline.
+  5. **Parallel sessions**: a worktree per session (`jst start`, `jst sync`, `jst tidy`), `jst wait`
+     and `jst bg` with deadlines, `jst status` and compaction briefs; the chat as opt-in.
+  6. **Kept work**: the guard; `jst discard` and `jst trash`, which delete with a log, and
+     `jst trash restore` where `trash.keep` (experimental) kept a copy.
 - The guard is described as keeping work, never as security. `SECURITY.md` is unchanged.
 - A claim of savings cites a measurement and names no project. Savings of agent tokens or context
   are not claimed until they are measured. A feature is described as available only once it is
   released.
-- The README, the site (its home page, its description and `llms.txt`), the order of the guide and
-  the repository's description say the same thing.
+- The README, the site (its home page, its description and `llms.txt`), the guide's index and the
+  repository's description say the same thing.
 
 ## Consequences
 
-- The guide's daily work runs tests, reviews, landing, the test cache, then the guard as kept work.
-- A new description of jackstay starts from the change flow and backs a number with its
-  measurement.
+- The README, the home page's cards and the guide's daily work follow the groups' order.
+- A new feature is placed in one of the groups; a new description of jackstay starts from the
+  change flow and backs a number with its measurement.

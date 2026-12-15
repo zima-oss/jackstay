@@ -1,14 +1,28 @@
 # jackstay
 
-jackstay is for parallel coding agents: `jst` runs your tests and counts each pass at a commit,
-reviews changes with Claude Code or Codex, and lands them only on that evidence. A test scope
-passes only on the tests it counted, and a gate runs every scope it depends on. `jst review` sends
-the change to a cold reviewer and records the round; `jst review check` says whether it is clear.
-`jst land` lands a change only once its required checks are confirmed; run `jst review check`
-before it to require a clear review too. Proven passes are reused instead of rerun: with the test
-cache on, a nine-minute gate (550.6 s) on one pnpm/vitest monorepo reran in four seconds (3.8 s)
-with nothing changed (0.6.3). Each session works in its own worktree, `jst wait` replaces sleep
-loops, and commands that destroy work are refused, with what to run instead.
+jackstay is for parallel coding agents: `jst` counts each test pass at a commit, records every
+command in a queryable journal, ties changes to task cards, reviews them with Claude Code or Codex
+and lands them only on that evidence. The evidence covers the whole process, not only tests:
+
+- **Evidence of the work.** A test scope passes only on the tests it counted, at a commit, and a
+  gate runs every scope it depends on. `jst review` sends a change to a cold reviewer and records
+  each round; `jst review check` says whether it is clear. Every command, guard decision, test run,
+  wait and land is recorded in a local journal of OpenTelemetry spans, which `jst log`, `jst stats`
+  and `jst owner` read.
+- **Changes tied to tasks.** `Card:` lines in commits, checked in CI; numbered records and cards
+  (`jst id`, `jst new`, `jst cards`); changelog entries (`jst changes`) and releases
+  (`jst release`).
+- **Landing on evidence.** `jst land` lands a change only once its required checks are confirmed,
+  and `jst checks` waits on them; run `jst review check` before it to require a clear review too.
+- **Savings.** With the test cache on, a gate reuses proven passes instead of rerunning them, and a
+  restarted gate skips what already passed: on one pnpm/vitest monorepo, a nine-minute gate
+  (550.6 s) reran in four seconds (3.8 s) with nothing changed (0.6.3).
+- **Parallel sessions.** Each session works in its own worktree (`jst start`, `jst sync`,
+  `jst tidy`). `jst wait` replaces sleep loops, `jst bg` gives a background process a deadline,
+  and `jst status` and compaction briefs show where work stands. A chat between sessions is opt-in.
+- **Kept work.** The guard refuses commands that destroy work and names what to run instead.
+  `jst discard` and `jst trash` delete with a log; with `trash.keep` on (experimental) they keep a
+  copy that `jst trash restore` puts back.
 
 ```sh
 script=$(curl -q --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/zima-oss/jackstay/main/install.sh) && sh -c "$script"
@@ -35,6 +49,9 @@ well as a large repository with a long gate.
 - [Install](docs/guide/install.md): read the script first, other ways, update, remove.
 - [Tests](docs/guide/tests.md): scopes, counted passes and the gate.
 - [Reviews](docs/guide/review.md): cold reviews by Codex or Claude Code, one recorded round each.
+- [What jackstay did](docs/guide/observability.md): the journal, `jst log` and `jst stats`.
+- [Numbers, records and cards](docs/guide/records.md) and
+  [changelogs and releases](docs/guide/releases.md): changes tied to tasks.
 - [Landing a change](docs/guide/branches-and-github.md#jst-land): CI checks and `jst land`.
 - [The test cache](docs/guide/test-cache.md): proven passes reused instead of rerun.
 - [The guide](docs/guide/README.md): every task, one page each.

@@ -15,23 +15,25 @@ Install `jst` and bring one project under it.
 
 ## Daily work
 
-The commands an agent or a person runs while changing code, in the order a change goes: tested
-and counted, reviewed, landed on confirmed checks. Proven passes are reused, and work is not lost.
+The commands an agent or a person runs while changing code. A change is tested, counted, reviewed
+and landed on evidence; that evidence covers the whole process, and work is not lost.
 
 - [Tests](tests.md): scopes, counted evidence, receipts and the gate.
 - [Reviews](review.md): cold reviews by Codex or Claude Code, and the check of a round.
+- [What jackstay did](observability.md): the journal of every command, guard decision, test run,
+  wait and land, read with `jst log`, `jst stats` and `jst owner`.
+- [Numbers, records and cards](records.md): changes tied to tasks: `Card:` lines checked in CI,
+  shared IDs, numbered records and cards.
+- [Changelogs and releases](releases.md): entries, preparation and publication.
 - [Branches and GitHub](branches-and-github.md): a worktree per task, CI checks, landing a change
   with `jst land` once its checks are confirmed, tidying up.
 - [The test cache and restartable gates](test-cache.md): once you opt in, a gate can reuse a
   pass on the same inputs instead of running it again; skipped nodes, `cache: false`,
   `toolchain`, `jst cache`, and the run-state folder for a script.
-- [The guard, discard and trash](guard.md): keeping work: commands that would destroy uncommitted
-  edits, branches or folders are refused, and each deletion is logged.
 - [Background processes and waiting](background.md): deadlines, cleanup, waiting for a file or
   a line.
-- [Numbers, records and cards](records.md): shared IDs and project records.
-- [Changelogs and releases](releases.md): entries, preparation and publication.
-- [What jackstay did](observability.md): the journal, statistics and diagnostics.
+- [The guard, discard and trash](guard.md): keeping work: commands that would destroy uncommitted
+  edits, branches or folders are refused, and each deletion is logged.
 - [Maven Surefire](maven-surefire.md): judging separate XML reports.
 - [A Homebrew tap formula](homebrew-tap.md): for maintainers of another install channel.
 
@@ -39,9 +41,9 @@ and counted, reviewed, landed on confirmed checks. Proven passes are reused, and
 
 Several sessions in one repository, or several repositories at once.
 
-- [Session chat](session-chat.md): parallel local agents talking through MCP.
-- [Compaction briefs](context-brief.md): a task note restored after a compaction.
 - [`jst status`](status.md): what is going on in this repository, or one row per repository.
+- [Compaction briefs](context-brief.md): a task note restored after a compaction.
+- [Session chat](session-chat.md): opt-in; parallel local agents talking through MCP.
 - [Claude Code](claude-code.md): the guard hook, the sandbox and the reviewer.
 - [Codex](codex.md): the reviewer and the guard hook.
 
