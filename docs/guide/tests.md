@@ -499,8 +499,9 @@ those files. The scope says where they go with `{files}`, a word of its own amon
 }
 ```
 
-A whole run gives `{files}` no words. `--failed` fills it with the files of the failed and errored
-cases of the scope's last run in this checkout (a gate's step counts), one word per file, sorted.
+`{files}` needs `"jackstay_schema": 4` (jackstay 0.7.0 or later). A whole run gives `{files}` no
+words. `--failed` fills it with the files of the failed and errored cases of the scope's last run
+in this checkout (a gate's step counts), one word per file, sorted.
 A case's file is its `file` attribute, else its `classname`. Run the scope in the folder those
 names are relative to:
 

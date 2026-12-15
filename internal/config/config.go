@@ -128,7 +128,8 @@ var stage4GuardRules = []string{"sleep-wait", "poll-loop", "test-runner", "git-w
 
 // Schema4Keys are the keys of config that need "jackstay_schema": 4, by their path: what a
 // jackstay before 0.7.0 does not know. A value it does not know is named with its key
-// (`test.scopes.NAME.kind: "setup"`).
+// (`test.scopes.NAME.kind: "setup"`, and `test.scopes.NAME.run: "{files}"`, a placeholder
+// jackstay 0.6.x refuses as unknown).
 func Schema4Keys(config Config) []string {
 	var found []string
 	if has(objectOf(config["lock"]), "scope") {
@@ -156,6 +157,9 @@ func Schema4Keys(config Config) []string {
 			}
 			if run["kind"] == StepKindSetup {
 				found = append(found, fmt.Sprintf("test.%s.%s.kind: %q", kind, name, StepKindSetup))
+			}
+			if kind == "scopes" && slices.Contains(items(run["run"]), any("{files}")) {
+				found = append(found, fmt.Sprintf("test.scopes.%s.run: %q", name, "{files}"))
 			}
 		}
 	}

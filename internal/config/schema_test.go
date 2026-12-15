@@ -176,6 +176,7 @@ func TestNewerKeysNeedSchema4AndAnOlderSchemaSaysSo(t *testing.T) {
 		`{"jackstay_schema":3,"test":{"scopes":{"unit":{"run":["x"],"focus":["-run","{pattern}"]}}}}`: "test.scopes.unit.focus",
 		`{"jackstay_schema":3,"test":{"scopes":{"deps":{"run":["x"],"kind":"setup"}}}}`:               `test.scopes.deps.kind: "setup"`,
 		`{"jackstay_schema":2,"test":{"steps":{"deps":{"run":["x"],"kind":"setup"}}}}`:                `test.steps.deps.kind: "setup"`,
+		`{"jackstay_schema":3,"test":{"scopes":{"unit":{"run":["x","{files}"]}}}}`:                    `test.scopes.unit.run: "{files}"`,
 	} {
 		parsed, err := Parse([]byte(document))
 		if err != nil {
