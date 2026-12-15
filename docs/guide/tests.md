@@ -112,6 +112,11 @@ The keys of a scope or a step:
 - `timeout`: seconds; the whole process tree is stopped at it.
 - `requires`: checks run first; each has 60 seconds unless it gives its own `timeout`.
 - `env`, `lock`, `when`.
+- `env_unset`, `umask`, `run_tmpdir`: the command's environment without a wrapper script.
+  `"env_unset": ["NPM_TOKEN"]` takes a variable the shell exports out of what the tests see;
+  `"umask": "022"` matches CI's file modes; `"run_tmpdir": true` gives each run a private TMPDIR,
+  the run's own folder (mode 0700, the one `{run_tmp}` names in leftover globs, and `$TMPDIR` in
+  them then), removed after the run unless a leftover is found in it. Each is recorded on the run's line and, when set, is part of the scope's cache key.
 
 
 ### The gate

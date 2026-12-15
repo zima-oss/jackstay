@@ -69,6 +69,10 @@ func setSchemaHints(root map[string]any) {
 	brief["description"] = "Hours a saved brief stays fresh when jst brief save is given no --max-age."
 	properties["adopt"].(map[string]any)["properties"].(map[string]any)["profile_sha256"].(map[string]any)["pattern"] = "^[0-9a-fA-F]{64}$"
 	properties["jackstay_schema"].(map[string]any)["enum"] = []int{1, 2, Schema}
+	for _, kind := range []string{"scopes", "steps"} {
+		entry := properties["test"].(map[string]any)["properties"].(map[string]any)[kind].(map[string]any)["additionalProperties"].(map[string]any)
+		entry["properties"].(map[string]any)["umask"].(map[string]any)["pattern"] = "^0?[0-7]{3}$"
+	}
 	properties["land"].(map[string]any)["required"] = []string{"autonomy"}
 	chat := properties["chat"].(map[string]any)
 	enabled := map[string]any{"required": []string{"enabled"}, "properties": map[string]any{"enabled": map[string]any{"const": true}}}
