@@ -2,8 +2,10 @@ package wait
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -410,6 +412,7 @@ func TestTail(t *testing.T) {
 }
 
 func TestBadRequestsAre2(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
 	cases := [][]string{
 		{}, {"--pid", "1", "--file", "x"}, {"--line", "x"}, {"--quiet", "1"}, {"--file", "x", "--fail", "e"},
 		{"--line", "(", "--in", "x"}, {"--file", "x", "--timeout", "-1"}, {"--nonsense"},
@@ -522,5 +525,71 @@ func TestAnExistingLogReplacedByFIFODoesNotHoldItsTail(t *testing.T) {
 	}
 	if code, out := world.wait("--line", "ready", "--in", log, "--timeout", "1"); code != 3 {
 		t.Fatalf("wait = %d: %s, want its normal deadline", code, out)
+	}
+}
+
+func TestAnUnknownOptionNamesWhatToGiveInstead(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	var stdout, stderr bytes.Buffer
+	code := command([]string{"--timeout", "60", "--log", "x.log", "--match", "never"}, nil, &stdout, &stderr)
+	if code != 2 || !strings.Contains(stderr.String(), "jst wait: --log is not an option of jst wait; the file to read is --in PATH") {
+		t.Fatalf("%d %q", code, stderr.String())
+	}
+	stderr.Reset()
+	if code := command([]string{"--nonsense"}, nil, &stdout, &stderr); code != 2 || strings.Contains(stderr.String(), "is not an option of jst wait") {
+		t.Fatalf("a hint for an option nobody spells that way: %d %q", code, stderr.String())
+	}
+}
+
+func TestALoopOnAWrongRequestIsSlowedAndSaysSo(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wrong.json")
+	args := []string{"--timeout", "60", "--log", "x.log"}
+	now := time.Unix(10_000, 0)
+	var paused []time.Duration
+	pause := func(length time.Duration) { paused = append(paused, length) }
+	for call := 1; call <= repeatLimit; call++ {
+		var stderr bytes.Buffer
+		if code := wrongAgain(args, &stderr, path, now, pause); code != 2 || stderr.Len() != 0 || len(paused) != 0 {
+			t.Fatalf("call %d: %d %q %v", call, code, stderr.String(), paused)
+		}
+		now = now.Add(time.Second)
+	}
+	var stderr bytes.Buffer
+	if code := wrongAgain(args, &stderr, path, now, pause); code != 2 || len(paused) != 1 || paused[0] != repeatPause ||
+		!strings.Contains(stderr.String(), "came 6 times in a row from one caller: a loop is calling it") {
+		t.Fatalf("past the limit: %d %q %v", code, stderr.String(), paused)
+	}
+	// Another request from the same caller is counted on its own.
+	stderr.Reset()
+	if wrongAgain([]string{"--pid", "0"}, &stderr, path, now, pause); len(paused) != 1 || stderr.Len() != 0 {
+		t.Fatalf("another request: %q %v", stderr.String(), paused)
+	}
+	// A gap longer than the window starts the count again.
+	now = now.Add(repeatWindow + time.Second)
+	if wrongAgain(args, &stderr, path, now, pause); len(paused) != 1 {
+		t.Fatalf("after a gap: %v", paused)
+	}
+}
+
+func TestTheWrongRequestRecordIsBounded(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wrong.json")
+	now := time.Unix(10_000, 0)
+	for each := 0; each < repeatKept+10; each++ {
+		countWrong(path, repeatKey(1, []string{strconv.Itoa(each)}), now)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []repeatEntry
+	if err := json.Unmarshal(data, &entries); err != nil || len(entries) != repeatKept {
+		t.Fatalf("%d entries, %v", len(entries), err)
+	}
+	if got := countWrong(path, repeatKey(1, []string{strconv.Itoa(repeatKept + 9)}), now); got != 2 {
+		t.Fatalf("the newest is kept: %d", got)
+	}
+	write(t, path, "not json")
+	if got := countWrong(path, "key", now); got != 1 {
+		t.Fatalf("an unreadable record starts empty: %d", got)
 	}
 }

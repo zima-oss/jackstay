@@ -604,6 +604,13 @@ minutes; it prints the matching line and the last `--tail` (20) lines of the fin
   `--quiet` short. `--new` counts only lines written after the start.
 - A zombie counts as ended. The first known start time identifies the PID, so a reused PID does
   not keep the wait alive; when the kernel withholds the row, only existence is checked.
+- A wrong request (exit 2) is counted per parent process and arguments in a record of at most 64
+  entries in the temporary folder (`jackstay-wait-wrong-UID.json`, best effort). Past 5 in a row,
+  each within a minute of the last, the answer says a loop is calling, the span's outcome is
+  `looping` with `jackstay.wait.repeats`, and it comes after a fixed 10-second pause: a loop that
+  discards the answer slows to a few calls a minute
+  ([#194](https://github.com/zima-oss/jackstay/issues/194)). An option it does not have but knows a
+  spelling for (`--log`, `--match`, …) is answered with the one to give instead.
 
 Exit 0 it happened; 1 it cannot any more, or a `--fail` line; 2 a wrong request; 3 the deadline.
 

@@ -181,17 +181,18 @@ func command(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	var wrong *requestError
 	if errors.As(err, &wrong) {
 		fmt.Fprintln(stderr, "jst wait:", wrong.words)
-		return 2
+	} else if err != nil {
+		// The flag package has said what was wrong; say what to give instead when it is known.
+		hint(args, stderr)
+	}
+	if err == nil && asked.within != "" {
+		if info, statErr := os.Stat(asked.within); statErr == nil && !info.Mode().IsRegular() {
+			fmt.Fprintf(stderr, "jst wait: --in %s is not a regular file\n", asked.within)
+			err = errNonRegular
+		}
 	}
 	if err != nil {
-		// The flag package has said what was wrong.
-		return 2
-	}
-	if asked.within != "" {
-		if info, err := os.Stat(asked.within); err == nil && !info.Mode().IsRegular() {
-			fmt.Fprintf(stderr, "jst wait: --in %s is not a regular file\n", asked.within)
-			return 2
-		}
+		return wrongAgain(args, stderr, repeatPath(), time.Now(), time.Sleep)
 	}
 	return run(asked, realWorld{}, stdout)
 }
