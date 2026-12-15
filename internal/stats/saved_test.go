@@ -57,6 +57,7 @@ func savingLines(at time.Time) []map[string]any {
 			map[string]any{"step": "docs", "cache_miss": "no entry", "seconds": 3.0},
 			map[string]any{"step": "build", "cache_miss": "no entry"},
 			map[string]any{"step": "e2e", "cache_miss": "the entry was written by jackstay 0.9.0"},
+			map[string]any{"step": "smoke", "cache_miss": "no lookups: the branch is main, where the command always runs"},
 		}}),
 		line(at, "demo", receipts.EventReused, map[string]any{"saved_seconds": 100.0}),
 		line(at, "demo", receipts.EventWouldHit, map[string]any{"saved_seconds": 500.0}),
@@ -73,9 +74,9 @@ func TestSavedSumsTheLoggedSeconds(t *testing.T) {
 	records := runLog(t, filepath.Join(t.TempDir(), "runs.jsonl"), savingLines(at)...)
 	report, _ := stats.Compute("saved", stats.Input{Records: records, From: at.Add(-time.Hour), To: at.Add(time.Hour)})
 	want := [][]any{
-		{"demo", 2, 20.0, 1, 100.0, 120.0, 1, 40.0, 3, "no entry×2; the entry was written by jackstay 0.9.0×1"},
-		{"other", 1, 2.0, 0, 0.0, 2.0, 0, 0.0, 0, "-"},
-		{"total", 3, 22.0, 1, 100.0, 122.0, 1, 40.0, 3, "no entry×2; the entry was written by jackstay 0.9.0×1"},
+		{"demo", 2, 20.0, 1, 100.0, 120.0, 1, 40.0, 3, "no entry×2; the entry was written by jackstay 0.9.0×1", 1},
+		{"other", 1, 2.0, 0, 0.0, 2.0, 0, 0.0, 0, "-", 0},
+		{"total", 3, 22.0, 1, 100.0, 122.0, 1, 40.0, 3, "no entry×2; the entry was written by jackstay 0.9.0×1", 1},
 	}
 	if len(report.Rows) != len(want) {
 		t.Fatalf("rows %v", report.Rows)

@@ -246,25 +246,28 @@ func command(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jst stats:", err)
 		return 2
 	}
-	if *session != "" || name == "sessions" {
-		scope.All = true
-	}
-	folders, err := query.Folders(scope)
-	if err != nil {
-		fmt.Fprintln(stderr, "jst stats:", err)
-		return 1
-	}
-	spans, result := query.Load(folders, from, until, now)
-	if *session != "" {
-		spans = OfSession(spans, *session)
-	}
-	input := Input{Spans: spans, From: from, To: until, Claude: *claude}
+	input := Input{From: from, To: until, Claude: *claude}
+	var result journal.Result
 	if readsRunLog(name) {
+		// The run log is the report's whole source: the journal is not read.
 		if *session != "" {
 			fmt.Fprintf(stderr, "jst stats: %s reads the run log, which does not know sessions; --session does not apply\n", name)
 			return 2
 		}
 		input.Records = recordsOf(receipts.ReadRecords(receipts.RunLogPaths()), scope)
+	} else {
+		if *session != "" || name == "sessions" {
+			scope.All = true
+		}
+		folders, err := query.Folders(scope)
+		if err != nil {
+			fmt.Fprintln(stderr, "jst stats:", err)
+			return 1
+		}
+		input.Spans, result = query.Load(folders, from, until, now)
+		if *session != "" {
+			input.Spans = OfSession(input.Spans, *session)
+		}
 	}
 	var report Report
 	if *splitBy != "" {

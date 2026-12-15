@@ -11,6 +11,9 @@ import (
 	"github.com/zima-oss/jackstay/internal/telemetry/query"
 )
 
+// noLookups begins the cache_miss of a step whose lookup was refused (internal/testing's lookUpCache).
+const noLookups = "no lookups: "
+
 // topMisses is how many cache-miss reasons a row names.
 const topMisses = 3
 
@@ -25,12 +28,14 @@ const savedNote = "saved s are recorded estimates: each hit or reuse counts how 
 // line repeats each hit in its steps, so only the `cached` lines are summed. A `would-hit` saved
 // nothing. Runs are the `run` lines that started a command, less those inside another run of the
 // project (their time is the outer run's); misses are the gate steps that looked the cache up and
-// found no entry to use, with the reason recorded (cache_miss).
+// found no entry to use, with the reason recorded (cache_miss). A step whose lookup was refused
+// (`no lookups: …`: --no-reuse, a branch where the command always runs) did not look: it is
+// counted apart, not as a miss.
 func Saved(input Input) Report {
 	report := Report{Columns: []string{"project", "cached", "cached s", "reused", "reused s", "saved s", "runs", "runs s",
-		"missed", "top miss reasons"}}
+		"missed", "top miss reasons", "not looked up"}}
 	type tally struct {
-		cached, reused, runs, missed              int
+		cached, reused, runs, missed, unlooked    int
 		cachedSeconds, reusedSeconds, runsSeconds float64
 		reasons                                   map[string]int
 	}
@@ -67,7 +72,11 @@ func Saved(input Input) Report {
 			steps, _ := record["steps"].([]any)
 			for _, step := range steps {
 				line, _ := step.(map[string]any)
-				if reason, _ := line["cache_miss"].(string); reason != "" {
+				reason, _ := line["cache_miss"].(string)
+				switch {
+				case strings.HasPrefix(reason, noLookups):
+					found.unlooked++
+				case reason != "":
 					found.missed++
 					found.reasons[reason]++
 				}
@@ -78,13 +87,14 @@ func Saved(input Input) Report {
 	row := func(name string, found *tally) []any {
 		return []any{name, found.cached, tenths(found.cachedSeconds), found.reused, tenths(found.reusedSeconds),
 			tenths(found.cachedSeconds + found.reusedSeconds), found.runs, tenths(found.runsSeconds), found.missed,
-			dash(topReasons(found.reasons))}
+			dash(topReasons(found.reasons)), found.unlooked}
 	}
 	for _, project := range sortedKeys(tallies) {
 		found := tallies[project]
 		report.Rows = append(report.Rows, row(project, found))
 		total.cached, total.reused, total.runs, total.missed = total.cached+found.cached, total.reused+found.reused,
 			total.runs+found.runs, total.missed+found.missed
+		total.unlooked += found.unlooked
 		total.cachedSeconds += found.cachedSeconds
 		total.reusedSeconds += found.reusedSeconds
 		total.runsSeconds += found.runsSeconds

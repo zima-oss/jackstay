@@ -63,9 +63,10 @@ jst stats saved --all-projects --since 2026-11-01
 
 One row per project and a total: the graph nodes the test cache stood in for and the seconds they
 saved, the scopes a receipt stood in for and theirs, their sum, the runs that did run and their
-time, and the gate steps that missed the cache with the three most frequent reasons. It reads the
-run log, not the journal: every hit is a `cached` line and every reuse a `reused` line, each with
-`saved_seconds`. The seconds are recorded estimates: each is how long the stored pass took, not a
+time, the gate steps that missed the cache with the three most frequent reasons, and the steps
+that did not look it up (`no lookups`: `--no-reuse`, or a branch where every command runs). It
+reads the run log, not the journal: every hit is a `cached` line and every reuse a `reused` line,
+each with `saved_seconds`. The seconds are recorded estimates: each is how long the stored pass took, not a
 measurement of the run that did not happen. A gate's line repeats its hits in its steps; they are
 counted once. A `would-hit` saved nothing and is not counted. `--json`, `--by day` and
 `--by project` work as for the other reports; `--session` does not apply.
