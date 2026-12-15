@@ -390,6 +390,16 @@ func (work *session) updateBranch(change hosting.Change, deadline time.Time) (st
 			return "", err
 		}
 		if now.HeadSHA != change.HeadSHA {
+			// The update is a merge whose first parent is the head it was asked at; any other
+			// commit is a push from elsewhere.
+			if err := work.haveCommit(change.Number, now.HeadSHA); err != nil {
+				return "", err
+			}
+			line, err := work.gitLine("rev-list", "--parents", "-n", "1", now.HeadSHA)
+			if parents := strings.Fields(line); err != nil || len(parents) != 3 || parents[1] != change.HeadSHA {
+				return "", failf(exitMoved, "the head of #%d moved from %s to %s, which is not the update of its branch: "+
+					"someone else pushed to %s; run it again", change.Number, short(change.HeadSHA, 8), short(now.HeadSHA, 8), change.Head)
+			}
 			work.say("#%d: the branch is at %s now; judging it again", change.Number, short(now.HeadSHA, 8))
 			return now.HeadSHA, nil
 		}

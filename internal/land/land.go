@@ -436,8 +436,13 @@ func (work *session) run() (int, error) {
 	}
 	deadline := work.deps.Clock.Now().Add(work.options.timeout)
 
-	// The policy is judged on the head this call pushed: any other is someone else's push.
-	ready, code, err := work.prepareLanding(change.Number, pushed, deadline)
+	// The policy is judged on the head this call pushed, else the head read before anything was
+	// done: any other is someone else's push.
+	expected := pushed
+	if expected == "" {
+		expected = change.HeadSHA
+	}
+	ready, code, err := work.prepareLanding(change.Number, expected, deadline)
 	if err != nil || code != exitLanded {
 		return code, err
 	}

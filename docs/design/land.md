@@ -110,8 +110,9 @@ checks.
    opened when none is, with `--title` and the card line. A draft is not merged. After a push to
    an open change, the host is read until it shows the pushed head: its head before the push is
    not a move yet, any other head is. From then on the landing is bound to one head (the pushed
-   one, else the first read's); only its own update of the branch (step 4) moves it, and after
-   `--confirm` it is judged again at the head the person was shown.
+   one, else the one read when the change was selected); only its own update of the branch
+   (step 4: a merge whose first parent is that head) moves it, and after `--confirm` it is judged
+   again at the head the person was shown.
 2. **Policy.** The paths the change touches (merge base to head), against `human_paths` read from
    the base's file and from the change's, so a change that adds or
    edits the `land` section is judged by both. Any match makes the change a person's (section
