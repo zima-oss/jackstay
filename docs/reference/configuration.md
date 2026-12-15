@@ -145,14 +145,15 @@ Says how `jst land` lands a change: who merges, which method, which checks are r
 
 ## `lock`
 
-Turns on the machine-wide lock that heavy test runs take in turn.
+Turns on the lock that heavy test runs take in turn: the machine's, or the repository's.
 
 | Key | Type | What it does |
 |---|---|---|
 | `also_hold` | list of objects | Names older lock files that a locked run holds together with the shared lock. |
 | `also_hold[].held_env` | string | Names the environment variable set for the command while the older lock is held, so the older script does not wait for itself. |
 | `also_hold[].path` | string | Gives the older lock's file, an absolute path or one beginning `~/`. |
-| `enabled` | boolean | Makes `jst test` take the machine-wide lock for this project (off by default; `--lock` and `--no-lock` decide one call). |
+| `enabled` | boolean | Makes `jst test` take the lock for this project (off by default; `--lock` and `--no-lock` decide one call). |
+| `scope` | string | Says which runs take turns: `machine` (default), every locked run on the machine; `repository`, the locked runs of this repository's worktrees, by a lock file in its common git folder, while other repositories run at the same time. |
 
 ## `procs`
 
@@ -300,7 +301,7 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `scopes.*.inputs` | list of strings | Lists the paths or globs (`docs/**`) whose tracked files feed the scope's test cache key instead of `receipts.inputs`; `receipts.exclude` still applies. Its deps' hashes, the toolchain, env and refs feed it as before. |
 | `scopes.*.judge` | string | Says how the run's outcome is read: `swift-test`, `steps`, `exit`, `go-json`, `junit`, `jest-json`, `trx` or `xcresult-json` (default `test.judge`, else `exit`). A scope with `kind: check` is always judged by `exit`: an explicit judge other than `exit` is refused. |
 | `scopes.*.kind` | string | `test`: must count tests to pass (its judge cannot be `exit`); `check` (a linter, an audit, a build): passes on exit 0; `setup` (an install, a restore): passes on exit 0, never enters the test cache nor its dependants' keys, and in a run with deps runs only when a dependant does not come from the cache. Undeclared, a run that counts no tests ends `exited-0`, not a pass (schema 3). |
-| `scopes.*.lock` | boolean | Takes the machine-wide lock when `lock.enabled` is true (default true, false for `focused` and `quick`). |
+| `scopes.*.lock` | boolean | Takes the lock (`lock.scope`) when `lock.enabled` is true (default true, false for `focused` and `quick`). |
 | `scopes.*.lock_wait` | number | Gives up waiting for the lock after this many seconds (default the scope's timeout). |
 | `scopes.*.merge_bases` | list of strings | Adds HEAD's merge base with each of these refs to the scope's test cache key: name the default branch (`origin/main`) when the words diff against it with `...` without `{base}`. |
 | `scopes.*.refs` | list of strings | Adds the commit of each of these refs to the scope's test cache key: name the default branch (`origin/main`) when the words read it without `{base}`. |

@@ -320,10 +320,11 @@ func alsoHold(loaded config.Config) []flock.Older {
 	return older
 }
 
-// takeLock waits for the machine-wide lock (and the project's older ones). done is set when the
+// takeLock waits for the lock of lock.scope, the machine's or the repository's (and the project's older ones). done is set when the
 // run ends here: it gave up, the lock cannot be used, or it was stopped while it waited.
 func (run *session) takeLock() (held *flock.Held, status int, done bool) {
-	path, err := flock.Path()
+	scope, _ := run.loaded.Section("lock")["scope"].(string)
+	path, err := flock.PathFor(run.ctx, scope, run.here)
 	if err != nil {
 		return nil, run.lockUnusable(err.Error()), true
 	}
@@ -340,7 +341,7 @@ func (run *session) takeLock() (held *flock.Held, status int, done bool) {
 	}
 	began := run.clock.Now()
 	who := fmt.Sprintf("project %s: %s in %s", run.project, strings.Join(strings.Fields(strings.Join(run.asked.argv, " ")), " "), run.here)
-	held, err = run.acquire(run.signals.Context(), flock.Request{Lock: path, Older: plan.Older,
+	held, err = run.acquire(run.signals.Context(), flock.Request{Lock: path, Older: plan.Older, Scope: scope,
 		Words: fmt.Sprintf("%s (process %d), since %s", who, self, began.Format("2006-01-02 15:04:05")),
 		Wait:  run.asked.wait, Bounded: run.asked.bounded, Out: run.stderr})
 	var gaveUp *flock.GaveUp

@@ -614,6 +614,14 @@ Exit 0 it happened; 1 it cannot any more, or a `--fail` line; 2 a wrong request;
 machine, `~/.jackstay/.all/heavy-suite.lock` (`JACKSTAY_LOCK` replaces it). A project turns it on
 only when `jst baseline` shows a need (section 9.6).
 
+- **The repository's lock** ([#186](https://github.com/zima-oss/jackstay/issues/186)):
+  `"lock": {"scope": "repository"}` makes `jst test` and `jst lock` take
+  `<git common folder>/jackstay/heavy-suite.lock` instead, one file for every worktree of the
+  repository, with its queue and holder note beside it. Runs of one repository take turns; runs of
+  other repositories do not wait for them. The waiting run says it waits for a run "of this
+  repository". `JACKSTAY_LOCK` names only the machine's lock; outside a repository this scope is
+  exit 2.
+
 - **In turn.** Runs queue by tickets in `heavy-suite.lock.queue/` (clock nanoseconds and pid); a
   dead run's ticket is passed over and stale ones removed. A waiter polls up to once a second and
   every minute says how long, how many are ahead and who last took the lock.

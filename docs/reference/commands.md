@@ -22,8 +22,8 @@ generated from the binary by `just reference`; change a command's help in its pa
 | [`jst receipts verify`](#jst-receipts-verify) | verify a portable test record against expected digests and revision |
 | [`jst cache`](#jst-cache) | what the test cache and the run-state folders hold: show a pass's material, prune by age and size |
 | [`jst baseline`](#jst-baseline) | test runs by kind, their time, merges and destructive commands, from transcripts, git and the log |
-| [`jst lock`](#jst-lock) | run a heavy command holding the machine-wide lock, in its turn |
-| [`jst lock status`](#jst-lock-status) | who runs under the machine-wide lock and who waits |
+| [`jst lock`](#jst-lock) | run a heavy command holding the machine's or the repository's lock, in its turn |
+| [`jst lock status`](#jst-lock-status) | who runs under the lock and who waits |
 | [`jst bg`](#jst-bg) | run a long-lived command with a deadline, stopped when its session is gone |
 | [`jst procs`](#jst-procs) | what jst bg supervises: this session's, or --all |
 | [`jst procs stop`](#jst-procs-stop) | stop what jst bg supervises, by ID or by this session's NAME |
@@ -50,8 +50,8 @@ the class in any target, Target.Class or Class a whole class (`A|B` is one name;
 arguments). A scope with the go-test or jest-test selector takes exactly one ID, matched whole:
 PACKAGE::TestName[/subtest] or FILE::full test name. Other scopes take no names.
   --no-reuse      run even when a receipt of this tree could be reused
-  --wait S        give up waiting for the machine-wide lock after S seconds
-  --lock          take the machine-wide lock; --no-lock: do not (default: the scope's lock)
+  --wait S        give up waiting for the lock after S seconds
+  --lock          take the lock (lock.scope's); --no-lock: do not (default: the scope's lock)
   --project NAME  the project's name in the record (default jackstay.json's)
   --base REF      the scope's {base} or the base for automatic selection
   --keep-going    a scope with deps: after a failure, run the steps that do not depend on it
@@ -365,10 +365,13 @@ example: jst baseline --repo . --since 2026-11-01 --until 2026-11-14
 
 ### jst lock
 
-Run a heavy command holding the machine-wide lock, in its turn.
+Run a heavy command holding the machine's or the repository's lock, in its turn.
 
 ```text
 usage: jst lock [--project NAME] [--wait SECONDS] [--also-hold PATH=VARIABLE]... [--note-words WORDS] -- COMMAND [ARG ...]
+
+The lock is the machine's; with jackstay.json's "lock": {"scope": "repository"} it is the
+repository's, one file in its common git folder that every worktree of it shares.
 
   --project NAME            the project in the holder's note (default: jackstay.json's, else the
                             main checkout's folder name)
@@ -386,7 +389,7 @@ example: jst lock -- xcodebuild test -scheme App
 
 ### jst lock status
 
-Who runs under the machine-wide lock and who waits.
+Who runs under the lock and who waits.
 
 ```text
 usage: jst lock status [--json]

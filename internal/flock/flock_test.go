@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/zima-oss/jackstay/internal/procs"
+	"github.com/zima-oss/jackstay/internal/testrepo"
 )
 
 // fakeClock moves only when a wait asks it to (W-013); each pause asked for is kept, and a hook
@@ -324,6 +325,61 @@ func TestPathIsJackstayLockOrUnderTheHome(t *testing.T) {
 	var unusable *Unusable
 	if _, err := Path(); !errors.As(err, &unusable) || !strings.Contains(err.Error(), "must be absolute") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+func TestTheRepositorysLockIsOneFileForItsWorktreesAndNoneForTheMachine(t *testing.T) {
+	repo := testrepo.New(t, map[string]string{"a": "a\n"})
+	worktree := filepath.Join(filepath.Dir(repo.Root), "second")
+	repo.Git("worktree", "add", "-q", "-b", "second", worktree)
+	other := testrepo.New(t, map[string]string{"b": "b\n"})
+	machine := filepath.Join(t.TempDir(), "machine.lock")
+	t.Setenv(PathVariable, machine)
+	ctx := context.Background()
+	inRoot, err := PathFor(ctx, ScopeRepository, repo.Root)
+	if err != nil || inRoot != filepath.Join(RealPath(filepath.Join(repo.Root, ".git")), "jackstay", "heavy-suite.lock") {
+		t.Fatalf("the repository's lock %q %v", inRoot, err)
+	}
+	if inWorktree, err := PathFor(ctx, ScopeRepository, filepath.Join(worktree, ".")); err != nil || inWorktree != inRoot {
+		t.Fatalf("a worktree's lock %q %v, the root's %q", inWorktree, err, inRoot)
+	}
+	if elsewhere, err := PathFor(ctx, ScopeRepository, other.Root); err != nil || elsewhere == inRoot {
+		t.Fatalf("another repository's lock %q %v", elsewhere, err)
+	}
+	for _, scope := range []string{"", ScopeMachine} {
+		if got, err := PathFor(ctx, scope, repo.Root); err != nil || got != machine {
+			t.Fatalf("scope %q: %q %v", scope, got, err)
+		}
+	}
+	var unusable *Unusable
+	if _, err := PathFor(ctx, ScopeRepository, t.TempDir()); !errors.As(err, &unusable) ||
+		!strings.Contains(err.Error(), "cannot be found") {
+		t.Fatalf("outside a repository: %v", err)
+	}
+}
+
+func TestAWaitForTheRepositorysLockSaysSoAndWhoHoldsIt(t *testing.T) {
+	lock := filepath.Join(t.TempDir(), "jackstay", "heavy-suite.lock")
+	holder := holdFile(t, lock)
+	os.WriteFile(HolderPath(lock), []byte("project demo: pnpm test in /second, the command's process group 7 (the lock's 6), since then\n"), 0o600)
+	clock := newFakeClock()
+	clock.hook = func(count int) {
+		if count == 2 {
+			_ = holder.Close() // the holder ends: its lock is free
+		}
+	}
+	var out bytes.Buffer
+	asked := request(lock, clock, &out)
+	asked.Scope = ScopeRepository
+	held, err := Acquire(context.Background(), asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+	said := out.String()
+	if !strings.Contains(said, "jst lock: waiting for another heavy run of this repository") ||
+		!strings.Contains(said, "the last to take the lock: project demo: pnpm test in /second") || !strings.Contains(said, "starting.") {
+		t.Fatalf("said %q", said)
 	}
 }
 

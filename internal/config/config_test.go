@@ -268,3 +268,21 @@ func TestStepKindsAreChecked(t *testing.T) {
 		}
 	}
 }
+
+func TestTheLockScopeIsTheMachineOrTheRepository(t *testing.T) {
+	for text, want := range map[string]string{
+		`{"jackstay_schema": 3, "lock": {"enabled": true, "scope": "repository"}}`: "",
+		`{"jackstay_schema": 3, "lock": {"enabled": true, "scope": "machine"}}`:    "",
+		`{"jackstay_schema": 3, "lock": {"enabled": true}}`:                        "",
+		`{"jackstay_schema": 3, "lock": {"enabled": true, "scope": "worktree"}}`:   "`lock.scope` must be \"machine\" or \"repository\"",
+	} {
+		parsed, err := Parse([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Join(SectionProblems(parsed).found["lock"], "; ")
+		if (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("%s: %q, want %q", text, got, want)
+		}
+	}
+}
