@@ -354,6 +354,47 @@ func TestTheLicenceIsApacheWithItsNoticeFilledIn(t *testing.T) {
 	}
 }
 
+// TestTheOneLinerIsTheSameWhereverItIsDocumented: the README's install line, which downloads
+// install.sh from main, is written out word for word in the guide, on the site's home page and in
+// install.sh's header, and jst doctor's fixes give its download half.
+func TestTheOneLinerIsTheSameWhereverItIsDocumented(t *testing.T) {
+	const documentedAddress = "https://raw.githubusercontent.com/zima-oss/jackstay/main/install.sh"
+	root := repoRoot(t)
+	readme, err := os.ReadFile(filepath.Join(root, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := ""
+	for candidate := range strings.Lines(string(readme)) {
+		if strings.HasPrefix(candidate, `script=$(curl `) {
+			line = strings.TrimSuffix(candidate, "\n")
+			break
+		}
+	}
+	if line == "" {
+		t.Fatal("README.md has no line starting with script=$(curl")
+	}
+	if !strings.Contains(line, " "+documentedAddress+")") {
+		t.Fatalf("the README's one-liner does not download %s: %s", documentedAddress, line)
+	}
+	for file, want := range map[string]string{
+		"docs/guide/install.md":         "\n" + line + "\n",
+		"docs/guide/getting-started.md": "\n" + line + "\n",
+		"site/content/_index.md":        "\n" + line + "\n",
+		"install.sh":                    "\n#   " + line + "\n",
+		// jst doctor's fixes give the download half, with the prefix handed to sh.
+		"internal/doctor/doctor.go": "\"" + strings.TrimSuffix(strings.TrimPrefix(line, "script=$("), `) && sh -c "$script"`) + "\"",
+	} {
+		contents, err := os.ReadFile(filepath.Join(root, file)) // #nosec G304 -- a file of this repository
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(contents), want) {
+			t.Errorf("%s does not carry the README's one-liner: %s", file, line)
+		}
+	}
+}
+
 // leftToFill are the marks of text not finished: a note to come back, an unfilled template field,
 // filler. The pattern list lives in this file, which the check therefore leaves out.
 var leftToFill = []*regexp.Regexp{

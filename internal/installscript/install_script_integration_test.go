@@ -732,29 +732,6 @@ func oneLiner(t *testing.T) string {
 	return ""
 }
 
-func TestTheOneLinerIsTheSameWhereverItIsDocumented(t *testing.T) {
-	line := oneLiner(t)
-	if !strings.Contains(line, " "+documentedAddress+")") {
-		t.Fatalf("the README's one-liner does not download %s: %s", documentedAddress, line)
-	}
-	for file, want := range map[string]string{
-		"docs/guide/install.md":         "\n" + line + "\n",
-		"docs/guide/getting-started.md": "\n" + line + "\n",
-		"site/content/_index.md":        "\n" + line + "\n",
-		"install.sh":                    "\n#   " + line + "\n",
-		// jst doctor's fixes give the download half, with the prefix handed to sh.
-		"internal/doctor/doctor.go": "\"" + strings.TrimSuffix(strings.TrimPrefix(line, "script=$("), `) && sh -c "$script"`) + "\"",
-	} {
-		contents, err := os.ReadFile(filepath.Join("../..", file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(contents), want) {
-			t.Errorf("%s does not carry the README's one-liner: %s", file, line)
-		}
-	}
-}
-
 func TestTheOneLinerInstallsOnlyAWholeScript(t *testing.T) {
 	// A download that fails runs nothing, however much of the script arrived, and the line fails.
 	for _, served := range []struct {

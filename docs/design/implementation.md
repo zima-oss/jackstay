@@ -1285,11 +1285,12 @@ its version in a comment.
 (`//go:build integration`, real git or processes, `-race`), `security` (govulncheck; gosec at high
 severity and medium confidence, `.claude/` left out) and `docs` (the site built with no warning or
 broken link; the documents' own checks, links and anchors and every decision listed, are the Go
-tests of `internal/docs`, which `x-go` runs: section 6). **The gate**
+tests of `internal/docs`, which `x-repo` runs: section 6). **The gate**
 ([W-040](../decisions/W-040-python-frozen-tests-by-change-readable-names.md)) is the `gate` scope
 of `jackstay.json`: a node whose `deps` are the scopes `x-check` (`just check`), `x-go` (every unit
-and integration test, once, with `-race`, judged from `go test -json`), `x-sec` (`just security`)
-and `x-docs` (`just docs`), run as a task graph ([land.md](land.md) section 7). `just gate` still
+and integration test, once, with `-race`, judged from `go test -json`), `x-repo` (the tests of
+`internal/docs`, which read every tracked file, kept out of `x-go` so that a change to documents
+alone does not rerun it), `x-sec` (`just security`) and `x-docs` (`just docs`), run as a task graph ([land.md](land.md) section 7). `just gate` still
 runs the recipes in order for a quick local pass; it is not what CI runs. Outside it: `terminal` (needs a terminal the sandbox refuses; run
 before an install) and `guard-latency` (timing is no pass or fail on a shared machine). The justfile
 sets `GOCACHE`, `GOMODCACHE`, `GOLANGCI_LINT_CACHE` and `HUGO_CACHEDIR` for every recipe.

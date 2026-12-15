@@ -26,8 +26,8 @@ to install.
                         # (unit and integration, with the race detector), govulncheck, gosec, the docs
                         # check (the documents, and the site built from them)
 
-The `gate` scope (`jackstay.json`) runs the scopes `x-check`, `x-go`, `x-sec` and `x-docs`, each
-once. CI runs the same scopes on Linux in one job, `jst test ci (linux)`, on every pull request.
+The `gate` scope (`jackstay.json`) runs the scopes `x-check`, `x-go`, `x-sec`, `x-docs` and `x-repo`
+(`internal/docs`), each once. CI runs the same scopes on Linux in one job, `jst test ci (linux)`, on every pull request.
 Run the gate before you push; a pull request whose gate is red is not reviewed. While you work, run the tests of what you changed (`go test
 ./internal/<package>/`, with `-tags integration` for the tests that start real processes or real
 git), and the whole gate at the end.
