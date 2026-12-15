@@ -11,10 +11,16 @@ The cache works on the **nodes of a run with deps**: a gate, `jst test changed`,
 cached. A graph of several nodes gains most: after a fix to one file, the nodes whose inputs did not
 change print their stored outcome and the run goes on to the rest.
 
-A node's hash covers its words and settings, the files under `receipts.inputs` (as blob ids at HEAD),
-`receipts.extra_files`, the machine, `receipts.toolchain` and `receipts.env`, the refs it names, the
-tip of `{base}`, the scope's own `toolchain` and the hashes of its deps. It never covers the
-checkout's path, so every copy of a commit shares an entry. The exact list: `jst test --help`.
+A node's hash covers its words and settings, the files under `receipts.inputs` (as blob ids at HEAD)
+or under the scope's own `inputs`, `receipts.extra_files`, the machine, `receipts.toolchain` and
+`receipts.env`, the refs it names, the tip of `{base}`, the scope's own `toolchain` and the hashes
+of its deps. It never covers the checkout's path, so every copy of a commit shares an entry. The
+exact list: `jst test --help`.
+
+Each step line says what happened to the node: `step x-unit: cached: passed in run …` when an entry
+stood in for it, `step x-unit: not in the cache (no entry); it runs` when none did, and
+`cache=off (why)` when it has no hash. The run's record keeps the same on the node's line
+(`cached`, `cache_miss`, `cache`), and the last line marks cached nodes: `x-unit=passed (cached)`.
 
 ## Opt in
 
@@ -52,6 +58,76 @@ result changes with the advisory database while the repository stays the same.
 ```json
 "scan": {"run": ["govulncheck", "./..."], "kind": "check", "cache": false}
 ```
+
+## An install every dependant needs: `"kind": "setup"`
+
+An install or a package restore (`pnpm install --frozen-lockfile`) is usually the root of the
+graph. With `"cache": false` it would turn the cache off for every scope after it; cached, it
+would be skipped on a fresh checkout and leave its dependants without the files it makes. Mark it
+`"kind": "setup"` instead:
+
+```json
+"x-install": {"run": ["pnpm", "install", "--frozen-lockfile"], "kind": "setup"},
+"x-unit":    {"run": ["pnpm", "test"], "deps": ["x-install"]},
+"x-lint":    {"run": ["pnpm", "lint"], "kind": "check", "deps": ["x-install"]}
+```
+
+A setup step passes on exit 0 and is never cached. Its hash does not enter its dependants' keys:
+theirs already cover what it reads, such as `pnpm-lock.yaml` under `receipts.inputs`. Before each
+dependant, jackstay looks the dependant up first. The setup step runs just before the first
+dependant that has no entry, and its line says which one and why
+(`x-unit runs: not in the cache: no entry`). When every dependant comes from the cache, it does
+not run: `step x-install: not run (every dependant came from the cache: x-unit, x-lint)`, and its
+line is `not-needed`, which counts as a pass. A setup step that fails fails the run.
+
+It runs at its place, every time, when nothing is looked up (`--no-reuse`, a no-reuse branch, a
+cache that is off), and when no scope with `run` names it in its `deps`, directly or through
+others: a gate that lists it beside the scopes that need it (`"steps": ["x-install", "x-unit"]`)
+gives it no dependant. A dependant's `requires` must not need what the setup step makes: when every
+dependant is cached they run without it.
+
+## Narrow a scope's files: `inputs` and `exclude`
+
+By default every scope's hash covers every file under `receipts.inputs`, so an edit to the
+documentation reruns the unit tests too. A scope's own `inputs` replace `receipts.inputs` for that
+scope: paths, as in `receipts.inputs`, or globs (`**` crosses folders). Its own `exclude` adds to
+`receipts.exclude`, which still applies:
+
+```json
+"x-docs": {"run": ["just", "docs"], "kind": "check", "inputs": ["docs/**", "scripts/docs/**"]},
+"x-unit": {"run": ["go", "test", "-json", "./..."], "judge": "go-json", "exclude": ["docs/**"]}
+```
+
+An edit outside `docs/` and `scripts/docs/` now serves `x-docs` from the cache, and an edit under
+`docs/` no longer reruns `x-unit`. Its deps' hashes, the toolchain, `receipts.env` and the refs
+still feed the key, `receipts.extra_files` too, and the tree must still be clean as a whole. The step
+line names the narrowed set (`step x-docs: its own inputs: docs/**, scripts/docs/** (12 files)`),
+and the node's record line keeps it as `inputs`. A scope with neither key keeps the key it had, so
+its stored entries stay valid. Name every file the scope reads: a file left out is an input the key
+does not see.
+
+## A step that reads the default branch: `{base}` or `refs`
+
+A step that compares with the default branch on its own (`git diff origin/main...`) reads a
+commit its words do not show. Its stored pass would be reused after `main` moves, though the step
+would now see another diff. Give it the branch through `{base}`, whose tip and merge base enter the
+key:
+
+```json
+"x-changed": {"run": ["scripts/changed.sh", "{base}"], "base": "origin/main", "kind": "check"}
+```
+
+or name the ref in its `refs`, whose commit then enters its key:
+
+```json
+"x-changed": {"run": ["sh", "-c", "git diff --name-only origin/main... | scripts/check.sh"], "kind": "check",
+              "refs": ["origin/main"]}
+```
+
+`receipts.refs` and `receipts.merge_bases` do the same for every scope. `jst check` warns about a
+scope whose words name the default branch (`origin/main`, `main...`, `origin/HEAD`, or the branch
+`origin/HEAD` points at) without `{base}`, without the ref in its key and without
+`"cache": false`.
 
 ## Add what the machine contributes: `toolchain`
 

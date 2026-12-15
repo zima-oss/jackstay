@@ -346,7 +346,7 @@ var testRun = object(
 	"expect", texts(), "selector", str(),
 	"report", str(), "reports", texts(), "empty_exit", integer(), "xcresult_bundles", texts(),
 	"requires", list(object("run", texts(), "why", str(), "timeout", number())), "deps", texts(),
-	"kind", str(), "cache", boolean(), "toolchain", list(texts()),
+	"kind", str(), "cache", boolean(), "toolchain", list(texts()), "inputs", texts(), "exclude", texts(), "refs", texts(),
 )
 
 // testScope is a scope: a run, and the systems CI runs it on (`ci`) and it runs on (`systems`).
@@ -877,11 +877,20 @@ func testGraphProblems(config Config) []string {
 }
 
 // The step kinds (docs/design/land.md section 7.1): a `test` scope must count tests to pass; a
-// `check` scope (a linter, an audit, a build) passes on exit 0.
+// `check` scope (a linter, an audit, a build) passes on exit 0; a `setup` scope (an install, a
+// restore) passes on exit 0 too, never enters the test cache nor its dependants' keys, and runs
+// only when a dependant does.
 const (
 	StepKindTest  = "test"
 	StepKindCheck = "check"
+	StepKindSetup = "setup"
 )
+
+// ExitKind says whether a step of this kind is judged by its exit status alone.
+func ExitKind(kind string) bool { return kind == StepKindCheck || kind == StepKindSetup }
+
+// cacheKeys are a step's keys that shape its test cache key, which a setup step does not have.
+var cacheKeys = []string{"cache", "inputs", "exclude", "refs", "toolchain"}
 
 func stepKindProblems(test map[string]any, kind, name string, entry map[string]any) []string {
 	value, present := entry["kind"]
@@ -890,16 +899,25 @@ func stepKindProblems(test map[string]any, kind, name string, entry map[string]a
 	}
 	given, _ := value.(string)
 	switch {
-	case given != StepKindTest && given != StepKindCheck:
-		return []string{fmt.Sprintf("`test.%s.%s.kind` must be \"test\" or \"check\": %q", kind, name, given)}
+	case given != StepKindTest && given != StepKindCheck && given != StepKindSetup:
+		return []string{fmt.Sprintf("`test.%s.%s.kind` must be \"test\", \"check\" or \"setup\": %q", kind, name, given)}
 	case !has(entry, "run"):
 		return []string{fmt.Sprintf("`test.%s.%s.kind` is for a scope with `run`; a composite passes by its deps", kind, name)}
-	case given == StepKindCheck && has(entry, "judge") && entry["judge"] != "exit":
-		return []string{fmt.Sprintf("`test.%s.%s.kind` is \"check\", which is judged by its exit status: "+
-			"its judge can only be `exit` (or none)", kind, name)}
+	case ExitKind(given) && has(entry, "judge") && entry["judge"] != "exit":
+		return []string{fmt.Sprintf("`test.%s.%s.kind` is %q, which is judged by its exit status: "+
+			"its judge can only be `exit` (or none)", kind, name, given)}
 	case given == StepKindTest && effectiveJudge(test, entry) == "exit":
 		return []string{fmt.Sprintf("`test.%s.%s.kind` is \"test\", which must count tests to pass, and its judge is `exit`, "+
 			"which counts none: give it a judge that counts, or make it \"check\"", kind, name)}
+	case given == StepKindSetup:
+		var found []string
+		for _, key := range cacheKeys {
+			if has(entry, key) {
+				found = append(found, fmt.Sprintf("`test.%s.%s.%s`: a setup step never enters the test cache, so it has no use for `%s`",
+					kind, name, key, key))
+			}
+		}
+		return found
 	}
 	return nil
 }

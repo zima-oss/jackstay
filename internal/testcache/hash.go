@@ -195,6 +195,18 @@ func Select(blobs []Blob, inputs, exclude []string) []Blob {
 	return chosen
 }
 
+// SelectMatching is Select for a scope's own `inputs`, each a path as for Select or a glob as
+// receipts.Excluded reads one (`docs/**`).
+func SelectMatching(blobs []Blob, inputs, exclude []string) []Blob {
+	var chosen []Blob
+	for _, blob := range blobs {
+		if (under(blob.Path, inputs) || receipts.Excluded(blob.Path, inputs)) && !receipts.Excluded(blob.Path, exclude) {
+			chosen = append(chosen, blob)
+		}
+	}
+	return chosen
+}
+
 func under(name string, inputs []string) bool {
 	for _, input := range inputs {
 		input = strings.TrimSuffix(strings.TrimPrefix(input, "./"), "/")
