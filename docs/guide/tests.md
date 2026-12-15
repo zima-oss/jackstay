@@ -307,8 +307,8 @@ no test is `nothing-run`.
   scope's reports, is `unjudged`: it is how one report merged or copied into another looks.
 - A name repeated inside its suite with both a skipped and a run occurrence is also how a retry
   looks (a TestNG retry analyzer skips the failed attempt). The outcome stands, and jackstay says so:
-  `jst test: 1 test case repeats inside its suite with a skipped occurrence: a retry (a TestNG
-  retryAnalyzer) looks the same, so the first attempt may have failed`. The run record and the
+  `jst test: 1 test case(s) repeat inside their suite with a skipped occurrence: a retry looks the
+  same, so the first attempt may have failed`. The run record and the
   receipt hold the number of such cases as `repeats_with_skip`, and a run that reuses the receipt
   says the line again.
 - `empty_exit: 5` accepts pytest's no-tests-collected status only with a valid empty report.

@@ -150,7 +150,7 @@ func TestJUnitRepeatWithASkippedOccurrenceIsSaidAndRecorded(t *testing.T) {
 	world.commit()
 	world.expectStatus(world.jst("full"), 0)
 	world.expectLast("outcome=passed", "counted=2", "skipped=1")
-	world.expectSaid("1 test case repeats inside its suite with a skipped occurrence: a retry")
+	world.expectSaid("1 test case(s) repeat inside their suite with a skipped occurrence: a retry looks the same")
 	if run := world.lastRecord(receipts.EventRun); run["repeats_with_skip"] != float64(1) {
 		t.Fatalf("run record %v", run)
 	}
@@ -168,5 +168,5 @@ func TestJUnitRepeatWithASkippedOccurrenceIsSaidAndRecorded(t *testing.T) {
 	world.stderr.Reset()
 	world.expectStatus(world.jst("full"), 0)
 	world.expectLast("outcome=reused")
-	world.expectSaid("note:    1 test case repeats inside its suite with a skipped occurrence")
+	world.expectSaid("note:    1 test case(s) repeat inside their suite with a skipped occurrence")
 }

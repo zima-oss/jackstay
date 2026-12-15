@@ -227,12 +227,8 @@ func retriedWords(count int) string {
 // RepeatsWithSkipWords is the line said for a run whose JUnit report repeats test cases with a
 // skipped occurrence.
 func RepeatsWithSkipWords(count int) string {
-	cases := "1 test case repeats inside its suite"
-	if count != 1 {
-		cases = strconv.Itoa(count) + " test cases repeat inside their suites"
-	}
-	return cases + " with a skipped occurrence: a retry (a TestNG retryAnalyzer) looks the same, " +
-		"so the first attempt may have failed"
+	return strconv.Itoa(count) + " test case(s) repeat inside their suite with a skipped occurrence: " +
+		"a retry looks the same, so the first attempt may have failed"
 }
 
 func (verdict Verdict) with(outcome Outcome, why []string) Verdict {

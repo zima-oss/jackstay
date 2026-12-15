@@ -306,7 +306,8 @@ func TestJUnitNotesOnlyARepeatThatMixesSkippedAndRunOccurrences(t *testing.T) {
 			}
 		})
 	}
-	if words := RepeatsWithSkipWords(2); !strings.HasPrefix(words, "2 test cases repeat inside their suites with a skipped") {
+	if words := RepeatsWithSkipWords(2); words != "2 test case(s) repeat inside their suite with a skipped occurrence: "+
+		"a retry looks the same, so the first attempt may have failed" {
 		t.Fatalf("words %q", words)
 	}
 }

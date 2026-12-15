@@ -138,7 +138,7 @@ func TestDirectStructuredRunSaysARepeatWithASkippedOccurrence(t *testing.T) {
 	}
 	record := world.lastRecord(EventRun)
 	if record.Text("outcome") != OutcomePassed || record["repeats_with_skip"] != 1.0 || record["stored"] != true ||
-		!strings.Contains(world.stderr.String(), "1 test case repeats inside its suite with a skipped occurrence") {
+		!strings.Contains(world.stderr.String(), "1 test case(s) repeat inside their suite with a skipped occurrence: a retry looks the same") {
 		t.Fatalf("record %v: %s", record, world.stderr.String())
 	}
 	store, err := OpenStore("demo", nil, world.clock)
@@ -151,7 +151,7 @@ func TestDirectStructuredRunSaysARepeatWithASkippedOccurrence(t *testing.T) {
 	world.stderr.Reset()
 	world.fake = &fakeRun{}
 	if status := world.test("--", "testng-wrapper"); status != 0 || world.fake.calls != 0 ||
-		!strings.Contains(world.stderr.String(), "note:    1 test case repeats inside its suite with a skipped occurrence") {
+		!strings.Contains(world.stderr.String(), "note:    1 test case(s) repeat inside their suite with a skipped occurrence") {
 		t.Fatalf("reuse: status %d, calls %d: %s", status, world.fake.calls, world.stderr.String())
 	}
 }
