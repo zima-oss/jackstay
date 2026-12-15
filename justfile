@@ -79,7 +79,7 @@ darwin-smoke:
 
 # The documentation site (jackstay.json scope x-docs; the documents' own Go tests, internal/docs:
 # relative links lead somewhere, every decision and every module's licence is listed, everything is
-# in English, run in x-go): the site builds with no warning and no
+# in English, run in x-repo): the site builds with no warning and no
 # link that leads nowhere (site/layouts/_markup/render-link.html as the pages are made, then
 # cmd/jst-sitelinks over every page the build wrote: the menus and the home page's buttons and cards
 # too, at the Pages address's path); and a guide page has the sidebar beside it on a desktop (the

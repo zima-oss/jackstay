@@ -85,5 +85,5 @@ go test -count=1 ./internal/docs
 just docs
 ```
 
-The Go tests run the checks above and the repository's link checks (the gate runs them in x-go);
+The Go tests run the checks above and the repository's link checks (the gate runs them in x-repo);
 `just docs` builds the site and checks its links.

@@ -38,19 +38,30 @@
     "scopes": {
       "x-go": {
         "run": [
-          "go",
-          "test",
-          "-race",
-          "-tags",
-          "integration",
-          "-json",
-          "-count=1",
-          "./..."
+          "bash",
+          "-euo",
+          "pipefail",
+          "-c",
+          "packages=$(go list -tags integration ./... | grep -v -x github.com/zima-oss/jackstay/internal/docs); exec go test -race -tags integration -json -count=1 $packages"
         ],
-        "when": "after any change to cmd/, internal/ or go.mod: every unit and integration test, once, with the race detector",
+        "when": "after any change to cmd/, internal/ or go.mod: every unit and integration test but internal/docs's (x-repo), once, with the race detector",
         "judge": "go-json",
         "ci": [
           "linux"
+        ],
+        "exclude": [
+          "site/**",
+          "docs/guide/**",
+          "docs/design/**",
+          "docs/decisions/**",
+          "docs/roadmap/**",
+          "docs/adoption/**",
+          "docs/STYLE.md",
+          "docs/licences.md",
+          "CHANGELOG.md",
+          "CONTRIBUTING.md",
+          "SECURITY.md",
+          "CODE_OF_CONDUCT.md"
         ]
       },
       "x-check": {
@@ -74,6 +85,12 @@
           ".golangci.yml",
           "justfile",
           "install.sh"
+        ],
+        "toolchain": [
+          [
+            "shellcheck",
+            "--version"
+          ]
         ]
       },
       "x-sec": {
@@ -94,7 +111,7 @@
           "just",
           "docs"
         ],
-        "when": "after a change to documents: the site builds and its links lead somewhere; no Go test (x-go runs internal/docs)",
+        "when": "after a change to documents: the site builds and its links lead somewhere; no Go test (x-repo runs internal/docs)",
         "judge": "exit",
         "kind": "check",
         "ci": [
@@ -115,10 +132,25 @@
           "internal/sitelinks"
         ]
       },
+      "x-repo": {
+        "run": [
+          "go",
+          "test",
+          "-json",
+          "-count=1",
+          "./internal/docs/..."
+        ],
+        "when": "after any change: internal/docs, the tests of the whole tree (links lead, everything is English, nothing is left to fill in, every decision and licence listed); seconds",
+        "judge": "go-json",
+        "ci": [
+          "linux"
+        ]
+      },
       "gate": {
         "deps": [
           "x-check",
           "x-docs",
+          "x-repo",
           "x-go",
           "x-sec"
         ],
