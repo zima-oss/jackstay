@@ -201,7 +201,7 @@ var keyDescriptions = map[string]string{
 	"test.scopes.*.requires[].run":             "Runs these words as the check.",
 	"test.scopes.*.requires[].timeout":         "Stops the check after this many seconds (default 60).",
 	"test.scopes.*.requires[].why":             "Says what the run reports when the check fails.",
-	"test.scopes.*.run":                        "Runs these words, with placeholders such as `{tests}`, `{base}`, `{slow}` and `{report}` filled in.",
+	"test.scopes.*.run":                        "Runs these words, with placeholders such as `{tests}`, `{base}`, `{slow}` and `{report}` filled in; `{files}`, a word of a `junit` scope, is the files `--failed` reruns (none on a whole run).",
 	"test.scopes.*.selector":                   "Expands one test ID into the runner's filter: `go-test` or `jest-test`, for a `focused` or `x-` scope.",
 	"test.scopes.*.slow":                       "Defines which test classes `{slow}` skips, from their recorded durations.",
 	"test.scopes.*.slow.case_seconds":          "Skips a class whose median slowest case takes at least this many seconds.",

@@ -312,7 +312,7 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `scopes.*.requires[].run` | list of strings | Runs these words as the check. |
 | `scopes.*.requires[].timeout` | number | Stops the check after this many seconds (default 60). |
 | `scopes.*.requires[].why` | string | Says what the run reports when the check fails. |
-| `scopes.*.run` | list of strings | Runs these words, with placeholders such as `{tests}`, `{base}`, `{slow}` and `{report}` filled in. |
+| `scopes.*.run` | list of strings | Runs these words, with placeholders such as `{tests}`, `{base}`, `{slow}` and `{report}` filled in; `{files}`, a word of a `junit` scope, is the files `--failed` reruns (none on a whole run). |
 | `scopes.*.run_tmpdir` | boolean | Makes TMPDIR the run's own folder: created mode 0700, the folder `$JACKSTAY_RUN_TMP` and `{run_tmp}` in leftover globs name (and `$TMPDIR` in them then), removed after the run unless a leftover is found in it. Recorded; when true, part of the scope's key. |
 | `scopes.*.selector` | string | Expands one test ID into the runner's filter: `go-test` or `jest-test`, for a `focused` or `x-` scope. |
 | `scopes.*.slow` | object | Defines which test classes `{slow}` skips, from their recorded durations. |

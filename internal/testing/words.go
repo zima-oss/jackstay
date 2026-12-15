@@ -57,8 +57,8 @@ func testsPattern(names []string) string {
 
 // expand is the words that run: the placeholders replaced, as whole words or inside one; a
 // refusal when the call cannot fill them (or gives names nothing takes). slow is `{slow}`'s value
-// ("" leaves it skipping nothing).
-func expand(chosen leaf, args []string, base, slow string, selected []string) ([]string, error) {
+// ("" leaves it skipping nothing); files are `{files}`'s words (none on a whole run).
+func expand(chosen leaf, args []string, base, slow string, selected, files []string) ([]string, error) {
 	used := placeholdersOf(chosen.run)
 	takesTests := slices.Contains(used, "tests")
 	switch {
@@ -78,9 +78,12 @@ func expand(chosen leaf, args []string, base, slow string, selected []string) ([
 	}
 	words := make([]string, 0, len(chosen.run))
 	for _, word := range chosen.run {
-		if word == "{test_args}" && selected != nil {
+		switch {
+		case word == "{test_args}" && selected != nil:
 			words = append(words, selected...)
-		} else {
+		case word == "{files}":
+			words = append(words, files...)
+		default:
 			words = append(words, replacePlaceholders(word, values))
 		}
 	}

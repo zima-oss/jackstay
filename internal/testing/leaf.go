@@ -98,7 +98,11 @@ func (proj *project) wordsOf(chosen leaf, args []string) (words, error) {
 			found.quick = "everything (no class is slow by the rule)"
 		}
 	}
-	argv, err := expand(chosen, args, found.base, slow, selectedArgs)
+	var files []string
+	if proj.failed != nil && chosen.name == proj.failed.scope {
+		files = proj.failed.files
+	}
+	argv, err := expand(chosen, args, found.base, slow, selectedArgs, files)
 	found.argv = argv
 	return found, err
 }
