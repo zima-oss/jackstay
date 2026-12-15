@@ -9,7 +9,7 @@ import (
 
 // The hint rows (issue #79), fed through the hook as Claude Code calls it.
 
-var hintNames = []string{hintSleep, hintPollLoop, hintTestRunner, hintWorktree}
+var hintNames = []string{hintSleep, hintPollLoop, hintTestRunner, hintWorktree, hintGhWatch}
 
 var toldRule = regexp.MustCompile(`\[([a-z-]+)\]`)
 
@@ -71,6 +71,16 @@ func TestHintsNameTheJstCommand(t *testing.T) {
 		"git worktree add ../other -b other":   {hintWorktree},
 		"git -C repo worktree remove ../other": {hintWorktree},
 		"go test ./... ; sleep 1":              {hintTestRunner, hintSleep},
+		"gh run watch":                         {hintGhWatch},
+		"gh run watch 12345 --exit-status":     {hintGhWatch},
+		"gh -R owner/repo run watch 12345":     {hintGhWatch},
+		"GH_TOKEN=x gh run watch":              {hintGhWatch},
+		"command gh run watch":                 {hintGhWatch},
+		"gh pr checks --watch":                 {hintGhWatch},
+		"gh pr checks 42 --watch":              {hintGhWatch},
+		"gh pr checks --watch --fail-fast 42":  {hintGhWatch},
+		"gh pr checks --watch=true":            {hintGhWatch},
+		"gh --repo o/r pr checks --watch":      {hintGhWatch},
 	} {
 		got, refused := hintsThroughHook(t, command, folder)
 		slices.Sort(got)
@@ -111,6 +121,16 @@ func TestNoHintForWrappedOrLookalikeCommands(t *testing.T) {
 		"git worktree list",
 		"git worktree prune",
 		"git worktree add --help",
+		"gh run watch --help",
+		"gh pr checks --watch -h",
+		"gh pr checks 42",
+		"gh pr checks --watch=false",
+		"gh run view 12345",
+		"gh run list --workflow ci.yml",
+		"gh pr view 42 --watch",
+		"jst bg --for 10 --name w -- gh run watch 12345",
+		"jst test -- gh pr checks --watch",
+		"echo 'gh run watch'",
 		"for f in a b; do echo $f; done",
 		"while read -r line; do echo \"$line\"; done < list.txt",
 		"until jst wait --line ok --in a.log --timeout 9; do echo again; done",
@@ -147,7 +167,7 @@ func TestTheRunnerHintGivesTheCommandToJstTest(t *testing.T) {
 func TestEachLevelOfAHintRow(t *testing.T) {
 	folder := realFolder(t)
 	lines := map[string]string{hintSleep: "sleep 5", hintPollLoop: "until test -f ok; do sleep 1; done",
-		hintTestRunner: "go test ./...", hintWorktree: "git worktree add ../x"}
+		hintTestRunner: "go test ./...", hintWorktree: "git worktree add ../x", hintGhWatch: "gh run watch"}
 	for id, line := range lines {
 		if got, refused := hintsThroughHook(t, line, folder); !slices.Equal(got, []string{id}) || refused {
 			t.Errorf("%s by default: warned of %v, refused %v", id, got, refused)
@@ -160,5 +180,19 @@ func TestEachLevelOfAHintRow(t *testing.T) {
 			}
 		}
 		writeConfig(t, folder, `{"jackstay_schema": 2}`)
+	}
+}
+
+// gh-watch names the jst command for what it watches: a workflow run, or a pull request's checks.
+func TestTheGhWatchHintNamesTheJstChecksCommand(t *testing.T) {
+	settings := Settings{Folder: realFolder(t), Home: "/Users/someone", Git: NoGit{}, Deadline: testBudget}
+	for command, want := range map[string]string{
+		"gh run watch 12345":      "`jst checks run-wait WORKFLOW [--ref BRANCH|SHA] --timeout S`",
+		"gh pr checks 42 --watch": "`jst checks wait [PR] --timeout S`",
+	} {
+		decision := Decide(command, settings)
+		if len(decision.Warned) != 1 || decision.Warned[0].Rule != hintGhWatch || !strings.Contains(decision.Warned[0].Instead, want) {
+			t.Errorf("%q: %+v", command, decision.Warned)
+		}
 	}
 }

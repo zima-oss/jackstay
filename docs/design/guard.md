@@ -78,14 +78,15 @@ column is the gist of its `Instead`.
 | `poll-loop` | a `while`/`until` loop that runs `sleep`, or runs `jst wait`/`jst procs` with its status thrown away (`\|\| true`, `\|\| :`, `!`) (warns by default) | a loop whose condition is the `jst wait` itself | `jst wait --line RE --in FILE` or `jst wait --pid PID`, once, with `--timeout S` |
 | `test-runner` | a raw test runner, found from the parsed words: `go test`, `swift test`, `pytest`, `python -m pytest`, `npm`/`pnpm`/`yarn`/`bun test`, `vitest`, `npx vitest`, `xcodebuild … test`, `mvn`/`gradle` with a `test` task, `cargo test`, `dotnet test` (warns by default) | anything handed to jst (`jst test -- …`, `jst bg …`); `--help`, `--version`; the word `test` as an option's value | `jst test SCOPE`; `jst test -- COMMAND` with the command as written |
 | `git-worktree` | `git worktree add`, `git worktree remove` without `--force` (warns by default) | `list`, `prune`, `lock`, `move`; `-h`/`--help`; a forced remove (`git-worktree-force`) | `jst start NAME`; `jst tidy --fix --worktree PATH` (or `--branch NAME`) |
+| `gh-watch` | `gh run watch`, `gh pr checks` with `--watch` (or `--watch=true`), gh found as for `gh-pr-merge` (warns by default) | `-h`/`--help`; `gh pr checks` without `--watch` (or with `--watch=false`); `gh run view`, `gh run list`; anything handed to jst | `jst checks run-wait WORKFLOW [--ref BRANCH\|SHA]`; `jst checks wait [PR]`; each with `--timeout S` |
 | `project:<id>` | a project's `guard.deny` rules | the rule's `unless` | the rule's `instead` |
 
 Every row's level is `refuse` by default and can be set per project to `warn` or `off` in
 `guard.rules`, with path exceptions for `rm-recursive` and `find-delete`
 ([discard-and-clean-gate.md](discard-and-clean-gate.md) section 9); `zsh-glob`,
 `git-stash-drop` is `warn` by default (a dropped stash stays reachable to
-`git fsck`; `git-stash-clear` refuses), so are the hints `sleep-wait`, `poll-loop`, `test-runner`
-and `git-worktree` (issue #79: the command is harmless, and jst has one with a deadline or with
+`git fsck`; `git-stash-clear` refuses), so are the hints `sleep-wait`, `poll-loop`, `test-runner`,
+`git-worktree` and `gh-watch` (issue #79: the command is harmless, and jst has one with a deadline or with
 evidence), and `git-config-alias`, `git-config-worktree`, `env-split-string` and
 `card-push-unreadable-config` cannot be changed. zsh aborts an unquoted pattern that matches
 nothing (`no matches found`), so a `zsh-glob` refusal ends "quote the pattern and run the command

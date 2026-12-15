@@ -54,7 +54,7 @@ The built-in rules, by id:
 
 ### Hints: the jst command for a raw one
 
-Four rules warn by default rather than refuse: the command is harmless, and jst has one that does
+Five rules warn by default rather than refuse: the command is harmless, and jst has one that does
 the same with a deadline or with evidence. The command runs, and the agent is told which jst command
 to use next time.
 
@@ -64,6 +64,7 @@ to use next time.
 | `poll-loop` | a `while` or `until` loop that runs `sleep`, or that runs `jst wait` or `jst procs` and throws the exit status away (`\|\| true`, `\|\| :`, `!`) | `jst wait --line RE --in FILE` or `jst wait --pid PID`, with `--timeout S`, once |
 | `test-runner` | a raw test runner: `go test`, `swift test`, `pytest` (and `python -m pytest`), `npm test`, `pnpm test`, `yarn test`, `bun test`, `vitest`, `xcodebuild test`, `mvn test`, `gradle test`, `cargo test`, `dotnet test` | `jst test SCOPE` (`jst test SCOPE --filter PATTERN` for some of its tests), or `jst test -- COMMAND` with the command as written |
 | `git-worktree` | `git worktree add`, `git worktree remove` (without `--force`, which `git-worktree-force` judges) | `jst start NAME`; `jst tidy --fix --worktree PATH` (or `--branch NAME`) |
+| `gh-watch` | `gh run watch`, `gh pr checks --watch` | `jst checks run-wait WORKFLOW [--ref BRANCH\|SHA]`; `jst checks wait [PR]`; each with `--timeout S` |
 
 The runner is found from the parsed line, as every rule is: `echo "go test"`, `grep 'swift test'`
 or `go vet` are not runners, and a sleep inside a loop is the loop's one warning. A command handed
