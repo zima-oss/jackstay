@@ -718,8 +718,8 @@ usage:
 
 exit: 0 fine; 1 not fine, the reason printed; 2 a bad request (also no account, a wrong login, a
 host that is not github.com); 3 still pending at the deadline (for status: pending, or no check
-registered yet, at once); 4 the head moved while waiting or while the checks were read; 5 an
-external format is not what jackstay assumes.
+registered yet, at once); 4 the head moved while waiting or while the checks were read, or the
+base or its commit changed while they were read; 5 an external format is not what jackstay assumes.
 
 example: jst checks wait --timeout 1200
 ```

@@ -698,3 +698,18 @@ func TestARunThatFinishesRedBetweenTheReadsIsNotGreen(t *testing.T) {
 		t.Fatalf("status: exit %d: %v", code, err)
 	}
 }
+
+func TestCIStatusBaseChangingWhileTheChecksAreReadIsExit4(t *testing.T) {
+	for _, moved := range []struct{ base, baseSHA string }{{"main", shaC}, {"release", shaB}} {
+		bench := newHarness(t, checkout(shaA))
+		before, after := pull(7, "feat", shaA), pull(7, "feat", shaA)
+		before.BaseSHA = shaB
+		after.Base, after.BaseSHA = moved.base, moved.baseSHA
+		onPull(bench.hub, before, after)
+		onChecks(bench.hub, shaA, []githubapi.Check{passed("test")})
+		stdout, stderr := bench.expect(exitMoved, "status", "7")
+		contains(t, stderr, "the base of #7 changed from main at bbbbbbbb to "+moved.base+" at "+short(moved.baseSHA, 8))
+		lacks(t, stderr, "head")
+		lacks(t, stdout, "GREEN")
+	}
+}

@@ -299,7 +299,8 @@ func (work *session) ciStatus(number int) (int, error) {
 			"commit say nothing about the new one; run it again.", number, short(pull.HeadSHA, 8), short(now.HeadSHA, 8))
 	}
 	if now.Base != pull.Base || now.BaseSHA != pull.BaseSHA {
-		return 0, failf(exitMoved, "the base of #%d changed while its checks were read; run it again", number)
+		return 0, failf(exitMoved, "the base of #%d changed from %s at %s to %s at %s while its checks were read; run it again",
+			number, pull.Base, short(pull.BaseSHA, 8), now.Base, short(now.BaseSHA, 8))
 	}
 	rows, replacements, err := work.reconcileCancelled(rows, pull.HeadSHA, number)
 	if err != nil {

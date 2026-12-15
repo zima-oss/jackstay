@@ -6,7 +6,8 @@
 //
 // Exit codes are a contract, because these run inside loops and gates: 0 the thing asked about is
 // fine; 1 it is not, the reason printed; 2 the request was wrong; 3 still pending at the deadline;
-// 4 the pull request's head moved while waiting; 5 an external format is not what jackstay assumes.
+// 4 the pull request's head moved while waiting, or its base changed while its checks were read; 5 an
+// external format is not what jackstay assumes.
 package gh
 
 import (

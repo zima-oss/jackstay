@@ -87,8 +87,8 @@ jst checks run-wait WORKFLOW [--ref BRANCH|SHA] [--repo URL] [--timeout S] [--in
 
 Exit codes are a contract, because these run inside loops: 0 fine; 1 not fine (the reason
 printed); 2 a bad request (also: no account configured, a wrong login); 3 still pending at the
-deadline; 4 the head moved and the check results no longer apply; 5 GitHub answered in a shape
-jackstay does not know.
+deadline; 4 the head moved, or the base or its commit changed while the checks were read, and the
+check results no longer apply; 5 GitHub answered in a shape jackstay does not know.
 
 ```sh
 jst checks wait --timeout 1200
