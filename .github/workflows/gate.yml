@@ -37,6 +37,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          # The key also follows the tool pins in the justfile (go run pkg@version).
+          cache-dependency-path: |
+            go.sum
+            justfile
       - name: just
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
       - name: Git identity and default branch for the integration tests
