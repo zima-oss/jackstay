@@ -15,6 +15,7 @@ import (
 
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
+	"github.com/zima-oss/jackstay/internal/durable"
 	"github.com/zima-oss/jackstay/internal/homedir"
 	"github.com/zima-oss/jackstay/internal/procs"
 	"github.com/zima-oss/jackstay/internal/trash"
@@ -238,7 +239,7 @@ func markSeen(projectName, root string) {
 		return
 	}
 	if current, err := os.ReadFile(place); err != nil || string(current) != root { // #nosec G304 -- jackstay's own mark
-		if err := os.WriteFile(place, []byte(root), 0o600); err != nil {
+		if err := durable.WriteAtomic(place, []byte(root), 0o600, 0); err != nil {
 			return
 		}
 	}

@@ -183,11 +183,12 @@ func planSandbox(report Report, finding Finding) SetupItem {
 	item.Path, _ = report.Facts["settings"].(string)
 	stateHome, _ := report.Facts["home"].(string)
 	projects, _ := report.Facts["sandbox_projects"].([]string)
+	evidence, _ := report.Facts["evidence_projects"].([]string)
 	if item.Path == "" || stateHome == "" {
 		return item
 	}
 	grants := SandboxGrants(stateHome, projects)
-	original, replacement, mode, change, err := prepareSandbox(item.Path, stateHome, projects)
+	original, replacement, mode, change, err := prepareSandbox(item.Path, stateHome, projects, evidence)
 	switch {
 	case errors.Is(err, errNothingToChange):
 		item.Fix = finding.Fix

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,8 +31,9 @@ var errNothingToChange = errors.New("nothing to change")
 // prepareSandbox plans the repair of the account's sandbox settings: it removes allowWrite
 // entries naming the jackstay home itself and adds each grant not yet covered. Every other key and
 // value stays, in its order (the ordered model adopt edits settings with). A deny entry is an
-// owner decision, never something setup removes or overrides.
-func prepareSandbox(settingsPath, stateHome string, projects []string) ([]byte, []byte, os.FileMode, sandboxChange, error) {
+// owner decision, never something setup removes or overrides. Grants are for projects; an entry
+// that still exposes the evidence of projects or of evidenceProjects is reported as kept.
+func prepareSandbox(settingsPath, stateHome string, projects, evidenceProjects []string) ([]byte, []byte, os.FileMode, sandboxChange, error) {
 	var change sandboxChange
 	grants := SandboxGrants(stateHome, projects)
 	original, mode, err := readProfile(settingsPath)
@@ -94,7 +96,7 @@ func prepareSandbox(settingsPath, stateHome string, projects []string) ([]byte, 
 			kept = append(kept, entry)
 		}
 	}
-	for _, evidence := range sandboxEvidence(stateHome, projects) {
+	for _, evidence := range sandboxEvidence(stateHome, append(slices.Clone(projects), evidenceProjects...)) {
 		if entry := exposing(kept, realPath(evidence)); entry != "" && covering(denied, realPath(evidence)) == "" {
 			change.Kept = appendOnce(change.Kept, entry)
 		}
