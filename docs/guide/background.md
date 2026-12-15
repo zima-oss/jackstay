@@ -78,6 +78,11 @@ it to listen. `jst wait` takes exactly one condition:
   again.
 - `--fail REGEX` ends at once with 1 when a line of the `--in` file matches it.
 - `--while-pid PID` ends with 1 when the writing process dies first.
+- A wrong request ends at once with 2 and says what was wrong; for an option it does not have but
+  knows (`--log`, `--match`, …) it names the one to give instead. A loop that sends the same wrong
+  request again and again from one shell (more than 5 times in a row, each within a minute of the
+  last) is told so and answered after a 10-second pause, so it cannot spin; its span's outcome is
+  `looping`.
 - `--new` counts only lines written after `jst wait` started, for a log that already holds an old
   "listening" line. A line written before the waiter starts is then missed, so prefer a fresh log,
   as above.

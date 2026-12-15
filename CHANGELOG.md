@@ -27,6 +27,13 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Changed
 
+- `jst wait` slows a loop that sends it the same wrong request: past 5 in a row from one caller,
+  each within a minute of the last, it says a loop is calling, records the outcome `looping`, and
+  answers after a 10-second pause, instead of ending at once thousands of times unnoticed. An
+  option it does not have but knows a spelling for (`--log`, `--match`, …) is answered with the one
+  to give instead (`--in`, `--line`).
+  [#194](https://github.com/zima-oss/jackstay/issues/194)
+
 - The documentation site is published only with a release, so it always matches the latest
   released version: `release.yml` ends by calling `pages.yml`, which builds the release's tag, not
   `main`. A push to `main` no longer publishes it, and `pages.yml` run by hand redeploys only the
