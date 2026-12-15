@@ -166,14 +166,22 @@ func (work *session) ciWaitUntil(number int, options waitOptions, started, deadl
 	}
 	announced := false
 	expected := &expectations{}
+	// based is the pull request as last read: the base its required checks are read for.
+	based := pull
 	for {
 		work.notePull(number, head)
+		// The evidence is read in one order on every look: what the rows are judged against (the
+		// base's required checks, the head's workflow runs in flight), then the rows, then the
+		// head. A run that finishes after it was listed shows in the rows; the head compared last
+		// means everything read is that head's.
+		seen, err := work.readEvidence(expected, based, head)
+		if err != nil {
+			return 0, err
+		}
 		rows, err := work.github.Checks(work.ctx, head)
 		if err != nil {
 			return 0, fmt.Errorf("the checks of %s: %w", short(head, 8), err)
 		}
-		// The head is compared AFTER the rows are read: rows read and then a head still the one
-		// announced means the rows are that head's.
 		now, err := work.github.PullRequest(work.ctx, number)
 		if err != nil {
 			return 0, fmt.Errorf("pull request #%d: %w", number, err)
@@ -184,9 +192,17 @@ func (work *session) ciWaitUntil(number int, options waitOptions, started, deadl
 					"nothing about the new one; re-run against the new head.", number, short(head, 8), short(now.HeadSHA, 8))
 			}
 			work.say("the head of #%d moved from %s to %s; following it (--any-head)", number, short(head, 8), short(now.HeadSHA, 8))
-			head = now.HeadSHA
+			head, based = now.HeadSHA, now
 			if !work.deps.Clock.Now().Before(deadline) {
 				return 0, failf(exitPending, "the head of #%d was still moving after %s", number, humanSeconds(options.timeout))
+			}
+			continue
+		}
+		if now.Base != based.Base || now.BaseSHA != based.BaseSHA {
+			// The required checks were read for another base: read them again before judging.
+			based = now
+			if !work.deps.Clock.Now().Before(deadline) {
+				return 0, failf(exitPending, "the base of #%d was still moving after %s", number, humanSeconds(options.timeout))
 			}
 			continue
 		}
@@ -224,14 +240,7 @@ func (work *session) ciWaitUntil(number int, options waitOptions, started, deadl
 			work.say("%s", replacement)
 		}
 		weighed := weigh(rows)
-		pending := weighed.pending
-		if len(weighed.failed) == 0 {
-			more, err := work.expectedPending(expected, now, head, rows)
-			if err != nil {
-				return 0, err
-			}
-			pending = append(pending, more...)
-		}
+		pending := append(weighed.pending, seen.pending(rows, head)...)
 		if len(pending) > 0 && len(weighed.failed) == 0 {
 			names := strings.Join(pending[:min(4, len(pending))], ", ")
 			if len(pending) > 4 {
@@ -272,11 +281,15 @@ func (work *session) ciStatus(number int) (int, error) {
 		return 0, fmt.Errorf("pull request #%d: %w", number, err)
 	}
 	work.notePull(number, pull.HeadSHA)
+	// As in ciWait: the evidence, then the rows, then the head, so all of it is that head's.
+	seen, err := work.readEvidence(&expectations{}, pull, pull.HeadSHA)
+	if err != nil {
+		return 0, err
+	}
 	rows, err := work.github.Checks(work.ctx, pull.HeadSHA)
 	if err != nil {
 		return 0, fmt.Errorf("the checks of %s: %w", short(pull.HeadSHA, 8), err)
 	}
-	// As in ciWait: the head is compared after the rows are read, so the rows are that head's.
 	now, err := work.github.PullRequest(work.ctx, number)
 	if err != nil {
 		return 0, fmt.Errorf("pull request #%d: %w", number, err)
@@ -284,6 +297,9 @@ func (work *session) ciStatus(number int) (int, error) {
 	if now.HeadSHA != pull.HeadSHA {
 		return 0, failf(exitMoved, "the head of #%d moved from %s to %s while its checks were read. Checks for the old "+
 			"commit say nothing about the new one; run it again.", number, short(pull.HeadSHA, 8), short(now.HeadSHA, 8))
+	}
+	if now.Base != pull.Base || now.BaseSHA != pull.BaseSHA {
+		return 0, failf(exitMoved, "the base of #%d changed while its checks were read; run it again", number)
 	}
 	rows, replacements, err := work.reconcileCancelled(rows, pull.HeadSHA, number)
 	if err != nil {
@@ -313,10 +329,7 @@ func (work *session) ciStatus(number int) (int, error) {
 	if len(weighed.failed) > 0 {
 		return exitNotFine, nil
 	}
-	expected, err := work.expectedPending(&expectations{}, now, pull.HeadSHA, rows)
-	if err != nil {
-		return 0, err
-	}
+	expected := seen.pending(rows, pull.HeadSHA)
 	for _, name := range expected {
 		work.say("  %s", name)
 	}
@@ -336,25 +349,34 @@ type expectations struct {
 	runsRefused   bool
 }
 
-// expectedPending are the names still waited for that no attached row shows: each check the base
-// requires (its rules', and `land.checks` in its jackstay.json, as `jst land` judges them) that is
-// not registered yet, and each of the pull request's own workflow runs on head not finished yet.
-// Rows that are attached are weighed by weigh.
-func (work *session) expectedPending(expected *expectations, pull githubapi.PullRequest, head string, rows []githubapi.Check) ([]string, error) {
+// evidence is what a head's rows are judged against, read before them: the checks its base
+// requires (its rules', and `land.checks` in its jackstay.json, as `jst land` judges them) and the
+// pull request's own workflow runs on the head not finished yet.
+type evidence struct {
+	required []hosting.RequiredCheck
+	running  []string
+}
+
+func (work *session) readEvidence(expected *expectations, pull githubapi.PullRequest, head string) (evidence, error) {
 	required, err := work.requiredOf(expected, pull)
 	if err != nil {
-		return nil, err
+		return evidence{}, err
 	}
+	running, err := work.runsInFlight(expected, pull, head)
+	if err != nil {
+		return evidence{}, err
+	}
+	return evidence{required: required, running: running}, nil
+}
+
+// pending are the names still waited for that no attached row shows: each required check not
+// registered yet, and each run in flight. Rows that are attached are weighed by weigh.
+func (seen evidence) pending(rows []githubapi.Check, head string) []string {
 	checks := make([]hosting.Check, 0, len(rows))
 	for _, row := range rows {
 		checks = append(checks, hostingCheck(row, head, false))
 	}
-	pending := hosting.Judge(checks, required).Missing
-	running, err := work.runsInFlight(expected, pull, head)
-	if err != nil {
-		return nil, err
-	}
-	return append(pending, running...), nil
+	return append(hosting.Judge(checks, seen.required).Missing, seen.running...)
 }
 
 // requiredOf are the checks the pull request's base requires, read again only when its base
@@ -413,7 +435,9 @@ var inFlight = map[string]bool{"queued": true, "in_progress": true, "waiting": t
 // each workflow and status ("workflow CI (in progress)"). Its own are the runs of its events:
 // pull_request and pull_request_target naming it (or naming none, as for a fork), and push to its
 // head branch; any other event (a dynamic run such as a Dependabot update, a schedule) is not
-// waited for. When the token cannot list runs, none are, and a line says so once.
+// waited for. When the token cannot list runs, none are, and a line says so once. Only the newest
+// 100 runs on the head are read (one page of githubapi.WorkflowRuns): a head with more is judged by
+// those.
 func (work *session) runsInFlight(expected *expectations, pull githubapi.PullRequest, head string) ([]string, error) {
 	if expected.runsRefused {
 		return nil, nil

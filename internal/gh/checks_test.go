@@ -122,8 +122,8 @@ func TestTheHeadIsComparedAfterTheRowsAreRead(t *testing.T) {
 	onChecks(bench.hub, shaA, []githubapi.Check{passed("test")})
 	bench.expect(exitMoved, "wait", "7")
 	calls := bench.hub.Calls()
-	if calls[1].Op != "Checks" || calls[2].Op != "PullRequest" {
-		t.Fatalf("the rows must be read before the head is compared: %v", calls)
+	if calls[1].Op != "WorkflowRuns" || calls[2].Op != "Checks" || calls[3].Op != "PullRequest" {
+		t.Fatalf("the runs, then the rows, must be read before the head is compared: %v", calls)
 	}
 }
 
@@ -282,8 +282,8 @@ func TestCIStatusHeadMovingWhileTheChecksAreReadIsExit4(t *testing.T) {
 	_, stderr := bench.expect(exitMoved, "status", "7")
 	contains(t, stderr, "moved from aaaaaaaa to bbbbbbbb")
 	calls := bench.hub.Calls()
-	if len(calls) != 3 || calls[1].Op != "Checks" || calls[2].Op != "PullRequest" {
-		t.Fatalf("the rows must be read before the head is compared: %v", calls)
+	if len(calls) != 4 || calls[1].Op != "WorkflowRuns" || calls[2].Op != "Checks" || calls[3].Op != "PullRequest" {
+		t.Fatalf("the runs, then the rows, must be read before the head is compared: %v", calls)
 	}
 }
 
@@ -608,4 +608,93 @@ func TestCIStatusIsPendingWhileARequiredCheckIsNotRegistered(t *testing.T) {
 	stdout, _ := bench.expect(exitPending, "status", "7")
 	contains(t, stdout, "  ci-ok (not registered yet)")
 	bench.expect(exitFine, "status", "7")
+}
+
+// movingHub moves the pull request's head while the workflow runs are listed: a push during the
+// reads of a look (#218 review).
+type movingHub struct {
+	*fakeGitHub
+	moved bool
+}
+
+func (hub *movingHub) WorkflowRuns(ctx context.Context, filter githubapi.RunFilter) ([]githubapi.WorkflowRun, error) {
+	if !hub.moved {
+		hub.moved = true
+		hub.OnPullRequest(7, answer(pull(7, "feat", shaB)))
+	}
+	return hub.fakeGitHub.WorkflowRuns(ctx, filter)
+}
+
+func TestAHeadThatMovesWhileTheRunsAreListedIsNeverGreenForTheOldHead(t *testing.T) {
+	for _, anyHead := range []bool{false, true} {
+		hub := &movingHub{fakeGitHub: newGitHub()}
+		hub.OnPullRequest(7, answer(pull(7, "feat", shaA)))
+		onChecks(hub.fakeGitHub, shaA, []githubapi.Check{passed("test")})
+		onChecks(hub.fakeGitHub, shaB, []githubapi.Check{pending("test")}, []githubapi.Check{failed("test", 0)})
+		var output strings.Builder
+		work := session{ctx: context.Background(), deps: Deps{Stdout: &output, Clock: newClock()}, github: hub, repository: "owner/checkout"}
+		code, err := work.ciWait(7, waitOptions{timeout: 30 * time.Second, interval: time.Second, lines: 5, anyHead: anyHead})
+		lacks(t, output.String(), "GREEN")
+		if !anyHead {
+			if codeOf(err) != exitMoved {
+				t.Fatalf("exit %d: %v\n%s", code, err, output.String())
+			}
+			continue
+		}
+		if code != exitNotFine || err != nil {
+			t.Fatalf("--any-head: exit %d: %v\n%s", code, err, output.String())
+		}
+		contains(t, output.String(), "moved from aaaaaaaa to bbbbbbbb; following it")
+	}
+}
+
+// finishingHub is a run that attaches a failing job and finishes right after the first read of a
+// look, whichever read that is: before it, the run is in progress and only lint has passed; after
+// it, the run is completed and test failed (#218 review).
+type finishingHub struct {
+	*fakeGitHub
+	reads int
+}
+
+func (hub *finishingHub) finished() bool {
+	hub.reads++
+	return hub.reads > 1
+}
+
+func (hub *finishingHub) Checks(context.Context, string) ([]githubapi.Check, error) {
+	if hub.finished() {
+		return []githubapi.Check{passed("lint"), failed("test", 0)}, nil
+	}
+	return []githubapi.Check{passed("lint")}, nil
+}
+
+func (hub *finishingHub) WorkflowRuns(context.Context, githubapi.RunFilter) ([]githubapi.WorkflowRun, error) {
+	run := githubapi.WorkflowRun{ID: 9, Name: "CI", HeadSHA: shaA, HeadBranch: "feat", Event: "pull_request",
+		Status: "in_progress", PullRequests: []int{7}}
+	if hub.finished() {
+		run.Status, run.Conclusion = "completed", "failure"
+	}
+	return []githubapi.WorkflowRun{run}, nil
+}
+
+// Rows read before the runs would hold only lint's pass while the run, listed after, has finished:
+// GREEN without the failure. The runs are read first, so the look waits or sees the failure.
+func TestARunThatFinishesRedBetweenTheReadsIsNotGreen(t *testing.T) {
+	hub := &finishingHub{fakeGitHub: newGitHub()}
+	hub.OnPullRequest(7, answer(pull(7, "feat", shaA)))
+	var output strings.Builder
+	work := session{ctx: context.Background(), deps: Deps{Stdout: &output, Clock: newClock()}, github: hub, repository: "owner/checkout"}
+	code, err := work.ciWait(7, waitOptions{timeout: 30 * time.Second, interval: time.Second, lines: 5})
+	if code != exitNotFine || err != nil {
+		t.Fatalf("exit %d: %v\n%s", code, err, output.String())
+	}
+	contains(t, output.String(), "RED: 1 of 2 checks did not pass.")
+	lacks(t, output.String(), "GREEN")
+
+	hub = &finishingHub{fakeGitHub: newGitHub()}
+	hub.OnPullRequest(7, answer(pull(7, "feat", shaA)))
+	work = session{ctx: context.Background(), deps: Deps{Stdout: &output, Clock: newClock()}, github: hub, repository: "owner/checkout"}
+	if code, err := work.ciStatus(7); code != exitNotFine || err != nil {
+		t.Fatalf("status: exit %d: %v", code, err)
+	}
 }
