@@ -44,12 +44,16 @@ func (process *shell) sleepHint(inv *invocation) {
 // a wait that ended from one that failed.
 func (reader *reader) pollLoop(node *syntax.WhileClause) {
 	sleeps, discarded := false, false
+	var driving *syntax.Stmt // the condition's last command: its status, negated or not, drives the loop
+	if len(node.Cond) > 0 {
+		driving = node.Cond[len(node.Cond)-1]
+	}
 	visit := func(found syntax.Node) bool {
 		switch typed := found.(type) {
 		case *syntax.CallExpr:
 			sleeps = sleeps || callName(typed) == "sleep"
 		case *syntax.Stmt:
-			discarded = discarded || (typed.Negated && jstWaits(typed.Cmd))
+			discarded = discarded || (typed != driving && typed.Negated && jstWaits(typed.Cmd))
 		case *syntax.BinaryCmd:
 			discarded = discarded || (typed.Op == syntax.OrStmt && jstWaits(typed.X.Cmd) && alwaysSucceeds(typed.Y.Cmd))
 		}

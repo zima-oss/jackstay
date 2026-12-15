@@ -45,7 +45,7 @@ func TestHintsNameTheJstCommand(t *testing.T) {
 		"while ! grep -q ready out.log; do sleep 2; done":                              {hintPollLoop},
 		"until test -f done.txt; do sleep 1; done":                                     {hintPollLoop},
 		"while true; do jst wait --pid 42 --timeout 5 || true; done":                   {hintPollLoop},
-		"until ! jst procs list; do :; done":                                           {hintPollLoop},
+		"while :; do ! jst wait --pid 42 --timeout 5; done":                            {hintPollLoop},
 		"while :; do jst wait --line ok --in a.log --timeout 9 2>/dev/null || :; done": {hintPollLoop},
 		"go test ./...":                        {hintTestRunner},
 		"go test -run TestX ./internal/guard/": {hintTestRunner},
@@ -114,6 +114,7 @@ func TestNoHintForWrappedOrLookalikeCommands(t *testing.T) {
 		"for f in a b; do echo $f; done",
 		"while read -r line; do echo \"$line\"; done < list.txt",
 		"until jst wait --line ok --in a.log --timeout 9; do echo again; done",
+		"while ! jst wait --pid 42 --timeout 5; do echo again; done",
 	} {
 		if got, refused := hintsThroughHook(t, command, folder); len(got) != 0 || refused {
 			t.Errorf("%q: warned of %v (refused %v)", command, got, refused)
