@@ -268,6 +268,9 @@ func (did *ran) judged(launchedRun launched, reader *judge.Reader, seen *leftove
 	if judge.AdapterVersion(judge.Kind(did.leaf.judge)) != 0 && verdict.Counting {
 		more["skipped"] = verdict.Skipped
 	}
+	if judge.Kind(did.leaf.judge) == judge.JUnit {
+		recordFailedFiles(more, reader, verdict.Outcome)
+	}
 	if verdict.RepeatsWithSkip > 0 {
 		more["repeats_with_skip"] = verdict.RepeatsWithSkip
 		did.say("%s", judge.RepeatsWithSkipWords(verdict.RepeatsWithSkip))
@@ -331,7 +334,10 @@ func (did *ran) judged(launchedRun launched, reader *judge.Reader, seen *leftove
 	}
 	switch verdict.Outcome {
 	case judge.Passed:
-		stored, whyNot, kind := did.storeReceipt(verdict.Counted, verdict.RepeatsWithSkip)
+		stored, whyNot, kind := "", "a partial rerun (--failed) is not the scope's pass", receipts.NotStoredPartial
+		if did.partial() == nil {
+			stored, whyNot, kind = did.storeReceipt(verdict.Counted, verdict.RepeatsWithSkip)
+		}
 		more["stored"], more["not_stored"] = stored != "", nullableText(whyNot)
 		if kind != "" {
 			more["not_stored_kind"] = kind
@@ -434,6 +440,10 @@ func (did *ran) finish(outcome string, status int, more map[string]any, words st
 	}
 	if did.gate == "" {
 		did.endFields(fields, []string{did.leaf.name}, nil)
+	}
+	if set := did.partial(); set != nil {
+		fields["partial"], fields["files"], fields["failed_from"] = partialFailedRerun, set.files, set.runID
+		words = partialWords(words, set)
 	}
 	written := did.log(receipts.EventRun, did.words.argv, did.keyValue(), fields)
 	whole := did.kept.Close()

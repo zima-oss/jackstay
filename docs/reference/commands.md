@@ -35,7 +35,7 @@ Run a test scope or command, judged, recorded and keyed by the tree.
 
 ```text
 usage: jst test SCOPE [ARGS...] [--no-reuse] [--wait S] [--base REF] [--lock | --no-lock]
-                [--keep-going] [--commit REV]
+                [--keep-going] [--commit REV] [--failed]
        jst test [--no-reuse] [--lock | --no-lock] [--project NAME] [--wait SECONDS] -- COMMAND [ARG ...]
 
 Runs a scope (`jst test list`) or, after --, any command. Only the outcome passed is a pass: read
@@ -56,6 +56,17 @@ PACKAGE::TestName[/subtest] or FILE::full test name. Other scopes take no names.
   --base REF      the scope's {base} or the base for automatic selection
   --keep-going    a scope with deps: after a failure, run the steps that do not depend on it
   --commit REV    run on a clean copy of REV that jackstay makes and then removes
+  --failed        rerun only the files that failed in the scope's last run here (below)
+
+--failed: a scope judged junit whose words hold {files} (a word of its own, among the arguments)
+gets there the files of the failed cases of its last run in this checkout (a case's file
+attribute, else its classname), one word per file; a whole run gets none. It names the run it
+uses and refuses when that run passed, ended otherwise than failed, has no report naming every
+failed file, or was on a commit outside HEAD's history (commits and edits since are the fix being
+tried). The rerun is partial: its line holds partial, files and failed_from, it is narrowed, it
+writes no receipt and no cache entry, and it is never the scope's pass for `jst test passed`
+or `jst land`. Its last line says so and names the next step, the whole scope. Not for gate, a
+scope with deps, --commit, --base or test names.
 
 A scope or step shapes its command's environment: "env" sets variables, "env_unset" (a list of
 names) takes them out of what jackstay passes on, "umask" (octal, such as "022") is the command's

@@ -183,6 +183,14 @@ expands a relative file and literal full assertion name. Jest evidence must iden
 selected file and a unique matching assertion. An unrelated witnessed result makes an otherwise
 successful invocation unjudged. Typed selectors require a standalone `focused` or `x-…` scope.
 
+A failed JUnit run records `failed_files`: the `file` attribute, else the `classname`, of each
+failed or errored case, at most 1,000, with `failed_files_unnamed` when a case names none.
+`jst test SCOPE --failed` puts them, one word each, where the scope's words hold `{files}` (a whole
+run puts nothing there). It takes the scope's last run in the same worktree, which must have failed
+on HEAD or a commit in HEAD's history. The rerun is narrowed and marked `partial: failed-rerun`, with
+`files` and `failed_from`; it stores no receipt, and it never stands for `gate` or `changed`:
+`--failed` refuses those names and scopes with deps.
+
 Go JSON and JUnit scope timings are an opt-in run-log field bounded to 512 samples from a
 counted fresh pass. JUnit uses the reported case `time`, with its suite path, class and test
 name. Unavailable timings are left out. Swift class selection uses its existing history.

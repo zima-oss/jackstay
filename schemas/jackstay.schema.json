@@ -1264,7 +1264,7 @@
                 "type": "array"
               },
               "run": {
-                "description": "Runs these words, with placeholders such as `{tests}`, `{base}`, `{slow}` and `{report}` filled in.",
+                "description": "Runs these words, with placeholders such as `{tests}`, `{base}`, `{slow}` and `{report}` filled in; `{files}`, a word of a `junit` scope, is the files `--failed` reruns (none on a whole run).",
                 "items": {
                   "pattern": "\\S",
                   "type": "string"
