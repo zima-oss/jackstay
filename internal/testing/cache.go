@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/receipts"
 	"github.com/zima-oss/jackstay/internal/testcache"
@@ -115,7 +116,8 @@ func (cache *nodeCache) lookupRefusal() string {
 	return ""
 }
 
-// composite records a composite's hashes: those of its deps that are eligible here.
+// composite records a composite's hashes: those of its deps that are eligible here. A setup step
+// records its deps' the same way (outcomes nil), and never a hash of its own.
 func (cache *nodeCache) composite(name string, entry map[string]any, outcomes map[string]string) {
 	if cache.off != "" {
 		return
@@ -152,12 +154,21 @@ type cacheNode struct {
 	stamps   map[string]unix.Stat_t
 	stampErr string
 	started  time.Time
+	// missed is why no entry stood in for the node's run, once it was looked up.
+	missed string
 }
+
+// setupOff is why a setup step has no hash: its dependants get its deps' hashes, not one of its own.
+const setupOff = "a setup step never enters the cache, nor its dependants' keys"
 
 // node is a node's hash, or why it has none (also recorded, for its dependants).
 func (cache *nodeCache) node(name string, chosen leaf, found words, entry map[string]any, env []string) (*cacheNode, string) {
 	if cache.off != "" {
 		return nil, cache.off
+	}
+	if chosen.stepKind == config.StepKindSetup {
+		cache.composite(name, entry, nil)
+		return nil, setupOff
 	}
 	node := &cacheNode{cache: cache, name: name, chosen: chosen, found: found, entry: entry, env: env}
 	hash, material, inputs, why := node.hashNow()
@@ -225,7 +236,17 @@ func (node *cacheNode) materialNow(deps []string) (testcache.Material, []string,
 	definitionOf["leftovers"] = items(proj.section["leftovers"])
 	definitionOf["requires"] = node.entry["requires"]
 	definitionOf["toolchain"] = node.entry["toolchain"]
-	blobs := testcache.Select(cache.tree, textsOf(section["inputs"]), textsOf(section["exclude"]))
+	// A scope's own `inputs` replace receipts.inputs; its `exclude` adds to receipts.exclude. With
+	// neither, the material is what it was before they existed, so are the stored entries.
+	exclude := append(textsOf(section["exclude"]), textsOf(node.entry["exclude"])...)
+	blobs := testcache.Select(cache.tree, textsOf(section["inputs"]), exclude)
+	if has(node.entry, "inputs") {
+		blobs = testcache.SelectMatching(cache.tree, textsOf(node.entry["inputs"]), exclude)
+		definitionOf["inputs"] = node.entry["inputs"]
+	}
+	if has(node.entry, "exclude") {
+		definitionOf["exclude"] = node.entry["exclude"]
+	}
 	extra := textsOf(section["extra_files"])
 	extraDigests, err := testcache.ExtraFiles(proj.root, extra)
 	if err != nil {
@@ -260,12 +281,14 @@ func (node *cacheNode) materialNow(deps []string) (testcache.Material, []string,
 	}
 	command := receipts.CommandEntry(section, node.found.argv)
 	refs, mergeBases := map[string]string{}, map[string]string{}
-	for _, name := range append(textsOf(section["refs"]), textsOf(command["refs"])...) {
+	ownRefs := append(textsOf(command["refs"]), textsOf(node.entry["refs"])...)
+	for _, name := range append(textsOf(section["refs"]), ownRefs...) {
 		if refs[name], err = cache.ask("rev-parse", "--verify", "--quiet", name+"^{commit}"); err != nil {
 			return testcache.Material{}, nil, err
 		}
 	}
-	for _, name := range append(textsOf(section["merge_bases"]), textsOf(command["merge_bases"])...) {
+	ownMergeBases := append(textsOf(command["merge_bases"]), textsOf(node.entry["merge_bases"])...)
+	for _, name := range append(textsOf(section["merge_bases"]), ownMergeBases...) {
 		if mergeBases[name], err = cache.ask("merge-base", "HEAD", name); err != nil {
 			return testcache.Material{}, nil, err
 		}
@@ -322,11 +345,19 @@ func (node *cacheNode) start() {
 // lookUpCache is the entry that stands in for the node's run, said and logged; nil when there is none
 // to use, lookups are off, or its use could not be logged (the command then runs).
 func (run *leafRun) lookUpCache(node *cacheNode, underLock bool) *result {
-	if node == nil || node.cache.noLookups != "" {
+	if node == nil {
 		return nil
 	}
-	entry, ok, _ := node.cache.store.Lookup(node.hash, version.Version)
+	if node.cache.noLookups != "" {
+		node.missed = "no lookups: " + node.cache.noLookups
+		return nil
+	}
+	entry, ok, why := node.cache.store.Lookup(node.hash, version.Version)
 	if !ok {
+		node.missed = why
+		if underLock {
+			run.say("step %s: not in the cache (%s); it runs", node.name, why)
+		}
 		return nil
 	}
 	where := "before-lock"

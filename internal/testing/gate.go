@@ -44,6 +44,8 @@ const (
 	outcomeNotRun           = "not-run"
 	outcomeNeedsOtherSystem = "needs-other-system"
 	outcomeLeftToCI         = "left-to-ci"
+	// outcomeNotNeeded is a setup step that did not run because no dependant ran (setup.go).
+	outcomeNotNeeded = "not-needed"
 
 	statusSkipped          = 79
 	statusNeedsOtherSystem = 80
@@ -58,7 +60,7 @@ var failureOrder = []string{receipts.OutcomeFailed, receipts.OutcomePassedOnRetr
 // passing says whether a node that ended so lets the nodes that depend on it run.
 func passing(outcome string) bool {
 	switch outcome {
-	case receipts.OutcomePassed, receipts.OutcomeExited0, outcomeSkipped:
+	case receipts.OutcomePassed, receipts.OutcomeExited0, outcomeSkipped, outcomeNotNeeded:
 		return true
 	}
 	return false
@@ -134,6 +136,7 @@ func (proj *project) gate(label string, asked []string, split *partition) int {
 	}
 	cache := proj.openCache()
 	outcomes := map[string]string{}
+	setups := proj.newSetupRun(nodes, order, cache, state, outcomes)
 	// uncounted says a node ended exited-0 or has such a dep anywhere below it.
 	uncounted := map[string]bool{}
 	ended := false
@@ -156,9 +159,13 @@ func (proj *project) gate(label string, asked []string, split *partition) int {
 			}
 			line = step{"step": name, "outcome": outcome, "seconds": 0, "composite": true}
 			cache.composite(name, entry, outcomes)
+		case setups.deferred(name, entry):
+			line = step{"step": name, "outcome": outcomeNotNeeded, "seconds": 0}
+		case setups.blocked(name):
+			line = step{"step": name, "outcome": outcomeNotRun, "seconds": 0}
 		default:
 			var signalled *int
-			if line, signalled = proj.gateStep(name, kind, entry, gateID, cache); signalled != nil {
+			if line, signalled = proj.gateStep(name, kind, entry, gateID, cache, setups); signalled != nil {
 				return *signalled
 			}
 		}
@@ -168,10 +175,11 @@ func (proj *project) gate(label string, asked []string, split *partition) int {
 		uncounted[name] = outcome == receipts.OutcomeExited0 || outcome != outcomeSkipped &&
 			slices.ContainsFunc(depsOf(entry), func(dep string) bool { return uncounted[dep] })
 		state.steps = append(state.steps, line)
-		if !passing(outcome) && outcome != outcomeNotRun && !proj.options.keepGoing {
+		if (setups.failed || !passing(outcome) && outcome != outcomeNotRun) && !proj.options.keepGoing {
 			ended = true
 		}
 	}
+	setups.finish()
 	state.settle(asked, outcomes)
 	if split != nil && !slices.Contains(failureOrder, state.outcome) {
 		switch {
@@ -226,9 +234,10 @@ func nonNil(names []string) []string {
 	return names
 }
 
-// gateStep runs one node with `run`: its `requires`, then the command, unless the test cache holds
-// a pass of its hash. signalled is set when jackstay was asked to stop: the status it ends with.
-func (proj *project) gateStep(name, kind string, entry map[string]any, gateID string, cache *nodeCache) (step, *int) {
+// gateStep runs one node with `run`: its `requires`, the setup steps it waits for unless the test
+// cache holds a pass of its hash (setups; nil for a setup step itself), then the command, unless the
+// cache holds that pass. signalled is set when jackstay was asked to stop: the status it ends with.
+func (proj *project) gateStep(name, kind string, entry map[string]any, gateID string, cache *nodeCache, setups *setupRun) (step, *int) {
 	chosen := resolve(proj.section, name, kind, entry)
 	found, err := proj.wordsOf(chosen, proj.argumentsOf(name))
 	if err != nil {
@@ -257,8 +266,32 @@ func (proj *project) gateStep(name, kind string, entry map[string]any, gateID st
 	}
 	proj.say("step %s: %s", name, shellWords(found.argv))
 	node, cacheOff := cache.node(name, chosen, found, entry, withEnv(proj.commandEnv(), chosen.env))
+	if setups != nil {
+		ran, ok, signalled := setups.runFor(name, node, cacheOff, gateID)
+		switch {
+		case signalled != nil:
+			return nil, signalled
+		case !ok:
+			return step{"step": name, "outcome": outcomeNotRun, "seconds": 0}, nil
+		case ran:
+			// What the setup step made may be in the node's toolchain: its hash is taken again.
+			node, cacheOff = cache.node(name, chosen, found, entry, withEnv(proj.commandEnv(), chosen.env))
+		}
+	}
 	if cacheOff != "" && cacheOff != cache.off {
 		proj.say("step %s: cache=off (%s)", name, cacheOff)
+	}
+	var narrowed map[string]any
+	if node != nil && (has(entry, "inputs") || has(entry, "exclude")) {
+		narrowed = map[string]any{"inputs": entry["inputs"], "exclude": entry["exclude"], "files": len(node.material.Inputs)}
+		inputs := "receipts.inputs"
+		if has(entry, "inputs") {
+			inputs = joinComma(textsOf(entry["inputs"]))
+		}
+		if has(entry, "exclude") {
+			inputs += " less " + joinComma(textsOf(entry["exclude"]))
+		}
+		proj.say("step %s: its own inputs: %s (%d files)", name, inputs, len(node.material.Inputs))
 	}
 	ended := proj.runNode(chosen, proj.argumentsOf(name), gateID, true, node)
 	if ended.signalled {
@@ -273,6 +306,12 @@ func (proj *project) gateStep(name, kind string, entry map[string]any, gateID st
 		line["cache"] = "off: " + cacheOff
 	case ended.cacheNote != "":
 		line["cache"] = ended.cacheNote
+	}
+	if node != nil && ended.cached == "" && node.missed != "" {
+		line["cache_miss"] = node.missed
+	}
+	if narrowed != nil {
+		line["inputs"] = narrowed
 	}
 	return line, nil
 }
@@ -364,6 +403,9 @@ func (proj *project) gateLine(label, gateID string, began time.Time, state *gate
 		text := fmt.Sprintf("%v=%v", entry["step"], entry["outcome"])
 		if spent, ok := entry["seconds"].(float64); ok && spent != 0 {
 			text += " " + formatSeconds(spent) + " s"
+		}
+		if entry["cached"] != nil {
+			text += " (cached)"
 		}
 		each = append(each, text)
 	}
