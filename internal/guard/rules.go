@@ -153,6 +153,9 @@ var table = []Rule{
 	{ID: hintWorktree, Program: "git worktree",
 		Why:     "jst start makes the branch and its worktree where the project keeps them, on the default branch as fetched, and jst tidy removes one only once its work is done",
 		Instead: "`jst start NAME` makes a branch and its worktree; `jst tidy --fix --worktree PATH` (or `--branch NAME`) removes them once merged"},
+	{ID: hintGhWatch, Program: "gh",
+		Why:     "it waits with no deadline of its own, so a check that hangs or a run that never starts holds the call",
+		Instead: ghRunWaitAdvice + "; " + ghChecksWaitAdvice},
 	{ID: "zsh-glob", Program: "zsh",
 		Why: "zsh takes it for a file pattern and stops the command with `no matches found`", Instead: "quote the pattern"},
 }
@@ -248,22 +251,29 @@ var hostValuedOptions = []string{"-R", "--repo"}
 // hostMerge refuses `gh pr merge` and `glab mr merge` (row), however the repository is named before
 // the group; a help request for it is harmless.
 func (reader *reader) hostMerge(inv *invocation, group, row string) {
-	var words []string
+	words, _, help := hostWords(inv)
+	if !help && len(words) >= 2 && words[0] == group && words[1] == "merge" {
+		reader.refuse(row, inv.shown(), "", "")
+	}
+}
+
+// hostWords splits a gh or glab command into its operands (the group and command first) and its
+// options, skipping the value of an option that stands before the group; help says it asks for help.
+func hostWords(inv *invocation) (words, options []string, help bool) {
 	for index := 1; index < len(inv.args); index++ {
 		text := inv.args[index].value()
 		switch {
 		case text == "--help" || text == "-h":
-			return
+			return nil, nil, true
 		case slices.Contains(hostValuedOptions, text):
 			index++
 		case strings.HasPrefix(text, "-"):
+			options = append(options, text)
 		default:
 			words = append(words, text)
 		}
 	}
-	if len(words) >= 2 && words[0] == group && words[1] == "merge" {
-		reader.refuse(row, inv.shown(), "", "")
-	}
+	return words, options, false
 }
 
 // find refuses `-delete` outside what may be removed whole, and reads what `-exec` runs.

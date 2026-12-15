@@ -17,11 +17,19 @@ const (
 	hintPollLoop   = "poll-loop"
 	hintTestRunner = "test-runner"
 	hintWorktree   = "git-worktree"
+	hintGhWatch    = "gh-watch"
 )
 
 const waitAdvice = "`jst wait … --timeout S` returns as soon as what you wait for happens: " +
 	"`--pid PID` (a process ends), `--file PATH` (a file appears), `--line RE --in FILE` (a log line matches), " +
 	"`--quiet S --in FILE` (a log stops growing)"
+
+// ghRunWaitAdvice and ghChecksWaitAdvice are what `gh run watch` and `gh pr checks --watch` are told.
+const (
+	ghRunWaitAdvice    = "`jst checks run-wait WORKFLOW [--ref BRANCH|SHA] --timeout S` waits for a workflow run to complete, with a deadline"
+	ghChecksWaitAdvice = "`jst checks wait [PR] --timeout S` waits until a pull request's checks settle, with a deadline " +
+		"(`jst checks status` reads them once)"
+)
 
 // testRunnerAdvice is what a raw test runner is told; testRunnerInstead adds the command itself,
 // given to jst.
@@ -206,5 +214,22 @@ func (job *gitJob) worktreeHint(found report) {
 			return // git-worktree-force's row, which names jst tidy, judges a forced remove
 		}
 		found("", "`jst tidy --fix --worktree PATH` (or `--branch NAME`) removes a worktree and its branch once its work is merged")
+	}
+}
+
+// ghWatch warns of `gh run watch` and of `gh pr checks` with `--watch`, found as gh-pr-merge finds
+// its command; `--watch=false` does not watch.
+func (reader *reader) ghWatch(inv *invocation) {
+	words, options, help := hostWords(inv)
+	if help || len(words) < 2 {
+		return
+	}
+	switch {
+	case words[0] == "run" && words[1] == "watch":
+		reader.refuse(hintGhWatch, inv.shown(), "", ghRunWaitAdvice)
+	case words[0] == "pr" && words[1] == "checks" && slices.ContainsFunc(options, func(text string) bool {
+		return text == "--watch" || text == "--watch=true"
+	}):
+		reader.refuse(hintGhWatch, inv.shown(), "", ghChecksWaitAdvice)
 	}
 }
