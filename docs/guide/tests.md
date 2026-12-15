@@ -305,6 +305,11 @@ no test is `nothing-run`.
   element, such as a Vitest `it.each` title without placeholders, is counted once for each time it
   appears, each with its own result. The same name in two `<testsuite>` elements, or in two of a
   scope's reports, is `unjudged`: it is how one report merged or copied into another looks.
+- A name repeated inside its suite with both a skipped and a run occurrence is also how a retry
+  looks (a TestNG retry analyzer skips the failed attempt). The outcome stands, and jackstay says so:
+  `jst test: 1 test case repeats inside its suite with a skipped occurrence: a retry (a TestNG
+  retryAnalyzer) looks the same, so the first attempt may have failed`. The run record and the
+  receipt hold the number of such cases as `repeats_with_skip`.
 - `empty_exit: 5` accepts pytest's no-tests-collected status only with a valid empty report.
 
 **JUnit XML (Vitest)**: install Vitest in the project, then:
@@ -347,7 +352,7 @@ case that appears in two of them. See [Vitest's reporter guide](https://vitest.d
 assertion is `passed-on-retry`; a skipped or todo assertion with repeated invocations is
 `unjudged`. Vitest JUnit and MSTest TRX can fold a failed first attempt and a later pass into one
 result, and a TestNG retry analyzer writes each attempt as a repeat of one name (counted as
-separate cases), so with retries on they cannot prove a first-attempt pass.
+separate cases, with the line above), so with retries on they cannot prove a first-attempt pass.
 [Jest CLI](https://jestjs.io/docs/cli) · [VSTest logger](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-test-vstest)
 
 For `jst test -- COMMAND`, declare the same `judge` and report settings in `receipts.commands`.

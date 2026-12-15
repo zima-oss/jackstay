@@ -408,6 +408,7 @@ func (reader *Reader) ReadReport(report *testreport.Report) {
 		facts.Counts.Counted += part.Counts.Counted
 		facts.Counts.Skipped += part.Counts.Skipped
 		facts.Retried += part.Retried
+		facts.Counts.RepeatsWithSkip += part.Counts.RepeatsWithSkip
 		if facts.Failure == "" {
 			facts.Failure = part.Failure
 		}

@@ -13,7 +13,9 @@ What changed in each jackstay release, newest first. The form follows
   without placeholders, a truncated parameter) once for each time it appears, each with its own
   result; before, the report was `unjudged`. The same name in two suites of a report, or in two
   reports of a scope, is still `unjudged`. A TestNG retry analyzer's skipped first attempt is now
-  counted as a skipped case, so such a run can be `passed`.
+  counted as a skipped case, so such a run can be `passed`; a name that repeats with both a
+  skipped and a run occurrence is said in the output (`… may have failed`) and counted as
+  `repeats_with_skip` in the run record and the receipt.
   [#190](https://github.com/zima-oss/jackstay/issues/190)
 - The documentation site is published only with a release, so it always matches the latest
   released version: `release.yml` ends by calling `pages.yml`, which builds the release's tag, not

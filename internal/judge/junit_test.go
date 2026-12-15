@@ -211,7 +211,8 @@ func TestJUnitCountsNamesRepeatedInsideOneSuite(t *testing.T) {
 </testsuite></testsuites>`
 	cases := make(map[string]struct{})
 	facts, samples, truncated := readJUnitTimed(strings.NewReader(report), cases)
-	if len(facts.Unjudged) != 0 || facts.Counts.Counted != 4 || facts.Counts.Skipped != 1 || facts.Failure == "" {
+	if len(facts.Unjudged) != 0 || facts.Counts.Counted != 4 || facts.Counts.Skipped != 1 || facts.Failure == "" ||
+		facts.Counts.RepeatsWithSkip != 1 {
 		t.Fatalf("facts %+v", facts)
 	}
 	if verdict := Evaluate(facts, End{Status: 1}, ScopePolicy); verdict.Outcome != Failed {
@@ -281,5 +282,31 @@ func TestJUnitReportsCountRepeatsInsideASuiteButNotAcrossReports(t *testing.T) {
 	reader.ReadReport(report)
 	if verdict := reader.Verdict(End{}); verdict.Outcome != Unjudged || !strings.Contains(verdict.Why, "declared JUnit reports repeat a test case") {
 		t.Fatalf("a repeat across reports: %+v", verdict)
+	}
+}
+
+func TestJUnitNotesOnlyARepeatThatMixesSkippedAndRunOccurrences(t *testing.T) {
+	for name, sample := range map[string]struct {
+		report string
+		want   int
+	}{
+		"no repeat": {`<testsuite tests="2" skipped="1"><testcase name="a"><skipped/></testcase><testcase name="b"/></testsuite>`, 0},
+		"run twice": {`<testsuite tests="2"><testcase name="a"/><testcase name="a"/></testsuite>`, 0},
+		"skipped twice": {`<testsuite tests="3" skipped="2"><testcase name="a"><skipped/></testcase>` +
+			`<testcase name="a"><skipped/></testcase><testcase name="b"/></testsuite>`, 0},
+		"a retry": {`<testsuite tests="2" skipped="1"><testcase name="a"><skipped/></testcase><testcase name="a"/></testsuite>`, 1},
+		"two cases, one counted once": {`<testsuite tests="5" skipped="2"><testcase name="a"/><testcase name="a"><skipped/></testcase>` +
+			`<testcase name="a"/><testcase name="b"><skipped/></testcase><testcase name="b"/></testsuite>`, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			facts := readJUnit(strings.NewReader(sample.report))
+			verdict := Evaluate(facts, End{}, ScopePolicy)
+			if len(facts.Unjudged) != 0 || verdict.Outcome != Passed || verdict.RepeatsWithSkip != sample.want {
+				t.Fatalf("facts %+v, verdict %+v", facts, verdict)
+			}
+		})
+	}
+	if words := RepeatsWithSkipWords(2); !strings.HasPrefix(words, "2 test cases repeat inside their suites with a skipped") {
+		t.Fatalf("words %q", words)
 	}
 }

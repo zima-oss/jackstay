@@ -1,6 +1,7 @@
 package scopes
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -131,4 +132,37 @@ func TestAScopePassedOnRetryIsNoPassAndFailsTheGate(t *testing.T) {
 	world.expectLast("outcome=passed-on-retry")
 	world.expectStatus(world.jst("gate"), receipts.StatusPassedOnRetry)
 	world.expectLast("passed-on-retry")
+}
+
+func TestJUnitRepeatWithASkippedOccurrenceIsSaidAndRecorded(t *testing.T) {
+	// A TestNG retry analyzer writes a retried attempt as a skipped case of the same name.
+	const report = `<testsuite name="s" tests="3" skipped="1"><testcase classname="c" name="retried"><skipped/></testcase>` +
+		`<testcase classname="c" name="retried"/><testcase classname="c" name="other"/></testsuite>`
+	command := counted("report", `printf '%s' '`+report+`' > "$JACKSTAY_TEST_REPORT"`)
+	section := map[string]any{"scopes": map[string]any{"full": map[string]any{
+		"judge": "junit", "report": "tests.xml", "run": command,
+	}}}
+	more := map[string]any{"receipts": map[string]any{
+		"inputs": argv("Sources"), "toolchain": []any{}, "env": []any{},
+		"commands": []any{map[string]any{"argv": command, "judge": "junit", "report": "tests.xml", "reuse": true}},
+	}}
+	world := newWorld(t, section, more)
+	world.commit()
+	world.expectStatus(world.jst("full"), 0)
+	world.expectLast("outcome=passed", "counted=2", "skipped=1")
+	world.expectSaid("1 test case repeats inside its suite with a skipped occurrence: a retry")
+	if run := world.lastRecord(receipts.EventRun); run["repeats_with_skip"] != float64(1) {
+		t.Fatalf("run record %v", run)
+	}
+	stored := ""
+	for _, line := range strings.Split(world.stderr.String(), "\n") {
+		if _, place, found := strings.Cut(line, "receipt stored: "); found {
+			stored = strings.TrimSpace(place)
+		}
+	}
+	data, err := os.ReadFile(stored)
+	var receipt receipts.Receipt
+	if err != nil || json.Unmarshal(data, &receipt) != nil || receipt.RepeatsWithSkip != 1 {
+		t.Fatalf("receipt %q: %s (%v)", stored, data, err)
+	}
 }

@@ -117,6 +117,39 @@ func TestDirectStructuredRunPassedOnRetryIsNoPass(t *testing.T) {
 	}
 }
 
+func TestDirectStructuredRunSaysARepeatWithASkippedOccurrence(t *testing.T) {
+	const settings = `{"jackstay_schema":3,"project":"demo","receipts":{"inputs":["src"],"toolchain":[],"env":[],"commands":[
+		{"argv":["testng-wrapper"],"judge":"junit","report":"report.xml","reuse":true}]}}`
+	world := newWorld(t, settings)
+	world.fake = &fakeRun{}
+	world.fake.during = func() {
+		for _, pair := range world.fake.spec.Env {
+			if path, found := strings.CutPrefix(pair, testreport.PathVariable+"="); found {
+				report := `<testsuite tests="2" skipped="1"><testcase name="case" classname="c"><skipped/></testcase>` +
+					`<testcase name="case" classname="c"/></testsuite>`
+				if err := os.WriteFile(path, []byte(report), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	if status := world.test("--", "testng-wrapper"); status != 0 {
+		t.Fatalf("status %d: %s", status, world.stderr.String())
+	}
+	record := world.lastRecord(EventRun)
+	if record.Text("outcome") != OutcomePassed || record["repeats_with_skip"] != 1.0 || record["stored"] != true ||
+		!strings.Contains(world.stderr.String(), "1 test case repeats inside its suite with a skipped occurrence") {
+		t.Fatalf("record %v: %s", record, world.stderr.String())
+	}
+	store, err := OpenStore("demo", nil, world.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt, why := store.Read(record.Text("key")); receipt == nil || receipt.RepeatsWithSkip != 1 {
+		t.Fatalf("receipt %+v (%s)", receipt, why)
+	}
+}
+
 // A wrapper that runs `swift test` takes the swift-test judge, and the
 // bundles of a filtered run (two at 0 tests, one with 2) count as a pass; a command with no runner
 // in its words keeps the exit judge.

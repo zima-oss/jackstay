@@ -115,8 +115,10 @@ TestNG's `retryAnalyzer` works differently. The pinned producer test also covers
 fails once and then passes. Surefire 3.5.4 writes both attempts under the same test case identity,
 with the first attempt skipped. JUnit XML cannot tell that from a test name repeated inside one
 suite, so jackstay counts each attempt as its own case: the run above is `passed`, with one case
-counted and one skipped, and nothing marks the retry. Do not use TestNG retries in a scope that
-requires a first-attempt pass.
+counted and one skipped. The retry is not silent: jackstay says `1 test case repeats inside its
+suite with a skipped occurrence: a retry (a TestNG retryAnalyzer) looks the same, so the first
+attempt may have failed`, and the run record and the receipt hold `repeats_with_skip: 1`. Do not
+use TestNG retries in a scope that requires a first-attempt pass.
 
 ## Not covered yet
 

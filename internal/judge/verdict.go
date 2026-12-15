@@ -47,6 +47,9 @@ type Counts struct {
 	Skipped        int
 	// EvidenceCount is the evidence pattern's sum, for any judge.
 	EvidenceCount int
+	// RepeatsWithSkip is how many JUnit test cases repeat inside one suite with both a skipped
+	// and a run occurrence: what a retry looks like there, though it does not change the outcome.
+	RepeatsWithSkip int
 }
 
 // A Verdict is a run's outcome and what it rests on.
@@ -219,6 +222,17 @@ func retriedWords(count int) string {
 		return "1 test passed only on retry"
 	}
 	return strconv.Itoa(count) + " tests passed only on retry"
+}
+
+// RepeatsWithSkipWords is the line said for a run whose JUnit report repeats test cases with a
+// skipped occurrence.
+func RepeatsWithSkipWords(count int) string {
+	cases := "1 test case repeats inside its suite"
+	if count != 1 {
+		cases = strconv.Itoa(count) + " test cases repeat inside their suites"
+	}
+	return cases + " with a skipped occurrence: a retry (a TestNG retryAnalyzer) looks the same, " +
+		"so the first attempt may have failed"
 }
 
 func (verdict Verdict) with(outcome Outcome, why []string) Verdict {

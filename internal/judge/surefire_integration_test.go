@@ -32,6 +32,7 @@ func TestSurefireJUnitProducer(t *testing.T) {
 		reports          []string
 		counted, skipped int
 		retried          int
+		repeatsWithSkip  int
 		outcome          Outcome
 		// rerun runs the JUnit 5 project with surefire.rerunFailingTestsCount=1.
 		rerun bool
@@ -41,9 +42,10 @@ func TestSurefireJUnitProducer(t *testing.T) {
 		{name: "skipped", selection: "SkippedTest", reports: []string{"SkippedTest"}, skipped: 1, outcome: NothingRun},
 		{name: "multiple", reports: []string{"PassingTest-pass", "SkippedTest-skip"}, counted: 1, skipped: 2, outcome: Passed},
 		// TestNG writes a retried attempt as a skipped case under the same name in the same suite,
-		// which JUnit XML cannot tell from a repeated name: each is counted as an occurrence, so a
-		// retry analyzer cannot prove a first-attempt pass.
-		{name: "retry", selection: "RetryTest", reports: []string{"RetryTest"}, counted: 1, skipped: 1, outcome: Passed},
+		// which JUnit XML cannot tell from a repeated name: each is counted as an occurrence, and
+		// the case is noted as a repeat with a skipped occurrence, so the retry is not silent.
+		{name: "retry", selection: "RetryTest", reports: []string{"RetryTest"}, counted: 1, skipped: 1, repeatsWithSkip: 1,
+			outcome: Passed},
 		{name: "no-match", selection: "DoesNotExist", empty: true},
 		{name: "passed-on-rerun", selection: "FlakyTest", reports: []string{"FlakyTest"}, counted: 2, retried: 1,
 			outcome: PassedOnRetry, rerun: true},
@@ -124,12 +126,15 @@ func TestSurefireJUnitProducer(t *testing.T) {
 				total.Counts.Counted += facts.Counts.Counted
 				total.Counts.Skipped += facts.Counts.Skipped
 				total.Retried += facts.Retried
+				total.Counts.RepeatsWithSkip += facts.Counts.RepeatsWithSkip
 				if facts.Failure != "" {
 					total.Failure = facts.Failure
 				}
 			}
-			if total.Counts.Counted != sample.counted || total.Counts.Skipped != sample.skipped || total.Retried != sample.retried {
-				t.Fatalf("Surefire facts %+v, want counted=%d skipped=%d retried=%d", total, sample.counted, sample.skipped, sample.retried)
+			if total.Counts.Counted != sample.counted || total.Counts.Skipped != sample.skipped || total.Retried != sample.retried ||
+				total.Counts.RepeatsWithSkip != sample.repeatsWithSkip {
+				t.Fatalf("Surefire facts %+v, want counted=%d skipped=%d retried=%d repeats with skip=%d", total,
+					sample.counted, sample.skipped, sample.retried, sample.repeatsWithSkip)
 			}
 			if verdict := Evaluate(total, End{Status: sample.status}, ScopePolicy); verdict.Outcome != sample.outcome {
 				t.Fatalf("Surefire verdict %+v", verdict)
