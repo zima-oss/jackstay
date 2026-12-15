@@ -9,6 +9,17 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
+- `jst test SCOPE --failed` reruns only the files that failed in the scope's last run in this
+  checkout, for a `junit` scope whose words hold `{files}` (none on a whole run). It names the run
+  it reruns and refuses when that run passed, did not end `failed`, named no file for a failed case
+  or lies outside HEAD's history. The rerun is recorded as `partial: failed-rerun`, writes no
+  receipt, and `jst test passed` and `jst land` never count it; its last line names the full run to
+  make next. [#188](https://github.com/zima-oss/jackstay/issues/188)
+- `jst stats saved` sums, per project and in total, the seconds the test cache and receipts saved
+  (their `cached` and `reused` lines' recorded estimates), beside the runs that did run, and lists
+  the gate steps that missed the cache with their most frequent reasons. It reads the run log;
+  `--json`, `--by day` and `--by project` work as for the other reports.
+  [#192](https://github.com/zima-oss/jackstay/issues/192)
 - `jst test SCOPE --filter PATTERN` runs some of a scope's tests through its runner's own filter:
   a scope's `focus` names the words one pattern becomes (`["--filter", "{pattern}"]` for
   `swift test`), added at the end of its words once per `--filter`. The run goes through the

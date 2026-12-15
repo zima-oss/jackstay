@@ -1,8 +1,8 @@
 <div class="jackstay-home">
   <section class="jackstay-hero" aria-labelledby="jackstay-title">
     <div class="jackstay-hero-copy">
-      <h1 id="jackstay-title">Safe, provable work for coding agents</h1>
-      <p class="jackstay-intro">jackstay stops an agent's destructive shell commands, counts the tests a change passed, lands it when its checks pass, and keeps parallel sessions from stepping on each other. One Go binary, <code>jst</code>, on macOS and Linux.</p>
+      <h1 id="jackstay-title">Changes tested, reviewed and landed on evidence</h1>
+      <p class="jackstay-intro">For parallel coding agents: <code>jst</code> counts each test pass at a commit, records every command in a queryable journal, ties changes to task cards, reviews them with Claude Code or Codex, and lands them once required checks pass. With the test cache on, proven passes are reused, not rerun: on one pnpm/vitest monorepo, a nine-minute gate reran in four seconds with nothing changed (0.6.3). Each session gets its own worktree, and commands that destroy work are refused. One Go binary on macOS and Linux.</p>
       <div class="jackstay-actions">
         <a class="jackstay-primary" href="{{ "guide/start/getting-started/" | relURL }}">Start in five minutes</a>
         <a class="jackstay-secondary" href="{{ "guide/" | relURL }}">Read the guide</a>
@@ -11,13 +11,13 @@
     <div class="jackstay-terminal" aria-label="Example jackstay session">
       <div class="jackstay-terminal-head"><span>my-service</span><span>agent session</span></div>
       <div class="jackstay-terminal-body">
-        <p><span class="jackstay-prompt">$</span> rm -r build-cache</p>
-        <p class="jackstay-output">jst guard refused this command; nothing was run.</p>
-        <p class="jackstay-output">… Instead: <code>jst trash build-cache</code></p>
         <p><span class="jackstay-prompt">$</span> jst test quick</p>
         <p class="jackstay-output jackstay-success">jst test: outcome=passed (12 s, counted=1204)</p>
         <p><span class="jackstay-prompt">$</span> jst review origin/main..HEAD --task parser-fix</p>
         <p class="jackstay-output">jst review: round 1 of parser-fix: clear</p>
+        <p><span class="jackstay-prompt">$</span> rm -r build-cache</p>
+        <p class="jackstay-output">jst guard refused this command; nothing was run.</p>
+        <p class="jackstay-output">… Instead: <code>jst trash build-cache</code></p>
       </div>
     </div>
   </section>
@@ -30,24 +30,40 @@
   <section class="jackstay-routes" aria-labelledby="jackstay-routes-title">
     <div class="jackstay-section-heading">
       <h2 id="jackstay-routes-title">Find your way</h2>
-      <p>The guide follows the order work happens in a repository.</p>
+      <p>What jackstay keeps evidence of, and where the guide covers it.</p>
     </div>
     <div class="jackstay-route-list">
       <div class="jackstay-route">
-        <div><h3>Start</h3><p>Adopt one project: the files jackstay writes, a counted test run, a guard check.</p></div>
-        <div class="jackstay-route-links"><a href="{{ "guide/start/getting-started/" | relURL }}">Getting started</a><a href="{{ "guide/start/adopt/" | relURL }}">Adopting a project</a></div>
+        <div><h3>Start</h3><p>Install, then adopt one project: the files jackstay writes, a counted test run, a guard check.</p></div>
+        <div class="jackstay-route-links"><a href="{{ "guide/start/getting-started/" | relURL }}">Getting started</a><a href="{{ "guide/start/install/" | relURL }}">Install</a></div>
       </div>
       <div class="jackstay-route">
-        <div><h3>Daily work</h3><p>Tests with evidence, the guard and the trash, a worktree per task, reviews, landing with <code>jst land</code>.</p></div>
-        <div class="jackstay-route-links"><a href="{{ "guide/daily-work/tests/" | relURL }}">Tests</a><a href="{{ "guide/daily-work/guard/" | relURL }}">The guard</a><a href="{{ "guide/daily-work/branches-and-github/" | relURL }}">Branches</a><a href="{{ "guide/daily-work/review/" | relURL }}">Reviews</a></div>
+        <div><h3>Evidence of the work</h3><p>Test runs counted from any runner's structured report (JUnit, Maven Surefire, Xcode xcresult, Go, Jest, VSTest TRX, SwiftPM); clean-copy runs of a commit; the gate as a graph, run the same way in CI, with <code>jst test uncovered</code>, <code>jst test plan</code> and <code>jst test passed</code>; portable receipts; flaky tests from <code>jst stats flaky</code>; focused reruns with <code>jst test SCOPE --failed</code> and <code>--filter</code>; a declared run environment (<code>env_unset</code>, <code>umask</code>, a private TMPDIR), with the machine's load recorded on each run. Cold reviews by Codex or Claude Code in recorded rounds, on a read-only snapshot, with <code>jst review check</code>. A journal of every command as OpenTelemetry spans, read with <code>jst log</code> and <code>jst stats</code>; <code>jst owner</code> and <code>jst baseline</code>.</p></div>
+        <div class="jackstay-route-links"><a href="{{ "guide/daily-work/tests/" | relURL }}">Tests</a><a href="{{ "guide/daily-work/review/" | relURL }}">Reviews</a><a href="{{ "guide/daily-work/observability/" | relURL }}">The journal</a></div>
       </div>
       <div class="jackstay-route">
-        <div><h3>Several agents</h3><p>Sessions in parallel: chat that rings Claude Code, <code>jst status</code>, compaction briefs, Claude Code and Codex.</p></div>
-        <div class="jackstay-route-links"><a href="{{ "guide/agents/session-chat/" | relURL }}">Session chat</a><a href="{{ "guide/agents/status/" | relURL }}">jst status</a></div>
+        <div><h3>Changes tied to tasks</h3><p><code>Card:</code> lines in commits, checked by <code>jst lint range</code> and a CI workflow, and <code>jst cards</code>; numbers from one counter with <code>jst id</code>; numbered records with <code>jst new</code> and <code>jst view</code>; changelog entries with <code>jst changes</code>; releases with <code>jst release notes</code>: prepare, pull request, publish, yank, override, and notes for Markdown, text, TestFlight and Sparkle.</p></div>
+        <div class="jackstay-route-links"><a href="{{ "guide/daily-work/records/" | relURL }}">Records and cards</a><a href="{{ "guide/daily-work/releases/" | relURL }}">Changelogs and releases</a></div>
       </div>
       <div class="jackstay-route">
-        <div><h3>Configuration and reference</h3><p>Every command, flag, exit code and <code>jackstay.json</code> key, generated from the code.</p></div>
-        <div class="jackstay-route-links"><a href="{{ "guide/configuration/" | relURL }}">Configuration</a><a href="{{ "guide/reference/commands/" | relURL }}">Commands</a><a href="{{ "guide/upgrading/" | relURL }}">Upgrading from 0.5.x</a></div>
+        <div><h3>Landing on evidence</h3><p><code>jst land</code> lands a change only once its required checks are confirmed; autonomy and human paths say when it stops for a person. <code>jst checks</code> waits on a pull request's checks and a workflow's runs.</p></div>
+        <div class="jackstay-route-links"><a href="{{ "guide/daily-work/branches-and-github/" | relURL }}">Landing</a></div>
+      </div>
+      <div class="jackstay-route">
+        <div><h3>Savings</h3><p>The test cache and restartable gates (opt-in) reuse proven passes instead of rerunning them; a passing <code>jst test changed</code> counts for landing; <code>jst stats saved</code> measures what the cache saved; <code>jst cache</code> shows and prunes entries; the lock (opt-in) makes heavy runs take turns, on the whole machine or per repository.</p></div>
+        <div class="jackstay-route-links"><a href="{{ "guide/daily-work/test-cache/" | relURL }}">The test cache</a><a href="{{ "guide/daily-work/tests/" | relURL }}">The lock</a></div>
+      </div>
+      <div class="jackstay-route">
+        <div><h3>Parallel sessions</h3><p>A worktree per task with <code>jst start</code>, <code>jst sync</code> and <code>jst tidy</code>; <code>jst bg</code> with deadlines, stopped when the session is gone, and <code>jst procs</code>; <code>jst wait</code> for a process, a file, a line or quiet; <code>jst status</code> for one repository or all; task briefs after compaction; agent chat over MCP (opt-in).</p></div>
+        <div class="jackstay-route-links"><a href="{{ "guide/daily-work/branches-and-github/" | relURL }}">Worktrees</a><a href="{{ "guide/daily-work/background/" | relURL }}">Waiting and deadlines</a><a href="{{ "guide/agents/status/" | relURL }}">jst status</a><a href="{{ "guide/agents/context-brief/" | relURL }}">Briefs</a><a href="{{ "guide/agents/session-chat/" | relURL }}">Session chat</a></div>
+      </div>
+      <div class="jackstay-route">
+        <div><h3>Kept work</h3><p>The guard hook refuses commands that destroy work and names what to run instead, with a project's own deny rules and a warn or refuse level per rule. Hints warn of a raw test runner, <code>sleep</code>, a polling loop, <code>git worktree</code> or <code>gh run watch</code> and name the jst command. <code>jst discard</code> and <code>jst trash</code> log every deletion; with <code>trash.keep</code> on (experimental), <code>jst trash restore</code> puts a copy back.</p></div>
+        <div class="jackstay-route-links"><a href="{{ "guide/daily-work/guard/" | relURL }}">The guard</a></div>
+      </div>
+      <div class="jackstay-route">
+        <div><h3>Adoption and health</h3><p><code>jst adopt</code> writes <code>jackstay.json</code>, the AGENTS block, the guard hook and workflows; profiles carry a team's rules. <code>jst doctor</code>, <code>jst check</code> and <code>jst setup</code> check and repair the machine, sandbox included. An atomic, versioned install, signed and notarised on macOS; Linux too. Any shell, with or without an agent.</p></div>
+        <div class="jackstay-route-links"><a href="{{ "guide/start/adopt/" | relURL }}">Adopting a project</a><a href="{{ "guide/configuration/" | relURL }}">Configuration</a><a href="{{ "guide/reference/commands/" | relURL }}">Commands</a><a href="{{ "guide/upgrading/" | relURL }}">Upgrading</a></div>
       </div>
     </div>
   </section>
