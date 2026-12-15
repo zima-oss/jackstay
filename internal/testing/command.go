@@ -116,13 +116,18 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	if len(run.leaf.envUnset) > 0 {
 		scopeFacts["env_unset"] = run.leaf.envUnset
 	}
+	// notFound is a umask run's program that cannot be found: the run does not start, as supervise
+	// would refuse it, and is never started later without its mask.
+	var notFound error
 	if run.leaf.umask != "" {
 		scopeFacts["umask"] = run.leaf.umask
 		// The program is found as supervise finds it (never an implicit relative one from PATH),
-		// and the shell is given its path; one not found is left to supervise to refuse.
-		if path, err := supervise.Executable(argv[0], run.runCwd, env); err == nil {
-			argv = withUmask(run.leaf.umask, append([]string{path}, argv[1:]...))
+		// and the shell is given its path.
+		path, err := supervise.Executable(argv[0], run.runCwd, env)
+		if err != nil {
+			notFound = &supervise.StartError{Command: argv[0], Err: err}
 		}
+		argv = withUmask(run.leaf.umask, append([]string{path}, argv[1:]...))
 	}
 	if run.leaf.runTmpdir {
 		scopeFacts["run_tmpdir"] = true
@@ -178,11 +183,14 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	timeout := time.Duration(run.leaf.timeout * float64(time.Second))
 	done := make(chan struct{})
 	watching := watchStops(run.signals, reader, done)
-	launchedRun, runErr := run.launch(run.signals, launch{spec: spec, timeout: timeout, stopping: func() {
-		reader.Stopping()
-		run.say("the run reached its timeout of %s s; stopping the whole run (SIGTERM, then SIGKILL after %s).",
-			formatSeconds(run.leaf.timeout), supervise.Seconds(supervise.SessionGrace))
-	}})
+	launchedRun, runErr := launched{}, notFound
+	if notFound == nil {
+		launchedRun, runErr = run.launch(run.signals, launch{spec: spec, timeout: timeout, stopping: func() {
+			reader.Stopping()
+			run.say("the run reached its timeout of %s s; stopping the whole run (SIGTERM, then SIGKILL after %s).",
+				formatSeconds(run.leaf.timeout), supervise.Seconds(supervise.SessionGrace))
+		}})
+	}
 	close(done)
 	_ = watching.Wait()
 	did.ended = run.clock.Now()
