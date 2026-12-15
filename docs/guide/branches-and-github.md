@@ -74,7 +74,15 @@ jst checks run-wait WORKFLOW [--ref BRANCH|SHA] [--repo URL] [--timeout S] [--in
   includes GitHub requests and retries. `--timeout 0` makes one look, with up to 10 seconds for
   its requests. A cancelled Actions check waits for a newer run's matching job only when GitHub
   confirms that the run has the same workflow and commit; otherwise it remains cancelled.
-- `status` is one look.
+- GREEN needs more than the checks attached so far. A check the base requires (its rulesets and
+  classic protection, and `land.checks` in the base's `jackstay.json`, as `jst land` judges them)
+  that has not registered yet is pending, shown as `ci-ok (not registered yet)`. So is a workflow
+  run of the pull request's own events (`pull_request`, `pull_request_target`, or a push to its
+  head branch) on the head that is queued or running, shown as `workflow CI (in progress)`; other
+  runs, such as Dependabot's updates, are not waited for. When the rules cannot be read and
+  `land.checks` lists none, or the token cannot list workflow runs, one line says so and the
+  attached checks are judged as before.
+- `status` is one look, judged the same way.
 - `run-wait` waits for one workflow run on a branch or commit.
 
 Exit codes are a contract, because these run inside loops: 0 fine; 1 not fine (the reason

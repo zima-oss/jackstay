@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -75,10 +76,13 @@ type fakeGitHub struct {
 	methods     []string
 	methodsRead bool
 	methodsErr  error
+	// files are File's answers by path and ref ("jackstay.json@main"); none is a 404.
+	files map[string]githubfake.Result[[]byte]
 }
 
 func newGitHub() *fakeGitHub {
-	return &fakeGitHub{Fake: githubfake.New(), runsByID: map[int64]githubapi.WorkflowRun{}}
+	return &fakeGitHub{Fake: githubfake.New(), runsByID: map[int64]githubapi.WorkflowRun{},
+		files: map[string]githubfake.Result[[]byte]{}}
 }
 
 func (hub *fakeGitHub) WorkflowRun(_ context.Context, runID int64) (githubapi.WorkflowRun, error) {
@@ -89,6 +93,27 @@ func (hub *fakeGitHub) WorkflowRun(_ context.Context, runID int64) (githubapi.Wo
 		return githubapi.WorkflowRun{}, &githubfake.NoAnswerError{Op: "WorkflowRun"}
 	}
 	return run, nil
+}
+
+func (hub *fakeGitHub) File(_ context.Context, path, ref string) ([]byte, error) {
+	hub.mutex.Lock()
+	defer hub.mutex.Unlock()
+	found, ok := hub.files[path+"@"+ref]
+	if !ok {
+		return nil, answeredWith(http.StatusNotFound)
+	}
+	return found.Value, found.Err
+}
+
+// WorkflowRuns is the fake's programmed answer; a head's runs (only HeadSHA set) that no test
+// programmed are none, as for a commit no workflow ran on.
+func (hub *fakeGitHub) WorkflowRuns(ctx context.Context, filter githubapi.RunFilter) ([]githubapi.WorkflowRun, error) {
+	runs, err := hub.Fake.WorkflowRuns(ctx, filter)
+	var unprogrammed *githubfake.NoAnswerError
+	if errors.As(err, &unprogrammed) && filter == (githubapi.RunFilter{HeadSHA: filter.HeadSHA}) {
+		return nil, nil
+	}
+	return runs, err
 }
 
 func (hub *fakeGitHub) MergeableState(context.Context, int) (string, error) {

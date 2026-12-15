@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/githubapi"
+	"github.com/zima-oss/jackstay/internal/hosting"
 )
 
 // settled are the buckets of a finished check; pending is not one of them.
@@ -162,6 +165,7 @@ func (work *session) ciWaitUntil(number int, options waitOptions, started, deadl
 		return more && work.deps.Clock.Now().Before(deadline), err
 	}
 	announced := false
+	expected := &expectations{}
 	for {
 		work.notePull(number, head)
 		rows, err := work.github.Checks(work.ctx, head)
@@ -221,6 +225,13 @@ func (work *session) ciWaitUntil(number int, options waitOptions, started, deadl
 		}
 		weighed := weigh(rows)
 		pending := weighed.pending
+		if len(weighed.failed) == 0 {
+			more, err := work.expectedPending(expected, now, head, rows)
+			if err != nil {
+				return 0, err
+			}
+			pending = append(pending, more...)
+		}
 		if len(pending) > 0 && len(weighed.failed) == 0 {
 			names := strings.Join(pending[:min(4, len(pending))], ", ")
 			if len(pending) > 4 {
@@ -302,10 +313,143 @@ func (work *session) ciStatus(number int) (int, error) {
 	if len(weighed.failed) > 0 {
 		return exitNotFine, nil
 	}
-	if len(weighed.pending) > 0 {
+	expected, err := work.expectedPending(&expectations{}, now, pull.HeadSHA, rows)
+	if err != nil {
+		return 0, err
+	}
+	for _, name := range expected {
+		work.say("  %s", name)
+	}
+	if len(weighed.pending) > 0 || len(expected) > 0 {
 		return exitPending, nil
 	}
 	return exitFine, nil
+}
+
+// expectations are what a head's checks are judged against besides the rows attached to it: the
+// checks its base requires, read once per base commit, and whether the head's workflow runs can
+// be listed.
+type expectations struct {
+	base, baseSHA string
+	read          bool
+	required      []hosting.RequiredCheck
+	runsRefused   bool
+}
+
+// expectedPending are the names still waited for that no attached row shows: each check the base
+// requires (its rules', and `land.checks` in its jackstay.json, as `jst land` judges them) that is
+// not registered yet, and each of the pull request's own workflow runs on head not finished yet.
+// Rows that are attached are weighed by weigh.
+func (work *session) expectedPending(expected *expectations, pull githubapi.PullRequest, head string, rows []githubapi.Check) ([]string, error) {
+	required, err := work.requiredOf(expected, pull)
+	if err != nil {
+		return nil, err
+	}
+	checks := make([]hosting.Check, 0, len(rows))
+	for _, row := range rows {
+		checks = append(checks, hostingCheck(row, head, false))
+	}
+	pending := hosting.Judge(checks, required).Missing
+	running, err := work.runsInFlight(expected, pull, head)
+	if err != nil {
+		return nil, err
+	}
+	return append(pending, running...), nil
+}
+
+// requiredOf are the checks the pull request's base requires, read again only when its base
+// moves. When neither the rules nor `land.checks` can name one, the attached checks are judged
+// alone, as before, and a line says so.
+func (work *session) requiredOf(expected *expectations, pull githubapi.PullRequest) ([]hosting.RequiredCheck, error) {
+	if expected.read && expected.base == pull.Base && expected.baseSHA == pull.BaseSHA {
+		return expected.required, nil
+	}
+	rules, err := branchRulesOf(work.ctx, work.github, pull.Base)
+	if err != nil {
+		return nil, fmt.Errorf("the rules of %s: %w", pull.Base, err)
+	}
+	listed, err := work.listedChecks(pull)
+	if err != nil {
+		return nil, err
+	}
+	required, gate := hosting.RequiredChecks(rules, listed)
+	if !rules.ChecksRead && len(required) == 0 {
+		work.say("%s: judging the checks attached to the head", gate)
+	}
+	*expected = expectations{base: pull.Base, baseSHA: pull.BaseSHA, read: true, required: required, runsRefused: expected.runsRefused}
+	return required, nil
+}
+
+// listedChecks are `land.checks` in jackstay.json at the pull request's base commit (none when
+// the file or the section is not there). A file GitHub refuses to show, or one whose `land`
+// section cannot be used, lists none, and a line says so.
+func (work *session) listedChecks(pull githubapi.PullRequest) ([]string, error) {
+	ref := pull.BaseSHA
+	if ref == "" {
+		ref = pull.Base
+	}
+	data, err := work.github.File(work.ctx, config.Name, ref)
+	switch {
+	case githubapi.StatusOf(err) == http.StatusNotFound:
+		return nil, nil
+	case refused(err):
+		work.say("GitHub refused to show %s at %s (%v): its `land.checks` are not counted", config.Name, short(ref, 8), err)
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("%s at %s: %w", config.Name, short(ref, 8), err)
+	}
+	land, _, err := config.LandOf(data)
+	if err != nil {
+		work.say("the `land` section of %s at %s cannot be used (%v): its `land.checks` are not counted", config.Name, short(ref, 8), err)
+		return nil, nil
+	}
+	return land.Checks, nil
+}
+
+// inFlight are the statuses of a workflow run not finished yet.
+var inFlight = map[string]bool{"queued": true, "in_progress": true, "waiting": true, "requested": true, "pending": true}
+
+// runsInFlight are the pull request's own workflow runs on head not finished yet, one name for
+// each workflow and status ("workflow CI (in progress)"). Its own are the runs of its events:
+// pull_request and pull_request_target naming it (or naming none, as for a fork), and push to its
+// head branch; any other event (a dynamic run such as a Dependabot update, a schedule) is not
+// waited for. When the token cannot list runs, none are, and a line says so once.
+func (work *session) runsInFlight(expected *expectations, pull githubapi.PullRequest, head string) ([]string, error) {
+	if expected.runsRefused {
+		return nil, nil
+	}
+	runs, err := work.github.WorkflowRuns(work.ctx, githubapi.RunFilter{HeadSHA: head})
+	switch {
+	case refused(err):
+		expected.runsRefused = true
+		work.say("GitHub refused to list the workflow runs of %s (%v): runs that have not attached a check yet are not waited for",
+			short(head, 8), err)
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("workflow runs of %s: %w", short(head, 8), err)
+	}
+	var names []string
+	for _, run := range runs {
+		if run.HeadSHA != head || !inFlight[run.Status] || !ownRun(run, pull) {
+			continue
+		}
+		name := fmt.Sprintf("workflow %s (%s)", run.Name, strings.ReplaceAll(run.Status, "_", " "))
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+// ownRun reports whether a workflow run is one of the pull request's own events.
+func ownRun(run githubapi.WorkflowRun, pull githubapi.PullRequest) bool {
+	switch run.Event {
+	case "pull_request", "pull_request_target":
+		return len(run.PullRequests) == 0 || slices.Contains(run.PullRequests, pull.Number)
+	case "push":
+		return run.HeadBranch == pull.Head
+	}
+	return false
 }
 
 // reconcileCancelled is supersede for the session's pull request: the rows, and a line for each

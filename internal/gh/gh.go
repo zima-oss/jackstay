@@ -82,6 +82,9 @@ type GitHub interface {
 	MergeMethods(ctx context.Context) (methods []string, read bool, err error)
 	// BranchTip is the commit a branch is at on GitHub now.
 	BranchTip(ctx context.Context, branch string) (string, error)
+	// File is a file of the repository at a commit or branch (an error with status 404 when there
+	// is none).
+	File(ctx context.Context, path, ref string) ([]byte, error)
 }
 
 // Git asks git a question in the checkout (internal/gitcli.Git is one).

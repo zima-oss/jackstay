@@ -186,10 +186,10 @@ func (work *session) requiredStillPass(now hosting.Change, required []hosting.Re
 	if err != nil {
 		return fmt.Errorf("the checks of #%d: %w", now.Number, err)
 	}
-	judged := judge(checks, required)
-	if len(judged.failed) > 0 || len(judged.pending) > 0 {
+	judged := hosting.Judge(checks, required)
+	if len(judged.Failed) > 0 || len(judged.Pending) > 0 {
 		return failf(exitMoved, "a required check of #%d no longer passes (%s); run it again", now.Number,
-			strings.Join(append(names(judged.failed), judged.pending...), ", "))
+			strings.Join(append(names(judged.Failed), judged.Pending...), ", "))
 	}
 	return nil
 }
