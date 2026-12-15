@@ -13,9 +13,10 @@ import (
 // and `git diff main origin/main` gives both refs).
 func refsIn(word string) []string {
 	var found []string
-	fields := strings.FieldsFunc(word, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_./-", r))
-	})
+	inRef := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_./-", r)
+	}
+	fields := strings.FieldsFunc(word, func(r rune) bool { return !inRef(r) })
 	for _, field := range fields {
 		for _, piece := range strings.Split(field, "..") {
 			if piece = strings.Trim(piece, "."); piece != "" {
