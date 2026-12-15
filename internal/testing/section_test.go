@@ -122,6 +122,8 @@ func TestBadSections(t *testing.T) {
 		{scope("x-unit", map[string]any{"run": argv("swift", "test"), "focus": argv("--filter", "{pattern}")}), ""},
 		{scope("x-unit", map[string]any{"run": argv("mvn", "test"), "focus": argv("-Dtest={pattern}")}), ""},
 		{scope("x-unit", map[string]any{"run": argv("swift", "test"), "focus": argv("--filter")}), "holds no {pattern}"},
+		{scope("x-unit", map[string]any{"run": argv("go", "test", "-json", "./..."), "judge": "go-json", "focus": argv("-run", "{pattern}")}),
+			"not for judge `go-json`"},
 		{scope("x-unit", map[string]any{"run": argv("swift", "test"), "focus": argv("--filter", "{tests}")}), "its one placeholder is {pattern}"},
 		{scope("focused", map[string]any{"run": argv("swift", "test", "--filter", "{tests}"), "focus": argv("--filter", "{pattern}")}),
 			"already need test names"},

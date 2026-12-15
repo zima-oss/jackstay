@@ -3,6 +3,8 @@ package scopes
 import (
 	"fmt"
 	"strings"
+
+	"github.com/zima-oss/jackstay/internal/judge"
 )
 
 // partialFocused is the run line's `partial` of a `jst test SCOPE --filter PATTERN` run.
@@ -74,7 +76,7 @@ func focusedWords(words, scope string, patterns []string) string {
 // focusProblems are what is wrong with a scope's `focus` (config takes it on a scope only, and a
 // list of steps refuses it): words holding {pattern} and no other placeholder, for a scope whose
 // words take no names.
-func focusProblems(here string, entry map[string]any) []string {
+func focusProblems(here, judgeName string, entry map[string]any) []string {
 	focus, present := entry["focus"]
 	if !present {
 		return nil
@@ -83,6 +85,12 @@ func focusProblems(here string, entry map[string]any) []string {
 	var found []string
 	if needsTestArguments(entry) {
 		found = append(found, fmt.Sprintf("`%s.focus`: its words already need test names ({tests}, {test_args} or a selector)", here))
+	}
+	if judgeName == string(judge.GoJSON) {
+		// go test runs a parent to look for its subtests: a pattern naming a missing subtest would
+		// pass on the parent alone. The go-test selector checks the ID against what ran.
+		found = append(found, fmt.Sprintf("`%s.focus` is not for judge `go-json`: a -run pattern that names no subtest still "+
+			"runs and passes its parent; select one test with a scope that has `selector: \"go-test\"`", here))
 	}
 	pattern := false
 	for _, token := range placeholdersOf(words) {

@@ -413,8 +413,10 @@ jst test x-unit --filter 'ParserTests/testEmpty' --filter LexerTests
 Each `--filter PATTERN` (or `--filter=PATTERN`) adds the scope's `focus` words at the end of its
 own, the pattern as given: the first line runs `swift test --filter ParserTests`, through the
 scope's judge, environment, timeout and lock, and prints one result line. Other runners say their
-own words: `["-run", "{pattern}"]` for `go test`, `["-k", "{pattern}"]` for pytest,
-`["-Dtest={pattern}"]` for Maven Surefire.
+own words: `["-k", "{pattern}"]` for pytest, `["-Dtest={pattern}"]` for Maven Surefire. A
+`go-json` scope cannot have `focus`: `go test -run` runs a parent test to look for its subtests, so
+a pattern that names no subtest would pass on the parent alone. Select one Go test by ID instead
+([below](#select-a-go-test-by-id)).
 
 A focused run is evidence for those tests only. Its run line holds `"partial": "focused"` and
 `focus` (the patterns) and is `narrowed`; it writes no receipt, no cache entry and no `{slow}`

@@ -102,7 +102,7 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 			values["report_dir"] = report.Directory()
 		}
 		argv = slices.Clone(argv)
-		for index := 1; index < len(argv); index++ {
+		for index := 1; index < len(argv)-run.words.focused; index++ {
 			argv[index] = replacePlaceholders(argv[index], values)
 		}
 	}

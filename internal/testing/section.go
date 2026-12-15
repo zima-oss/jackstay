@@ -250,7 +250,7 @@ func definitionProblems(section map[string]any, kind, name string, entry map[str
 		found = append(found, fmt.Sprintf("`%s.judge` must be one of %s", here, joinComma(judges)))
 	}
 	found = append(found, config.TestAdapterProblems(here, judgeName, entry)...)
-	found = append(found, focusProblems(here, entry)...)
+	found = append(found, focusProblems(here, judgeName, entry)...)
 	used := map[string]bool{}
 	for _, token := range placeholdersOf(words) {
 		used[token] = true

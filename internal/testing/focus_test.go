@@ -64,6 +64,20 @@ func TestAFocusedRunPassesTheRunnersFilterAndIsNeverTheScopesPass(t *testing.T) 
 	}
 }
 
+func TestAPatternIsGivenAsItIsWithoutPlaceholders(t *testing.T) {
+	const junitRunner = `printf '[%s]\n' "$*" >> "$SIDE/args"
+printf '<testsuite tests="1"><testcase classname="a" name="b"/></testsuite>' > "$1"`
+	world := newWorld(t, map[string]any{"scopes": map[string]any{
+		"x-unit": map[string]any{"judge": "junit", "report": "tests.xml", "run": argv("sh", "-c", junitRunner, "runner", "{report}"),
+			"focus": argv("-t", "{pattern}")},
+	}}, nil)
+	world.commit()
+	world.expectStatus(world.jst("x-unit", "--filter", "{report} works"), 0)
+	if got := world.lastArgs(); !strings.HasSuffix(got, " -t {report} works]") || strings.Count(got, "tests.xml") != 1 {
+		t.Fatalf("the runner was given %s", got)
+	}
+}
+
 func TestFocusRefusals(t *testing.T) {
 	world := focusWorld(t)
 	for _, each := range []struct {
