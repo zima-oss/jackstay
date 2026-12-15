@@ -154,8 +154,10 @@ Declare the file name in `report`. In a scope, use `{report}` in an argument or 
 `JACKSTAY_TEST_REPORT` from the environment. JUnit also accepts `reports`, an explicit list of
 up to 32 distinct file names. Pass its directory with `{report_dir}` or
 `JACKSTAY_TEST_REPORT_DIR`. Each listed report must validate, and a JUnit set cannot repeat a
-case identity across files. An identity includes the suite path, class and case name. The
-combined set may have at most 100,000 distinct cases, with up to 4096 bytes per identity.
+case identity across files. An identity includes the suite path, class and case name. Inside one
+`<testsuite>` element a repeated identity is another occurrence, counted with its own result
+(runners repeat parameterised titles); in a second suite element of the same report it is
+refused. The combined set may have at most 100,000 distinct cases, with up to 4096 bytes per identity.
 The project's command defines the partitions, checks their exits and maps every declared
 file to one partition. Direct commands declare settings in
 `receipts.commands` and their wrappers read the environment variable. Missing, malformed,

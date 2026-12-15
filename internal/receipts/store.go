@@ -53,6 +53,9 @@ type Receipt struct {
 	Worktree      string   `json:"worktree"`
 	Head          string   `json:"head"`
 	Branch        string   `json:"branch"`
+	// RepeatsWithSkip is how many JUnit test cases of the pass repeat inside their suite with a
+	// skipped occurrence, which a retry looks like (left out when none do).
+	RepeatsWithSkip int `json:"repeats_with_skip,omitempty"`
 	// Path is where it was read from; not stored.
 	Path string `json:"-"`
 }
