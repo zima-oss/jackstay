@@ -134,6 +134,8 @@ func TestFailedRefusals(t *testing.T) {
 		{[]string{"x-unit", "--failed", "--commit", "HEAD"}, "--failed reruns in the working tree, without --commit"},
 		{[]string{"changed", "--failed"}, "--failed reruns one scope asked for by name, not `changed`"},
 		{[]string{"ci", "--failed"}, "not `ci`"},
+		{[]string{"plan", "x-unit", "--failed"}, "`jst test plan` takes no --failed"},
+		{[]string{"uncovered", "--failed"}, "usage: jst test uncovered"},
 	} {
 		world.expectStatus(world.jst(each.args...), statusRefused)
 		world.expectSaid(each.said)
