@@ -20,7 +20,7 @@ var (
 	judges  = []string{"swift-test", "steps", "exit", string(judge.GoJSON), string(judge.JUnit), string(judge.JestJSON), string(judge.TRX), string(judge.XCResultJSON)}
 	engines = []string{"xctest", "swift-testing"}
 	// placeholderNames are the placeholders of a run's words.
-	placeholderNames = []string{"tests", "test_args", "base", "slow", "report", "report_dir"}
+	placeholderNames = []string{"tests", "test_args", "base", "slow", "report", "report_dir", "files"}
 )
 
 const (
@@ -254,7 +254,12 @@ func definitionProblems(section map[string]any, kind, name string, entry map[str
 	for _, token := range placeholdersOf(words) {
 		used[token] = true
 		if !slices.Contains(placeholderNames, token) {
-			found = append(found, fmt.Sprintf("`%s.run` holds {%s}: the placeholders are {tests}, {test_args}, {base}, {slow}, {report} and {report_dir}", here, token))
+			found = append(found, fmt.Sprintf("`%s.run` holds {%s}: the placeholders are {tests}, {test_args}, {base}, {slow}, {report}, {report_dir} and {files}", here, token))
+		}
+	}
+	if used["files"] {
+		if problem := filesProblem(judgeName, kind, words); problem != "" {
+			found = append(found, fmt.Sprintf("`%s.run` %s", here, problem))
 		}
 	}
 	if has(entry, "selector") || used["test_args"] {

@@ -15,6 +15,8 @@ const (
 	junitDepthLimit    = 32
 	junitIdentityLimit = 4096
 	junitDurationLimit = 512
+	// junitFailedFileLimit bounds the failed files a run records for `jst test SCOPE --failed`.
+	junitFailedFileLimit = 1000
 )
 
 // JUnitCaseDuration is a measured testcase from a completed JUnit report.
@@ -49,6 +51,8 @@ type junitElement struct {
 	rerun bool
 	// identity is a test case's identity, for its occurrences once its result is known.
 	identity string
+	// file is a test case's file: its `file` attribute, else its `classname` ("" when it has neither).
+	file string
 	// reran is a suite holding rerun records: Surefire's totals then count only the last rerun.
 	reran bool
 }
@@ -65,6 +69,10 @@ type junitParser struct {
 	// occurrences holds, for each identity of this report, the suite it belongs to and what its
 	// occurrences there ended as.
 	occurrences map[string]*junitOccurrences
+	// failedFiles are the files of the failed or errored cases; failedUnnamed says some such case
+	// named no file, or there were more than junitFailedFileLimit.
+	failedFiles   map[string]struct{}
+	failedUnnamed bool
 }
 
 // junitOccurrences is one identity's occurrences inside its one <testsuite> element.
@@ -96,7 +104,8 @@ func readJUnitReport(report io.Reader, cases map[string]struct{}, withTimings bo
 	}
 	limited := &io.LimitedReader{R: report, N: junitReportLimit + 1}
 	decoder := xml.NewDecoder(limited)
-	parser := junitParser{cases: cases, occurrences: make(map[string]*junitOccurrences), withTimings: withTimings}
+	parser := junitParser{cases: cases, occurrences: make(map[string]*junitOccurrences), withTimings: withTimings,
+		failedFiles: make(map[string]struct{})}
 	for {
 		token, err := decoder.Token()
 		if err != nil {
@@ -149,6 +158,10 @@ func readJUnitReport(report io.Reader, cases map[string]struct{}, withTimings bo
 	}
 	facts.Retried = parser.total.retried
 	facts.Counts.RepeatsWithSkip = parser.total.repeatsWithSkip
+	for file := range parser.failedFiles {
+		facts.FailedFiles = append(facts.FailedFiles, file)
+	}
+	facts.FailedFilesUnnamed = parser.failedUnnamed
 	return facts, parser.timings, parser.timingsTruncated
 }
 
@@ -205,6 +218,7 @@ func (parser *junitParser) start(element xml.StartElement) error {
 			parser.occurrences[identity] = &junitOccurrences{suite: suite}
 		}
 		node.identity = identity
+		node.file = junitCaseFile(element.Attr)
 		if parser.withTimings {
 			var value string
 			seen := false
@@ -294,6 +308,9 @@ func (parser *junitParser) end(element xml.EndElement) error {
 				parser.timingsTruncated = true
 			}
 		}
+		if node.status == "failure" || node.status == "error" {
+			parser.failedFile(node.file)
+		}
 		switch node.status {
 		case "failure":
 			parser.total.failures++
@@ -333,6 +350,35 @@ func (parser *junitParser) end(element xml.EndElement) error {
 		parser.complete = true
 	}
 	return nil
+}
+
+// failedFile keeps the file of a failed case, within the limits.
+func (parser *junitParser) failedFile(file string) {
+	if _, seen := parser.failedFiles[file]; seen {
+		return
+	}
+	if file == "" || len(file) > junitIdentityLimit || len(parser.failedFiles) >= junitFailedFileLimit {
+		parser.failedUnnamed = true
+		return
+	}
+	parser.failedFiles[file] = struct{}{}
+}
+
+// junitCaseFile is the file a test case names: its `file` attribute (jest-junit's addFileAttribute,
+// pytest's xunit1 family), else its `classname` (vitest writes the file there).
+func junitCaseFile(attributes []xml.Attr) string {
+	var class string
+	for _, attribute := range attributes {
+		switch attribute.Name.Local {
+		case "file":
+			if attribute.Value != "" {
+				return attribute.Value
+			}
+		case "classname":
+			class = attribute.Value
+		}
+	}
+	return class
 }
 
 func (parser *junitParser) caseIdentity(attributes []xml.Attr) (string, error) {

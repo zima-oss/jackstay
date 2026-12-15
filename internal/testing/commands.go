@@ -82,6 +82,10 @@ func PlanCommand(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 
 func (base *tester) plan(args []string) int {
 	name, rest, chosen, err := parse(args)
+	if err == nil && chosen.failed {
+		// The failed set is the record's, read as the run starts; a plan shows the scope's words.
+		err = refused("`jst test plan` takes no --failed: `jst test SCOPE --failed` names the files it reruns")
+	}
 	selectChanged := false
 	selectedRange := false
 	var rangeArgument string

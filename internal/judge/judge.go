@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -318,6 +319,19 @@ func (reader *Reader) JUnitDurations() ([]JUnitCaseDuration, bool) {
 	return append([]JUnitCaseDuration(nil), reader.junitSamples...), reader.junitTruncated
 }
 
+// JUnitFailedFiles are the files of the failed cases of a judged set of JUnit reports, sorted and
+// each once, and whether every failed case named one; read is false without a judged report.
+func (reader *Reader) JUnitFailedFiles() (files []string, complete, read bool) {
+	reader.mutex.Lock()
+	defer reader.mutex.Unlock()
+	if reader.kind != JUnit || reader.report == nil || len(reader.report.Unjudged) != 0 {
+		return nil, false, false
+	}
+	files = slices.Clone(reader.report.FailedFiles)
+	slices.Sort(files)
+	return slices.Compact(files), !reader.report.FailedFilesUnnamed, true
+}
+
 // XCResultDurations returns bounded measurements from a valid Xcode result.
 func (reader *Reader) XCResultDurations() ([]XCResultCaseDuration, bool) {
 	reader.mutex.Lock()
@@ -409,6 +423,8 @@ func (reader *Reader) ReadReport(report *testreport.Report) {
 		facts.Counts.Skipped += part.Counts.Skipped
 		facts.Retried += part.Retried
 		facts.Counts.RepeatsWithSkip += part.Counts.RepeatsWithSkip
+		facts.FailedFiles = append(facts.FailedFiles, part.FailedFiles...)
+		facts.FailedFilesUnnamed = facts.FailedFilesUnnamed || part.FailedFilesUnnamed
 		if facts.Failure == "" {
 			facts.Failure = part.Failure
 		}

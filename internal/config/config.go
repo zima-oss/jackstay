@@ -1224,7 +1224,7 @@ var GuardRules = func() map[string]GuardRule {
 	for _, id := range []string{"rm-recursive", "find-delete"} {
 		rules[id] = GuardRule{Configurable: true, Paths: true, Default: LevelRefuse}
 	}
-	for _, id := range []string{"zsh-glob", "git-stash-drop"} {
+	for _, id := range []string{"zsh-glob", "git-stash-drop", "sleep-wait", "poll-loop", "test-runner", "git-worktree"} {
 		rules[id] = GuardRule{Configurable: true, Default: LevelWarn}
 	}
 	for _, id := range []string{"git-config-alias", "git-config-worktree", "env-split-string", "card-push-unreadable-config"} {

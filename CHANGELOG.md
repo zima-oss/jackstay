@@ -9,6 +9,14 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
+- Guard hints: four rules that warn by default and name the jst command to use instead.
+  `sleep-wait` (a plain `sleep N`: `jst wait … --timeout S`), `poll-loop` (a `while`/`until` loop
+  that sleeps, or that runs `jst wait`/`jst procs` and throws its status away: one `jst wait`),
+  `test-runner` (a raw `go test`, `swift test`, `pytest`, `npm test`, `xcodebuild test`, `mvn test`,
+  `gradle test`, `cargo test`, `dotnet test` and the like, found from the parsed line:
+  `jst test SCOPE` or `jst test -- COMMAND`) and `git-worktree` (`git worktree add`/`remove`:
+  `jst start`, `jst tidy --fix`). A command handed to jst is never warned of. Each takes a level in
+  `guard.rules`; an older jst rejects these ids there. [#79](https://github.com/zima-oss/jackstay/issues/79)
 - A test scope or step may be `"kind": "setup"` (an install, a package restore). It passes on exit
   0, is never cached and gives its dependants' cache keys nothing of its own. In a run with deps it
   runs immediately before the first dependant that is not in the cache, and its line says which
