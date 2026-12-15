@@ -118,7 +118,11 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	}
 	if run.leaf.umask != "" {
 		scopeFacts["umask"] = run.leaf.umask
-		argv = withUmask(run.leaf.umask, argv)
+		// The program is found as supervise finds it (never an implicit relative one from PATH),
+		// and the shell is given its path; one not found is left to supervise to refuse.
+		if path, err := supervise.Executable(argv[0], run.runCwd, env); err == nil {
+			argv = withUmask(run.leaf.umask, append([]string{path}, argv[1:]...))
+		}
 	}
 	if run.leaf.runTmpdir {
 		scopeFacts["run_tmpdir"] = true

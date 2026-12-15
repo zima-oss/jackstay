@@ -826,7 +826,7 @@ func TestExecutableUsesTheChildDirectoryAndPath(t *testing.T) {
 		{name: "relative child path", argv: "audit-check", env: []string{"PATH=.:" + parent}, wantError: exec.ErrDot},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := executable(test.argv, child, test.env)
+			got, err := Executable(test.argv, child, test.env)
 			if !errors.Is(err, test.wantError) || (err == nil && got != test.want) {
 				t.Fatalf("executable = %q, %v; want %q, %v", got, err, test.want, test.wantError)
 			}

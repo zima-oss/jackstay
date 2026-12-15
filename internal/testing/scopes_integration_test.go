@@ -230,3 +230,21 @@ func TestIntegrationAScopeUnsetsAVariableSetsItsUmaskAndGetsItsOwnTmpdir(t *test
 		t.Fatalf("a scope without the keys changed: %q %q", w.read("secret"), w.read("tmp"))
 	}
 }
+
+// Under a umask the program is still found as supervise finds it: an implicit relative one from
+// PATH, or one with no PATH at all, does not start (the shell would have found them).
+func TestIntegrationAUmaskScopeFindsItsProgramAsAnyOther(t *testing.T) {
+	w, _ := realWorld(t, map[string]any{"timeout": 600, "judge": "exit", "scopes": map[string]any{
+		"x-relative": map[string]any{"run": argv("tool"), "umask": "022", "env": map[string]any{"PATH": "bin"}},
+		"x-no-path":  map[string]any{"run": argv("sh", "-c", `: > "$SIDE/ran"`), "umask": "022", "env_unset": argv("PATH")}}})
+	w.repo.Write(map[string]string{"bin/tool": "#!/bin/sh\n: > \"$SIDE/ran\"\n"})
+	if err := os.Chmod(filepath.Join(w.repo.Root, "bin", "tool"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []string{"x-relative", "x-no-path"} {
+		w.expectStatus(w.jst(scope), 127)
+		if _, err := os.Stat(w.at("ran")); err == nil {
+			t.Fatalf("%s ran a program supervise would not start", scope)
+		}
+	}
+}

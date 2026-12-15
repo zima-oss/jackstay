@@ -614,8 +614,9 @@ func TestOnlyAScopeWithAUmaskStartsUnderTheShell(t *testing.T) {
 		"x-mask":  map[string]any{"run": argv("true", "a b"), "umask": "022"},
 		"x-plain": map[string]any{"run": argv("true", "a b")}}}, nil)
 	w.expectStatus(w.jst("x-mask"), 0)
-	if got := w.launches[len(w.launches)-1].spec.Argv; strings.Join(got, "|") !=
-		`/bin/sh|-c|umask "$1" && shift && exec "$@"|jst-umask|022|true|a b` {
+	// The shell is given the program's path, found as supervise finds it.
+	if got := w.launches[len(w.launches)-1].spec.Argv; len(got) != 7 || !filepath.IsAbs(got[5]) || filepath.Base(got[5]) != "true" ||
+		strings.Join(append(got[:5:5], got[6]), "|") != `/bin/sh|-c|umask "$1" && shift && exec "$@"|jst-umask|022|a b` {
 		t.Fatalf("the words under a umask: %q", got)
 	}
 	w.expectStatus(w.jst("x-plain"), 0)

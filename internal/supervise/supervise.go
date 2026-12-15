@@ -506,9 +506,10 @@ func stopAtEnd(ctx context.Context, control *Control) func() {
 	}
 }
 
-// executable finds a program in the same directory and PATH its process will use.
-// Like exec.LookPath, it refuses an implicit relative executable from PATH.
-func executable(program, dir string, env []string) (string, error) {
+// Executable finds a program in the same directory and PATH its process will use (also for a
+// caller that starts it through another program, as jst test's umask shell). Like exec.LookPath,
+// it refuses an implicit relative executable from PATH.
+func Executable(program, dir string, env []string) (string, error) {
 	if program == "" || program == "." || program == ".." || strings.ContainsRune(program, 0) || filepath.IsAbs(program) {
 		return exec.LookPath(program)
 	}
@@ -555,7 +556,7 @@ func executable(program, dir string, env []string) (string, error) {
 // start starts the command; at a terminal the start that is refused the terminal is made again
 // without it (the command never ran).
 func start(spec Spec) (*os.Process, *terminal, []*lineReader, *inputFeed, error) {
-	path, err := executable(spec.Argv[0], spec.Dir, spec.Env)
+	path, err := Executable(spec.Argv[0], spec.Dir, spec.Env)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
