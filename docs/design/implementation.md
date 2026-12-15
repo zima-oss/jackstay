@@ -142,7 +142,7 @@ every other character is `%XX` of its UTF-8 bytes; an empty name is `unknown`.
     <project>/outputs/<run_id>.log          the output of the newest runs (section 9)
     <project>/durations.jsonl               per-class durations (testing.md section 4)
     <project>/clean-copies/                 copies `--commit` makes (discard-and-clean-gate.md)
-    <project>/guard-seen                    touched by every hook call from a session (guard.md)
+    <project>/guard-seen                    touched by every hook call from a session; names the checkout (guard.md)
     <project>/ids/<series>.jsonl            the number counters (`jst id`)
     <project>/reviews/                      `jst review`'s rounds (review.md)
     <project>/telemetry/                    the project's journal (observability.md)
@@ -167,9 +167,11 @@ or above its folder; anything of that name stops the search (a folder, a broken 
 above never stands in for one whose file cannot be read.
 
 The file is read strictly: one JSON object, no key twice in one object, every number finite.
-`"jackstay_schema"` is required, 1 to 3. The sections `cards`, `ids`, `records`, `changes`,
+`"jackstay_schema"` is required, 1 to 4. The sections `cards`, `ids`, `records`, `changes`,
 `procs`, `release`, `github`, `review` and `adopt` need 2. The sections and keys a jackstay before
-0.6.0 does not know (`config.Stage3Sections`, `config.Schema3Keys`) need 3. A file for a later
+0.6.0 does not know (`config.Stage3Sections`, `config.Schema3Keys`) need 3, and the keys and values
+a jackstay before 0.7.0 refuses (`config.Schema4Keys`: new keys of `lock`, of a test scope or step,
+`"kind": "setup"` and the newer guard rule ids in `guard.rules`) need 4. A file for a later
 jackstay is refused with the advice to upgrade, never half-read. `project`, a non-empty string,
 names the project. Without it the name is the main checkout's folder name, else the folder's own.
 Inside a clean copy that `--commit` made, the copy's marker names the project
@@ -622,6 +624,14 @@ Exit 0 it happened; 1 it cannot any more, or a `--fail` line; 2 a wrong request;
 machine, `~/.jackstay/.all/heavy-suite.lock` (`JACKSTAY_LOCK` replaces it). A project turns it on
 only when `jst baseline` shows a need (section 9.6).
 
+- **The repository's lock** ([#186](https://github.com/zima-oss/jackstay/issues/186)):
+  `"lock": {"scope": "repository"}` makes `jst test` and `jst lock` take
+  `<git common folder>/jackstay/heavy-suite.lock` instead, one file for every worktree of the
+  repository, with its queue and holder note beside it. Runs of one repository take turns; runs of
+  other repositories do not wait for them. The waiting run says it waits for a run "of this
+  repository". `JACKSTAY_LOCK` names only the machine's lock; outside a repository this scope is
+  exit 2.
+
 - **In turn.** Runs queue by tickets in `heavy-suite.lock.queue/` (clock nanoseconds and pid); a
   dead run's ticket is passed over and stale ones removed. A waiter polls up to once a second and
   every minute says how long, how many are ahead and who last took the lock.
@@ -886,7 +896,7 @@ the home itself, else narrowing the entry by hand.
 | on macOS: the signing setting, the identity, the live signature (section 7.4) | `codesign-setting-unreadable`, `codesign-identity-invalid`, `codesign-uninspected`, `binary-not-signed` |
 | the guard's spans of the last 7 days in every project's journal | `failed-open`, `config-error` per project; ignored tools as a fact |
 | each project's `guard-seen` mark and the expected list | note `guard-quiet` (quiet over 3 days); `expected-never-called`; `guard-never-called` (no mark, nothing expected); `expected-unreadable` |
-| `~/.claude/settings.json`'s sandbox enabled and a grant (for each project folder and expected project) not writable by it | `sandbox-blocks-state` |
+| `~/.claude/settings.json`'s sandbox enabled and a grant (for each adopted project's folder, whose `guard-seen` names a checkout with a jackstay.json, and each expected project) not writable by it | `sandbox-blocks-state` |
 | an `allowWrite` entry covering or reaching into an evidence path no `denyWrite` covers | `sandbox-writes-evidence` |
 | the lock and its queue, or else the lock's folder, can be written | `lock-unwritable` |
 | the project around the working folder is adopted (`adopt.Check`, [adopt.md](adopt.md) section 10) | `adoption` |

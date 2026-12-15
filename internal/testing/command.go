@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -34,6 +35,7 @@ type ran struct {
 	facts    map[string]any
 	setAside bool
 	veto     *regexp.Regexp
+	load     *receipts.RunLoad
 }
 
 // command runs the leaf's words in a session of their own, judges and records the run, and
@@ -53,9 +55,14 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 		did.setAside = removed
 	}
 	did.runID = receipts.RunID(run.clock.Now(), run.pid)
-	runTmp, err := os.MkdirTemp(run.tmpdir, "jackstay-run-"+did.runID+".")
+	// A short name (`jst-` and a random number), so a socket under a run_tmpdir TMPDIR still fits.
+	runTmp, err := os.MkdirTemp(run.tmpdir, "jst-")
 	if err != nil {
 		return run.notStarted(fmt.Sprintf("no run folder could be made in %s (%v)", run.tmpdir, err))
+	}
+	// Absolute, so the command (in its own folder) and the leftover checks name one folder.
+	if absolute, absErr := filepath.Abs(runTmp); absErr == nil {
+		runTmp = absolute
 	}
 	did.runTmp = runTmp
 	options := run.judgeOptions()
@@ -69,6 +76,10 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	}
 	env := setEnv(setEnv(run.env, supervise.RunIDVariable, did.runID), supervise.RunProjectVariable, run.name)
 	env = setEnv(setEnv(env, RunIDVariable, did.runID), RunTmpVariable, runTmp)
+	if run.leaf.runTmpdir {
+		// The run's own folder (0700, removed after the run) is its TMPDIR, as {run_tmp} names it.
+		env = setEnv(env, "TMPDIR", runTmp)
+	}
 	argv := run.words.argv
 	var report *testreport.Report
 	if testreport.FileJudge(string(options.Kind)) {
@@ -91,7 +102,7 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 			values["report_dir"] = report.Directory()
 		}
 		argv = slices.Clone(argv)
-		for index := 1; index < len(argv); index++ {
+		for index := 1; index < len(argv)-run.words.focused; index++ {
 			argv[index] = replacePlaceholders(argv[index], values)
 		}
 	}
@@ -107,6 +118,25 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	}
 	if len(run.leaf.env) > 0 {
 		scopeFacts["env"] = run.leaf.env
+	}
+	if len(run.leaf.envUnset) > 0 {
+		scopeFacts["env_unset"] = run.leaf.envUnset
+	}
+	// notFound is a umask run's program that cannot be found: the run does not start, as supervise
+	// would refuse it, and is never started later without its mask.
+	var notFound error
+	if run.leaf.umask != "" {
+		scopeFacts["umask"] = run.leaf.umask
+		// The program is found as supervise finds it (never an implicit relative one from PATH),
+		// and the shell is given its path.
+		path, err := supervise.Executable(argv[0], run.runCwd, env)
+		if err != nil {
+			notFound = &supervise.StartError{Command: argv[0], Err: err}
+		}
+		argv = withUmask(run.leaf.umask, append([]string{path}, argv[1:]...))
+	}
+	if run.leaf.runTmpdir {
+		scopeFacts["run_tmpdir"] = true
 	}
 	if run.words.quick != "" {
 		scopeFacts["quick"] = run.words.quick
@@ -126,15 +156,22 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	}
 	did.facts = map[string]any{"run_id": did.runID, "pid": run.pid, "locked": locked, "evidence": evidence,
 		"receipt_removed": did.setAside, "output": output, "run_tmp": runTmp}
-	seen := newLeftovers(leftoverRules(run.section), did.runID, runTmp, run.tmpdir, func(started, ended time.Time) []string {
+	// $TMPDIR in a leftover glob is the command's: the run's own folder under run_tmpdir.
+	tmpdir := run.tmpdir
+	if run.leaf.runTmpdir {
+		tmpdir = runTmp + "/"
+	}
+	seen := newLeftovers(leftoverRules(run.section), did.runID, runTmp, tmpdir, func(started, ended time.Time) []string {
 		return overlappingRuns(receipts.ReadRecords(run.logPaths()), did.runID, run.runLog.Inside, started, ended, run.clock.Now(), run.alive)
 	})
 	did.started = run.clock.Now()
+	did.load = receipts.StartLoad()
 	scopeFacts["lock_waited_seconds"] = secondsBetween(asked, did.started)
 	for name, value := range scopeFacts {
 		did.facts[name] = value
 	}
-	startFields := map[string]any{"run_id": did.runID, "pid": run.pid, "locked": locked, "started_epoch": epochText(did.started)}
+	startFields := map[string]any{"run_id": did.runID, "pid": run.pid, "locked": locked, "started_epoch": epochText(did.started),
+		"load": did.load}
 	for name, value := range scopeFacts {
 		startFields[name] = value
 	}
@@ -154,14 +191,23 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 	timeout := time.Duration(run.leaf.timeout * float64(time.Second))
 	done := make(chan struct{})
 	watching := watchStops(run.signals, reader, done)
-	launchedRun, runErr := run.launch(run.signals, launch{spec: spec, timeout: timeout, stopping: func() {
-		reader.Stopping()
-		run.say("the run reached its timeout of %s s; stopping the whole run (SIGTERM, then SIGKILL after %s).",
-			formatSeconds(run.leaf.timeout), supervise.Seconds(supervise.SessionGrace))
-	}})
+	launchedRun, runErr := launched{}, notFound
+	if notFound == nil {
+		launchedRun, runErr = run.launch(run.signals, launch{spec: spec, timeout: timeout, stopping: func() {
+			reader.Stopping()
+			did.load.TimedOut()
+			run.say("the run reached its timeout of %s s; stopping the whole run (SIGTERM, then SIGKILL after %s).",
+				formatSeconds(run.leaf.timeout), supervise.Seconds(supervise.SessionGrace))
+		}})
+	}
 	close(done)
 	_ = watching.Wait()
 	did.ended = run.clock.Now()
+	did.load.Ended()
+	if !launchedRun.timedOut {
+		// The timeout was reached as the command ended by itself: no timeout to speak of.
+		did.load.Timeout = nil
+	}
 	if !launchedRun.outcome.Ended.IsZero() {
 		did.ended = launchedRun.outcome.Ended
 	}
@@ -231,6 +277,13 @@ func (did *ran) judged(launchedRun launched, reader *judge.Reader, seen *leftove
 	if judge.AdapterVersion(judge.Kind(did.leaf.judge)) != 0 && verdict.Counting {
 		more["skipped"] = verdict.Skipped
 	}
+	if judge.Kind(did.leaf.judge) == judge.JUnit {
+		recordFailedFiles(more, reader, verdict.Outcome)
+	}
+	if verdict.RepeatsWithSkip > 0 {
+		more["repeats_with_skip"] = verdict.RepeatsWithSkip
+		did.say("%s", judge.RepeatsWithSkipWords(verdict.RepeatsWithSkip))
+	}
 	if launchedRun.timedOut {
 		more["timed_out"] = true
 		more["killed"] = launchedRun.killed
@@ -271,7 +324,9 @@ func (did *ran) judged(launchedRun launched, reader *judge.Reader, seen *leftove
 			recordCaseDurations(more, samples, truncated)
 		}
 	}
-	if did.leaf.durations && did.leaf.judge == string(judge.SwiftTest) && (verdict.Outcome == judge.Passed || verdict.Outcome == judge.Failed) {
+	// A focused run holds part of a class, so its times never count for {slow}.
+	if did.leaf.durations && did.leaf.judge == string(judge.SwiftTest) && !did.focused() &&
+		(verdict.Outcome == judge.Passed || verdict.Outcome == judge.Failed) {
 		scope := did.leaf.scope
 		if scope == "" {
 			scope = did.leaf.name
@@ -290,7 +345,13 @@ func (did *ran) judged(launchedRun launched, reader *judge.Reader, seen *leftove
 	}
 	switch verdict.Outcome {
 	case judge.Passed:
-		stored, whyNot, kind := did.storeReceipt(verdict.Counted)
+		stored, whyNot, kind := "", "a partial rerun (--failed) is not the scope's pass", receipts.NotStoredPartial
+		if did.focused() {
+			whyNot = "a focused run (--filter) is not the scope's pass"
+		}
+		if did.partial() == nil && !did.focused() {
+			stored, whyNot, kind = did.storeReceipt(verdict.Counted, verdict.RepeatsWithSkip)
+		}
 		more["stored"], more["not_stored"] = stored != "", nullableText(whyNot)
 		if kind != "" {
 			more["not_stored_kind"] = kind
@@ -383,7 +444,7 @@ func (did *ran) finish(outcome string, status int, more map[string]any, words st
 	}
 	seconds := secondsBetween(did.started, did.ended)
 	fields := map[string]any{"outcome": outcome, "started_epoch": epochText(did.started), "ended_epoch": epochText(did.ended),
-		"seconds": seconds}
+		"seconds": seconds, "load": did.load}
 	for name, value := range did.facts {
 		fields[name] = value
 	}
@@ -393,6 +454,14 @@ func (did *ran) finish(outcome string, status int, more map[string]any, words st
 	}
 	if did.gate == "" {
 		did.endFields(fields, []string{did.leaf.name}, nil)
+	}
+	if set := did.partial(); set != nil {
+		fields["partial"], fields["files"], fields["failed_from"] = partialFailedRerun, set.files, set.runID
+		words = partialWords(words, set)
+	}
+	if did.focused() {
+		fields["partial"], fields["focus"] = partialFocused, did.options.filters
+		words = focusedWords(words, did.leaf.name, did.options.filters)
 	}
 	written := did.log(receipts.EventRun, did.words.argv, did.keyValue(), fields)
 	whole := did.kept.Close()
@@ -414,6 +483,11 @@ func (did *ran) finish(outcome string, status int, more map[string]any, words st
 	if !written {
 		did.notLogged("this run")
 	}
+	if notAPass && did.load != nil {
+		if load := did.load.Words(); load != "" {
+			did.say("%s", load)
+		}
+	}
 	did.say("%s", words)
 	counted, _ := more["counted"].(int)
 	return result{outcome: outcome, status: status, seconds: seconds, runID: did.runID, counted: counted}
@@ -421,7 +495,7 @@ func (did *ran) finish(outcome string, status int, more map[string]any, words st
 
 // storeReceipt writes the receipt of a counted pass when every rule allows it: (path, why not,
 // the kind of why not).
-func (did *ran) storeReceipt(counted int) (stored, whyNot, kind string) {
+func (did *ran) storeReceipt(counted, repeatsWithSkip int) (stored, whyNot, kind string) {
 	if did.keyErr != nil {
 		return "", did.keyErr.Error(), receipts.NotStoredNoKey
 	}
@@ -454,7 +528,8 @@ func (did *ran) storeReceipt(counted int) (stored, whyNot, kind string) {
 		Command: slices.Clone(did.words.argv), Seconds: secondsBetween(did.started, did.ended), EvidenceCount: counted,
 		Started: did.started.Format("2006-01-02T15:04:05-0700"), StartedEpoch: epochText(did.started),
 		Ended: did.ended.Format("2006-01-02T15:04:05-0700"), EndedEpoch: epochText(did.ended), Material: did.key.Material,
-		Jackstay: version.Version, RunID: did.runID, Worktree: where.Worktree, Head: where.Head, Branch: where.Branch}
+		Jackstay: version.Version, RunID: did.runID, Worktree: where.Worktree, Head: where.Head, Branch: where.Branch,
+		RepeatsWithSkip: repeatsWithSkip}
 	place, err := did.store.Write(receipt)
 	if err != nil {
 		return "", fmt.Sprintf("the receipt could not be written: %v", err), receipts.NotStoredWriteFailed
@@ -469,4 +544,14 @@ func recordCaseDurations[Sample any](record map[string]any, samples []Sample, tr
 	if truncated {
 		record["case_durations_truncated"] = true
 	}
+}
+
+// umaskScript sets the umask its first argument names and becomes the rest: exec keeps the
+// process, so its session, tree and start time are the command's own.
+const umaskScript = `umask "$1" && shift && exec "$@"`
+
+// withUmask is argv started under umask by /bin/sh, its words passed through untouched; jackstay's
+// own umask never changes (other goroutines write its files meanwhile).
+func withUmask(umask string, argv []string) []string {
+	return append([]string{"/bin/sh", "-c", umaskScript, "jst-umask", umask}, argv...)
 }

@@ -380,6 +380,7 @@ func TestABaseThatMovedAfterItWasJudgedIsMoved(t *testing.T) {
 	}
 	out := land.expect(4, "moved", "--title", "a feature")
 	contains(t, out, "not at")
+	contains(t, out, "`jst sync`")
 	land.noMerge()
 }
 
@@ -620,6 +621,19 @@ func TestANewDescriptionFailingTheChangelogRuleIsNotOpened(t *testing.T) {
 	land.expect(0, "landed", "--title", "a feature", "--body-file", bodyFile)
 }
 
+// A description built from several commits carries their newest `Changes:` line, as it does their
+// Card line, so D1 judges what the commits say (issue #181).
+func TestTheChangesLineIsTakenFromTheCommits(t *testing.T) {
+	land := newLandRepo(t, changesSettings, map[string]string{"CHANGELOG.md": "# Changelog\n"}, nil)
+	land.Git("commit", "-q", "--allow-empty", "-m", "second step", "-m", "Changes: none (a test)")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.expect(0, "landed", "--title", "a feature")
+	want := "- feature\n- second step\n\nChanges: none (a test)\n"
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
+		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
+	}
+}
+
 // --- checks ------------------------------------------------------------------------------------
 
 func TestRulesUnreadWithListedChecksRequireOnlyThose(t *testing.T) {
@@ -709,6 +723,198 @@ func TestTheHeadMovingDuringTheWaitIsMoved(t *testing.T) {
 	}
 	out := land.expect(4, "moved", "--title", "a feature")
 	contains(t, out, "the head of #7 moved")
+	land.noMerge()
+}
+
+// openBehindTheBranch is change #7 open at feat's first commit, pushed, with a second commit on feat
+// that is not; it returns the second commit.
+func (land *landRepo) openBehindTheBranch() string {
+	land.T.Helper()
+	land.Git("push", "-q", "-u", "origin", "feat")
+	land.host.change = land.host.template
+	land.host.opened = true
+	return land.Commit("second step", map[string]string{"c.txt": "three\n"})
+}
+
+// The head jst land pushed itself is not a move, though the host shows the push a read later
+// (issue #182).
+func TestTheHeadThisCallPushedIsNotAMove(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	oldHead := land.host.template.HeadSHA
+	pushed := land.openBehindTheBranch()
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		if read >= 2 && host.change.HeadSHA == oldHead {
+			host.change.HeadSHA = pushed
+		}
+	}
+	out := land.expect(0, "landed")
+	contains(t, out, "pushed feat")
+	land.mergedOnceAt(pushed)
+}
+
+// A head that is neither the one before the push nor the one pushed is someone else's push: moved.
+func TestAForeignPushAfterThisCallsPushIsMoved(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	land.openBehindTheBranch()
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		if read == 1 {
+			host.change.HeadSHA = strings.Repeat("e", 40)
+		}
+	}
+	out := land.expect(4, "moved")
+	contains(t, out, "someone else pushed")
+	land.noMerge()
+}
+
+// A foreign push right after the host showed this call's push is a move too: the policy is judged
+// only on the head this call pushed.
+func TestAForeignPushAfterThePushShowedIsMoved(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	pushed := land.openBehindTheBranch()
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		switch read {
+		case 1: // the wait for the push
+			host.change.HeadSHA = pushed
+		case 2: // the policy's first read
+			host.change.HeadSHA = strings.Repeat("e", 40)
+		}
+	}
+	out := land.expect(4, "moved", "--title", "a feature")
+	contains(t, out, "the head of #7 moved from "+short(pushed, 8))
+	land.noMerge()
+}
+
+// The landing stays bound to its head when the base moves and the policy is judged again: a push
+// from elsewhere before that read is moved, not judged and merged.
+func TestAForeignPushBeforeThePolicyIsJudgedAgainIsMoved(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	moved := land.advanceMain("c.txt")
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		switch read {
+		case 3: // after the checks of the first look were read
+			host.change.BaseSHA = moved
+		case 6: // the policy's read at the new base
+			host.change.HeadSHA = strings.Repeat("e", 40)
+		}
+	}
+	out := land.expect(4, "moved", "--title", "a feature")
+	contains(t, out, "the head of #7 moved")
+	land.noMerge()
+}
+
+// With nothing to push, the landing is bound to the head read when the change was selected.
+func TestAForeignPushBeforeTheFirstPolicyReadIsMoved(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	land.Git("push", "-q", "-u", "origin", "feat")
+	land.host.change = land.host.template
+	land.host.opened = true
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		if read == 1 {
+			host.change.HeadSHA = strings.Repeat("e", 40)
+		}
+	}
+	out := land.expect(4, "moved")
+	contains(t, out, "the head of #7 moved")
+	land.noMerge()
+}
+
+// A push from elsewhere that shows while the host updates the branch is not taken for the update.
+func TestAForeignPushDuringTheBranchUpdateIsMoved(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	fresh := requiresTest
+	fresh.UpToDate = true
+	land.host.rules = []hosting.Rules{fresh}
+	land.host.template.BaseSHA = land.advanceMain("c.txt")
+	land.host.template.Behind = true
+	land.host.onUpdate = func(host *fakeHost) error {
+		place := land.side()
+		land.GitIn(place, "fetch", "-q", "origin")
+		land.GitIn(place, "checkout", "-q", "-B", "feat", "origin/feat")
+		if err := os.WriteFile(filepath.Join(place, "d.txt"), []byte("elsewhere\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		land.GitIn(place, "add", "-A")
+		land.GitIn(place, "commit", "-q", "-m", "pushed elsewhere")
+		land.GitIn(place, "push", "-q", "origin", "feat")
+		host.change.HeadSHA, host.change.Behind = land.remoteBranch("feat"), false
+		return nil
+	}
+	out := land.expect(4, "moved", "--title", "a feature")
+	contains(t, out, "not the update of its branch")
+	land.noMerge()
+}
+
+// A merge of another branch into the head, pushed elsewhere during the update, is not the update
+// either: the update merges the base.
+func TestAForeignMergeDuringTheBranchUpdateIsMoved(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	fresh := requiresTest
+	fresh.UpToDate = true
+	land.host.rules = []hosting.Rules{fresh}
+	land.host.template.BaseSHA = land.advanceMain("c.txt")
+	land.host.template.Behind = true
+	land.host.onUpdate = func(host *fakeHost) error {
+		place := land.side()
+		land.GitIn(place, "fetch", "-q", "origin")
+		land.GitIn(place, "checkout", "-q", "-B", "other", "origin/feat~1")
+		if err := os.WriteFile(filepath.Join(place, "d.txt"), []byte("other\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		land.GitIn(place, "add", "-A")
+		land.GitIn(place, "commit", "-q", "-m", "another feature")
+		land.GitIn(place, "checkout", "-q", "-B", "feat", "origin/feat")
+		land.GitIn(place, "merge", "-q", "--no-edit", "other")
+		land.GitIn(place, "push", "-q", "origin", "feat")
+		host.change.HeadSHA, host.change.Behind = land.remoteBranch("feat"), false
+		return nil
+	}
+	out := land.expect(4, "moved", "--title", "a feature")
+	contains(t, out, "not the update of its branch")
+	land.noMerge()
+}
+
+// After a person confirmed, the change is judged again at the head they were shown.
+func TestAForeignPushWhileThePersonAnswersIsMoved(t *testing.T) {
+	land := newLandRepo(t, deploySettings, nil, map[string]string{"deploy/x": "x\n"})
+	land.terminal, land.stdin = true, "7\n"
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		if read == 5 { // the first read after the answer
+			host.change.HeadSHA = strings.Repeat("e", 40)
+		}
+	}
+	out := land.expect(4, "moved", "--confirm", "--title", "a feature")
+	contains(t, out, "the head of #7 moved")
+	land.noMerge()
+}
+
+// A description edited while the push shows is not written over by --card: moved.
+func TestADescriptionEditedWhileThePushShowsIsMoved(t *testing.T) {
+	land := newLandRepo(t, cardSettings, firstCard, nil)
+	land.host.template.Body = "Card: APP-1\n"
+	land.openBehindTheBranch()
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		if read == 1 {
+			host.change.Body = "Edited.\n\nCard: APP-1\n"
+		}
+	}
+	out := land.expect(4, "moved", "--card", "APP-1")
+	contains(t, out, "the description of #7 was edited")
+	if len(land.host.descriptions) != 0 {
+		t.Fatalf("the description was written over: %q", land.host.descriptions)
+	}
+}
+
+// The base seen moved by the recheck's last read of the change says what to do, as the tip does.
+func TestABaseMovedAtTheLastReadNamesSync(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	// Reads: 1 the policy, 2 and 3 the wait, 4 mergeability, 5 and 6 the recheck.
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		if read == 6 {
+			host.change.BaseSHA = strings.Repeat("d", 40)
+		}
+	}
+	out := land.expect(4, "moved", "--title", "a feature")
+	contains(t, out, "`jst sync`")
 	land.noMerge()
 }
 

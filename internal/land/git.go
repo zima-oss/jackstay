@@ -203,7 +203,8 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 }
 
 // filled is a description from the branch's commits: one commit's body, or a list of the
-// commits' subjects with the newest Card line their bodies hold, of the commits the base lacks.
+// commits' subjects with the newest `Changes:` and Card lines their bodies hold, of the commits
+// the base lacks.
 func (work *session) filled() string {
 	remoteName, err := work.pushRemote()
 	if err != nil {
@@ -227,14 +228,17 @@ func (work *session) filled() string {
 		return bodies[0]
 	}
 	var list []string
-	card := ""
+	changes, card := "", ""
 	for index, subject := range subjects {
 		list = append(list, "- "+subject)
+		if line := lastLineWith(bodies[index], "Changes:"); line != "" {
+			changes = line
+		}
 		if line := lastCardLine(bodies[index]); line != "" {
 			card = line
 		}
 	}
-	return withLine(strings.Join(list, "\n"), card)
+	return withLine(strings.Join(list, "\n"), strings.TrimSpace(changes+"\n"+card))
 }
 
 // nothingLeftBehind refuses a merge when this checkout's branch has commits the change's head

@@ -15,6 +15,7 @@ import (
 
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
+	"github.com/zima-oss/jackstay/internal/durable"
 	"github.com/zima-oss/jackstay/internal/homedir"
 	"github.com/zima-oss/jackstay/internal/procs"
 	"github.com/zima-oss/jackstay/internal/trash"
@@ -88,7 +89,11 @@ func projectOf(folder string) project {
 		found.stamp = before // the file did not change while it was read: its problem is of this state
 	}
 	found.root = root
-	found.name = config.ProjectName(root, loaded, folder)
+	if root != "" {
+		// Outside an adopted project there is no project: the journal goes under `.all`, and no
+		// folder of the jackstay home is made for the directory (#183).
+		found.name = config.ProjectName(root, loaded, folder)
+	}
 	found.guard = loaded.Section("guard")
 	found.cards, found.broken = CardsOf(folder)
 	return found
@@ -219,8 +224,13 @@ func (given call) text(key string) string {
 	return text
 }
 
-// markSeen touches `<jackstay home>/<project>/guard-seen`: `jst doctor` tells a quiet guard from one that is off.
-func markSeen(projectName string) {
+// markSeen marks `<jackstay home>/<project>/guard-seen` for an adopted project: by its time `jst doctor`
+// tells a quiet guard from one that is off; its text is the checkout the guard was called in, by
+// which `jst doctor` and `jst setup` know the folder is an adopted project's (#183).
+func markSeen(projectName, root string) {
+	if projectName == "" || root == "" {
+		return
+	}
 	place, err := homedir.ProjectPath(projectName, "guard-seen")
 	if err != nil {
 		return
@@ -228,11 +238,11 @@ func markSeen(projectName string) {
 	if err := os.MkdirAll(dirOf(place), 0o700); err != nil {
 		return
 	}
-	file, err := os.OpenFile(place, os.O_WRONLY|os.O_CREATE, 0o600) // #nosec G304 -- jackstay's own mark
-	if err != nil {
-		return
+	if current, err := os.ReadFile(place); err != nil || string(current) != root { // #nosec G304 -- jackstay's own mark
+		if err := durable.WriteAtomic(place, []byte(root), 0o600, 0); err != nil {
+			return
+		}
 	}
-	_ = file.Close()
 	now := time.Now()
 	_ = os.Chtimes(place, now, now)
 }
@@ -368,7 +378,7 @@ func decideCall(within budgets, stdin io.Reader, stdout, stderr io.Writer) func(
 	found := projectOf(folder)
 	var later []func()
 	if given.text("session_id") != "" {
-		later = append(later, func() { markSeen(found.name) })
+		later = append(later, func() { markSeen(found.name, found.root) })
 	}
 	run := func() {
 		for _, step := range later {

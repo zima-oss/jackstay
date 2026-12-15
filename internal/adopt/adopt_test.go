@@ -753,6 +753,36 @@ func TestNewerKeysAreRefusedForAProjectPinnedBefore060(t *testing.T) {
 	}
 }
 
+// A key that needs schema 4 is refused while the pin is before 0.7.0, and moves the file to 4 once
+// it is not; a key that needs schema 3 takes a schema-2 file to 3, never past it, whatever the pin.
+func TestSchema4KeysAreRefusedForAProjectPinnedBefore070(t *testing.T) {
+	for pin, refused := range map[string]bool{"v0.6.3": true, "v0.7.0": false} {
+		root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":3,"project":"p","adopt":{"pin":"` + pin + `"}}`})
+		options := optionsFor(root)
+		options.Profile = exampleProfile(t, root, `{"lock": {"enabled": true, "scope": "repository"}}`, nil)
+		_, err := Make(options)
+		if refused != (err != nil && strings.Contains(err.Error(), "`lock.scope` need jackstay 0.7.0 or later, and this project is pinned to "+pin)) {
+			t.Errorf("pin %s: %v", pin, err)
+		}
+		if refused {
+			continue
+		}
+		applyTwice(t, options)
+		if text := read(t, root, "jackstay.json"); !strings.Contains(text, `"jackstay_schema": 4`) || !strings.Contains(text, `"scope": "repository"`) {
+			t.Errorf("pin %s wrote:\n%s", pin, text)
+		}
+	}
+	for _, pin := range []string{"v0.6.3", "v0.7.0"} {
+		root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":2,"project":"p","adopt":{"pin":"` + pin + `"}}`})
+		options := optionsFor(root)
+		options.Profile = exampleProfile(t, root, `{"brief": {"max_age_hours": 24}}`, nil)
+		applyTwice(t, options)
+		if text := read(t, root, "jackstay.json"); !strings.Contains(text, `"jackstay_schema": 3`) {
+			t.Errorf("a schema-3 key with pin %s wrote:\n%s", pin, text)
+		}
+	}
+}
+
 // A project whose only enabling section is `land` still gets the workflow that runs `jst lint pr`,
 // which checks that a changed jackstay.json is usable.
 func TestALandOnlyProjectGetsTheLintWorkflow(t *testing.T) {

@@ -56,6 +56,9 @@ type words struct {
 	classes       []slowClass
 	note          string
 	quick         string
+	// focused is how many words at the end the --filter patterns added: the patterns as given, which
+	// no placeholder is replaced in.
+	focused int
 }
 
 // wordsOf is a leaf's words as they would run now; a refusal when the call cannot fill them.
@@ -98,7 +101,16 @@ func (proj *project) wordsOf(chosen leaf, args []string) (words, error) {
 			found.quick = "everything (no class is slow by the rule)"
 		}
 	}
-	argv, err := expand(chosen, args, found.base, slow, selectedArgs)
+	var files []string
+	if proj.failed != nil && chosen.name == proj.failed.scope {
+		files = proj.failed.files
+	}
+	argv, err := expand(chosen, args, found.base, slow, selectedArgs, files)
+	if err == nil && len(proj.options.filters) > 0 && chosen.scope != "" {
+		// Only a scope that runs one command and declares `focus` gets here (focusScopeRefusal).
+		added := focusWords(chosen.focus, proj.options.filters)
+		argv, found.focused = append(argv, added...), len(added)
+	}
 	found.argv = argv
 	return found, err
 }
@@ -121,6 +133,16 @@ func definition(chosen leaf, argv []string, relative string) map[string]any {
 	}
 	material := map[string]any{"name": chosen.name, "kind": chosen.kind, "run": chosen.run, "words": argv, "cwd": relative,
 		"judge": chosen.judge, "evidence": evidence, "veto": veto, "timeout": timeout, "env": chosen.env, "expect": expect}
+	// Each enters the key only when set, so a scope without them keeps its key.
+	if len(chosen.envUnset) > 0 {
+		material["env_unset"] = chosen.envUnset
+	}
+	if chosen.umask != "" {
+		material["umask"] = chosen.umask
+	}
+	if chosen.runTmpdir {
+		material["run_tmpdir"] = true
+	}
 	if adapter := judge.AdapterVersion(judge.Kind(chosen.judge)); adapter != 0 {
 		material["adapter_version"] = adapter
 		if chosen.selector != "" {
@@ -179,10 +201,20 @@ func setEnv(env []string, name, value string) []string {
 	return append(kept, name+"="+value)
 }
 
-// withEnv is env with every variable of a leaf's `env` set, by name.
-func withEnv(env []string, chosen map[string]string) []string {
-	for _, name := range sortedKeys(chosen) {
-		env = setEnv(env, name, chosen[name])
+// withEnv is env without the variables of a leaf's `env_unset` and with every variable of its
+// `env` set, by name.
+func withEnv(env []string, chosen leaf) []string {
+	if len(chosen.envUnset) > 0 {
+		kept := make([]string, 0, len(env))
+		for _, entry := range env {
+			if name, _, _ := strings.Cut(entry, "="); !slices.Contains(chosen.envUnset, name) {
+				kept = append(kept, entry)
+			}
+		}
+		env = kept
+	}
+	for _, name := range sortedKeys(chosen.env) {
+		env = setEnv(env, name, chosen.env[name])
 	}
 	return env
 }
@@ -240,7 +272,7 @@ func (proj *project) runNode(chosen leaf, args []string, gate string, checked bo
 	if gate != "" {
 		run.facts["step"], run.facts["gate_run_id"] = chosen.name, gate
 	}
-	run.env = withEnv(proj.commandEnv(), chosen.env)
+	run.env = withEnv(proj.commandEnv(), chosen)
 	if !checked {
 		for _, each := range chosen.requires {
 			if stopped, done := run.require(each); done {
@@ -362,10 +394,15 @@ func nullableText(value string) any {
 // lockEnabled is lock.enabled (W-005: off unless the project turns it on).
 func lockEnabled(proj *project) bool { return proj.loaded.Section("lock")["enabled"] == true }
 
-// takeLock waits for the machine-wide lock and the project's older ones; a result when the run
+// takeLock waits for the lock of lock.scope (the machine's or the repository's) and the project's older ones; a result when the run
 // ends here (it gave up, the lock cannot be used, or it was stopped while it waited).
 func (run *leafRun) takeLock() (*flock.Held, *result) {
-	path, err := flock.Path()
+	scope := textOf(run.loaded.Section("lock")["scope"])
+	checkout := run.root
+	if run.checkout != "" {
+		checkout = run.checkout
+	}
+	path, err := flock.PathFor(run.ctx, scope, checkout)
 	if err != nil {
 		ended := run.notStarted(err.Error())
 		return nil, &ended
@@ -390,7 +427,7 @@ func (run *leafRun) takeLock() (*flock.Held, *result) {
 	if run.options.hasWait {
 		wait, bounded = run.options.wait, true
 	}
-	held, err := run.acquire(run.signals.Context(), flock.Request{Lock: path, Older: plan.Older,
+	held, err := run.acquire(run.signals.Context(), flock.Request{Lock: path, Older: plan.Older, Scope: scope,
 		Words: fmt.Sprintf("%s (process %d), since %s", who, run.pid, began.Format("2006-01-02 15:04:05")),
 		Wait:  time.Duration(wait * float64(time.Second)), Bounded: bounded, Out: run.stderr})
 	waited := secondsBetween(began, run.clock.Now())

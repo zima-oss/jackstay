@@ -196,13 +196,17 @@ newer file with "upgrade jackstay" rather than half-reading it:
 | 1 | `guard`, `test`, `receipts`, `lock`, `baseline`, `trash`, `telemetry` |
 | 2 | `cards`, `ids`, `records`, `changes`, `procs`, `release`, `github`, `review`, `adopt` |
 | 3 (jackstay 0.6.0 and later) | `$schema`, `land`, `chat`, `brief`, `status`, `adopt.profile_sha256`, `test.selection`, `review.reviewers.<name>.mcp_servers`; a scope's or step's `deps`, `selector`, `report`, `reports`, `empty_exit`, `xcresult_bundles`, and a scope's `ci` and `systems`; a receipts command's `judge`, `report`, `reports`, `empty_exit`, `xcresult_bundles` |
+| 4 (jackstay 0.7.0 and later) | `lock.scope`; the `guard.rules` entries `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`; a scope's or step's `inputs`, `exclude`, `refs`, `merge_bases`, `env_unset`, `umask`, `run_tmpdir` and `"kind": "setup"`, and a scope's `focus` |
 
 A project whose workflows download a pinned jackstay (`adopt.pin`) must keep to what that release
 reads. **Do not add `$schema` or another schema-3 key while the pin is older than 0.6.0**: the
 pinned jackstay would refuse the whole file. `jst adopt` keeps to this: it writes `$schema` and
 schema 3 only for jackstay 0.6.0 or later, and refuses to add a schema-3 key while the project is
-pinned to an older release. When you move the pin, land the workflows that download it before a
-change that adds schema-3 keys: until then, CI still runs the older release.
+pinned to an older release. Schema 4 is the same one release on: **do not add a schema-4 key
+while the pin is older than 0.7.0**; `jst adopt` refuses to, and moves the file to 4 only when it
+adds one, so a file without them keeps its number. When you move the pin, land the workflows that
+download it before a change that adds keys of the newer schema: until then, CI still runs the older
+release.
 
 From 0.6.0, `$schema` names the [JSON Schema](https://github.com/zima-oss/jackstay/tree/main/schemas)
 of one release, at its tag, for example
@@ -213,7 +217,7 @@ pin. The schema cannot express rules about paths, other fields or Go regular exp
 
 | Section | What it configures | Guide page |
 |---|---|---|
-| `$schema`, `jackstay_schema` (required), `project` | the editor schema, the file's version (1 to 3, see above) and the project's name | here |
+| `$schema`, `jackstay_schema` (required), `project` | the editor schema, the file's version (1 to 4, see above) and the project's name | here |
 | `guard` | `regenerable` folder names, your own `deny` rules, each rule's level | [guard](guard.md) |
 | `test` | scopes, steps, judges, timeouts, leftovers | [tests](tests.md) |
 | `receipts` | what goes into a tree's key, which commands may reuse a receipt | [tests](tests.md#receipts) |

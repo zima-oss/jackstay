@@ -10,7 +10,7 @@ key's description in `internal/config/describe.go`, not here.
 | Key | Type | What it does |
 |---|---|---|
 | `$schema` | string | Points editors at the JSON Schema of one jackstay release, for completion and early diagnostics; `jst check` stays the judge. |
-| `jackstay_schema` | integer | Says which jackstay the file was written for (1 to 3), so an older jackstay refuses keys it does not know instead of half-reading them. One of `1`, `2`, `3`. |
+| `jackstay_schema` | integer | Says which jackstay the file was written for (1 to 4), so an older jackstay refuses keys it does not know instead of half-reading them. One of `1`, `2`, `3`, `4`. |
 | `project` | string | Names the project; without it the name is the main checkout's folder name. |
 
 ## `adopt`
@@ -116,7 +116,7 @@ Adapts the guard to the project: extra regenerable folders, the project's own ru
 | `regenerable` | list of strings | Adds folder names that may always be deleted inside the project, beside the built-in ones (`.build`, `node_modules`, …); `jst tidy` reads them too. |
 | `rules` | map of objects | Sets the level and path exceptions of built-in guard rules, by rule id. |
 | `rules.*` | object | Sets one built-in rule's level and, for `rm-recursive` and `find-delete`, its path exceptions. |
-| `rules.*.level` | string | Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`, `warn` for `zsh-glob`). |
+| `rules.*.level` | string | Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`). |
 | `rules.*.paths` | list of strings | Allows a recursive delete under these folders, written below the project's top or below `~/` (only `rm-recursive` and `find-delete`). |
 
 ## `ids`
@@ -145,14 +145,15 @@ Says how `jst land` lands a change: who merges, which method, which checks are r
 
 ## `lock`
 
-Turns on the machine-wide lock that heavy test runs take in turn.
+Turns on the lock that heavy test runs take in turn: the machine's, or the repository's.
 
 | Key | Type | What it does |
 |---|---|---|
 | `also_hold` | list of objects | Names older lock files that a locked run holds together with the shared lock. |
 | `also_hold[].held_env` | string | Names the environment variable set for the command while the older lock is held, so the older script does not wait for itself. |
 | `also_hold[].path` | string | Gives the older lock's file, an absolute path or one beginning `~/`. |
-| `enabled` | boolean | Makes `jst test` take the machine-wide lock for this project (off by default; `--lock` and `--no-lock` decide one call). |
+| `enabled` | boolean | Makes `jst test` take the lock for this project (off by default; `--lock` and `--no-lock` decide one call). |
+| `scope` | string | Says which runs take turns: `machine` (default), every locked run on the machine; `repository`, the locked runs of this repository's worktrees, by a lock file in its common git folder, while other repositories run at the same time. |
 
 ## `procs`
 
@@ -294,13 +295,15 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `scopes.*.durations` | boolean | Records each test class's seconds for `{slow}` (default on for `full` and `display` under `swift-test`). |
 | `scopes.*.empty_exit` | integer | Reads this exit status (1 to 125) as no tests collected when the JUnit report confirms zero cases (`junit` only). |
 | `scopes.*.env` | map of strings | Sets these environment variables for the run; they are recorded. |
+| `scopes.*.env_unset` | list of strings | Lists environment variables taken out of the command's environment (and its `requires` checks'), such as one the developer's shell exports that the tests must not see. Recorded; when set, part of the scope's key. |
 | `scopes.*.evidence` | regex | Counts the tests a run passed from the lines this pattern matches (RE2, one group for the number); the `steps` judge needs it. |
 | `scopes.*.exclude` | list of strings | Leaves these globs out of the files that feed the scope's test cache key, in addition to `receipts.exclude`. |
 | `scopes.*.expect` | list of strings | Lists the engines (`xctest`, `swift-testing`) whose markers a `swift-test` run must show (default `test.expect`, else `xctest`). |
+| `scopes.*.focus` | list of strings | Lists the words one `jst test SCOPE --filter PATTERN` adds to the scope's, {pattern} standing for the pattern as given (`["--filter", "{pattern}"]` for `swift test`). A focused run is recorded as partial and never the scope's pass. |
 | `scopes.*.inputs` | list of strings | Lists the paths or globs (`docs/**`) whose tracked files feed the scope's test cache key instead of `receipts.inputs`; `receipts.exclude` still applies. Its deps' hashes, the toolchain, env and refs feed it as before. |
 | `scopes.*.judge` | string | Says how the run's outcome is read: `swift-test`, `steps`, `exit`, `go-json`, `junit`, `jest-json`, `trx` or `xcresult-json` (default `test.judge`, else `exit`). A scope with `kind: check` is always judged by `exit`: an explicit judge other than `exit` is refused. |
 | `scopes.*.kind` | string | `test`: must count tests to pass (its judge cannot be `exit`); `check` (a linter, an audit, a build): passes on exit 0; `setup` (an install, a restore): passes on exit 0, never enters the test cache nor its dependants' keys, and in a run with deps runs only when a dependant does not come from the cache. Undeclared, a run that counts no tests ends `exited-0`, not a pass (schema 3). |
-| `scopes.*.lock` | boolean | Takes the machine-wide lock when `lock.enabled` is true (default true, false for `focused` and `quick`). |
+| `scopes.*.lock` | boolean | Takes the lock (`lock.scope`) when `lock.enabled` is true (default true, false for `focused` and `quick`). |
 | `scopes.*.lock_wait` | number | Gives up waiting for the lock after this many seconds (default the scope's timeout). |
 | `scopes.*.merge_bases` | list of strings | Adds HEAD's merge base with each of these refs to the scope's test cache key: name the default branch (`origin/main`) when the words diff against it with `...` without `{base}`. |
 | `scopes.*.refs` | list of strings | Adds the commit of each of these refs to the scope's test cache key: name the default branch (`origin/main`) when the words read it without `{base}`. |
@@ -310,7 +313,8 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `scopes.*.requires[].run` | list of strings | Runs these words as the check. |
 | `scopes.*.requires[].timeout` | number | Stops the check after this many seconds (default 60). |
 | `scopes.*.requires[].why` | string | Says what the run reports when the check fails. |
-| `scopes.*.run` | list of strings | Runs these words, with placeholders such as `{tests}`, `{base}`, `{slow}` and `{report}` filled in. |
+| `scopes.*.run` | list of strings | Runs these words, with placeholders such as `{tests}`, `{base}`, `{slow}` and `{report}` filled in; `{files}`, a word of a `junit` scope, is the files `--failed` reruns (none on a whole run). |
+| `scopes.*.run_tmpdir` | boolean | Makes TMPDIR the run's own folder: created mode 0700, the folder `$JACKSTAY_RUN_TMP` and `{run_tmp}` in leftover globs name (and `$TMPDIR` in them then), removed after the run unless a leftover is found in it. Recorded; when true, part of the scope's key. |
 | `scopes.*.selector` | string | Expands one test ID into the runner's filter: `go-test` or `jest-test`, for a `focused` or `x-` scope. |
 | `scopes.*.slow` | object | Defines which test classes `{slow}` skips, from their recorded durations. |
 | `scopes.*.slow.case_seconds` | number | Skips a class whose median slowest case takes at least this many seconds. |
@@ -319,6 +323,7 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `scopes.*.systems` | list of strings | Lists the systems (`linux`, `darwin`) the scope runs on at all; elsewhere it is `skipped` (default any). |
 | `scopes.*.timeout` | number | Stops the whole process tree after this many seconds of the command's run (default `test.timeout`). |
 | `scopes.*.toolchain` | list of list of strings | Adds what each of these commands prints (`[["swift", "--version"]]`) to this scope's cache hash, and so to its dependants'; a command that fails turns the cache off for them. |
+| `scopes.*.umask` | string | Sets the command's umask, in octal (`"022"`, to match CI's file modes). Recorded; when set, part of the scope's key. |
 | `scopes.*.veto` | regex | Fails a run when a line of its output matches this pattern (RE2), whatever its status. |
 | `scopes.*.when` | string | Says when the project runs this scope, one line that `jst test list` prints. |
 | `scopes.*.xcresult_bundles` | list of strings | Names every unit test bundle an `xcresult-json` report must show. |

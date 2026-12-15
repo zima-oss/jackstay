@@ -92,6 +92,7 @@ recorded (one machine), `jackstay.project` (the project's name, `config.ProjectN
 | `jackstay.codex.thread_id` | string | agent span |
 | `jackstay.review.task`, `jackstay.review.round`, `jackstay.review.attempt`, `jackstay.review.store` | string/int | review phases; `jackstay.review.store` is the round's folder (the link into jackstay's store, section 9) |
 | `jackstay.test.scope`, `jackstay.test.key`, `jackstay.test.run_id`, `jackstay.test.output` | string | test phases; `jackstay.test.output` is the kept output's path |
+| `jackstay.test.cpus`, `jackstay.test.load.start`, `jackstay.test.load.timeout`, `jackstay.test.load.end` | int, double list | `test.run`: the logical CPUs and the 1-, 5- and 15-minute load averages at the run's start, timeout and end (the run line's `load`) |
 | `jackstay.bg.id`, `jackstay.bg.name` | string | `jst bg` |
 | `jackstay.github.operation`, `jackstay.github.repository`, `jackstay.github.pull_request` | string, string, int | `jst checks` and `jst land status`/`find`: the subcommand; with `jst land`, the repository and number of a resolved pull request |
 | `jackstay.lock.name`, `jackstay.lock.path`, `jackstay.wait.gave_up` | string/bool | wait spans |
@@ -313,7 +314,7 @@ Each is a test over a journal produced by the instrumented code, asserting the a
 | A3 | Why did the guard fail open or crash, and which process called it (parent pid and argv, inherited trace, version)? | `jst stats guard` (failures with caller and stack head); `jst log --outcome error --command guard` |
 | A4 | How fast is the guard: calls, median and p95 latency, by version? | `jst stats guard` |
 | A5 | What do refusals cost: per rule, how many, share, how often the agent retried (another call in the same session within 2 minutes whose command differs and is allowed) and how long it took, how often it gave up; by project? | `jst stats refusals` |
-| A6 | Which test steps are flaky: same key and head, different outcomes? What did failed and stopped runs cost in time, per project? | `jst stats flaky`, `jst stats tests` |
+| A6 | Which test steps are flaky: same key and head, different outcomes? What did failed and stopped runs cost in time, per project, and how many failed under load? | `jst stats flaky`, `jst stats tests` |
 | A7 | Where do commands spend time: each phase's count, median, p95; each lock's waits (count, total, p95, gave-ups)? | `jst stats phases` |
 | A8 | What does a review cost and does it converge: rounds and attempts per task, findings per round by severity, Codex failures by `error.type`, tokens (input, cached, output, reasoning), minutes? | `jst stats reviews` |
 | A9 | What is asked to run outside jst: Bash calls with `run_in_background` not through `jst bg`, **as requests** with the guard's decision on each (the guard sees a request, not a start: a refused or later blocked call never ran), per session and project; beside them the confirmed starts of `jst bg` (its spans), its deadlines hit and orphans stopped. | `jst stats background` |
@@ -322,6 +323,7 @@ Each is a test over a journal produced by the instrumented code, asserting the a
 | A12 | Did a jackstay version make things better or worse? | any report with `--by version` |
 | A13 | What did tool call Y lead to: the guard's decision, and the jackstay command(s) it ran (exact by trace, else the candidates by session and time, said so)? | `jst log --tool-call Y` |
 | A14 | Is the journal readable by a standard OTLP reader? | a test decoding every line of the golden journals with `protojson` into `tracepb.TracesData` after the hex ids are turned back, and comparing |
+| A15 | How much time did the test cache and the receipts save, per project: hits and reuses with the seconds of the stored passes they stood in for, beside the runs that ran and the cache misses with their reasons? Read from the run log (its `cached`, `reused`, `run` and `gate` lines), not the journal. | `jst stats saved` |
 
 ## 12. `jst log` and `jst stats`
 
@@ -346,7 +348,7 @@ Flags: `jst log --help`, `jst stats --help`; use: the [observability guide](../g
 | `internal/telemetry/mask` | section 7: the word classifier over the guard's parser, the free-text shapes, the output sweep (section 16) |
 | `internal/telemetry/genai`, `/golden` | section 6 |
 | `internal/telemetry/query` | what `jst log` and `jst stats` share: reading, ranges, clipping |
-| `internal/logs` (`jst log`) and `internal/stats` (`jst stats`, nine reports, the transcript reader for `--claude`) | section 12 |
+| `internal/logs` (`jst log`) and `internal/stats` (`jst stats`, ten reports, the transcript reader for `--claude`) | section 12 |
 | `internal/cli` | the command span around `entry.Run`; `TRACEPARENT` in and out; `cli.Main` recovers a panic only to record it, then panics again (the crash is unchanged) |
 | `internal/supervise` | a child span per `Run`, its `TRACEPARENT` in the child's environment; `EndBy` calls `telemetry.Finish` before re-raising the signal |
 | `internal/flock` | a wait span in `Acquire`/`WaitFile` when the lock was not free at once |
@@ -362,7 +364,7 @@ Flags: `jst log --help`, `jst stats --help`; use: the [observability guide](../g
 - **Unit**: the exporter (OTLP decoding, the 200 ms lock give-up, the 256 KiB cut, an unwritable
   folder), upkeep with a fake clock (including a stop at `.gz.partial` and a corrupt `.gz`), the
   mask corpus, `TRACEPARENT` in and out, the reader, each report, `jst log`'s filters.
-- **Golden** (section 6) and **acceptance** (section 11: A1–A14, `internal/stats/acceptance_test.go`).
+- **Golden** (section 6) and **acceptance** (section 11: A1–A15, `internal/stats/acceptance_test.go` and `saved_test.go`).
 - **Integration** (built binary): a `jst test -- sleep 30` stopped by SIGTERM ends its span
   `stopped` with `signal_SIGTERM` and still dies by the signal; `jst test -- jst version` makes one
   trace; a panic leaves an `exception` event; the guard with empty input records its caller; two

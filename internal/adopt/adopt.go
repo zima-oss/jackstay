@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -312,10 +313,14 @@ func (planner *planner) readConfig() (*jsondoc.Object, bool, error) {
 	}
 	if !exists {
 		fresh := jsondoc.NewObject()
-		if install.Compare(planner.options.Version, config.Schema3Release) >= 0 {
+		switch {
+		case install.Compare(planner.options.Version, config.Schema4Release) >= 0:
 			fresh.Set("$schema", config.EditorSchemaURL(planner.options.Version))
 			fresh.Set("jackstay_schema", json.Number(fmt.Sprint(config.Schema)))
-		} else {
+		case install.Compare(planner.options.Version, config.Schema3Release) >= 0:
+			fresh.Set("$schema", config.EditorSchemaURL(planner.options.Version))
+			fresh.Set("jackstay_schema", json.Number("3"))
+		default:
 			fresh.Set("jackstay_schema", json.Number("2"))
 		}
 		fresh.Set("project", filepath.Base(planner.root))
@@ -432,8 +437,9 @@ func mainFolder(root string) string {
 
 // prospective is the jackstay.json the apply would write (spec section 4): defaults merged, the
 // profile and pin recorded, the schema moved; plain is the same for the checks and the block. Keys
-// that need "jackstay_schema": 3, when this apply adds them, are refused while the project is pinned
-// to a jackstay before 0.6.0, which would refuse the file; with them, the schema becomes 3.
+// that need "jackstay_schema": 3 or 4, when this apply adds them, are refused while the project is
+// pinned to a jackstay before 0.6.0 or 0.7.0, which would refuse the file; with them, the schema
+// becomes 3 or 4.
 func (planner *planner) prospective(original *jsondoc.Object, chosen *profile.Profile) error {
 	document := jsondoc.Clone(original).(*jsondoc.Object)
 	if chosen != nil {
@@ -473,8 +479,7 @@ func (planner *planner) choose(original, document *jsondoc.Object) error {
 	// A schema-3 question is asked only of a file that is schema 3 already: the steps that take a
 	// project there (land.md section 5) are adopt's own, and the next apply asks it (W-096).
 	// The upgrade's second step makes the file schema 3, so it asks too.
-	originalSchema, _ := original.Get("jackstay_schema")
-	beforeSchema3 := fmt.Sprint(originalSchema) != fmt.Sprint(config.Schema) && !planner.options.landNow
+	beforeSchema3 := schemaBelow(original, 3) && !planner.options.landNow
 	for _, question := range choices.All() {
 		choice := Choice{ID: question.ID, Key: question.Key.Name()}
 		ownValue, own := question.Key.Read(original)
@@ -573,8 +578,16 @@ func (planner *planner) settle(original *jsondoc.Object, chosen *profile.Profile
 			}
 		}
 	}
-	if newer := config.Schema3Keys(planner.plain); len(newer) > 0 {
-		before := config.Schema3Keys(config.Config(jsondoc.ToPlain(original).(map[string]any)))
+	for _, stage := range []struct {
+		keys    func(config.Config) []string
+		release string
+		schema  int
+	}{{config.Schema3Keys, config.Schema3Release, 3}, {config.Schema4Keys, config.Schema4Release, 4}} {
+		newer := stage.keys(planner.plain)
+		if len(newer) == 0 {
+			continue
+		}
+		before := stage.keys(config.Config(jsondoc.ToPlain(original).(map[string]any)))
 		var added []string
 		for _, key := range newer {
 			if !slices.Contains(before, key) {
@@ -583,13 +596,13 @@ func (planner *planner) settle(original *jsondoc.Object, chosen *profile.Profile
 		}
 		// W-090: a pinned project is read by its pinned jackstay too (its workflows download it).
 		if pin, _ := getString(document.Object("adopt"), "pin"); len(added) > 0 && pin != "" &&
-			install.Compare(strings.TrimPrefix(pin, "v"), config.Schema3Release) < 0 {
+			install.Compare(strings.TrimPrefix(pin, "v"), stage.release) < 0 {
 			return &UsageError{fmt.Sprintf("`%s` need jackstay %s or later, and this project is pinned to %s, which would refuse %s: "+
 				"leave them out until the pin is %s or later (`jst adopt --apply --pin` with a newer jackstay)",
-				strings.Join(added, "`, `"), config.Schema3Release, pin, config.Name, config.Schema3Release)}
+				strings.Join(added, "`, `"), stage.release, pin, config.Name, stage.release)}
 		}
-		if schema, _ := document.Get("jackstay_schema"); fmt.Sprint(schema) != fmt.Sprint(config.Schema) {
-			document.Set("jackstay_schema", json.Number(fmt.Sprint(config.Schema)))
+		if schemaBelow(document, stage.schema) {
+			document.Set("jackstay_schema", json.Number(fmt.Sprint(stage.schema)))
 		}
 	}
 	planner.plain = config.Config(jsondoc.ToPlain(document).(map[string]any))
@@ -653,6 +666,14 @@ func setAdopt(document *jsondoc.Object, key, value string) {
 	if current, _ := getString(section, key); current != value {
 		section.Set(key, value)
 	}
+}
+
+// schemaBelow says the file's `jackstay_schema` is below schema: absent, `true` (1) and a number
+// under it are.
+func schemaBelow(document *jsondoc.Object, schema int) bool {
+	value, _ := document.Get("jackstay_schema")
+	given, err := strconv.Atoi(fmt.Sprint(value))
+	return err != nil || given < schema
 }
 
 func getString(object *jsondoc.Object, key string) (string, bool) {

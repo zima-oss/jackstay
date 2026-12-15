@@ -637,10 +637,15 @@ func (process *shell) dispatch(inv *invocation, how flow) (*state, *state) {
 		process.reader.find(inv)
 	case program == "gh":
 		process.reader.hostMerge(inv, "pr", "gh-pr-merge")
+		process.reader.ghWatch(inv)
 	case program == "glab":
 		process.reader.hostMerge(inv, "mr", "glab-mr-merge")
+	case program == "sleep":
+		process.sleepHint(inv)
 	case shells[program]:
 		process.shellProgram(inv, program)
+	default:
+		process.reader.testRunner(inv)
 	}
 	return here, here
 }

@@ -2,7 +2,7 @@ package receipts
 
 // testHelp is `jst test --help`: a scope's run and the raw form.
 const testHelp = `usage: jst test SCOPE [ARGS...] [--no-reuse] [--wait S] [--base REF] [--lock | --no-lock]
-                [--keep-going] [--commit REV]
+                [--keep-going] [--commit REV] [--failed] [--filter PATTERN ...]
        jst test [--no-reuse] [--lock | --no-lock] [--project NAME] [--wait SECONDS] -- COMMAND [ARG ...]
 
 Runs a scope (` + "`jst test list`" + `) or, after --, any command. Only the outcome passed is a pass: read
@@ -17,12 +17,42 @@ the class in any target, Target.Class or Class a whole class (` + "`A|B`" + ` is
 arguments). A scope with the go-test or jest-test selector takes exactly one ID, matched whole:
 PACKAGE::TestName[/subtest] or FILE::full test name. Other scopes take no names.
   --no-reuse      run even when a receipt of this tree could be reused
-  --wait S        give up waiting for the machine-wide lock after S seconds
-  --lock          take the machine-wide lock; --no-lock: do not (default: the scope's lock)
+  --wait S        give up waiting for the lock after S seconds
+  --lock          take the lock (lock.scope's); --no-lock: do not (default: the scope's lock)
   --project NAME  the project's name in the record (default jackstay.json's)
   --base REF      the scope's {base} or the base for automatic selection
   --keep-going    a scope with deps: after a failure, run the steps that do not depend on it
   --commit REV    run on a clean copy of REV that jackstay makes and then removes
+  --failed        rerun only the files that failed in the scope's last run here (below)
+  --filter P      run only the tests the runner's own filter P selects (below); repeatable
+
+--failed: a scope judged junit whose words hold {files} (a word of its own, among the arguments)
+gets there the files of the failed cases of its last run in this checkout (a case's file
+attribute, else its classname), one word per file; a whole run gets none. It names the run it
+uses and refuses when that run passed, ended otherwise than failed, has no report naming every
+failed file, or was on a commit outside HEAD's history (commits and edits since are the fix being
+tried). The rerun is partial: its line holds partial, files and failed_from, it is narrowed, it
+writes no receipt and no cache entry, and it is never the scope's pass for ` + "`jst test passed`" + `
+or ` + "`jst land`" + `. Its last line says so and names the next step, the whole scope. Not for gate, a
+scope with deps, --commit, --base or test names.
+
+--filter PATTERN (or --filter=PATTERN): a scope that runs one command and declares "focus", the
+words one pattern becomes for its runner (for swift test, ["--filter", "{pattern}"]; for pytest,
+["-k", "{pattern}"]), gets those words at the end of its own, once per --filter, the pattern as
+given: ` + "`jst test x-unit --filter ParserTests`" + ` runs what ` + "`swift test --filter ParserTests`" + ` would,
+through the scope's judge, environment and lock. The run is focused: its line holds partial
+"focused" and focus (the patterns), it is narrowed, it writes no receipt, no cache entry and no
+{slow} durations, and it is never the scope's pass for ` + "`jst test passed`" + ` or ` + "`jst land`" + `. Its last line
+says so and names the next step, the whole scope. A filter that selects no test ends nothing-run where the judge counts tests (judge exit
+counts none: exited-0 at best).
+Not for gate, a scope with deps, --failed, --base or test names, nor for judge go-json (a -run
+pattern naming no subtest still passes its parent: use the go-test selector).
+
+A scope or step shapes its command's environment: "env" sets variables, "env_unset" (a list of
+names) takes them out of what jackstay passes on, "umask" (octal, such as "022") is the command's
+file mode mask, and "run_tmpdir": true makes TMPDIR the run's own folder (mode 0700, the one
+$JACKSTAY_RUN_TMP and {run_tmp} in leftover globs name, and $TMPDIR in them then; removed after the
+run unless a leftover is found in it). Each is recorded on the run's log line and, when set, enters the scope's key.
 
 A run on a clean copy (--commit, or changed BASE..REV) gives its commands $JACKSTAY_RUN_STATE: a
 folder kept per project and commit, outside the copy and the same on every copy of that commit, for a

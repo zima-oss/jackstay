@@ -27,7 +27,8 @@ var everySection = map[string]any{
 	"adopt":    map[string]any{},
 	"chat":     map[string]any{"enabled": true, "codex_bridge": map[string]any{"enabled": true}, "claude_code": map[string]any{"enabled": true}},
 	"land":     map[string]any{"autonomy": "merge-when-green"},
-	"test": map[string]any{"scopes": map[string]any{"gate": map[string]any{}, "quick": map[string]any{}},
+	"test": map[string]any{"scopes": map[string]any{"gate": map[string]any{}, "quick": map[string]any{},
+		"x-unit": map[string]any{"run": []any{"swift", "test"}, "focus": []any{"--filter", "{pattern}"}}},
 		"selection": map[string]any{"order": []string{"quick", "gate"}}},
 }
 
@@ -47,6 +48,8 @@ func TestTheBlockGolden(t *testing.T) {
 		"every-section": {Config: everySection, Has: everyCommand},
 		"land-prepare": {Config: map[string]any{"jackstay_schema": 3, "github": map[string]any{"account": "someone"},
 			"land": map[string]any{"autonomy": "prepare"}}, Has: everyCommand},
+		"lock-repository": {Config: map[string]any{"jackstay_schema": 3, "lock": map[string]any{"enabled": true, "scope": "repository"}},
+			Has: everyCommand},
 		"no-section": {Config: map[string]any{"jackstay_schema": 1, "project": "bare"}, Has: everyCommand},
 		// CI covers x-build as x-go's dep; `jst test changed` is named only with a selection.
 		"test-split": {Config: map[string]any{"jackstay_schema": 3, "test": map[string]any{"scopes": splitScopes(),

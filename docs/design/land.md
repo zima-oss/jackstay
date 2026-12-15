@@ -107,7 +107,12 @@ checks.
 
 1. **Push and open.** The work tree is clean and not on the base; this checkout's branch has
    nothing the head lacks. New commits are pushed (every push destination verified); a change is
-   opened when none is, with `--title` and the card line. A draft is not merged.
+   opened when none is, with `--title` and the card line. A draft is not merged. After a push to
+   an open change, the host is read until it shows the pushed head: its head before the push is
+   not a move yet, any other head is. From then on the landing is bound to one head (the pushed
+   one, else the one read when the change was selected); only its own update of the branch
+   (step 4: the merge of that head with the base it was asked against) moves it, and after `--confirm` it is judged
+   again at the head the person was shown.
 2. **Policy.** The paths the change touches (merge base to head), against `human_paths` read from
    the base's file and from the change's, so a change that adds or
    edits the `land` section is judged by both. Any match makes the change a person's (section
@@ -134,7 +139,8 @@ lands no description.
    no other open change on it, push destinations verified). `jst tidy` removes the local branch.
 
 Without `--card` and `--body-file`, a new change's description comes from the branch's commits:
-one commit's body, or the commits' subjects followed by the newest `Card:` line their bodies hold.
+one commit's body, or the commits' subjects followed by the newest `Changes:` and `Card:` lines
+their bodies hold.
 Where the base asks for a Card line, it is judged like one given by a flag, and the change is
 refused only when neither the flags nor the commits give one.
 
@@ -325,7 +331,9 @@ store.
 A system is Go's name for it: `darwin`, `linux`. The four keys need `"jackstay_schema": 3`
 ([W-090](../decisions/W-090-the-shape-of-0-6-0.md#compatibility)). The cache's keys of a scope,
 `cache` and `toolchain` (section 7.3), come with 0.6.2; `inputs`, `exclude`, `refs`,
-`merge_bases` and the kind `setup` with 0.7.0.
+`merge_bases` and the kind `setup` with 0.7.0. Those 0.7.0 keys, like a scope's or step's
+`env_unset`, `umask` and `run_tmpdir` and a scope's `focus`, need `"jackstay_schema": 4`
+([W-136](../decisions/W-136-schema-4.md)).
 
 ```json
 "scopes": {

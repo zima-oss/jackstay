@@ -397,6 +397,36 @@ func TestAHeldLockGivesUpAfterItsWait(t *testing.T) {
 	}
 }
 
+func TestARepositoryScopedLockIsTheRepositorysOwn(t *testing.T) {
+	w := newWorld(t, lockSection(), map[string]any{"lock": map[string]any{"enabled": true, "scope": "repository"}})
+	machine := filepath.Join(t.TempDir(), "suite.lock")
+	t.Setenv(flock.PathVariable, machine)
+	repository := filepath.Join(flock.RealPath(filepath.Join(w.repo.Root, ".git")), "jackstay", "heavy-suite.lock")
+	held, err := flock.Acquire(t.Context(), flock.Request{Lock: repository, Words: "the test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	held.WriteNote("project demo: full in /second, the command's process group 7 (the lock's 6), since then")
+	w.expectStatus(w.jst("full", "--wait", "0"), 75)
+	if said := w.stderr.String(); !strings.Contains(said, "another heavy run of this repository") ||
+		!strings.Contains(said, "the last to take the lock: project demo: full in /second") {
+		t.Fatalf("stderr:\n%s", said)
+	}
+	// A clean copy is a repository of its own: its run still waits for the checkout's lock.
+	w.expectStatus(w.jst("full", "--commit", "HEAD", "--wait", "0"), 75)
+	if said := w.stderr.String(); !strings.Contains(said, "another heavy run of this repository") {
+		t.Fatalf("the clean copy did not wait for the repository's lock; stderr:\n%s", said)
+	}
+	held.Release()
+	w.expectStatus(w.jst("full"), 0)
+	if got := w.read("held"); !strings.HasPrefix(got, repository+":") {
+		t.Fatalf("the scope held %q, not the repository's lock", got)
+	}
+	if _, err := os.Stat(machine); err == nil {
+		t.Fatal("the machine's lock was taken too")
+	}
+}
+
 func treeSection() map[string]any {
 	return map[string]any{"judge": "swift-test", "scopes": map[string]any{
 		"x-hang":  map[string]any{"run": argv("hang", "x"), "timeout": 2},
@@ -428,6 +458,21 @@ func TestATimeoutStopsTheWholeTree(t *testing.T) {
 	}
 	if _, stored := run["stored"]; stored {
 		t.Fatal("a timed-out run speaks of a receipt")
+	}
+	// The load at the start, at the timeout and at the end, with the CPU count, is recorded and said.
+	if load, ok := receipts.LoadOf(run["load"]); !ok || load.Start == nil || load.Timeout == nil || load.End == nil {
+		t.Fatalf("the record's load: %v", run["load"])
+	}
+	w.expectSaid("at the timeout")
+	// A timeout reached while a command that had ended by itself was cleared is no timeout.
+	w.overrides["hang"] = func(order launch) *launched {
+		feed(order.spec.Output, strings.Join(passingLines(t), "\n"), "")
+		order.stopping()
+		return &launched{outcome: supervise.Outcome{PID: 50}}
+	}
+	w.expectStatus(w.jst("x-hang"), 0)
+	if load, _ := receipts.LoadOf(w.lastRecord("run")["load"]); load.Timeout != nil || load.End == nil {
+		t.Fatalf("the load of a run that was not timed out: %v", w.lastRecord("run")["load"])
 	}
 	// Survivors are named.
 	w.overrides["hang"] = func(order launch) *launched {
@@ -575,5 +620,33 @@ func TestPlaceholders(t *testing.T) {
 func TestShellQuote(t *testing.T) {
 	if got := shellWords([]string{"sh", "-c", "echo 'x'", ""}); got != `sh -c 'echo '"'"'x'"'"'' ''` {
 		t.Fatalf("quoted as %s", got)
+	}
+}
+
+// A scope with a umask starts under /bin/sh, which execs its words; one without starts its words.
+func TestOnlyAScopeWithAUmaskStartsUnderTheShell(t *testing.T) {
+	w := newWorld(t, map[string]any{"judge": "exit", "timeout": 600, "scopes": map[string]any{
+		"x-mask":  map[string]any{"run": argv("true", "a b"), "umask": "022"},
+		"x-plain": map[string]any{"run": argv("true", "a b")}}}, nil)
+	w.expectStatus(w.jst("x-mask"), 0)
+	// The shell is given the program's path, found as supervise finds it.
+	if got := w.launches[len(w.launches)-1].spec.Argv; len(got) != 7 || !filepath.IsAbs(got[5]) || filepath.Base(got[5]) != "true" ||
+		strings.Join(append(got[:5:5], got[6]), "|") != `/bin/sh|-c|umask "$1" && shift && exec "$@"|jst-umask|022|a b` {
+		t.Fatalf("the words under a umask: %q", got)
+	}
+	w.expectStatus(w.jst("x-plain"), 0)
+	if got := w.launches[len(w.launches)-1].spec.Argv; strings.Join(got, "|") != "true|a b" {
+		t.Fatalf("the words without a umask: %q", got)
+	}
+}
+
+// A umask scope whose program cannot be found does not start: nothing is launched, so nothing
+// can find the program later and run it without its mask.
+func TestAUmaskScopeWhoseProgramIsMissingLaunchesNothing(t *testing.T) {
+	w := newWorld(t, map[string]any{"judge": "exit", "timeout": 600, "scopes": map[string]any{
+		"x-mask": map[string]any{"run": argv("no-such-program-anywhere"), "umask": "022"}}}, nil)
+	w.expectStatus(w.jst("x-mask"), 127)
+	if len(w.launches) != 0 {
+		t.Fatalf("launched: %+v", w.launches[0].spec.Argv)
 	}
 }

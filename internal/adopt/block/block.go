@@ -78,7 +78,7 @@ var items = []item{
 	{id: "lock", commands: []string{"lock"}, wanted: func(config map[string]any) bool {
 		enabled, _ := section(config, "lock")["enabled"].(bool)
 		return enabled
-	}, text: fixed("- **A heavy command** others on this machine must not overlap: `jst lock -- COMMAND`.")},
+	}, text: lockText},
 	{id: "guard", commands: []string{"guard"}, wanted: always, text: guardText},
 	{id: "land", commands: []string{"land"}, wanted: hasSection("land"), text: landText},
 	// Advertise review where the project declares a review section.
@@ -159,6 +159,13 @@ func testText(config map[string]any) string {
 	}
 	if section(section(config, "test"), "selection") != nil {
 		text += "\n  Preview path-based selection with `jst test plan changed --base REF`."
+	}
+	for _, scope := range scopes {
+		if entry, _ := scope.(map[string]any); entry["focus"] != nil {
+			text += "\n  Some of a scope's tests, instead of the runner's own filter: `jst test SCOPE --filter PATTERN`\n" +
+				"  (a scope with `focus`; recorded as focused, never the scope's pass)."
+			break
+		}
 	}
 	return text + " No scope fits: `jst test -- COMMAND`.\n" + evidenceText
 }
@@ -259,6 +266,15 @@ func guardText(config map[string]any) string {
 
 // landText follows land.autonomy: only merge-when-green lets the agent merge; any other value,
 // or none, is read as prepare.
+// lockText names whom a locked command keeps out: the machine's runs, or under lock.scope
+// "repository" the runs of the repository's other worktrees.
+func lockText(config map[string]any) string {
+	if scope, _ := section(config, "lock")["scope"].(string); scope == "repository" {
+		return "- **A heavy command** the other worktrees of this repository must not overlap: `jst lock -- COMMAND`."
+	}
+	return "- **A heavy command** others on this machine must not overlap: `jst lock -- COMMAND`."
+}
+
 func landText(config map[string]any) string {
 	if autonomy, _ := section(config, "land")["autonomy"].(string); autonomy == "merge-when-green" {
 		text := "- **Land a change**: `jst land --title T` pushes, opens the change request, waits for the required\n" +

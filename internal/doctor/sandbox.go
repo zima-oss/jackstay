@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/zima-oss/jackstay/internal/config"
+	"github.com/zima-oss/jackstay/internal/durable"
 	"github.com/zima-oss/jackstay/internal/homedir"
 )
 
@@ -42,13 +44,27 @@ var (
 	projectEvidence = []string{"receipts", "reviews"}
 )
 
-// SandboxProjects are the projects whose folders the grants name: each folder already in home (a
-// project jackstay has written for) and each expected project, by marker name, sorted.
+// SandboxProjects are the projects whose folders the grants name: each adopted project's folder
+// in home and each expected project, by marker name, sorted. Any other folder there (one an older
+// jst made for a directory that is no project, the test cache's) widens nothing (#183).
 func SandboxProjects(home string, expectedProjects []string) []string {
+	return projectFolders(home, expectedProjects, adoptedFolder)
+}
+
+// EvidenceProjects are the projects whose evidence the sandbox must not write: every project
+// folder in home, adopted or not (an older mark does not make its receipts any less trusted), and
+// each expected project, sorted.
+func EvidenceProjects(home string, expectedProjects []string) []string {
+	return projectFolders(home, expectedProjects, func(string) bool { return true })
+}
+
+// projectFolders are the folders in home that keep says are projects', and each expected project,
+// by marker name, sorted.
+func projectFolders(home string, expectedProjects []string, keep func(folder string) bool) []string {
 	found := map[string]bool{}
 	if entries, err := os.ReadDir(home); err == nil {
 		for _, entry := range entries {
-			if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
+			if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") && keep(filepath.Join(home, entry.Name())) {
 				found[entry.Name()] = true
 			}
 		}
@@ -65,6 +81,22 @@ func SandboxProjects(home string, expectedProjects []string) []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// adoptedFolder says whether a project folder of the jackstay home is an adopted project's: its
+// guard-seen mark names the checkout the guard was last called in, and that checkout still has a
+// jackstay.json.
+func adoptedFolder(folder string) bool {
+	data, err := durable.ReadLimited(filepath.Join(folder, "guard-seen"), 4096)
+	if err != nil {
+		return false
+	}
+	checkout := strings.TrimSpace(string(data))
+	if !filepath.IsAbs(checkout) {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(checkout, config.Name))
+	return err == nil && info.Mode().IsRegular()
 }
 
 // SandboxGrants are the paths the sandbox may write, in a fixed order: shared, home, then each

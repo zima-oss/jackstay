@@ -81,7 +81,9 @@ evidence it later trusts (receipts, review rounds, the run log), which the sandb
 only read, so an agent cannot record a pass it did not run. `jst test` and `jst review` record
 that evidence, so they run outside the sandbox: inside it, `jst test` runs nothing and says so.
 `jst setup` adds the rest to `sandbox.filesystem.allowWrite` in `~/.claude/settings.json`, one
-set per project it knows:
+set per project it knows: an expected project (`jst doctor --expect`), or one whose guard was
+called in a checkout that still has a `jackstay.json`. A directory that is no project gets no
+folder and no grant; its journal goes under `.all`.
 
 | Path under `~/.jackstay` | Why jst writes it from a sandboxed command |
 |---|---|

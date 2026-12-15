@@ -99,7 +99,7 @@ var table = []Rule{
 	{ID: "git-worktree-force", Program: "git worktree",
 		Words:   [][]string{{"git", "worktree", "remove", "-f|--force"}, {"git", "worktree", "-f|--force", "remove"}},
 		Why:     "it deletes a worktree that has, or may have, uncommitted or untracked files in it",
-		Instead: "`jst tidy --worktree <path>` says whether its work is done and `--fix` removes it and its branch when so; or `git worktree remove <path>` without --force: git itself then refuses to lose them"},
+		Instead: "`jst tidy --worktree <path>` says whether its work is done and `--fix` removes it and its branch when so"},
 	{ID: "git-update-ref-delete", Program: "git update-ref", Words: [][]string{{"git", "update-ref", "-d|--delete|--stdin"}},
 		Why: "it deletes a ref with none of the checks `git branch -d` and `git tag -d` make", Instead: "`git branch -d <name>` (refuses what is not merged) or `git tag -d <name>`"},
 	{ID: "git-update-ref-move", Program: "git update-ref",
@@ -142,6 +142,20 @@ var table = []Rule{
 		Instead: hostMergeInstead},
 	{ID: "env-split-string", Program: "env",
 		Why: "`env -S` runs the words of a string the guard cannot read", Instead: "run the command itself, without `env -S`"},
+	{ID: hintSleep, Program: "sleep",
+		Why: "a fixed sleep waits too long or not long enough, and says nothing of what it waited for", Instead: waitAdvice},
+	{ID: hintPollLoop, Program: "while",
+		Why:     "it polls with sleep in a loop, which waits by guesswork and has no deadline of its own",
+		Instead: "`jst wait --line RE --in FILE --timeout S` for a log line, `jst wait --pid PID --timeout S` for a process; one call, no loop"},
+	{ID: hintTestRunner, Program: "test runner",
+		Why:     "a raw test runner leaves no record: its outcome is not judged, kept or reusable as evidence",
+		Instead: testRunnerAdvice + "; for any command, `jst test -- COMMAND`"},
+	{ID: hintWorktree, Program: "git worktree",
+		Why:     "jst start makes the branch and its worktree where the project keeps them, on the default branch as fetched, and jst tidy removes one only once its work is done",
+		Instead: "`jst start NAME` makes a branch and its worktree; `jst tidy --fix --worktree PATH` (or `--branch NAME`) removes them once merged"},
+	{ID: hintGhWatch, Program: "gh",
+		Why:     "it waits with no deadline of its own, so a check that hangs or a run that never starts holds the call",
+		Instead: ghRunWaitAdvice + "; " + ghChecksWaitAdvice},
 	{ID: "zsh-glob", Program: "zsh",
 		Why: "zsh takes it for a file pattern and stops the command with `no matches found`", Instead: "quote the pattern"},
 }
@@ -237,22 +251,29 @@ var hostValuedOptions = []string{"-R", "--repo"}
 // hostMerge refuses `gh pr merge` and `glab mr merge` (row), however the repository is named before
 // the group; a help request for it is harmless.
 func (reader *reader) hostMerge(inv *invocation, group, row string) {
-	var words []string
+	words, _, help := hostWords(inv)
+	if !help && len(words) >= 2 && words[0] == group && words[1] == "merge" {
+		reader.refuse(row, inv.shown(), "", "")
+	}
+}
+
+// hostWords splits a gh or glab command into its operands (the group and command first) and its
+// options, skipping the value of an option that stands before the group; help says it asks for help.
+func hostWords(inv *invocation) (words, options []string, help bool) {
 	for index := 1; index < len(inv.args); index++ {
 		text := inv.args[index].value()
 		switch {
 		case text == "--help" || text == "-h":
-			return
+			return nil, nil, true
 		case slices.Contains(hostValuedOptions, text):
 			index++
 		case strings.HasPrefix(text, "-"):
+			options = append(options, text)
 		default:
 			words = append(words, text)
 		}
 	}
-	if len(words) >= 2 && words[0] == group && words[1] == "merge" {
-		reader.refuse(row, inv.shown(), "", "")
-	}
+	return words, options, false
 }
 
 // find refuses `-delete` outside what may be removed whole, and reads what `-exec` runs.

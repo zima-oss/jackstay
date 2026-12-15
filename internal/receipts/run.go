@@ -299,6 +299,9 @@ func (run *session) printReuse(receipt *Receipt) {
 	run.say("REUSED: nothing was run. An identical tree passed this command before; this is that run's receipt.")
 	run.say("  command: %s", strings.Join(run.asked.argv, " "))
 	run.say("  passed:  %s, took %g s, tests counted: %d", receipt.Ended, receipt.Seconds, receipt.EvidenceCount)
+	if receipt.RepeatsWithSkip > 0 {
+		run.say("  note:    %s", judge.RepeatsWithSkipWords(receipt.RepeatsWithSkip))
+	}
 	run.say("  where:   %s at %s (branch %s)", receipt.Worktree, cut(receipt.Head, 12), branch)
 	run.say("  receipt: %s", receipt.Path)
 	run.say("  to run it anyway: jst test --no-reuse -- ...")
@@ -320,10 +323,11 @@ func alsoHold(loaded config.Config) []flock.Older {
 	return older
 }
 
-// takeLock waits for the machine-wide lock (and the project's older ones). done is set when the
+// takeLock waits for the lock of lock.scope, the machine's or the repository's (and the project's older ones). done is set when the
 // run ends here: it gave up, the lock cannot be used, or it was stopped while it waited.
 func (run *session) takeLock() (held *flock.Held, status int, done bool) {
-	path, err := flock.Path()
+	scope, _ := run.loaded.Section("lock")["scope"].(string)
+	path, err := flock.PathFor(run.ctx, scope, run.here)
 	if err != nil {
 		return nil, run.lockUnusable(err.Error()), true
 	}
@@ -340,7 +344,7 @@ func (run *session) takeLock() (held *flock.Held, status int, done bool) {
 	}
 	began := run.clock.Now()
 	who := fmt.Sprintf("project %s: %s in %s", run.project, strings.Join(strings.Fields(strings.Join(run.asked.argv, " ")), " "), run.here)
-	held, err = run.acquire(run.signals.Context(), flock.Request{Lock: path, Older: plan.Older,
+	held, err = run.acquire(run.signals.Context(), flock.Request{Lock: path, Older: plan.Older, Scope: scope,
 		Words: fmt.Sprintf("%s (process %d), since %s", who, self, began.Format("2006-01-02 15:04:05")),
 		Wait:  run.asked.wait, Bounded: run.asked.bounded, Out: run.stderr})
 	var gaveUp *flock.GaveUp
@@ -444,6 +448,7 @@ type ran struct {
 	setAside   bool
 	outcome    supervise.Outcome
 	firstStop  time.Time
+	load       *RunLoad
 }
 
 // command runs the command for the key in its group with the terminal, judges it, records it and
@@ -536,8 +541,9 @@ func (run *session) command(evidenceJudge *Evidence, key Key, keyErr error, held
 		env = setEnv(env, supervise.SessionsFileVariable, sessionsFile)
 	}
 	did.started = run.clock.Now()
+	did.load = StartLoad()
 	startFields := map[string]any{"run_id": did.runID, "pid": run.pid,
-		"started_epoch": epochOf(did.started), "locked": did.facts["locked"]}
+		"started_epoch": epochOf(did.started), "locked": did.facts["locked"], "load": did.load}
 	if kind != "" {
 		startFields["judge"] = string(kind)
 		startFields["adapter_version"] = judge.AdapterVersion(kind)
@@ -557,6 +563,7 @@ func (run *session) command(evidenceJudge *Evidence, key Key, keyErr error, held
 			}
 		}})
 	did.ended = run.clock.Now()
+	did.load.Ended()
 	did.outcome = outcome
 	if _, at, asked := run.signals.First(); asked {
 		did.firstStop = at
@@ -628,6 +635,10 @@ func (run *session) judged(did *ran, held *flock.Held) int {
 		if verdict.Counting {
 			did.facts["counted"], did.facts["skipped"] = verdict.Counted, verdict.Skipped
 		}
+		if verdict.RepeatsWithSkip > 0 {
+			did.facts["repeats_with_skip"] = verdict.RepeatsWithSkip
+			run.say("%s", judge.RepeatsWithSkipWords(verdict.RepeatsWithSkip))
+		}
 	} else {
 		facts := judge.Facts{Kind: judge.Exit, Counts: judge.Counts{Counted: reading.Counted, Counting: reading.Counts},
 			Vetoed: reading.Vetoed, VetoLine: reading.Veto}
@@ -697,7 +708,7 @@ func (run *session) judged(did *ran, held *flock.Held) int {
 		run.last(did, written, fmt.Sprintf("outcome=exited-0 (no test count: not proof that tests ran), %g s", took))
 		return 0
 	}
-	stored, whyNot, kind := run.store1(did, reading.Counted)
+	stored, whyNot, kind := run.store1(did, reading.Counted, verdict.RepeatsWithSkip)
 	fields := map[string]any{"evidence_count": reading.Counted, "stored": stored != "", "not_stored": nullable(whyNot)}
 	if kind != "" {
 		fields["not_stored_kind"] = kind
@@ -725,7 +736,7 @@ func unjudgedWhy(outcome supervise.Outcome, reading Reading) string {
 }
 
 // store1 writes the receipt of a counted pass when every rule allows it: (path, why not, kind).
-func (run *session) store1(did *ran, counted int) (stored, whyNot, kind string) {
+func (run *session) store1(did *ran, counted, repeatsWithSkip int) (stored, whyNot, kind string) {
 	if did.keyErr != nil {
 		return "", did.keyErr.Error(), NotStoredNoKey
 	}
@@ -761,7 +772,8 @@ func (run *session) store1(did *ran, counted int) (stored, whyNot, kind string) 
 		Command: slices.Clone(run.asked.argv), Seconds: secondsBetween(did.started, did.ended), EvidenceCount: counted,
 		Started: timeText(did.started), StartedEpoch: epochOf(did.started), Ended: timeText(did.ended),
 		EndedEpoch: epochOf(did.ended), Material: did.key.Material, Jackstay: version.Version, RunID: did.runID,
-		Worktree: run.runLog.Where.Worktree, Head: run.runLog.Where.Head, Branch: run.runLog.Where.Branch}
+		Worktree: run.runLog.Where.Worktree, Head: run.runLog.Where.Head, Branch: run.runLog.Where.Branch,
+		RepeatsWithSkip: repeatsWithSkip}
 	place, err := run.store.Write(receipt)
 	if err != nil {
 		return "", fmt.Sprintf("the receipt could not be written: %v", err), NotStoredWriteFailed
@@ -790,7 +802,7 @@ func (run *session) notAPass(did *ran, outcome string, status int, fields map[st
 // line writes the run's line; whether it was written.
 func (run *session) line(did *ran, outcome string, more map[string]any) bool {
 	fields := map[string]any{"outcome": outcome, "started_epoch": epochOf(did.started), "ended_epoch": epochOf(did.ended),
-		"seconds": secondsBetween(did.started, did.ended)}
+		"seconds": secondsBetween(did.started, did.ended), "load": did.load}
 	for name, value := range did.facts {
 		fields[name] = value
 	}
@@ -834,5 +846,11 @@ func (run *session) last(did *ran, written bool, words string) {
 		run.notLogged("this run")
 	}
 	run.sayUnlogged()
+	// "outcome=passed (" exactly: passed-on-retry is not a pass, and says its load too.
+	if !strings.HasPrefix(words, "outcome=passed (") && !strings.HasPrefix(words, "outcome=exited-0") && did.load != nil {
+		if load := did.load.Words(); load != "" {
+			run.say("%s", load)
+		}
+	}
 	run.say("%s", words)
 }

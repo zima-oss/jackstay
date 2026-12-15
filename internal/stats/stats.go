@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/zima-oss/jackstay/internal/cli"
+	"github.com/zima-oss/jackstay/internal/receipts"
 	"github.com/zima-oss/jackstay/internal/telemetry/journal"
 	"github.com/zima-oss/jackstay/internal/telemetry/query"
 )
@@ -39,6 +40,8 @@ type Input struct {
 	From, To time.Time
 	// Claude reads each session's transcript for its tokens and cost (sessions only).
 	Claude bool
+	// Records are the run log's lines (`jst test`'s record), read only for a report over it (saved).
+	Records []receipts.Record
 }
 
 // Owns says a span's counts and measures (a call, a run, its tokens, its verdict) fall in the
@@ -58,19 +61,22 @@ type entry struct {
 	name    string
 	summary string
 	compute reportFunc
+	// runLog says the report reads the run log (Input.Records), not the journal's spans.
+	runLog bool
 }
 
 // Reports are the named reports, in the order `jst stats` lists them.
 var reports = []entry{
-	{"guard", "calls by outcome, answer latency (median, p95) by version, failures with their caller and stack", Guard},
-	{"refusals", "per rule: refusals, share, retried within 2 minutes, median delay, given up; by project", Refusals},
-	{"flaky", "test runs of one key and head with both a pass and a failure", Flaky},
-	{"tests", "per project: runs by outcome and the time in failed and stopped runs; gates", Tests},
-	{"phases", "each phase: count, median, p95, max; each lock: waits, total, p95, gave up", Phases},
-	{"reviews", "per task: rounds, attempts, Codex runs and failures, tokens, minutes, last verdict", Reviews},
-	{"background", "jst bg starts, ends, stops, holds and cleanups; background commands asked for outside jst bg, with the guard's answer", Background},
-	{"sessions", "per Claude session: jackstay's time (guard, tests, waits, reviews), refusals; --claude adds the session's own tokens and cost", Sessions},
-	{"load", "per project and day: busy time of jackstay commands and of their children, the most at once", Load},
+	{"guard", "calls by outcome, answer latency (median, p95) by version, failures with their caller and stack", Guard, false},
+	{"refusals", "per rule: refusals, share, retried within 2 minutes, median delay, given up; by project", Refusals, false},
+	{"flaky", "test runs of one key and head with both a pass and a failure", Flaky, false},
+	{"tests", "per project: runs by outcome and the time in failed and stopped runs; gates", Tests, false},
+	{"phases", "each phase: count, median, p95, max; each lock: waits, total, p95, gave up", Phases, false},
+	{"reviews", "per task: rounds, attempts, Codex runs and failures, tokens, minutes, last verdict", Reviews, false},
+	{"background", "jst bg starts, ends, stops, holds and cleanups; background commands asked for outside jst bg, with the guard's answer", Background, false},
+	{"sessions", "per Claude session: jackstay's time (guard, tests, waits, reviews), refusals; --claude adds the session's own tokens and cost", Sessions, false},
+	{"load", "per project and day: busy time of jackstay commands and of their children, the most at once", Load, false},
+	{"saved", "per project: test-cache hits and receipt reuses with the seconds they saved (recorded estimates), runs, cache misses and why", Saved, true},
 }
 
 func reportNamed(name string) reportFunc {
@@ -80,6 +86,15 @@ func reportNamed(name string) reportFunc {
 		}
 	}
 	return nil
+}
+
+func readsRunLog(name string) bool {
+	for _, candidate := range reports {
+		if candidate.name == name {
+			return candidate.runLog
+		}
+	}
+	return false
 }
 
 // Compute runs a report by name.
@@ -112,13 +127,16 @@ func By(name, key string, input Input) (Report, error) {
 			part.Spans, part.From, part.To, part.Claude = append(part.Spans, span), input.From, input.To, input.Claude
 			parts[keyOf(span)] = part
 		}
-	case "day":
-		if len(input.Spans) == 0 {
-			break
+		// A run-log line names its project and version as the span's resource does.
+		for _, record := range input.Records {
+			part := parts[record.Text(key)]
+			part.Records, part.From, part.To = append(part.Records, record), input.From, input.To
+			parts[record.Text(key)] = part
 		}
-		first, last := input.Spans[0].Start, input.Spans[0].End
-		for _, span := range input.Spans {
-			first, last = minTime(first, span.Start), maxTime(last, span.End)
+	case "day":
+		first, last, found := spanOf(input)
+		if !found {
+			break
 		}
 		if !input.From.IsZero() {
 			first = maxTime(first, input.From)
@@ -135,7 +153,8 @@ func By(name, key string, input Input) (Report, error) {
 			if !until.After(from) {
 				continue
 			}
-			parts[day.Format(time.DateOnly)] = Input{Spans: input.Spans, From: from, To: until, Claude: input.Claude}
+			parts[day.Format(time.DateOnly)] = Input{Spans: input.Spans, From: from, To: until, Claude: input.Claude,
+				Records: input.Records}
 		}
 	default:
 		return Report{}, fmt.Errorf("--by takes version, project or day, not %q", key)
@@ -155,6 +174,26 @@ func By(name, key string, input Input) (Report, error) {
 		combined.Notes = append(combined.Notes, report.Notes...)
 	}
 	return combined, nil
+}
+
+// spanOf is the time the spans and the run-log lines cover; found is false when there is none.
+func spanOf(input Input) (first, last time.Time, found bool) {
+	widen := func(start, end time.Time) {
+		if !found {
+			first, last, found = start, end, true
+			return
+		}
+		first, last = minTime(first, start), maxTime(last, end)
+	}
+	for _, span := range input.Spans {
+		widen(span.Start, span.End)
+	}
+	for _, record := range input.Records {
+		if moment, ok := recordTime(record); ok {
+			widen(moment, moment)
+		}
+	}
+	return first, last, found
 }
 
 const usageText = `usage: jst stats [REPORT] [--since DUR|TIME] [--until TIME] [--project P | --all-projects]
@@ -207,19 +246,29 @@ func command(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jst stats:", err)
 		return 2
 	}
-	if *session != "" || name == "sessions" {
-		scope.All = true
+	input := Input{From: from, To: until, Claude: *claude}
+	var result journal.Result
+	if readsRunLog(name) {
+		// The run log is the report's whole source: the journal is not read.
+		if *session != "" {
+			fmt.Fprintf(stderr, "jst stats: %s reads the run log, which does not know sessions; --session does not apply\n", name)
+			return 2
+		}
+		input.Records = recordsOf(receipts.ReadRecords(receipts.RunLogPaths()), scope)
+	} else {
+		if *session != "" || name == "sessions" {
+			scope.All = true
+		}
+		folders, err := query.Folders(scope)
+		if err != nil {
+			fmt.Fprintln(stderr, "jst stats:", err)
+			return 1
+		}
+		input.Spans, result = query.Load(folders, from, until, now)
+		if *session != "" {
+			input.Spans = OfSession(input.Spans, *session)
+		}
 	}
-	folders, err := query.Folders(scope)
-	if err != nil {
-		fmt.Fprintln(stderr, "jst stats:", err)
-		return 1
-	}
-	spans, result := query.Load(folders, from, until, now)
-	if *session != "" {
-		spans = OfSession(spans, *session)
-	}
-	input := Input{Spans: spans, From: from, To: until, Claude: *claude}
 	var report Report
 	if *splitBy != "" {
 		report, err = By(name, *splitBy, input)

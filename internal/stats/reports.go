@@ -241,10 +241,11 @@ func Flaky(input Input) Report {
 
 // Tests answers the second half of A6.
 func Tests(input Input) Report {
-	report := Report{Columns: []string{"project", "kind", "runs", "passed", "failed", "stopped", "other", "failed s", "stopped s"}}
+	report := Report{Columns: []string{"project", "kind", "runs", "passed", "failed", "under load", "stopped", "other",
+		"failed s", "stopped s"}}
 	type tally struct {
-		runs, passed, failed, stopped, other int
-		failedTime, stoppedTime              time.Duration
+		runs, passed, failed, underLoad, stopped, other int
+		failedTime, stoppedTime                         time.Duration
 	}
 	tallies := map[[2]string]*tally{}
 	for _, span := range input.Spans {
@@ -265,7 +266,11 @@ func Tests(input Input) Report {
 			}
 		}
 		count(&found.runs)
-		switch outcome := testOutcome(span); {
+		outcome := testOutcome(span)
+		if (outcome == "failed" || outcome == "timed-out") && underLoad(span) {
+			count(&found.underLoad)
+		}
+		switch {
 		case outcome == "passed" || outcome == "reused" || outcome == "resumed":
 			count(&found.passed)
 		case outcome == "failed":
@@ -285,10 +290,26 @@ func Tests(input Input) Report {
 	sort.Slice(keys, func(left, right int) bool { return keys[left][0]+keys[left][1] < keys[right][0]+keys[right][1] })
 	for _, key := range keys {
 		found := tallies[key]
-		report.Rows = append(report.Rows, []any{key[0], key[1], found.runs, found.passed, found.failed, found.stopped,
-			found.other, query.Seconds(found.failedTime), query.Seconds(found.stoppedTime)})
+		report.Rows = append(report.Rows, []any{key[0], key[1], found.runs, found.passed, found.failed, found.underLoad,
+			found.stopped, found.other, query.Seconds(found.failedTime), query.Seconds(found.stoppedTime)})
 	}
 	return report
+}
+
+// underLoad says a run's 1-minute load average reached its CPU count at its start, timeout or end.
+func underLoad(span journal.Span) bool {
+	cpus := span.Number(telemetry.AttrTestCPUs)
+	if cpus <= 0 {
+		return false
+	}
+	for _, name := range []string{telemetry.AttrTestLoadStart, telemetry.AttrTestLoadTimeout, telemetry.AttrTestLoadEnd} {
+		if averages, _ := span.Attributes[name].([]any); len(averages) > 0 {
+			if oneMinute, ok := averages[0].(float64); ok && oneMinute >= float64(cpus) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Phases answers A7.

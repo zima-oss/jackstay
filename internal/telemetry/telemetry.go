@@ -83,6 +83,7 @@ type process struct {
 	// set by the command before the span is made
 	project     string
 	projectRoot string
+	projectSet  bool
 	folder      string
 	// made by materialize
 	provider *sdktrace.TracerProvider
@@ -148,13 +149,14 @@ func traceparent(traceID trace.TraceID, spanID trace.SpanID) string {
 }
 
 // SetProject names the project the process's spans belong to, before the first span is made (the
-// guard's project is its call's, not its folder's). root is its jackstay.json's folder ("" if none).
+// guard's project is its call's, not its folder's). root is its jackstay.json's folder; both ""
+// is no project, whatever the process's folder: the spans go under `.all`.
 func SetProject(name, root string) {
 	state := current
 	state.lock.Lock()
 	defer state.lock.Unlock()
 	if state.provider == nil {
-		state.project, state.projectRoot = name, root
+		state.project, state.projectRoot, state.projectSet = name, root, true
 	}
 }
 
@@ -208,7 +210,7 @@ func (state *process) materialize() bool {
 	if state.provider != nil {
 		return true
 	}
-	settings := resolveProject(state.project, state.projectRoot)
+	settings := resolveProject(state.project, state.projectRoot, !state.projectSet)
 	state.project, state.folder = settings.name, settings.folder
 	modeOfCommands := settings.commands
 	state.exporter = &journal.Exporter{

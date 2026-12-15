@@ -109,7 +109,8 @@ func (work *session) recheck(landing ready) (hosting.Change, error) {
 		return hosting.Change{}, fmt.Errorf("the tip of %s: %w", now.Base, err)
 	}
 	if tip != landing.change.BaseSHA {
-		return hosting.Change{}, failf(exitMoved, "%s is at %s on the host, not at %s where #%d was judged; run it again",
+		return hosting.Change{}, failf(exitMoved, "%s is at %s on the host, not at %s where #%d was judged: "+
+			"merge it into the branch (`jst sync` does that for the default branch), run the gate again, then jst land again",
 			now.Base, short(tip, 8), short(landing.change.BaseSHA, 8), now.Number)
 	}
 	// The last read before the write: its base, head and description are what the write binds to.

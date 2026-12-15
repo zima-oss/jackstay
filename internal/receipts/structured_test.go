@@ -111,9 +111,51 @@ func TestDirectStructuredRunPassedOnRetryIsNoPass(t *testing.T) {
 	if record.Text("outcome") != OutcomePassedOnRetry || record["stored"] == true || !strings.Contains(world.stderr.String(), "1 test passed only on retry") {
 		t.Fatalf("record %v: %s", record, world.stderr.String())
 	}
+	if !strings.Contains(world.stderr.String(), "machine load (1/5/15-minute averages, ") {
+		t.Fatalf("a pass only on retry did not say the load: %s", world.stderr.String())
+	}
 	world.fake = &fakeRun{during: world.fake.during}
 	if status := world.test("--", "surefire-wrapper"); status != StatusPassedOnRetry || world.fake.calls != 1 {
 		t.Fatalf("a retried pass was reused: status %d, calls %d", status, world.fake.calls)
+	}
+}
+
+func TestDirectStructuredRunSaysARepeatWithASkippedOccurrence(t *testing.T) {
+	const settings = `{"jackstay_schema":3,"project":"demo","receipts":{"inputs":["src"],"toolchain":[],"env":[],"commands":[
+		{"argv":["testng-wrapper"],"judge":"junit","report":"report.xml","reuse":true}]}}`
+	world := newWorld(t, settings)
+	world.fake = &fakeRun{}
+	world.fake.during = func() {
+		for _, pair := range world.fake.spec.Env {
+			if path, found := strings.CutPrefix(pair, testreport.PathVariable+"="); found {
+				report := `<testsuite tests="2" skipped="1"><testcase name="case" classname="c"><skipped/></testcase>` +
+					`<testcase name="case" classname="c"/></testsuite>`
+				if err := os.WriteFile(path, []byte(report), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	if status := world.test("--", "testng-wrapper"); status != 0 {
+		t.Fatalf("status %d: %s", status, world.stderr.String())
+	}
+	record := world.lastRecord(EventRun)
+	if record.Text("outcome") != OutcomePassed || record["repeats_with_skip"] != 1.0 || record["stored"] != true ||
+		!strings.Contains(world.stderr.String(), "1 test case(s) repeat inside their suite with a skipped occurrence: a retry looks the same") {
+		t.Fatalf("record %v: %s", record, world.stderr.String())
+	}
+	store, err := OpenStore("demo", nil, world.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt, why := store.Read(record.Text("key")); receipt == nil || receipt.RepeatsWithSkip != 1 {
+		t.Fatalf("receipt %+v (%s)", receipt, why)
+	}
+	world.stderr.Reset()
+	world.fake = &fakeRun{}
+	if status := world.test("--", "testng-wrapper"); status != 0 || world.fake.calls != 0 ||
+		!strings.Contains(world.stderr.String(), "note:    1 test case(s) repeat inside their suite with a skipped occurrence") {
+		t.Fatalf("reuse: status %d, calls %d: %s", status, world.fake.calls, world.stderr.String())
 	}
 }
 

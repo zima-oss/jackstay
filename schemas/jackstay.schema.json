@@ -397,7 +397,7 @@
             "description": "Sets one built-in rule's level and, for `rm-recursive` and `find-delete`, its path exceptions.",
             "properties": {
               "level": {
-                "description": "Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`, `warn` for `zsh-glob`).",
+                "description": "Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`).",
                 "enum": [
                   "refuse",
                   "warn",
@@ -452,11 +452,12 @@
       "type": "object"
     },
     "jackstay_schema": {
-      "description": "Says which jackstay the file was written for (1 to 3), so an older jackstay refuses keys it does not know instead of half-reading them.",
+      "description": "Says which jackstay the file was written for (1 to 4), so an older jackstay refuses keys it does not know instead of half-reading them.",
       "enum": [
         1,
         2,
-        3
+        3,
+        4
       ],
       "type": "integer"
     },
@@ -519,7 +520,7 @@
     },
     "lock": {
       "additionalProperties": false,
-      "description": "Turns on the machine-wide lock that heavy test runs take in turn.",
+      "description": "Turns on the lock that heavy test runs take in turn: the machine's, or the repository's.",
       "properties": {
         "also_hold": {
           "description": "Names older lock files that a locked run holds together with the shared lock.",
@@ -542,8 +543,17 @@
           "type": "array"
         },
         "enabled": {
-          "description": "Makes `jst test` take the machine-wide lock for this project (off by default; `--lock` and `--no-lock` decide one call).",
+          "description": "Makes `jst test` take the lock for this project (off by default; `--lock` and `--no-lock` decide one call).",
           "type": "boolean"
+        },
+        "scope": {
+          "description": "Says which runs take turns: `machine` (default), every locked run on the machine; `repository`, the locked runs of this repository's worktrees, by a lock file in its common git folder, while other repositories run at the same time.",
+          "enum": [
+            "machine",
+            "repository"
+          ],
+          "pattern": "\\S",
+          "type": "string"
         }
       },
       "type": "object"
@@ -1131,6 +1141,14 @@
                 "description": "Sets these environment variables for the run; they are recorded.",
                 "type": "object"
               },
+              "env_unset": {
+                "description": "Lists environment variables taken out of the command's environment (and its `requires` checks'), such as one the developer's shell exports that the tests must not see. Recorded; when set, part of the scope's key.",
+                "items": {
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "evidence": {
                 "description": "Counts the tests a run passed from the lines this pattern matches (RE2, one group for the number); the `steps` judge needs it. Go RE2 regular expression; validate with jst check.",
                 "minLength": 1,
@@ -1146,6 +1164,14 @@
               },
               "expect": {
                 "description": "Lists the engines (`xctest`, `swift-testing`) whose markers a `swift-test` run must show (default `test.expect`, else `xctest`).",
+                "items": {
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "focus": {
+                "description": "Lists the words one `jst test SCOPE --filter PATTERN` adds to the scope's, {pattern} standing for the pattern as given (`[\"--filter\", \"{pattern}\"]` for `swift test`). A focused run is recorded as partial and never the scope's pass.",
                 "items": {
                   "pattern": "\\S",
                   "type": "string"
@@ -1181,7 +1207,7 @@
                 "type": "string"
               },
               "lock": {
-                "description": "Takes the machine-wide lock when `lock.enabled` is true (default true, false for `focused` and `quick`).",
+                "description": "Takes the lock (`lock.scope`) when `lock.enabled` is true (default true, false for `focused` and `quick`).",
                 "type": "boolean"
               },
               "lock_wait": {
@@ -1247,12 +1273,16 @@
                 "type": "array"
               },
               "run": {
-                "description": "Runs these words, with placeholders such as `{tests}`, `{base}`, `{slow}` and `{report}` filled in.",
+                "description": "Runs these words, with placeholders such as `{tests}`, `{base}`, `{slow}` and `{report}` filled in; `{files}`, a word of a `junit` scope, is the files `--failed` reruns (none on a whole run).",
                 "items": {
                   "pattern": "\\S",
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "run_tmpdir": {
+                "description": "Makes TMPDIR the run's own folder: created mode 0700, the folder `$JACKSTAY_RUN_TMP` and `{run_tmp}` in leftover globs name (and `$TMPDIR` in them then), removed after the run unless a leftover is found in it. Recorded; when true, part of the scope's key.",
+                "type": "boolean"
               },
               "selector": {
                 "description": "Expands one test ID into the runner's filter: `go-test` or `jest-test`, for a `focused` or `x-` scope.",
@@ -1315,6 +1345,11 @@
                   "type": "array"
                 },
                 "type": "array"
+              },
+              "umask": {
+                "description": "Sets the command's umask, in octal (`\"022\"`, to match CI's file modes). Recorded; when set, part of the scope's key.",
+                "pattern": "^0?[0-7]{3}$",
+                "type": "string"
               },
               "veto": {
                 "description": "Fails a run when a line of its output matches this pattern (RE2), whatever its status. Go RE2 regular expression; validate with jst check.",
@@ -1409,6 +1444,13 @@
                   "type": "string"
                 },
                 "type": "object"
+              },
+              "env_unset": {
+                "items": {
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "type": "array"
               },
               "evidence": {
                 "description": "Go RE2 regular expression; validate with jst check.",
@@ -1517,6 +1559,9 @@
                 },
                 "type": "array"
               },
+              "run_tmpdir": {
+                "type": "boolean"
+              },
               "selector": {
                 "pattern": "\\S",
                 "type": "string"
@@ -1555,6 +1600,10 @@
                   "type": "array"
                 },
                 "type": "array"
+              },
+              "umask": {
+                "pattern": "^0?[0-7]{3}$",
+                "type": "string"
               },
               "veto": {
                 "description": "Go RE2 regular expression; validate with jst check.",

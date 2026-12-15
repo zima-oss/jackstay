@@ -677,7 +677,7 @@ func (shower lastShower) run(record Record) int {
 	if record.Text("scope") != "" || record.Text("step") != "" {
 		var parts []string
 		for _, name := range []string{"scope", "step", "gate_run_id", "judge", "counted", "bundles", "swift_testing",
-			"skipped", "timed_out", "survivors", "left_running"} {
+			"skipped", "timed_out", "survivors", "left_running", "partial", "focus"} {
 			if value, present := record[name]; present && value != nil {
 				parts = append(parts, name+"="+valueText(value))
 			}
@@ -687,6 +687,9 @@ func (shower lastShower) run(record Record) int {
 	if leftovers, present := record["leftovers"]; present && leftovers != nil && leftovers != false {
 		data, _ := json.Marshal(leftovers)
 		fmt.Fprintf(out, "leftovers: %s\n", data)
+	}
+	if load, ok := LoadOf(record["load"]); ok && load.Words() != "" {
+		fmt.Fprintln(out, load.Words())
 	}
 	tail := ""
 	if count, present := record["evidence_count"]; present && count != nil {

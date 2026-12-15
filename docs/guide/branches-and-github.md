@@ -141,7 +141,7 @@ rerun jst test changed", naming what it looked for: fetch, run `jst test changed
 
 Where the base asks for a `Card:` line, `jst land` without `--card` or `--body-file` takes it from
 the branch's commits: the description is one commit's body, or the commits' subjects followed by
-the newest `Card:` line their bodies hold. It refuses only when neither gives one. `jst land --card
+the newest `Changes:` and `Card:` lines their bodies hold. It refuses only when neither gives one. `jst land --card
 ID` on a change request that is open already replaces the `Card:` line of its description.
 
 The human paths are the globs in `human_paths`; `jst adopt` proposes `.claude/settings.json`, and

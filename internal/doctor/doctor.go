@@ -250,7 +250,9 @@ func Diagnose(inputs Inputs) Report {
 	if inputs.CacheTest != "" {
 		cache = append(cache, inputs.CacheTest)
 	}
-	if exposed, fix, _ := SandboxWritesEvidence(inputs.Settings, inputs.Home, projects, cache...); exposed != "" {
+	evidence := EvidenceProjects(inputs.Home, inputs.Expected)
+	report.Facts["evidence_projects"] = evidence
+	if exposed, fix, _ := SandboxWritesEvidence(inputs.Settings, inputs.Home, evidence, cache...); exposed != "" {
 		report.problem("sandbox-writes-evidence", exposed, fix)
 	}
 	checkLock(&report, inputs)

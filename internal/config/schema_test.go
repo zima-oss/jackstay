@@ -145,12 +145,72 @@ func TestNewerKeysNeedSchema3AndAnOlderSchemaSaysSo(t *testing.T) {
 			t.Errorf("%s with schema 3: %v", document, problems)
 		}
 	}
-	parsed, err := Parse([]byte(`{"jackstay_schema":4}`))
+	parsed, err := Parse([]byte(`{"jackstay_schema":5}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if problems := SectionProblems(parsed).Of(""); len(problems) != 1 || !strings.Contains(problems[0], "upgrade jackstay") {
+	if problems := SectionProblems(parsed).Of(""); len(problems) != 1 || !strings.Contains(problems[0], "upgrade jackstay") ||
+		!strings.Contains(problems[0], "reads 1 to 4") {
 		t.Fatalf("a newer schema: %v", problems)
+	}
+}
+
+// The keys a jackstay before 0.7.0 refuses as unknown, and the run kind it refuses as a value,
+// need schema 4: a file at 3 (or 2) that has one is refused with the release that reads it, the
+// same file at 4 is clean, and a schema-3 file without them stays clean.
+func TestNewerKeysNeedSchema4AndAnOlderSchemaSaysSo(t *testing.T) {
+	for document, key := range map[string]string{
+		`{"jackstay_schema":3,"lock":{"enabled":true,"scope":"repository"}}`:                          "lock.scope",
+		`{"jackstay_schema":3,"guard":{"rules":{"sleep-wait":{"level":"off"}}}}`:                      "guard.rules.sleep-wait",
+		`{"jackstay_schema":3,"guard":{"rules":{"poll-loop":{"level":"refuse"}}}}`:                    "guard.rules.poll-loop",
+		`{"jackstay_schema":3,"guard":{"rules":{"test-runner":{"level":"off"}}}}`:                     "guard.rules.test-runner",
+		`{"jackstay_schema":3,"guard":{"rules":{"git-worktree":{"level":"off"}}}}`:                    "guard.rules.git-worktree",
+		`{"jackstay_schema":3,"guard":{"rules":{"gh-watch":{"level":"off"}}}}`:                        "guard.rules.gh-watch",
+		`{"jackstay_schema":3,"test":{"scopes":{"docs":{"run":["x"],"inputs":["docs/**"]}}}}`:         "test.scopes.docs.inputs",
+		`{"jackstay_schema":3,"test":{"scopes":{"docs":{"run":["x"],"exclude":["*.tmp"]}}}}`:          "test.scopes.docs.exclude",
+		`{"jackstay_schema":3,"test":{"steps":{"lint":{"run":["x"],"refs":["origin/main"]}}}}`:        "test.steps.lint.refs",
+		`{"jackstay_schema":3,"test":{"steps":{"lint":{"run":["x"],"merge_bases":["main"]}}}}`:        "test.steps.lint.merge_bases",
+		`{"jackstay_schema":3,"test":{"scopes":{"unit":{"run":["x"],"env_unset":["CI"]}}}}`:           "test.scopes.unit.env_unset",
+		`{"jackstay_schema":3,"test":{"scopes":{"unit":{"run":["x"],"umask":"022"}}}}`:                "test.scopes.unit.umask",
+		`{"jackstay_schema":3,"test":{"scopes":{"unit":{"run":["x"],"run_tmpdir":true}}}}`:            "test.scopes.unit.run_tmpdir",
+		`{"jackstay_schema":3,"test":{"scopes":{"unit":{"run":["x"],"focus":["-run","{pattern}"]}}}}`: "test.scopes.unit.focus",
+		`{"jackstay_schema":3,"test":{"scopes":{"deps":{"run":["x"],"kind":"setup"}}}}`:               `test.scopes.deps.kind: "setup"`,
+		`{"jackstay_schema":2,"test":{"steps":{"deps":{"run":["x"],"kind":"setup"}}}}`:                `test.steps.deps.kind: "setup"`,
+	} {
+		parsed, err := Parse([]byte(document))
+		if err != nil {
+			t.Fatal(err)
+		}
+		problems := strings.Join(SectionProblems(parsed).Of(""), "; ")
+		want := "`" + key + "` need `\"jackstay_schema\": 4` (jackstay " + Schema4Release + " or later; older ones refuse the file)"
+		if !strings.Contains(problems, want) {
+			t.Errorf("%s: %q, want %q", document, problems, want)
+		}
+		parsed["jackstay_schema"] = json.Number("4")
+		if problems := SectionProblems(parsed).Of(""); len(problems) != 0 {
+			t.Errorf("%s with schema 4: %v", document, problems)
+		}
+	}
+	for _, document := range []string{
+		`{"jackstay_schema":3,"lock":{"enabled":true},"guard":{"rules":{"zsh-glob":{"level":"off"}}},` +
+			`"test":{"scopes":{"lint":{"run":["x"],"kind":"check","cache":false,"toolchain":[["go","version"]]}}}}`,
+		`{"jackstay_schema":2,"receipts":{"inputs":["."],"exclude":["x"],"refs":["main"],"merge_bases":["main"]}}`,
+		`{"jackstay_schema":1,"project":"p"}`,
+	} {
+		parsed, err := Parse([]byte(document))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if problems := SectionProblems(parsed).Of(""); len(problems) != 0 {
+			t.Errorf("%s: %v", document, problems)
+		}
+	}
+	parsed, err := Parse([]byte(`{"project":"p"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := strings.Join(SectionProblems(parsed).Of(""), "; "); !strings.Contains(problems, "`\"jackstay_schema\": 4` is missing") {
+		t.Errorf("a file without a schema: %q", problems)
 	}
 }
 

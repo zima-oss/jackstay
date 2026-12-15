@@ -51,7 +51,7 @@ const (
 )
 
 // Usage is how `jst test <scope>` and its siblings are called.
-const Usage = "usage: jst test <scope> [ARGS…] [--no-reuse] [--wait S] [--base REF] [--lock|--no-lock] [--keep-going] [--commit REV]\n" +
+const Usage = "usage: jst test <scope> [ARGS…] [--no-reuse] [--wait S] [--base REF] [--lock|--no-lock] [--keep-going] [--commit REV] [--failed]\n" +
 	"       jst test changed [BASE..REV] | jst test auto [--base REF] | jst test uncovered [--commit REV] | jst test ci | jst test list | jst test plan <scope> [ARGS…] | jst test last [--scope S] | jst test passed --scope S [--commit REV] | jst test -- COMMAND …"
 
 // unreadableVariable makes jackstay act as though the process table could not be read (tests only).
@@ -79,6 +79,10 @@ type options struct {
 	commit    string // run on a clean copy of this commit (W-052)
 	wait      float64
 	hasWait   bool
+	// failed reruns only the files that failed in the scope's last run here (failed.go).
+	failed bool
+	// filters are the --filter patterns: the scope's `focus` words once for each (focus.go).
+	filters []string
 }
 
 // refusal is a scope that cannot be run as asked; nothing ran. Its text says why.
@@ -107,6 +111,13 @@ func parse(args []string) (scope string, rest []string, chosen options, err erro
 			return "", nil, chosen, refused(receipts.ResumeRemoved)
 		case word == "--keep-going":
 			chosen.keepGoing = true
+		case word == "--failed":
+			chosen.failed = true
+		case strings.HasPrefix(word, "--filter="):
+			chosen.filters = append(chosen.filters, strings.TrimPrefix(word, "--filter="))
+		case word == "--filter" && index+1 < len(args):
+			chosen.filters = append(chosen.filters, args[index+1])
+			index++
 		case (word == "--project" || word == "--base" || word == "--wait" || word == "--commit") && index+1 < len(args):
 			value := args[index+1]
 			index++
@@ -150,12 +161,15 @@ type tester struct {
 	getenv         func(string) string
 	environ        []string
 	here           string
-	pid            int
-	tmpdir         string
-	launch         func(*supervise.Signals, launch) (launched, error)
-	listen         func(context.Context, supervise.Clock) *supervise.Signals
-	acquire        func(context.Context, flock.Request) (*flock.Held, error)
-	endBy          func(syscall.Signal) int
+	// checkout is the folder jackstay was called in when a clean copy runs instead ("" otherwise):
+	// the repository whose lock a run takes, as the copy is a repository of its own.
+	checkout string
+	pid      int
+	tmpdir   string
+	launch   func(*supervise.Signals, launch) (launched, error)
+	listen   func(context.Context, supervise.Clock) *supervise.Signals
+	acquire  func(context.Context, flock.Request) (*flock.Held, error)
+	endBy    func(syscall.Signal) int
 	// firstStop is the first request to stop jackstay and when it came (Signals.First).
 	firstStop func(*supervise.Signals) (syscall.Signal, time.Time, bool)
 	// git runs git in a folder; alive says whether a pid lives; logPaths are the run log's files.
@@ -239,8 +253,10 @@ type project struct {
 	argumentsFor string
 	arguments    []string
 	// narrowed says the run is not a whole run of its scope as declared: test names, a --base or a
-	// range were given, or `changed` or `auto` selected the scope.
+	// range were given, `changed` or `auto` selected the scope, or --failed reran part of it.
 	narrowed bool
+	// failed is the failed set a --failed run reruns (nil on any other run).
+	failed *failedSet
 }
 
 // argumentsOf are the command line's test arguments for a node of the run: the scope asked for
@@ -329,6 +345,12 @@ func (base *tester) scope(args []string) int {
 	if err == nil && name == "" {
 		err = refused("which scope? " + Usage)
 	}
+	if err == nil && chosen.failed {
+		err = failedRefusal(name, rest, chosen, base.pin != nil)
+	}
+	if err == nil {
+		err = focusRefusal(name, rest, chosen)
+	}
 	// Judged in the checkout, before a clean copy of the range's head is made.
 	var wholeBase, wholeMergeBase string
 	wholeRange := false
@@ -376,7 +398,7 @@ func (base *tester) scope(args []string) int {
 					base.say("run state for %s: %s", chosen.commit, state.Folder)
 				}
 			}
-			base.here = inside
+			base.checkout, base.here = base.here, inside
 		}
 	}
 	var proj *project
@@ -455,6 +477,14 @@ func (base *tester) scope(args []string) int {
 			err = namesRefusal(name, entry, rest)
 		case len(depsOf(entry)) == 0 && chosen.keepGoing:
 			err = refused("--keep-going is for a scope with deps (or that lists steps)")
+		case chosen.failed:
+			proj.failed, err = proj.failedSetOf(name, entry)
+			// Part of the scope: no receipt is looked up for it, and none is written (command.go).
+			proj.narrowed, proj.options.noReuse = true, true
+		case len(chosen.filters) > 0:
+			err = focusScopeRefusal(name, entry, proj.operatingSystem)
+			// Part of the scope, as --failed: no receipt is looked up for it, and none is written.
+			proj.narrowed, proj.options.noReuse = true, true
 		}
 	}
 	if err != nil {

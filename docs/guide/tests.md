@@ -34,6 +34,18 @@ After a run, `jst test last` shows it again (outcome, what went wrong, where the
 running anything; a run that warns it was not logged names its output file instead. Every run's output is kept in `~/.jackstay/<project>/outputs/` (the newest 30). A
 run that did not pass prints up to 40 lines that say what went wrong.
 
+Each run records the machine's load: the 1-, 5- and 15-minute load averages at its start, at its
+end and, for a run that reached its timeout, at that moment, with the number of logical CPUs. A run
+that did not pass says it before its outcome line, and `jst test last` shows it:
+
+```text
+jst test: machine load (1/5/15-minute averages, 10 CPUs): 41.2 30.5 20.1 at start, 201 150 80 at the timeout, 190 155 82 at end; the 1-minute load reached 201, 20.1 times the CPUs
+```
+
+A test that fails only when the machine is busy shows it here, rather than hiding behind a rerun.
+`jst stats tests` counts, per project, the runs that failed or timed out while the 1-minute load
+was at least the CPU count (`under load`).
+
 ## Run any command
 
 ```sh
@@ -112,6 +124,13 @@ The keys of a scope or a step:
 - `timeout`: seconds; the whole process tree is stopped at it.
 - `requires`: checks run first; each has 60 seconds unless it gives its own `timeout`.
 - `env`, `lock`, `when`.
+- `env_unset`, `umask`, `run_tmpdir`: the command's environment without a wrapper script.
+  `"env_unset": ["NPM_TOKEN"]` takes a variable the shell exports out of what the tests see;
+  `"umask": "022"` matches CI's file modes; `"run_tmpdir": true` gives each run a private TMPDIR,
+  the run's own folder (mode 0700, the one `{run_tmp}` names in leftover globs, and `$TMPDIR` in
+  them then), removed after the run unless a leftover is found in it. Each is recorded on the run's line and, when set, is part of the scope's cache key.
+  These three, a scope's `focus`, a scope's or step's `inputs`, `exclude`, `refs` and
+  `merge_bases`, and `"kind": "setup"` need `"jackstay_schema": 4` (jackstay 0.7.0 or later).
 
 
 ### The gate
@@ -301,6 +320,16 @@ no test is `nothing-run`.
   `JACKSTAY_TEST_REPORT`. The judge reads the file after the command exits.
 - Executed cases are counted. An all-skipped or empty report is `nothing-run`; a missing,
   unreadable or incomplete one is `unjudged` when the command otherwise succeeds.
+- A case is named by its suite path, class and name. A name repeated inside one `<testsuite>`
+  element, such as a Vitest `it.each` title without placeholders, is counted once for each time it
+  appears, each with its own result. The same name in two `<testsuite>` elements, or in two of a
+  scope's reports, is `unjudged`: it is how one report merged or copied into another looks.
+- A name repeated inside its suite with both a skipped and a run occurrence is also how a retry
+  looks (a TestNG retry analyzer skips the failed attempt). The outcome stands, and jackstay says so:
+  `jst test: 1 test case(s) repeat inside their suite with a skipped occurrence: a retry looks the
+  same, so the first attempt may have failed`. The run record and the
+  receipt hold the number of such cases as `repeats_with_skip`, and a run that reuses the receipt
+  says the line again.
 - `empty_exit: 5` accepts pytest's no-tests-collected status only with a valid empty report.
 
 **JUnit XML (Vitest)**: install Vitest in the project, then:
@@ -314,7 +343,7 @@ Checked with Vitest 5.1.1: a failed case exits 1, and a `--testNamePattern` that
 or `--passWithNoTests` with no matching file, exits 0 and is `nothing-run`. For a fixed shard plan,
 write each shard to its own named file under `{report_dir}` and list every file in `reports`; your
 command must check each shard's exit status. jackstay requires every declared file and refuses a
-case that appears in two. See [Vitest's reporter guide](https://vitest.dev/guide/reporters).
+case that appears in two of them. See [Vitest's reporter guide](https://vitest.dev/guide/reporters).
 
 **JUnit XML (Maven Surefire)**: several files, listed in `reports` and written to `{report_dir}`:
 [Maven Surefire](maven-surefire.md).
@@ -342,7 +371,8 @@ case that appears in two. See [Vitest's reporter guide](https://vitest.dev/guide
 **Retries.** Turn retries off where a pass must be a first-attempt pass. A Jest run with a repeated
 assertion is `passed-on-retry`; a skipped or todo assertion with repeated invocations is
 `unjudged`. Vitest JUnit and MSTest TRX can fold a failed first attempt and a later pass into one
-result, so with retries on they cannot prove a first-attempt pass.
+result, and a TestNG retry analyzer writes each attempt as a repeat of one name (counted as
+separate cases, with the line above), so with retries on they cannot prove a first-attempt pass.
 [Jest CLI](https://jestjs.io/docs/cli) · [VSTest logger](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-test-vstest)
 
 For `jst test -- COMMAND`, declare the same `judge` and report settings in `receipts.commands`.
@@ -363,6 +393,46 @@ checked separately. Missing or inconsistent reports from a successful process ar
 mixed-engine scopes keep the text judge. [Swift evidence pilot](../design/swift-structured-pilot.md)
 
 ## Run one test, and time each case
+
+### Focus a scope with the runner's own filter
+
+To run some of a scope's tests, give the scope the words its runner's filter takes, with
+`{pattern}` where the pattern goes:
+
+```json
+"x-unit": {
+  "run": ["swift", "test"],
+  "judge": "swift-test",
+  "focus": ["--filter", "{pattern}"]
+}
+```
+
+```sh
+jst test x-unit --filter ParserTests
+jst test x-unit --filter 'ParserTests/testEmpty' --filter LexerTests
+```
+
+Each `--filter PATTERN` (or `--filter=PATTERN`) adds the scope's `focus` words at the end of its
+own, the pattern as given: the first line runs `swift test --filter ParserTests`, through the
+scope's judge, environment, timeout and lock, and prints one result line. Other runners say their
+own words: `["-k", "{pattern}"]` for pytest, `["-Dtest={pattern}"]` for Maven Surefire. A
+`go-json` scope cannot have `focus`: `go test -run` runs a parent test to look for its subtests, so
+a pattern that names no subtest would pass on the parent alone. Select one Go test by ID instead
+([below](#select-a-go-test-by-id)).
+
+A focused run is evidence for those tests only. Its run line holds `"partial": "focused"` and
+`focus` (the patterns) and is `narrowed`; it writes no receipt, no cache entry and no `{slow}`
+durations; `jst test passed` and `jst land` never count it. Its last line says so and names the
+next step:
+
+```text
+jst test: outcome=passed (3.1 s, counted=12; partial: a focused run (--filter ParserTests), not a pass of `x-unit`; next: jst test x-unit)
+```
+
+A pattern that selects no test ends `nothing-run` where the scope's judge counts tests; under
+judge `exit`, which counts none, a focused run is `exited-0` at best. `--filter` is for a scope that runs one command
+here, never `gate`, a scope with deps, `--failed`, `--base` or test names. A scope whose words hold
+`{tests}` (a `focused` scope) takes literal names instead, and cannot also have `focus`.
 
 ### Select a Go test by ID
 
@@ -415,6 +485,56 @@ its reports at `run.case_durations` in `jst test last --scope SCOPE --json`: eac
 path, `class`, `test` and `seconds`. Skipped cases and cases without a valid `time` have none, and a
 reused run has none. The time is the producer's, which can include setup and teardown.
 [pytest time reporting](https://docs.pytest.org/en/stable/how-to/output.html#creating-junitxml-format-files)
+
+### Rerun the failed files
+
+When a `junit` scope fails in a few files of a large suite, `jst test SCOPE --failed` reruns only
+those files. The scope says where they go with `{files}`, a word of its own among the arguments:
+
+```json
+"x-unit": {
+  "run": ["pnpm", "vitest", "run", "--reporter=junit", "--outputFile={report}", "{files}"],
+  "judge": "junit",
+  "report": "junit.xml"
+}
+```
+
+A whole run gives `{files}` no words. `--failed` fills it with the files of the failed and errored
+cases of the scope's last run in this checkout (a gate's step counts), one word per file, sorted.
+A case's file is its `file` attribute, else its `classname`. Run the scope in the folder those
+names are relative to:
+
+| Runner | Report setting | What `{files}` gets |
+|---|---|---|
+| vitest | `--reporter=junit` | the file path as vitest writes it in `classname`; vitest's positional filters match on that path |
+| jest with jest-junit | `classNameTemplate: "{filepath}"` | the test file's path, which jest reads as a path pattern |
+| pytest | `-o junit_family=xunit1` (writes `file`) | the test module's path |
+| go via gotestsum | `--junitfile {report}` | the package import path, which `go test` takes |
+
+A runner whose report names no file of a failed case (SwiftPM's xUnit output names `Module.Class`,
+and `swift test` takes no file arguments) cannot use `--failed`.
+
+jackstay says which run it uses, its id and commit, and refuses (nothing runs) when:
+
+- no run of the scope in this checkout is in the record, or the last one passed;
+- the last run ended otherwise than `failed`, or its report did not name a file for every failed
+  case (or named more than 1,000 files);
+- the last run failed but its report holds no failed case: nothing to rerun;
+- the last run was on a commit that is not HEAD or in HEAD's history (another branch, a rebase, a
+  reset). New commits and uncommitted edits since are allowed: they are the fix being tried, and
+  the line says how many commits lie between.
+
+`--failed` is for a scope that runs one command here, never `gate`, a scope with deps, `--commit`,
+`--base` or test names. The rerun is evidence for those files only. Its run line holds
+`"partial": "failed-rerun"`, `files` and `failed_from` (the run it reran) and is `narrowed`; it
+writes no receipt; `jst test passed` and `jst land` never count it. Its last line says it is partial
+and names the next step:
+
+```text
+jst test: outcome=passed (41.2 s, counted=12; partial: a rerun of 2 failed file(s), not a pass of `x-unit`; next: jst test x-unit)
+```
+
+A rerun that still fails records its own failed files, so the next `--failed` reruns what is left.
 
 ## Receipts
 
@@ -487,6 +607,19 @@ project sets `"lock": {"enabled": true}` (for its scopes, by each scope's `lock`
 that), not before. `--also-hold` also holds a project's older lock file, so its old script and
 jackstay exclude each other. The lock is advisory: a command run without it is not stopped. Every
 flag and exit status: `jst lock --help`.
+
+The lock is the machine's unless the project scopes it to its repository (`lock.scope` needs
+`"jackstay_schema": 4`):
+
+```json
+"lock": {"enabled": true, "scope": "repository"}
+```
+
+Then the locked runs of the repository's worktrees take turns by one lock file in its common git
+folder (`.git/jackstay/heavy-suite.lock`), which suits state that the worktrees share outside
+their folders, such as a package store or a port. Other repositories run at the same time. A
+waiting run says `waiting for another heavy run of this repository` and who took the lock last;
+`jst lock status` in any worktree shows the repository's lock.
 
 ## Measuring: `jst baseline`
 

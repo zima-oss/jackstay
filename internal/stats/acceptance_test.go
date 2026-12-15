@@ -98,16 +98,22 @@ func TestRefusalsRetriedAndGivenUp(t *testing.T) {
 
 func testRun(t *testing.T, folder, key, head, outcome string) {
 	t.Helper()
+	testRunUnder(t, folder, key, head, outcome, nil)
+}
+
+// testRunUnder is a test run whose lines carry load (none when nil).
+func testRunUnder(t *testing.T, folder, key, head, outcome string, load *receipts.RunLoad) {
+	t.Helper()
 	process(t, folder, "test", nil, func() int {
 		log := receipts.RunLog{Path: filepath.Join(t.TempDir(), "runs.jsonl"), Project: "demo", Command: []string{"just", "go"},
 			Where: receipts.Where{Head: head, Branch: "main"}, Clock: clock{}}
-		log.Write(receipts.EventStart, key, map[string]any{"run_id": key + outcome})
+		log.Write(receipts.EventStart, key, map[string]any{"run_id": key + outcome, "load": load})
 		status := 0
 		if outcome != "passed" {
 			status = 1
 		}
 		log.Write(receipts.EventRun, key, map[string]any{"run_id": key + outcome, "outcome": outcome, "status": status,
-			"evidence_count": 3})
+			"evidence_count": 3, "load": load})
 		return status
 	})
 }
@@ -116,8 +122,11 @@ func testRun(t *testing.T, folder, key, head, outcome string) {
 func TestFlakyAndTests(t *testing.T) {
 	folder := home(t)
 	testRun(t, folder, "key-1", "head-1", "passed")
-	testRun(t, folder, "key-1", "head-1", "failed")
-	testRun(t, folder, "key-2", "head-1", "passed")
+	testRunUnder(t, folder, "key-1", "head-1", "failed",
+		&receipts.RunLoad{CPUs: 10, Start: &[3]float64{40, 30, 20}, End: &[3]float64{200, 150, 80}})
+	testRunUnder(t, folder, "key-2", "head-1", "passed",
+		&receipts.RunLoad{CPUs: 10, Start: &[3]float64{40, 30, 20}, End: &[3]float64{200, 150, 80}})
+	testRunUnder(t, folder, "key-3", "head-1", "failed", &receipts.RunLoad{CPUs: 10, Start: &[3]float64{2, 2, 2}})
 	spans := telemetrytest.Spans(t, folder)
 	from, to := wide()
 	flaky, _ := stats.Compute("flaky", stats.Input{Spans: spans, From: from, To: to})
@@ -130,8 +139,18 @@ func TestFlakyAndTests(t *testing.T) {
 		}
 	}
 	tests, _ := stats.Compute("tests", stats.Input{Spans: spans, From: from, To: to})
-	if len(tests.Rows) != 1 || tests.Rows[0][2] != 3 || tests.Rows[0][3] != 2 || tests.Rows[0][4] != 1 {
+	// Two failures, one of them with the 1-minute load at 20 times the CPUs; a pass under load is no failure.
+	if len(tests.Rows) != 1 || tests.Rows[0][2] != 4 || tests.Rows[0][3] != 2 || tests.Rows[0][4] != 2 || tests.Rows[0][5] != 1 {
 		t.Fatalf("tests %v", tests.Rows)
+	}
+	loaded := 0
+	for _, span := range telemetrytest.Named(spans, "test.run") {
+		if span.Number(telemetry.AttrTestCPUs) == 10 && span.Attributes[telemetry.AttrTestLoadEnd] != nil {
+			loaded++
+		}
+	}
+	if loaded != 2 {
+		t.Fatalf("the load on the spans of runs that measured it: %d", loaded)
 	}
 }
 

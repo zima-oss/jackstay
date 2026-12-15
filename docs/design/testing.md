@@ -97,6 +97,14 @@ composite with no command of its own; a scope with `run` may also have `deps`, w
   section 3; one that fails or times out makes the outcome `not-started` with its `why`. Only a
   scope with `run` takes it in schema 3 ([land.md](land.md) section 7.1).
 - `env`: variables set for the run, recorded.
+- `env_unset`, `umask`, `run_tmpdir` ([#187](https://github.com/zima-oss/jackstay/issues/187)):
+  names taken out of the command's environment (also its `requires` checks'); the command's umask
+  in octal, set by starting the command as `/bin/sh -c 'umask "$1" && shift && exec "$@"'` (exec
+  keeps the process; jackstay's own umask never changes, as its goroutines write files meanwhile);
+  TMPDIR made the run's own folder, the one `JACKSTAY_RUN_TMP` and `{run_tmp}` name, and so
+  `$TMPDIR` in leftover globs (0700, removed after the run unless a leftover is found in it).
+  `TRACEPARENT`, set by telemetry, cannot be unset. Each is recorded and, only when set, enters the
+  key, so a scope without them keeps its key.
 - `lock`: whether the scope takes the machine-wide lock when `lock.enabled` is true (default true
   for `full`, `display`, `changed`, steps and `x-` scopes; false for `focused`, `quick`); a scope
   with no `run` takes none, and each of its deps takes it by its own `lock`.
@@ -154,8 +162,10 @@ Declare the file name in `report`. In a scope, use `{report}` in an argument or 
 `JACKSTAY_TEST_REPORT` from the environment. JUnit also accepts `reports`, an explicit list of
 up to 32 distinct file names. Pass its directory with `{report_dir}` or
 `JACKSTAY_TEST_REPORT_DIR`. Each listed report must validate, and a JUnit set cannot repeat a
-case identity across files. An identity includes the suite path, class and case name. The
-combined set may have at most 100,000 distinct cases, with up to 4096 bytes per identity.
+case identity across files. An identity includes the suite path, class and case name. Inside one
+`<testsuite>` element a repeated identity is another occurrence, counted with its own result
+(runners repeat parameterised titles); in a second suite element of the same report it is
+refused. The combined set may have at most 100,000 distinct cases, with up to 4096 bytes per identity.
 The project's command defines the partitions, checks their exits and maps every declared
 file to one partition. Direct commands declare settings in
 `receipts.commands` and their wrappers read the environment variable. Missing, malformed,
@@ -172,6 +182,14 @@ matching test or descendant; ancestor setup alone is a no-match. The `jest-test`
 expands a relative file and literal full assertion name. Jest evidence must identify the
 selected file and a unique matching assertion. An unrelated witnessed result makes an otherwise
 successful invocation unjudged. Typed selectors require a standalone `focused` or `x-…` scope.
+
+A failed JUnit run records `failed_files`: the `file` attribute, else the `classname`, of each
+failed or errored case, at most 1,000, with `failed_files_unnamed` when a case names none.
+`jst test SCOPE --failed` puts them, one word each, where the scope's words hold `{files}` (a whole
+run puts nothing there). It takes the scope's last run in the same worktree, which must have failed
+on HEAD or a commit in HEAD's history. The rerun is narrowed and marked `partial: failed-rerun`, with
+`files` and `failed_from`; it stores no receipt, and it never stands for `gate` or `changed`:
+`--failed` refuses those names and scopes with deps.
 
 Go JSON and JUnit scope timings are an opt-in run-log field bounded to 512 samples from a
 counted fresh pass. JUnit uses the reported case `time`, with its suite path, class and test
@@ -302,8 +320,13 @@ removed after the run unless it holds leftovers) in its environment. `leftovers`
 
 `run` lines of a scope carry `scope`, `judge`, `counted`, `bundles`, `swift_testing`,
 `timed_out`, `survivors`, `leftovers`, `gate_run_id`/`step`, and `lock_waited_seconds` (the wait,
-apart from the run), `killed`, `left_running`, `run_tmp_kept`, `quick`, `env`, `timeout`. `jst test last [--scope S]` prints the
-last run of a scope; `jst baseline` measures scopes per project in one vocabulary.
+apart from the run), `killed`, `left_running`, `run_tmp_kept`, `quick`, `env`, `timeout`, and for a part of the scope `partial` (`failed-rerun` with
+`files`, or `focused` with `focus`, the `--filter` patterns). Every `start` line, and every `run` line of a scope
+or of `jst test --`, carries `load`: `cpus` (the logical CPUs, `runtime.NumCPU`) and the 1-, 5- and
+15-minute load averages at `start`, `end` and, at a scope's timeout, `timeout` (`getloadavg`'s
+`vm.loadavg` on macOS, sysinfo(2) on Linux; a moment the system would not give is absent). A run that
+did not pass says it before its outcome line. `jst test last [--scope S]` prints the
+last run of a scope, its load included; `jst baseline` measures scopes per project in one vocabulary.
 
 ## Failure behaviour
 

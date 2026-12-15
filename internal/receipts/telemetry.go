@@ -21,7 +21,7 @@ func observe(log RunLog, event, key string, fields map[string]any) {
 	case EventStart:
 		runID := text(fields["run_id"])
 		_, span := telemetry.Start(context.Background(), "test.run", telemetry.Options{Attributes: append(log.attributes(key),
-			attribute.String(telemetry.AttrTestRunID, runID))})
+			append(loadAttributes(fields["load"]), attribute.String(telemetry.AttrTestRunID, runID))...)})
 		openSpans.put("run:"+runID, span)
 	case EventRun, EventReused, EventWouldHit:
 		span := openSpans.take("run:" + text(fields["run_id"]))
@@ -35,6 +35,7 @@ func observe(log RunLog, event, key string, fields map[string]any) {
 		if event == EventWouldHit {
 			outcome = "would-hit"
 		}
+		span.Set(loadAttributes(fields["load"])...)
 		endWithVerdict(span, outcome, fields)
 	case "gate-start":
 		_, span := telemetry.Start(context.Background(), "test.gate", telemetry.Options{Attributes: append(log.attributes(key),
@@ -66,6 +67,25 @@ func (log RunLog) attributes(key string) []attribute.KeyValue {
 	}
 	if len(log.Command) > 0 {
 		found = append(found, attribute.StringSlice(telemetry.AttrChildArgv, log.Command))
+	}
+	return found
+}
+
+// loadAttributes are a run's load (its `load` field) on its span: the CPU count and the averages of
+// each moment measured.
+func loadAttributes(value any) []attribute.KeyValue {
+	load, ok := LoadOf(value)
+	if !ok {
+		return nil
+	}
+	found := []attribute.KeyValue{attribute.Int(telemetry.AttrTestCPUs, load.CPUs)}
+	for _, moment := range []struct {
+		name     string
+		averages *[3]float64
+	}{{telemetry.AttrTestLoadStart, load.Start}, {telemetry.AttrTestLoadTimeout, load.Timeout}, {telemetry.AttrTestLoadEnd, load.End}} {
+		if moment.averages != nil {
+			found = append(found, attribute.Float64Slice(moment.name, moment.averages[:]))
+		}
 	}
 	return found
 }
