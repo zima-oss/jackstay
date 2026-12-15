@@ -1100,6 +1100,9 @@ clipped to the range. Without REPORT, the list of reports:
   background   jst bg starts and ends; background asked for outside jst bg
   sessions     per Claude session: jackstay's time, refusals; --claude adds the session's tokens and cost
   load         per project and day: busy time, the most commands at once
+  saved        per project: test-cache hits and receipt reuses with the seconds they saved, runs,
+               cache misses and the top reasons, steps that did not look it up; from the run
+               log. The seconds are recorded estimates: how long the stored pass took
   --since DUR|TIME   the start of the range (default 30d); --until TIME: its end
   --project P        that project's; --all-projects: every project's
   --session ID       one Claude session's
