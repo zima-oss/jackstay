@@ -380,6 +380,7 @@ func TestABaseThatMovedAfterItWasJudgedIsMoved(t *testing.T) {
 	}
 	out := land.expect(4, "moved", "--title", "a feature")
 	contains(t, out, "not at")
+	contains(t, out, "`jst sync`")
 	land.noMerge()
 }
 
@@ -620,6 +621,19 @@ func TestANewDescriptionFailingTheChangelogRuleIsNotOpened(t *testing.T) {
 	land.expect(0, "landed", "--title", "a feature", "--body-file", bodyFile)
 }
 
+// A description built from several commits carries their newest `Changes:` line, as it does their
+// Card line, so D1 judges what the commits say (issue #181).
+func TestTheChangesLineIsTakenFromTheCommits(t *testing.T) {
+	land := newLandRepo(t, changesSettings, map[string]string{"CHANGELOG.md": "# Changelog\n"}, nil)
+	land.Git("commit", "-q", "--allow-empty", "-m", "second step", "-m", "Changes: none (a test)")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.expect(0, "landed", "--title", "a feature")
+	want := "- feature\n- second step\n\nChanges: none (a test)\n"
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
+		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
+	}
+}
+
 // --- checks ------------------------------------------------------------------------------------
 
 func TestRulesUnreadWithListedChecksRequireOnlyThose(t *testing.T) {
@@ -709,6 +723,46 @@ func TestTheHeadMovingDuringTheWaitIsMoved(t *testing.T) {
 	}
 	out := land.expect(4, "moved", "--title", "a feature")
 	contains(t, out, "the head of #7 moved")
+	land.noMerge()
+}
+
+// openBehindTheBranch is change #7 open at feat's first commit, pushed, with a second commit on feat
+// that is not; it returns the second commit.
+func (land *landRepo) openBehindTheBranch() string {
+	land.T.Helper()
+	land.Git("push", "-q", "-u", "origin", "feat")
+	land.host.change = land.host.template
+	land.host.opened = true
+	return land.Commit("second step", map[string]string{"c.txt": "three\n"})
+}
+
+// The head jst land pushed itself is not a move, though the host shows the push a read later
+// (issue #182).
+func TestTheHeadThisCallPushedIsNotAMove(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	oldHead := land.host.template.HeadSHA
+	pushed := land.openBehindTheBranch()
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		if read >= 2 && host.change.HeadSHA == oldHead {
+			host.change.HeadSHA = pushed
+		}
+	}
+	out := land.expect(0, "landed")
+	contains(t, out, "pushed feat")
+	land.mergedOnceAt(pushed)
+}
+
+// A head that is neither the one before the push nor the one pushed is someone else's push: moved.
+func TestAForeignPushAfterThisCallsPushIsMoved(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	land.openBehindTheBranch()
+	land.host.beforeRead = func(host *fakeHost, read int) {
+		if read == 1 {
+			host.change.HeadSHA = strings.Repeat("e", 40)
+		}
+	}
+	out := land.expect(4, "moved")
+	contains(t, out, "someone else pushed")
 	land.noMerge()
 }
 
