@@ -119,7 +119,8 @@ func countWrong(path string, caller int, request string, now time.Time) int {
 	updateRecord(path, func(entries []repeatEntry) []repeatEntry {
 		kept := make([]repeatEntry, 0, len(entries)+1)
 		for _, entry := range entries {
-			if now.Sub(entry.Last) > repeatWindow || entry.Last.After(now) {
+			// An entry newer than now was written by a caller that took the lock first: kept.
+			if now.Sub(entry.Last) > repeatWindow {
 				continue
 			}
 			if entry.Caller == caller {

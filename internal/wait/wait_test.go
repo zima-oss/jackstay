@@ -565,8 +565,14 @@ func TestOnlyWrongRequestsInARowCount(t *testing.T) {
 	if got := countWrong(path, 8, "same", now); got != 1 {
 		t.Fatalf("another caller: %d", got)
 	}
+	// A caller that read the clock before a later one took the lock keeps the later one's entry.
+	countWrong(path, 9, "same", now.Add(time.Second))
+	countWrong(path, 10, "same", now)
+	if got := countWrong(path, 9, "same", now.Add(2*time.Second)); got != 2 {
+		t.Fatalf("a newer entry was dropped: %d", got)
+	}
 	forgetCaller(path, 7)
-	if entries := readRecord(path); len(entries) != 1 || entries[0].Caller != 8 {
+	if entries := readRecord(path); len(entries) != 3 || entries[0].Caller != 8 {
 		t.Fatalf("a good request forgets only its caller: %+v", entries)
 	}
 }
