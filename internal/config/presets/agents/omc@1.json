@@ -1,4 +1,12 @@
-{"paths": {
-  "disposable": [".omc/state", ".omc/logs", ".omc/sessions"],
-  "salvage": [".omc/plans", ".omc/handoffs", ".omc/research", ".omc/artifacts", ".omc/ultragoal", ".omc/notepad.md", ".omc/project-memory.json"]
-}}
+{"paths": {"classes": {
+    ".omc/state": "disposable",
+    ".omc/logs": "disposable",
+    ".omc/sessions": "disposable",
+    ".omc/plans": "salvage",
+    ".omc/handoffs": "salvage",
+    ".omc/research": "salvage",
+    ".omc/artifacts": "salvage",
+    ".omc/ultragoal": "salvage",
+    ".omc/notepad.md": "salvage",
+    ".omc/project-memory.json": "salvage"
+}}}

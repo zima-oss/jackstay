@@ -143,7 +143,7 @@ func TestCheckEffectiveAndPreset(t *testing.T) {
 	folder := t.TempDir()
 	for name, text := range map[string]string{
 		"jackstay.json": `{"jackstay_schema": 5, "extends": ["jackstay:os/macos@1", "base.json"], "brief": {"max_age_hours": 2}}`,
-		"base.json":     `{"brief": {"max_age_hours": 9}, "paths": {"disposable": ["dist"]}}`,
+		"base.json":     `{"brief": {"max_age_hours": 9}, "paths": {"classes": {"dist": "disposable"}}}`,
 	} {
 		if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -165,10 +165,10 @@ func TestCheckEffectiveAndPreset(t *testing.T) {
   ],
   "jackstay_schema": 5,
   "paths": {
-    "disposable": [
-      ".DS_Store",
-      "dist"
-    ]
+    "classes": {
+      ".DS_Store": "disposable",
+      "dist": "disposable"
+    }
   }
 }
 `
@@ -176,18 +176,18 @@ func TestCheckEffectiveAndPreset(t *testing.T) {
 		t.Errorf("--effective: %d %q\n%s", code, errs, out)
 	}
 	out, errs, code = call("--effective", "--origins", folder)
-	want = "brief.max_age_hours  jackstay.json\n" +
-		"extends              jackstay.json\n" +
-		"jackstay_schema      jackstay.json\n" +
-		"paths.disposable[0]  jackstay:os/macos@1\n" +
-		"paths.disposable[1]  base.json\n"
+	want = "brief.max_age_hours      jackstay.json\n" +
+		"extends                  jackstay.json\n" +
+		"jackstay_schema          jackstay.json\n" +
+		"paths.classes..DS_Store  jackstay:os/macos@1\n" +
+		"paths.classes.dist       base.json\n"
 	if code != 0 || out != want {
 		t.Errorf("--effective --origins: %d %q\n%s", code, errs, out)
 	}
 	if _, errs, code := call("--origins", folder); code != 2 || !strings.Contains(errs, "usage:") {
 		t.Errorf("--origins alone: %d %q", code, errs)
 	}
-	if err := os.WriteFile(filepath.Join(folder, "base.json"), []byte(`{"paths": {"disposable": ["*"]}}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(folder, "base.json"), []byte(`{"paths": {"classes": {"*": "disposable"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, errs, code := call("--effective", folder); code != 2 || !strings.Contains(errs, "would match nearly every name") {
@@ -198,7 +198,7 @@ func TestCheckEffectiveAndPreset(t *testing.T) {
 		t.Errorf("--preset list: %d %q", code, out)
 	}
 	for _, name := range []string{"build/node@1", "jackstay:build/node@1"} {
-		if out, _, code := call("--preset", name); code != 0 || out != `{"paths": {"disposable": ["node_modules"]}}`+"\n" {
+		if out, _, code := call("--preset", name); code != 0 || out != "{\"paths\": {\"classes\": {\n    \"node_modules\": \"disposable\"\n}}}\n" {
 			t.Errorf("--preset %s: %d %q", name, code, out)
 		}
 	}

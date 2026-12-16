@@ -29,13 +29,7 @@ func run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 			code = 2
 			continue
 		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			fmt.Fprintf(stderr, "jst patterns: %v\n", err)
-			code = 2
-			continue
-		}
-		parsed, err := config.Parse(data)
+		parsed, _, err := config.ReadResolved(path)
 		if err != nil {
 			fmt.Fprintf(stderr, "jst patterns: %s: %v\n", path, err)
 			code = 2

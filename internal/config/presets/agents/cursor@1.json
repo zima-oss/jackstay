@@ -1,1 +1,3 @@
-{"paths": {"salvage": [".cursor/**"]}}
+{"paths": {"classes": {
+    ".cursor/**": "salvage"
+}}}

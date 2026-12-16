@@ -197,7 +197,7 @@ newer file with "upgrade jackstay" rather than half-reading it:
 | 2 | `cards`, `ids`, `records`, `changes`, `procs`, `release`, `github`, `review`, `adopt` |
 | 3 (jackstay 0.6.0 and later) | `$schema`, `land`, `chat`, `brief`, `status`, `adopt.profile_sha256`, `test.selection`, `review.reviewers.<name>.mcp_servers`; a scope's or step's `deps`, `selector`, `report`, `reports`, `empty_exit`, `xcresult_bundles`, and a scope's `ci` and `systems`; a receipts command's `judge`, `report`, `reports`, `empty_exit`, `xcresult_bundles` |
 | 4 (jackstay 0.7.0 and later) | `lock.scope`; the `guard.rules` entries `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`; a scope's or step's `inputs`, `exclude`, `refs`, `merge_bases`, `env_unset`, `umask`, `run_tmpdir` and `"kind": "setup"`, and a scope's `focus` and `{files}` in its `run` |
-| 5 (jackstay 0.7.2 and later) | `extends`, `paths`, `worktrees`; schema 5 no longer reads `guard.regenerable` (list those names in `paths.disposable`) |
+| 5 (jackstay 0.7.2 and later) | `extends`, `paths`, `worktrees`; schema 5 no longer reads `guard.regenerable` (give those names `"disposable"` in `paths.classes`) |
 
 A project whose workflows download a pinned jackstay (`adopt.pin`) must keep to what that release
 reads. **Do not add `$schema` or another schema-3 key while the pin is older than 0.6.0**: the

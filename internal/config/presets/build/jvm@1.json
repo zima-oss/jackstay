@@ -1,1 +1,4 @@
-{"paths": {"disposable": [".gradle", "target"]}}
+{"paths": {"classes": {
+    ".gradle": "disposable",
+    "target": "disposable"
+}}}

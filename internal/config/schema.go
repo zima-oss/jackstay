@@ -96,6 +96,7 @@ func setSchemaHints(root map[string]any) {
 		"land.autonomy":              {AutonomyMergeWhenGreen, AutonomyPrepare},
 		"land.method":                landMethods,
 		"lock.scope":                 {"machine", "repository"},
+		"paths.classes.*":            {PathDisposable, PathSalvage, PathKeep},
 		"telemetry.commands":         {"masked", "skeleton"},
 		"test.judge":                 testJudges,
 		"test.scopes.*.judge":        testJudges,

@@ -3,10 +3,9 @@ package config
 // keyDescriptions says what each key of jackstay.json does, in one sentence: the configuration
 // reference (docs/reference/configuration.md) and the editor schema are made from it.
 var keyDescriptions = map[string]string{
-	"extends":                              "Lays this file over presets (`jackstay:GROUP/NAME@N`, see `jst check --preset list`) and local files (relative to this one), in order: objects merge key by key, lists and values replace, except `paths.disposable` and `paths.salvage`, which add up; `$schema`, `jackstay_schema` and `project` are never taken from them (schema 5).",
+	"extends":                              "Lays this file over presets (`jackstay:GROUP/NAME@N`, see `jst check --preset list`) and local files (relative to this one, inside its folder), in order: objects merge key by key, lists and values replace; `$schema`, `jackstay_schema` and `project` are never taken from them (schema 5).",
 	"paths":                                "Classes the project's ignored folders and files: what may be deleted without a word and what is kept in the trash (schema 5).",
-	"paths.disposable":                     "Lists what may be deleted without a word (build outputs, runtime state): a name matches at any depth; an entry with `/` is a glob from the project's root (`*`, `?`, `**`) and covers what is below it.",
-	"paths.salvage":                        "Lists what is moved to `jst trash`, kept and restorable, before a worktree is removed; where an entry of `disposable` covers the same path, disposable wins.",
+	"paths.classes":                        "Gives each path entry its class: `disposable` (deleted without a word), `salvage` (moved to `jst trash` before a worktree is removed) or `keep` (the worktree is kept and the entry named). An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's root (`*`, `?`, `**`) and covers what is below it. Where several cover a path, the one with more parts wins, then the safer class.",
 	"paths.salvage_limit_mb":               "Keeps a landed worktree, naming its folders, when what would be salvaged from it is larger than this many megabytes.",
 	"worktrees":                            "Says where worktrees go (schema 5).",
 	"worktrees.dir":                        "Names the folder `jst start` puts a worktree in when not given `--path`, relative to the main checkout (default `.claude/worktrees` when ignored, else `<repo>-worktrees` beside it).",

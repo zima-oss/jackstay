@@ -1,1 +1,4 @@
-{"paths": {"disposable": [".cc-writes"], "salvage": [".claude/settings.local.json"]}}
+{"paths": {"classes": {
+    ".cc-writes": "disposable",
+    ".claude/settings.local.json": "salvage"
+}}}

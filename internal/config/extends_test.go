@@ -78,13 +78,23 @@ func TestExtendsMergesLikeTsconfig(t *testing.T) {
 		origins: map[string]string{"test.judge": "shared/base.json", "test.timeout": "shared/deeper.json",
 			"jackstay_schema": Name, "project": Name, "extends": Name},
 	}, {
-		name: "presets add up their folder classes, the file's entries after them",
+		name: "presets' classes merge entry by entry; the file overrides one",
 		files: map[string]string{
-			Name: `{"jackstay_schema":5,"extends":["jackstay:build/node@1","jackstay:os/macos@1"],"paths":{"disposable":["dist","node_modules"],"salvage_limit_mb":50}}`,
+			Name: `{"jackstay_schema":5,"extends":["jackstay:build/node@1","jackstay:os/macos@1"],"paths":{"classes":{"dist":"disposable","node_modules":"keep"},"salvage_limit_mb":50}}`,
 		},
-		want: `{"jackstay_schema":5,"extends":["jackstay:build/node@1","jackstay:os/macos@1"],"paths":{"disposable":["node_modules",".DS_Store","dist"],"salvage_limit_mb":50}}`,
-		origins: map[string]string{"paths.disposable[0]": "jackstay:build/node@1", "paths.disposable[1]": "jackstay:os/macos@1",
-			"paths.disposable[2]": Name, "paths.salvage_limit_mb": Name, "jackstay_schema": Name, "extends": Name},
+		want: `{"jackstay_schema":5,"extends":["jackstay:build/node@1","jackstay:os/macos@1"],"paths":{"classes":{"node_modules":"keep",".DS_Store":"disposable","dist":"disposable"},"salvage_limit_mb":50}}`,
+		origins: map[string]string{"paths.classes.node_modules": Name, "paths.classes..DS_Store": "jackstay:os/macos@1",
+			"paths.classes.dist": Name, "paths.salvage_limit_mb": Name, "jackstay_schema": Name, "extends": Name},
+	}, {
+		name: "an empty object keeps what it lays over; one filled in loses its empty origin",
+		files: map[string]string{
+			"base.json":  `{"chat":{"enabled":true,"codex_bridge":{}},"brief":{}}`,
+			"other.json": `{"chat":{"codex_bridge":{"enabled":true}}}`,
+			Name:         `{"jackstay_schema":5,"extends":["base.json","other.json"],"chat":{},"brief":{}}`,
+		},
+		want: `{"jackstay_schema":5,"extends":["base.json","other.json"],"chat":{"enabled":true,"codex_bridge":{"enabled":true}},"brief":{}}`,
+		origins: map[string]string{"chat.enabled": "base.json", "chat.codex_bridge.enabled": "other.json", "brief": "base.json",
+			"jackstay_schema": Name, "extends": Name},
 	}, {
 		name: "a diamond is no cycle",
 		files: map[string]string{
@@ -135,11 +145,13 @@ func TestExtendsRefusesWhatItCannotRead(t *testing.T) {
 			"`extends[0]` (\"nowhere.json\"): no such file"},
 		{"an absolute path", map[string]string{Name: `{"jackstay_schema":5,"extends":["/etc/base.json"]}`},
 			"must be a preset (`jackstay:GROUP/NAME@N`) or a path relative to the file that names it"},
+		{"a path out of the project", map[string]string{Name: `{"jackstay_schema":5,"extends":["../base.json"]}`},
+			"`extends[0]` (\"../base.json\"): leaves the folder of jackstay.json"},
 		{"an entry that is not a string", map[string]string{Name: `{"jackstay_schema":5,"extends":[3]}`},
 			"`extends[0]` (\"\"): names nothing"},
 		{"a cycle", map[string]string{
-			"a.json": `{"extends":["b.json"]}`, "b.json": `{"extends":["a.json"]}`,
-			Name: `{"jackstay_schema":5,"extends":["a.json"]}`}, "a cycle: jackstay.json → a.json → b.json → a.json"},
+			"a.json": `{"extends":["sub/b.json"]}`, "sub/b.json": `{"extends":["../a.json"]}`,
+			Name: `{"jackstay_schema":5,"extends":["a.json"]}`}, "a cycle: jackstay.json → a.json → sub/b.json → a.json"},
 		{"a file that extends the project's own", map[string]string{
 			"a.json": `{"extends":["jackstay.json"]}`, Name: `{"jackstay_schema":5,"extends":["a.json"]}`},
 			"a cycle: jackstay.json → a.json → jackstay.json"},
@@ -161,7 +173,7 @@ func TestExtendsRefusesWhatItCannotRead(t *testing.T) {
 // Load gives every consumer the merged file, judged whole.
 func TestLoadReturnsTheMergedFile(t *testing.T) {
 	root := writeFiles(t, map[string]string{
-		"base.json": `{"brief":{"max_age_hours":3},"paths":{"salvage":[".env"]}}`,
+		"base.json": `{"brief":{"max_age_hours":3},"paths":{"classes":{"config/.env":"disposable"}}}`,
 		Name:        `{"jackstay_schema":5,"extends":["base.json","jackstay:agents/omc@1"]}`,
 	})
 	_, loaded, err := Load(root, []string{"brief"})
@@ -171,16 +183,16 @@ func TestLoadReturnsTheMergedFile(t *testing.T) {
 	if BriefMaxAge(loaded.Section("brief")).Hours() != 3 || loaded.Section("paths") != nil {
 		t.Errorf("loaded %v (the unusable paths section is left out)", loaded)
 	}
-	if _, _, err := Load(root, nil); err == nil || !strings.Contains(err.Error(), "`paths.salvage[0]` (\".env\") would cover an `.env` file") {
+	if _, _, err := Load(root, nil); err == nil || !strings.Contains(err.Error(), "`paths.classes` entry \"config/.env\" (\"disposable\"): could cover an `.env` file") {
 		t.Errorf("the merged paths section: %v", err)
 	}
 }
 
 func TestSchema5KeysAndTheGuardsRegenerableList(t *testing.T) {
 	for document, key := range map[string]string{
-		`{"jackstay_schema":4,"extends":["jackstay:os/macos@1"]}`: "extends",
-		`{"jackstay_schema":4,"paths":{"disposable":["dist"]}}`:   "paths",
-		`{"jackstay_schema":3,"worktrees":{"dir":"../trees"}}`:    "worktrees",
+		`{"jackstay_schema":4,"extends":["jackstay:os/macos@1"]}`:         "extends",
+		`{"jackstay_schema":4,"paths":{"classes":{"dist":"disposable"}}}`: "paths",
+		`{"jackstay_schema":3,"worktrees":{"dir":"../trees"}}`:            "worktrees",
 	} {
 		parsed, err := Parse([]byte(document))
 		if err != nil {
@@ -201,7 +213,7 @@ func TestSchema5KeysAndTheGuardsRegenerableList(t *testing.T) {
 		t.Fatal(err)
 	}
 	if problems := strings.Join(SectionProblems(parsed).Of("guard"), "; "); problems !=
-		"`guard.regenerable` is not read in schema 5: list the folders in `paths.disposable`" {
+		"`guard.regenerable` is not read in schema 5: give each name `\"disposable\"` in `paths.classes`" {
 		t.Errorf("guard.regenerable in schema 5: %q", problems)
 	}
 	parsed["jackstay_schema"] = json.Number("4")
@@ -209,14 +221,16 @@ func TestSchema5KeysAndTheGuardsRegenerableList(t *testing.T) {
 		t.Errorf("guard.regenerable in schema 4: %v", problems)
 	}
 	for document, want := range map[string]string{
-		`{"jackstay_schema":5,"worktrees":{"dir":"/srv/trees"}}`:             "`worktrees.dir` must be a folder relative to the main checkout",
-		`{"jackstay_schema":5,"worktrees":{"dir":"."}}`:                      "`worktrees.dir` must be a folder relative to the main checkout",
-		`{"jackstay_schema":5,"paths":{"disposable":["*"]}}`:                 "`paths.disposable[0]` (\"*\") would match nearly every name",
-		`{"jackstay_schema":5,"paths":{"salvage_limit_mb":0}}`:               "`paths.salvage_limit_mb` must be between 1 and",
-		`{"jackstay_schema":5,"extends":["jackstay:build/cobol@1"]}`:         "no preset jackstay:build/cobol@1",
-		`{"jackstay_schema":5,"extends":"jackstay:os/macos@1"}`:              "`extends` must be a list",
-		`{"jackstay_schema":5,"paths":{"disposable":["web/**/.cache/"]}}`:    "ends with `/`",
-		`{"jackstay_schema":5,"paths":{"disposable":["/web/node_modules"]}}`: "starts with `/`",
+		`{"jackstay_schema":5,"worktrees":{"dir":"/srv/trees"}}`:                 "`worktrees.dir` must be a folder relative to the main checkout",
+		`{"jackstay_schema":5,"worktrees":{"dir":"."}}`:                          "`worktrees.dir` must be a folder relative to the main checkout",
+		`{"jackstay_schema":5,"paths":{"classes":{"*":"salvage"}}}`:              "`paths.classes` entry \"*\" (\"salvage\"): would match nearly every name",
+		`{"jackstay_schema":5,"paths":{"classes":{"dist":"gone"}}}`:              "`paths.classes` entry \"dist\" (\"gone\"): must be \"disposable\", \"salvage\" or \"keep\"",
+		`{"jackstay_schema":5,"paths":{"classes":{"web/**":"disposable"}}}`:      "could cover an `.env` file",
+		`{"jackstay_schema":5,"paths":{"salvage_limit_mb":0}}`:                   "`paths.salvage_limit_mb` must be between 1 and",
+		`{"jackstay_schema":5,"extends":["jackstay:build/cobol@1"]}`:             "no preset jackstay:build/cobol@1",
+		`{"jackstay_schema":5,"extends":"jackstay:os/macos@1"}`:                  "`extends` must be a list",
+		`{"jackstay_schema":5,"paths":{"classes":{"web/**/.cache/":"keep"}}}`:    "ends with `/`",
+		`{"jackstay_schema":5,"paths":{"classes":{"/web/node_modules":"keep"}}}`: "starts with `/`",
 	} {
 		parsed, err := Parse([]byte(document))
 		if err != nil {
@@ -267,9 +281,9 @@ func TestMatchPath(t *testing.T) {
 func TestPathEntryProblem(t *testing.T) {
 	for entry, usable := range map[string]bool{
 		"node_modules": true, ".DS_Store": true, "*.egg-info": true, ".omc/state": true, ".codex/**": true,
-		"web/**/dist": true, "**/coverage": true,
+		"web/**/dist": true, "**/coverage": true, "build/*": true,
 		"": false, " dist": false, "*": false, "**": false, "?*": false, "*/*": false, "**/*": false, "*.*": false,
-		".env": false, ".env*": false, "**/.env*": false, "config/.env": false, "x": false, "src": false, "Sources": false,
+		"x": false, "src": false, "Sources": false,
 		"[": false, "a/[/b": false, "a/../b": false, "a//b": false, "a/b**": false, ".": false,
 	} {
 		problem := PathEntryProblem(entry)
@@ -279,13 +293,49 @@ func TestPathEntryProblem(t *testing.T) {
 	}
 }
 
-func TestPathClasses(t *testing.T) {
-	classes := PathClasses{Disposable: []string{".omc/state", "node_modules"}, Salvage: []string{".omc/**"}}
-	for relative, want := range map[string]string{
-		".omc/state/x": PathDisposable, ".omc/plans/p.md": PathSalvage, "web/node_modules": PathDisposable, "README.md": "",
+// A disposable entry never matches an `.env` file, at any depth or with any suffix; salvage and
+// keep may cover a folder that holds one.
+func TestADisposableEntryNeverMatchesASecret(t *testing.T) {
+	for entry, secret := range map[string]bool{
+		"node_modules": false, ".omc/state": false, "web/**/dist": false, "*.egg-info": false, ".cc-writes": false,
+		".env": true, ".env*": true, ".env.*": true, "*.local": true, ".e?v": true, "web/.env": true, "web/.env.staging": true,
+		"**/.env*": true, "a/b/c/.env.production": true, "build/*": true, ".codex/**": true, "web/*/.env?*": true,
 	} {
-		if got := classes.Class(relative); got != want {
-			t.Errorf("Class(%q) = %q, want %q", relative, got, want)
+		problem := PathClassProblem(entry, PathDisposable)
+		if got := problem != ""; got != secret {
+			t.Errorf("PathClassProblem(%q, disposable) = %q, want refused %v", entry, problem, secret)
+		}
+		if secret && PathEntryProblem(entry) == "" {
+			if problem := PathClassProblem(entry, PathSalvage); problem != "" {
+				t.Errorf("PathClassProblem(%q, salvage) = %q", entry, problem)
+			}
+		}
+	}
+	for _, probe := range []string{".env", "web/.env", "a/b/c/.env.staging", "config/.env.local"} {
+		for _, entry := range []string{".env*", "**/.env*", "web/*", "*/.env.*"} {
+			if MatchPath(entry, probe) && PathClassProblem(entry, PathDisposable) == "" {
+				t.Errorf("disposable %q matches %q and is allowed", entry, probe)
+			}
+		}
+	}
+}
+
+func TestPathClasses(t *testing.T) {
+	classes := PathClasses{Classes: map[string]string{
+		".omc/state": PathDisposable, "node_modules": PathDisposable, ".omc/**": PathSalvage,
+		"web/node_modules": PathKeep, "dist": PathDisposable, "**/dist": PathSalvage,
+	}}
+	for relative, want := range map[string][2]string{
+		".omc/state/x":           {PathDisposable, ".omc/state"},
+		".omc/plans/p.md":        {PathSalvage, ".omc/**"},
+		"app/node_modules/x":     {PathDisposable, "node_modules"},
+		"web/node_modules/react": {PathKeep, "web/node_modules"},
+		"lib/dist/x.js":          {PathSalvage, "**/dist"},
+		"README.md":              {"", ""},
+	} {
+		class, entry := classes.Class(relative)
+		if class != want[0] || entry != want[1] {
+			t.Errorf("Class(%q) = %q %q, want %v", relative, class, entry, want)
 		}
 	}
 	old, err := Parse([]byte(`{"jackstay_schema":4,"guard":{"regenerable":["dist","*"]}}`))
@@ -293,22 +343,26 @@ func TestPathClasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy := old.PathClasses()
-	if !slices.Contains(legacy.Disposable, "dist") || slices.Contains(legacy.Disposable, "*") ||
-		!slices.Contains(legacy.Disposable, ".omc/state") || !slices.Contains(legacy.Salvage, ".claude/**") ||
+	if legacy.Classes["dist"] != PathDisposable || legacy.Classes["*"] != "" ||
+		legacy.Classes[".omc/state"] != PathDisposable || legacy.Classes[".claude/**"] != PathSalvage ||
 		legacy.SalvageLimitMB != SalvageLimitMB {
 		t.Errorf("a schema-4 file's classes: %+v", legacy)
 	}
-	fresh, err := Parse([]byte(`{"jackstay_schema":5,"paths":{"disposable":["dist"],"salvage_limit_mb":5}}`))
+	for relative, want := range map[string]string{".claude/.cc-writes/x": PathDisposable, ".claude/plans/p.md": PathSalvage,
+		".omc/sessions/s": PathDisposable, ".omc/handoffs/h.md": PathSalvage, "web/node_modules/x": PathDisposable} {
+		if class, _ := legacy.Class(relative); class != want {
+			t.Errorf("legacy@1 classes %s as %q, want %q", relative, class, want)
+		}
+	}
+	fresh, err := Parse([]byte(`{"jackstay_schema":5,"paths":{"classes":{"dist":"disposable",".env":"disposable"},"salvage_limit_mb":5}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := fresh.PathClasses(); !reflect.DeepEqual(got, PathClasses{Disposable: []string{"dist"}, SalvageLimitMB: 5}) {
+	if got := fresh.PathClasses(); !reflect.DeepEqual(got, PathClasses{Classes: map[string]string{"dist": PathDisposable}, SalvageLimitMB: 5}) {
 		t.Errorf("a schema-5 file's classes: %+v", got)
 	}
 }
 
-// Every preset parses, holds only `paths`, and every entry of it is usable; legacy@1 is the lists
-// jackstay held in code before schema 5.
 func TestPresetsAreValid(t *testing.T) {
 	names := PresetNames()
 	for _, want := range []string{"agents/claude@1", "agents/codex@1", "agents/cursor@1", "agents/omc@1", "agents/omx@1",
@@ -335,11 +389,11 @@ func TestPresetsAreValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	disposable := items(objectOf(legacy["paths"])["disposable"])
+	classes := objectOf(objectOf(legacy["paths"])["classes"])
 	for _, entry := range []string{".build", "DerivedData", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache",
 		".ruff_cache", ".tox", ".venv", "venv", "htmlcov", "*.egg-info", "target", ".gradle", ".cc-writes", ".DS_Store",
 		".omc/state", ".omc/logs", ".omc/sessions", ".omx/state", ".omx/logs", ".omx/sessions"} {
-		if !slices.Contains(disposable, any(entry)) {
+		if classes[entry] != PathDisposable {
 			t.Errorf("legacy@1 lacks %s", entry)
 		}
 	}

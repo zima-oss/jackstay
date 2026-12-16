@@ -183,21 +183,25 @@ Every section is optional. Keys, types and defaults are one table, `config.Table
 
 **`extends` (schema 5).** The file may be laid over presets jackstay ships
 (`jackstay:GROUP/NAME@N`, JSON files embedded from `internal/config/presets/`) and local files
-(paths relative to the file that names them, which may extend in turn). `config.Resolve` applies
-them in order, then the file itself, as tsconfig does: objects merge key by key, lists and scalars
-replace, except `paths.disposable` and `paths.salvage`, which add up without repeats so presets
-combine. `$schema`, `jackstay_schema`, `project` and `extends` are never taken from an extended
+(paths relative to the file that names them, inside the folder of `jackstay.json`, which may
+extend in turn). `config.Resolve` applies them in order, then the file itself, as tsconfig does:
+objects merge key by key (an empty one keeps what it lays over), lists and scalars replace.
+`$schema`, `jackstay_schema`, `project` and `extends` are never taken from an extended
 file. An unknown preset, a missing or malformed file, an unknown key in one, or a cycle makes the
-whole file unusable. `config.Load` returns the merged file, so no command reads a layer alone; the
-origin of each leaf (`config.Origins`) is what `jst check --effective --origins` prints. A numbered
+whole file unusable. Extended files are read through a `config.FileReader`: the disk
+(`config.Load`, `config.ReadResolved`), or the same commit (`jst land`'s policy and base file,
+`jst lint`'s judged tree, `jst test --commit`'s committed configuration, `jst release`'s
+`ConfigAt`), so no command reads a layer alone. The origin of each leaf (`config.Origins`) is what `jst check --effective --origins` prints. A numbered
 preset never changes once released: a change ships as `@N+1`. Presets hold only `paths`.
 
-**Folder classes (`paths`, schema 5).** `disposable` is deleted without a word; `salvage` is
-moved to the trash before a worktree is removed; where both cover a path, disposable wins.
-An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's
+**Folder classes (`paths.classes`, schema 5).** An object from path entry to class, so that
+presets merge entry by entry: `disposable` is deleted without a word; `salvage` is moved to the
+trash before a worktree is removed; `keep` keeps the worktree and names the entry. Where several
+entries cover a path, the one with more parts (`**` counting for none) wins, then the safer class
+(keep, salvage, disposable). An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's
 root (`*`, `?` within a part, `**` for whole parts) and covers what is below what it matches
 (`config.MatchPath`; `config.PathClasses.Class`). The check refuses a malformed glob, one that
-would cover nearly everything, and one that covers an `.env` file. A file of schema 4 or below
+would cover nearly everything, and a disposable one that can match an `.env` file at any depth. A file of schema 4 or below
 has the classes of `jackstay:legacy@1`, the lists held in code before schema 5 (the guard's
 regenerable names, the test cache's regenerable and agent folders, tidy's runtime names and
 paths), plus its `guard.regenerable`.

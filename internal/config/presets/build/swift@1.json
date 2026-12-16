@@ -1,1 +1,4 @@
-{"paths": {"disposable": [".build", "DerivedData"]}}
+{"paths": {"classes": {
+    ".build": "disposable",
+    "DerivedData": "disposable"
+}}}

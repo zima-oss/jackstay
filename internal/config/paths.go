@@ -7,14 +7,20 @@ import (
 	"strings"
 )
 
-// The classes of `paths` (schema 5): what jackstay may do with an ignored file or folder of a
-// checkout.
+// The classes of `paths.classes` (schema 5): what jackstay may do with an ignored file or folder of
+// a checkout.
 const (
 	// PathDisposable is deleted without a word: made again by a tool, or runtime state.
 	PathDisposable = "disposable"
 	// PathSalvage is moved to `jst trash`, kept and restorable, before a worktree is removed.
 	PathSalvage = "salvage"
+	// PathKeep keeps the worktree that holds it: nothing is deleted or moved, and the key is named.
+	PathKeep = "keep"
 )
+
+// pathClassRank orders the classes from the least safe to the safest: a tie between entries goes
+// to the safer class.
+var pathClassRank = map[string]int{PathDisposable: 1, PathSalvage: 2, PathKeep: 3}
 
 // SalvageLimitMB is the default of `paths.salvage_limit_mb`, and its bounds.
 const (
@@ -23,61 +29,78 @@ const (
 	SalvageLimitMBMaximum = 100000
 )
 
-var pathsSection = object("disposable", texts(), "salvage", texts(),
+var pathsSection = object("classes", mapOf(str()),
 	"salvage_limit_mb", boundedInteger(SalvageLimitMBMinimum, SalvageLimitMBMaximum, SalvageLimitMB))
 
-// PathClasses are a project's folder classes: the `paths` section as read.
+// PathClasses are a project's folder classes: `paths.classes` as read, entry by entry.
 type PathClasses struct {
-	Disposable, Salvage []string
-	SalvageLimitMB      int
+	Classes        map[string]string
+	SalvageLimitMB int
 }
 
 // PathClasses are the folder classes the configuration gives. A file of schema 5 says them in
-// `paths` (with what its `extends` brought in). A file of schema 4 or below has no `paths`: it has
-// the classes of the preset `jackstay:legacy@1`, the lists jackstay held in code before schema 5,
-// and its `guard.regenerable` names are disposable too.
+// `paths.classes` (with what its `extends` brought in). A file of schema 4 or below has the classes
+// of the preset `jackstay:legacy@1`, the lists jackstay held in code before schema 5, and its
+// `guard.regenerable` names are disposable too. An entry that cannot be used is left out.
 func (config Config) PathClasses() PathClasses {
 	section := objectOf(config["paths"])
 	if schema, _ := numberOf(config["jackstay_schema"]); schema < 5 {
 		legacy, _ := presetConfig(LegacyPreset)
 		section = objectOf(legacy["paths"])
-		section["disposable"] = append(slices.Clone(items(section["disposable"])),
-			items(objectOf(config["guard"])["regenerable"])...)
+		classes := objectOf(section["classes"])
+		for _, raw := range items(objectOf(config["guard"])["regenerable"]) {
+			if name, ok := raw.(string); ok && !strings.Contains(name, "/") && !has(classes, name) {
+				classes[name] = PathDisposable
+			}
+		}
+		section["classes"] = classes
 	}
-	classes := PathClasses{SalvageLimitMB: boundedValue(section, pathsSection, "salvage_limit_mb")}
-	for _, raw := range items(section["disposable"]) {
-		if entry, ok := raw.(string); ok && PathEntryProblem(entry) == "" && !slices.Contains(classes.Disposable, entry) {
-			classes.Disposable = append(classes.Disposable, entry)
+	found := PathClasses{Classes: map[string]string{}, SalvageLimitMB: boundedValue(section, pathsSection, "salvage_limit_mb")}
+	for entry, raw := range objectOf(section["classes"]) {
+		if class, _ := raw.(string); PathClassProblem(entry, class) == "" {
+			found.Classes[entry] = class
 		}
 	}
-	for _, raw := range items(section["salvage"]) {
-		if entry, ok := raw.(string); ok && PathEntryProblem(entry) == "" {
-			classes.Salvage = append(classes.Salvage, entry)
-		}
-	}
-	return classes
+	return found
 }
 
-// Class is the class of a path written from the project's root with `/`: PathDisposable,
-// PathSalvage, or "" when no entry covers it. Where both classes cover a path, disposable wins, so
-// a project can salvage a folder (`.omc/**`) and still let the runtime state inside it go
-// (`.omc/state`).
-func (classes PathClasses) Class(relative string) string {
-	for _, entry := range classes.Disposable {
-		if MatchPath(entry, relative) {
-			return PathDisposable
+// Class is the class of a path written from the project's root with `/`, and the entry that gave
+// it: ("", "") when no entry covers the path. When several entries cover it, the most specific
+// wins: the one with more parts, a `**` part counting for none (`.omc/state` beats `.omc/**`; a
+// name is one part). Between entries as specific, the safer class wins (keep, then salvage, then
+// disposable), then the entry that sorts first.
+func (classes PathClasses) Class(relative string) (string, string) {
+	entries := make([]string, 0, len(classes.Classes))
+	for entry := range classes.Classes {
+		entries = append(entries, entry)
+	}
+	slices.Sort(entries)
+	bestClass, bestEntry, bestParts := "", "", -1
+	for _, entry := range entries {
+		if !MatchPath(entry, relative) {
+			continue
+		}
+		class, parts := classes.Classes[entry], entryParts(entry)
+		if parts > bestParts || parts == bestParts && pathClassRank[class] > pathClassRank[bestClass] {
+			bestClass, bestEntry, bestParts = class, entry, parts
 		}
 	}
-	for _, entry := range classes.Salvage {
-		if MatchPath(entry, relative) {
-			return PathSalvage
-		}
-	}
-	return ""
+	return bestClass, bestEntry
 }
 
-// MatchPath says whether a `paths` entry covers a path written from the project's root with `/`.
-// An entry without `/` is a name: it covers a path one of whose parts it matches, at any depth
+// entryParts is how specific an entry is: its parts other than `**`.
+func entryParts(entry string) int {
+	count := 0
+	for _, part := range strings.Split(entry, "/") {
+		if part != "**" {
+			count++
+		}
+	}
+	return count
+}
+
+// MatchPath says whether a `paths.classes` entry covers a path written from the project's root with
+// `/`. An entry without `/` is a name: it covers a path one of whose parts it matches, at any depth
 // (`node_modules` covers `web/node_modules/x`). An entry with `/` is a glob anchored at the
 // project's root, where `*` and `?` stay within one part and `**` stands for zero or more whole
 // parts: it covers the path it matches and everything below it (`.omc/state` covers
@@ -112,11 +135,25 @@ var (
 	notLetters = regexp.MustCompile(`[^A-Za-z0-9]`)
 )
 
-// secretProbes are paths no `paths` entry may cover: a project's secrets.
-var secretProbes = []string{".env", ".env.local", "config/.env", "app/.env.production"}
+// PathClassProblem says why an entry of `paths.classes` with its class cannot be used, or "": the
+// class is not one of the three, the entry is not usable (PathEntryProblem), or the entry is
+// disposable and could cover an `.env` file (CoversSecret). Salvage and keep never delete, so they
+// may cover a folder that holds one.
+func PathClassProblem(entry, class string) string {
+	if _, known := pathClassRank[class]; !known {
+		return "must be \"disposable\", \"salvage\" or \"keep\""
+	}
+	if problem := PathEntryProblem(entry); problem != "" {
+		return problem
+	}
+	if class == PathDisposable && CoversSecret(entry) {
+		return "could cover an `.env` file, which nothing may delete without a word: name the folder more narrowly, or make it salvage"
+	}
+	return ""
+}
 
-// PathEntryProblem says why a `paths` entry cannot be used, or "": a malformed glob, one that would
-// cover nearly everything, or one that would cover an `.env` file.
+// PathEntryProblem says why a `paths.classes` entry cannot be used, or "": a malformed glob, or one
+// that would cover nearly everything.
 func PathEntryProblem(entry string) string {
 	text := strings.TrimSpace(entry)
 	switch {
@@ -128,27 +165,37 @@ func PathEntryProblem(entry string) string {
 		return "ends with `/`: write the folder without it (an entry covers what is below it)"
 	}
 	if !strings.Contains(text, "/") {
-		if problem := namePatternProblem(text); problem != "" {
-			return problem
-		}
-	} else {
-		if problem := PathGlobProblem(text); problem != "" {
-			return problem
-		}
-		literal := false
-		for _, part := range strings.Split(text, "/") {
-			literal = literal || !strings.ContainsAny(part, "*?[")
-		}
-		if !literal {
-			return "would cover nearly everything: name at least one folder without a wildcard"
+		return namePatternProblem(text)
+	}
+	if problem := PathGlobProblem(text); problem != "" {
+		return problem
+	}
+	for _, part := range strings.Split(text, "/") {
+		if !strings.ContainsAny(part, "*?[") {
+			return ""
 		}
 	}
-	for _, probe := range secretProbes {
-		if matchPathUnchecked(text, probe) {
-			return "would cover an `.env` file"
+	return "would cover nearly everything: name at least one folder without a wildcard"
+}
+
+// secretNames are names of a project's secrets: `.env` and its variants.
+var secretNames = []string{".env", ".env.local", ".env.production", ".env.staging", ".env.test", ".env.a.b"}
+
+// CoversSecret says whether an entry could match an `.env` file (`.env`, `.env.*`) itself, at any
+// depth: a name that matches such a name, or a glob whose last part does or is `**`. (Every entry
+// covers what is below what it matches; that is the folder's, not a match of the file.)
+func CoversSecret(entry string) bool {
+	parts := strings.Split(entry, "/")
+	last := parts[len(parts)-1]
+	if last == "**" {
+		return true
+	}
+	for _, name := range secretNames {
+		if matched, _ := path.Match(last, name); matched {
+			return true
 		}
 	}
-	return ""
+	return false
 }
 
 // namePatternProblem judges a name entry: it must not match nearly every name (the guard's rule
@@ -172,7 +219,7 @@ func namePatternProblem(name string) string {
 	return ""
 }
 
-// matchPathUnchecked is MatchPath without judging the entry first (PathEntryProblem's probes).
+// matchPathUnchecked is MatchPath without judging the entry first.
 func matchPathUnchecked(entry, relative string) bool {
 	parts := strings.Split(relative, "/")
 	if !strings.Contains(entry, "/") {

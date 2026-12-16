@@ -149,7 +149,15 @@ func (repo Repo) ConfigAt(commit string) (config.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return config.Parse(data)
+	loaded, _, err := config.ResolveData(data, func(relative string) ([]byte, bool, error) {
+		listed, err := repo.run("ls-tree", "--full-tree", "--name-only", commit, "--", relative)
+		if err != nil || strings.TrimSpace(string(listed)) == "" {
+			return nil, false, err
+		}
+		data, err := repo.run("show", commit+":"+relative)
+		return data, err == nil, err
+	})
+	return loaded, err
 }
 
 // ConfigIfAt is ConfigAt, with exists false (and no error) when the commit has no jackstay.json:

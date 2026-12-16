@@ -146,7 +146,7 @@ func (space workspace) configOf(files Files) (config.Config, error) {
 	if !exists {
 		return space.config, nil
 	}
-	loaded, err := config.Parse(data)
+	loaded, _, err := config.ResolveData(data, files.Read)
 	if err != nil {
 		return nil, &problem{code: 2, message: "the judged tree's jackstay.json: " + err.Error()}
 	}

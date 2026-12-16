@@ -166,7 +166,7 @@ func readFile(path string, given bool) (whole config.Config, section map[string]
 	if err != nil {
 		return nil, nil, definitionError("%s: %v", path, err)
 	}
-	whole, err = config.Parse(data)
+	whole, _, err = config.ResolveData(data, config.DiskReader(filepath.Dir(path)))
 	if err != nil {
 		return nil, nil, definitionError("%s: %v", path, err)
 	}

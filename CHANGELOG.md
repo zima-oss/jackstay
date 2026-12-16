@@ -10,19 +10,35 @@ What changed in each jackstay release, newest first. The form follows
 ### Added
 
 - `jackstay.json` has schema 5. `extends` lays the file over presets that jackstay ships
-  (`jackstay:GROUP/NAME@N`) and over local files, in order, then the file itself: objects merge
-  key by key, lists and values replace, except the folder classes, which add up. `$schema`,
+  (`jackstay:GROUP/NAME@N`) and over local files inside the project's folder, in order, then the
+  file itself, as tsconfig does: objects merge key by key, lists and values replace. `$schema`,
   `jackstay_schema` and `project` are never taken from an extended file. A preset never changes
-  once released; a change ships as the next number.
-- `paths.disposable` and `paths.salvage` class a checkout's ignored folders (deleted without a
-  word, or kept in the trash), with `paths.salvage_limit_mb`. An entry is a name matched at any
-  depth or a glob anchored at the project's root; `jst check` refuses malformed globs, ones that
-  would cover nearly everything and ones that would cover an `.env` file. Schema 5 no longer reads
-  `guard.regenerable`. A file of schema 4 or below keeps today's lists, shipped as the preset
-  `jackstay:legacy@1`.
+  once released; a change ships as the next number. Every command reads the merged file; one that
+  reads a commit's `jackstay.json` (`jst land`, `jst lint`, `jst test --commit`, `jst release`)
+  reads its extended files from that commit, and a missing or unusable layer refuses.
+- `paths.classes` gives each path entry a class: `disposable` (deleted without a word), `salvage`
+  (kept in the trash) or `keep` (the worktree is kept), with `paths.salvage_limit_mb`. An entry is
+  a name matched at any depth or a glob anchored at the project's root; the most specific entry
+  wins, then the safer class. `jst check` refuses malformed globs, ones that would cover nearly
+  everything, and a disposable entry that can match an `.env` file. Schema 5 no longer reads
+  `guard.regenerable`.
 - `worktrees.dir`: where `jst start` puts a worktree when not given `--path`.
 - `jst check --effective` prints the merged file, and `--effective --origins` where each value came
   from; `jst check --preset NAME` prints a preset and `jst check --preset list` names them.
+
+### Changed
+
+- A file of schema 4 or below gets the folder classes of the preset `jackstay:legacy@1`, the union
+  of the lists that were in code, so for such a file:
+  - the guard lets `rm -r` delete `target`, `.gradle`, `.cc-writes`, `.DS_Store`, and `state`,
+    `logs` and `sessions` under `.omc` and `.omx`, beside its built-in regenerable names;
+  - `jst tidy` removes a landed worktree whose ignored files are only `target` or `.gradle`, as it
+    did for the guard's names;
+  - the test cache's clean check also passes over `.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`,
+    `venv`, `htmlcov`, `*.egg-info` and `.cc-writes` at any depth, as it did for its own list;
+  - the agents' folders (`.claude`, `.omc`, `.omx`, `.codex`, `.cursor`) are salvage: `jst tidy`
+    moves what is in them, apart from the runtime state above, to the trash before removing a
+    landed worktree, where it kept the worktree.
 
 ## 0.7.1 — 2026-12-16
 

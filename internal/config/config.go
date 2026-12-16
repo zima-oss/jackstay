@@ -903,7 +903,7 @@ func sectionCheck(section string, config Config) []string {
 	case "guard":
 		found = append(found, guardRulesProblems(objectOf(objectOf(config["guard"])["rules"]))...)
 		if schema, _ := numberOf(config["jackstay_schema"]); schema >= 5 && has(objectOf(config["guard"]), "regenerable") {
-			found = append(found, "`guard.regenerable` is not read in schema 5: list the folders in `paths.disposable`")
+			found = append(found, "`guard.regenerable` is not read in schema 5: give each name `\"disposable\"` in `paths.classes`")
 		}
 		for index, rawEntry := range items(objectOf(config["guard"])["regenerable"]) {
 			content, _ := rawEntry.(string)
@@ -948,12 +948,11 @@ func sectionCheck(section string, config Config) []string {
 	case "land":
 		found = landProblems(objectOf(config["land"]))
 	case "paths":
-		for _, class := range []string{PathDisposable, PathSalvage} {
-			for index, raw := range items(objectOf(config["paths"])[class]) {
-				entry, _ := raw.(string)
-				if problem := PathEntryProblem(entry); problem != "" {
-					found = append(found, fmt.Sprintf("`paths.%s[%d]` (%q) %s", class, index, entry, problem))
-				}
+		classes := objectOf(objectOf(config["paths"])["classes"])
+		for _, entry := range sortedKeys(classes) {
+			class, _ := classes[entry].(string)
+			if problem := PathClassProblem(entry, class); problem != "" {
+				found = append(found, fmt.Sprintf("`paths.classes` entry %q (%q): %s", entry, class, problem))
 			}
 		}
 	case "worktrees":

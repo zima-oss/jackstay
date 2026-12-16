@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime/debug"
 	"slices"
@@ -125,6 +126,11 @@ func declaresCards(folder string) bool {
 	parsed, err := config.Parse(data)
 	if err != nil {
 		return cardsMember.Match(data)
+	}
+	if _, extends := parsed["extends"]; extends {
+		if parsed, _, err = config.ResolveData(data, config.DiskReader(filepath.Dir(place))); err != nil {
+			return true // an extended file that cannot be read may declare it
+		}
 	}
 	_, ok := parsed["cards"]
 	return ok

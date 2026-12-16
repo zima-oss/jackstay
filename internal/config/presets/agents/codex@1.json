@@ -1,1 +1,3 @@
-{"paths": {"salvage": [".codex/**"]}}
+{"paths": {"classes": {
+    ".codex/**": "salvage"
+}}}

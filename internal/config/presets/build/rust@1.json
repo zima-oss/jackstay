@@ -1,1 +1,3 @@
-{"paths": {"disposable": ["target"]}}
+{"paths": {"classes": {
+    "target": "disposable"
+}}}

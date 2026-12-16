@@ -10,7 +10,7 @@ key's description in `internal/config/describe.go`, not here.
 | Key | Type | What it does |
 |---|---|---|
 | `$schema` | string | Points editors at the JSON Schema of one jackstay release, for completion and early diagnostics; `jst check` stays the judge. |
-| `extends` | list of strings | Lays this file over presets (`jackstay:GROUP/NAME@N`, see `jst check --preset list`) and local files (relative to this one), in order: objects merge key by key, lists and values replace, except `paths.disposable` and `paths.salvage`, which add up; `$schema`, `jackstay_schema` and `project` are never taken from them (schema 5). |
+| `extends` | list of strings | Lays this file over presets (`jackstay:GROUP/NAME@N`, see `jst check --preset list`) and local files (relative to this one, inside its folder), in order: objects merge key by key, lists and values replace; `$schema`, `jackstay_schema` and `project` are never taken from them (schema 5). |
 | `jackstay_schema` | integer | Says which jackstay the file was written for (1 to 5), so an older jackstay refuses keys it does not know instead of half-reading them. One of `1`, `2`, `3`, `4`, `5`. |
 | `project` | string | Names the project; without it the name is the main checkout's folder name. |
 
@@ -162,8 +162,7 @@ Classes the project's ignored folders and files: what may be deleted without a w
 
 | Key | Type | What it does |
 |---|---|---|
-| `disposable` | list of strings | Lists what may be deleted without a word (build outputs, runtime state): a name matches at any depth; an entry with `/` is a glob from the project's root (`*`, `?`, `**`) and covers what is below it. |
-| `salvage` | list of strings | Lists what is moved to `jst trash`, kept and restorable, before a worktree is removed; where an entry of `disposable` covers the same path, disposable wins. |
+| `classes` | map of strings | Gives each path entry its class: `disposable` (deleted without a word), `salvage` (moved to `jst trash` before a worktree is removed) or `keep` (the worktree is kept and the entry named). An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's root (`*`, `?`, `**`) and covers what is below it. Where several cover a path, the one with more parts wins, then the safer class. |
 | `salvage_limit_mb` | integer | Keeps a landed worktree, naming its folders, when what would be salvaged from it is larger than this many megabytes. From 1 to 100000; default 200. |
 
 ## `procs`

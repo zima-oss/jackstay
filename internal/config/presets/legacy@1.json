@@ -1,9 +1,30 @@
-{"paths": {
-  "disposable": [
-    ".build", "DerivedData", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".venv", "venv", "htmlcov", "*.egg-info",
-    "target", ".gradle",
-    ".cc-writes", ".DS_Store",
-    ".omc/state", ".omc/logs", ".omc/sessions", ".omx/state", ".omx/logs", ".omx/sessions"
-  ],
-  "salvage": [".claude/**", ".omc/**", ".omx/**", ".codex/**", ".cursor/**"]
-}}
+{"paths": {"classes": {
+    ".build": "disposable",
+    "DerivedData": "disposable",
+    "node_modules": "disposable",
+    "__pycache__": "disposable",
+    ".pytest_cache": "disposable",
+    ".mypy_cache": "disposable",
+    ".ruff_cache": "disposable",
+    ".tox": "disposable",
+    ".venv": "disposable",
+    "venv": "disposable",
+    "htmlcov": "disposable",
+    "*.egg-info": "disposable",
+    "target": "disposable",
+    ".gradle": "disposable",
+    ".cc-writes": "disposable",
+    ".claude/.cc-writes": "disposable",
+    ".DS_Store": "disposable",
+    ".omc/state": "disposable",
+    ".omc/logs": "disposable",
+    ".omc/sessions": "disposable",
+    ".omx/state": "disposable",
+    ".omx/logs": "disposable",
+    ".omx/sessions": "disposable",
+    ".claude/**": "salvage",
+    ".omc/**": "salvage",
+    ".omx/**": "salvage",
+    ".codex/**": "salvage",
+    ".cursor/**": "salvage"
+}}}

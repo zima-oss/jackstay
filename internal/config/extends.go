@@ -2,10 +2,12 @@ package config
 
 import (
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,11 +20,12 @@ import (
 // meant when it was written. A preset holds only `paths`.
 //
 // `legacy@1` is the lists jackstay held in code before schema 5, which a file of schema 4 or below
-// still gets (PathClasses). Its `disposable` is their union: the guard's built-in regenerable names
-// (`.build` to `*.egg-info`); the test cache's regenerable folders it lacked (`target`, `.gradle`);
-// tidy's runtime names (`.cc-writes`, `.DS_Store`) and paths (`.omc/state` to `.omx/sessions`). Its
-// `salvage` is the agents' folders the test cache's clean check passed over whole (`.claude`,
-// `.omc`, `.omx`, `.codex`, `.cursor`).
+// still gets (PathClasses). Its disposable entries are their union: the guard's built-in
+// regenerable names (`.build` to `*.egg-info`); the test cache's regenerable folders the guard
+// lacked (`target`, `.gradle`); tidy's runtime names (`.cc-writes`, `.DS_Store`) and paths
+// (`.omc/state` to `.omx/sessions`), with `.claude/.cc-writes` so that the `.claude` salvage entry
+// does not outrank it. Its salvage entries are the agents' folders the test cache's clean check
+// passed over whole (`.claude`, `.omc`, `.omx`, `.codex`, `.cursor`).
 //
 //go:embed presets
 var presetFiles embed.FS
@@ -70,7 +73,8 @@ func presetConfig(name string) (Config, error) {
 }
 
 // extendsProblem says why an `extends` entry cannot be used, or "", judging what can be judged
-// without reading a file: a preset must be one jackstay ships; a file must be a relative path.
+// without reading a file: a preset must be one jackstay ships; a file must be a relative path that
+// stays inside the folder of the jackstay.json.
 func extendsProblem(entry string) string {
 	if name, preset := strings.CutPrefix(entry, PresetPrefix); preset {
 		if _, err := Preset(name); err != nil {
@@ -81,57 +85,78 @@ func extendsProblem(entry string) string {
 	switch {
 	case strings.TrimSpace(entry) == "":
 		return "names nothing"
-	case filepath.IsAbs(entry) || strings.HasPrefix(entry, "~"):
+	case strings.HasPrefix(entry, "/") || strings.HasPrefix(entry, "~") || filepath.IsAbs(entry) || strings.Contains(entry, "\\"):
 		return "must be a preset (`jackstay:GROUP/NAME@N`) or a path relative to the file that names it"
 	}
 	return ""
 }
 
-// Origins say where each value of a merged configuration came from, by its path (`test.timeout`,
-// `paths.disposable[2]`): `jackstay:NAME` for a preset, a local file's path from the project's root,
-// or `jackstay.json` for the file itself. A path is a leaf: a list, a scalar or an empty object;
-// each entry of a list that `extends` adds up (appendedLists) is a leaf of its own.
-type Origins map[string]string
+// FileReader reads a file of the project by its path from the folder of its jackstay.json, written
+// with `/` (`config/base.json`): its bytes and whether it exists. It is how Resolve reads extended
+// files from the disk (DiskReader) or from a commit (a reader over `git show REV:PATH`).
+type FileReader func(relative string) (data []byte, exists bool, err error)
 
-// appendedLists are the lists `extends` adds up instead of replacing: the folder classes, so that
-// presets combine (`build/node@1` with `os/macos@1`). Every other list, like every scalar,
-// replaces the one before it.
-var appendedLists = []string{"paths.disposable", "paths.salvage"}
+// DiskReader reads the project's files under folder.
+func DiskReader(folder string) FileReader {
+	return func(relative string) ([]byte, bool, error) {
+		data, err := os.ReadFile(filepath.Join(folder, filepath.FromSlash(relative))) // #nosec G304 G703 -- a file the project's jackstay.json names
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, false, nil
+		}
+		return data, err == nil, err
+	}
+}
+
+// Origins say where each value of a merged configuration came from, by its path (`test.timeout`,
+// `paths.classes.node_modules`): `jackstay:NAME` for a preset, a local file's path from the folder
+// of the jackstay.json, or `jackstay.json` for the file itself. A path is a leaf: a list, a scalar
+// or an empty object.
+type Origins map[string]string
 
 // notExtended are the keys a file named in `extends` never gives: they belong to the file itself.
 var notExtended = []string{"$schema", "jackstay_schema", "project", "extends"}
 
-// ReadResolved reads the jackstay.json at file and applies its `extends`: the merged configuration,
-// with where each value came from. A file of schema 4 or below, or one without `extends`, is
-// returned as written (its `extends`, if any, is SectionProblems' to refuse).
+// maxExtendsDepth bounds how deep local files may extend one another.
+const maxExtendsDepth = 16
+
+// ReadResolved reads the jackstay.json at file and applies its `extends`, reading extended files
+// from the disk: the merged configuration, with where each value came from.
 func ReadResolved(file string) (Config, Origins, error) {
 	data, err := os.ReadFile(file) // #nosec G304 -- the project's own jackstay.json
 	if err != nil {
 		return nil, nil, err
 	}
+	return ResolveData(data, DiskReader(filepath.Dir(file)))
+}
+
+// ResolveData parses a jackstay.json's text and applies its `extends` (Resolve).
+func ResolveData(data []byte, read FileReader) (Config, Origins, error) {
 	own, err := Parse(data)
 	if err != nil {
 		return nil, nil, err
 	}
-	return Resolve(file, own)
+	return Resolve(own, read)
 }
 
-// Resolve applies the `extends` of own, the parsed jackstay.json at file: each entry in order, then
-// own on top. Objects merge key by key; lists and scalars replace, except appendedLists, which add
-// up. A local file is read relative to the file that names it and may extend in turn. An unknown
-// preset, a missing or unreadable file, a cycle or a malformed entry is an error.
-func Resolve(file string, own Config) (Config, Origins, error) {
-	root := filepath.Dir(file)
-	resolver := &resolver{root: root, merged: Config{}, origins: Origins{}}
+// ResolvedJSON is ResolveData's merged configuration as JSON, for code that takes a jackstay.json
+// as bytes.
+func ResolvedJSON(data []byte, read FileReader) ([]byte, error) {
+	merged, _, err := ResolveData(data, read)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(merged)
+}
+
+// Resolve applies the `extends` of own, a parsed jackstay.json: each entry in order, then own on
+// top. Objects merge key by key; lists and scalars replace. A local file is read with read,
+// relative to the file that names it, and may extend in turn. An unknown preset, a missing or
+// unreadable file, a cycle or a malformed entry is an error. A file of schema 4 or below, or one
+// without `extends`, is returned as written (its `extends`, if any, is SectionProblems' to refuse).
+func Resolve(own Config, read FileReader) (Config, Origins, error) {
+	resolver := &resolver{read: read, merged: Config{}, origins: Origins{}}
 	if schema, _ := numberOf(own["jackstay_schema"]); isInt(own["jackstay_schema"]) && schema >= 5 {
-		absolute, err := filepath.Abs(file)
-		if err != nil {
-			return nil, nil, err
-		}
-		if real, err := filepath.EvalSymlinks(absolute); err == nil {
-			absolute = real
-		}
-		if err := resolver.apply(own, root, []string{absolute}, ""); err != nil {
+		if err := resolver.apply(own, ".", []string{Name}, ""); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -140,13 +165,13 @@ func Resolve(file string, own Config) (Config, Origins, error) {
 }
 
 type resolver struct {
-	root    string
+	read    FileReader
 	merged  Config
 	origins Origins
 }
 
-// apply merges the files and presets that layer extends, depth first, into the result; chain is
-// the files being read, to find a cycle; where names layer in errors.
+// apply merges the files and presets that layer extends, depth first, into the result; folder is
+// the layer's folder, chain the files being read (to find a cycle), where names layer in errors.
 func (resolver *resolver) apply(layer Config, folder string, chain []string, where string) error {
 	raw, present := layer["extends"]
 	if !present {
@@ -170,92 +195,65 @@ func (resolver *resolver) apply(layer Config, folder string, chain []string, whe
 			resolver.merge(resolver.merged, loaded, "", PresetPrefix+name, notExtended)
 			continue
 		}
-		target, err := filepath.Abs(filepath.Join(folder, filepath.FromSlash(entry)))
-		if err != nil {
+		target := path.Join(folder, entry)
+		switch {
+		case target == ".." || strings.HasPrefix(target, "../"):
+			return fmt.Errorf("%s: leaves the folder of %s", here, Name)
+		case slices.Contains(chain, target):
+			return fmt.Errorf("%s: a cycle: %s", here, strings.Join(append(slices.Clone(chain), target), " → "))
+		case len(chain) > maxExtendsDepth:
+			return fmt.Errorf("%s: files extend one another more than %d deep", here, maxExtendsDepth)
+		}
+		if resolver.read == nil {
+			return fmt.Errorf("%s: local files cannot be read here", here)
+		}
+		data, exists, err := resolver.read(target)
+		switch {
+		case err != nil:
 			return fmt.Errorf("%s: %w", here, err)
-		}
-		if real, err := filepath.EvalSymlinks(target); err == nil {
-			target = real
-		}
-		if slices.Contains(chain, target) {
-			return fmt.Errorf("%s: a cycle: %s", here, strings.Join(resolver.labels(append(slices.Clone(chain), target)), " → "))
-		}
-		data, err := os.ReadFile(target) // #nosec G304 G703 -- a file the project's jackstay.json names
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("%s: no such file", here)
-			}
-			return fmt.Errorf("%s: %w", here, err)
+		case !exists:
+			return fmt.Errorf("%s: no such file", here)
 		}
 		loaded, err := Parse(data)
 		if err != nil {
 			return fmt.Errorf("%s: %w", here, err)
 		}
-		label := resolver.label(target)
 		if problems := TypeProblems(loaded); len(problems) > 0 {
-			return fmt.Errorf("%s: %s", label, strings.Join(problems, "; "))
+			return fmt.Errorf("%s: %s", target, strings.Join(problems, "; "))
 		}
-		if err := resolver.apply(loaded, filepath.Dir(target), append(slices.Clone(chain), target), label+": "); err != nil {
+		if err := resolver.apply(loaded, path.Dir(target), append(slices.Clone(chain), target), target+": "); err != nil {
 			return err
 		}
-		resolver.merge(resolver.merged, loaded, "", label, notExtended)
+		resolver.merge(resolver.merged, loaded, "", target, notExtended)
 	}
 	return nil
 }
 
-// label is a file's origin: its path from the project's root.
-func (resolver *resolver) label(file string) string {
-	root := resolver.root
-	if real, err := filepath.EvalSymlinks(root); err == nil {
-		root = real
-	}
-	if relative, err := filepath.Rel(root, file); err == nil {
-		return filepath.ToSlash(relative)
-	}
-	return file
-}
-
-func (resolver *resolver) labels(files []string) []string {
-	var out []string
-	for _, file := range files {
-		out = append(out, resolver.label(file))
-	}
-	return out
-}
-
 // merge lays layer over target (an object at path prefix), each value it sets coming from origin;
-// the top-level keys in skip are not taken.
+// the top-level keys in skip are not taken. Where both are objects they merge, an empty one
+// included (it keeps what was there); anything else replaces.
 func (resolver *resolver) merge(target, layer map[string]any, prefix, origin string, skip []string) {
 	for _, key := range sortedKeys(layer) {
 		if prefix == "" && slices.Contains(skip, key) {
 			continue
 		}
 		here := joinPath(prefix, key)
-		value := layer[key]
 		existing, hadObject := target[key].(map[string]any)
-		incoming, isObject := value.(map[string]any)
-		existingList, hadList := target[key].([]any)
-		incomingList, isList := value.([]any)
-		switch {
-		case hadObject && isObject && len(incoming) > 0:
+		incoming, isObject := layer[key].(map[string]any)
+		if hadObject && isObject {
 			resolver.merge(existing, incoming, here, origin, nil)
-		case hadList && isList && slices.Contains(appendedLists, here):
-			for _, item := range incomingList {
-				if !slices.Contains(existingList, item) {
-					resolver.origins[fmt.Sprintf("%s[%d]", here, len(existingList))] = origin
-					existingList = append(existingList, item)
-				}
+			if len(existing) > 0 {
+				delete(resolver.origins, here) // no longer an empty object, so no longer a leaf
 			}
-			target[key] = existingList
-		default:
-			for leaf := range resolver.origins {
-				if leaf == here || strings.HasPrefix(leaf, here+".") || strings.HasPrefix(leaf, here+"[") {
-					delete(resolver.origins, leaf)
-				}
-			}
-			target[key] = copyValue(value)
-			resolver.record(target[key], here, origin)
+			continue
 		}
+		for leaf := range resolver.origins {
+			if leaf == here || strings.HasPrefix(leaf, here+".") {
+				delete(resolver.origins, leaf)
+			}
+		}
+		target[key] = copyValue(layer[key])
+		resolver.record(target[key], here, origin)
 	}
 }
 
@@ -264,12 +262,6 @@ func (resolver *resolver) record(value any, path, origin string) {
 	if members, ok := value.(map[string]any); ok && len(members) > 0 {
 		for key, member := range members {
 			resolver.record(member, joinPath(path, key), origin)
-		}
-		return
-	}
-	if list, ok := value.([]any); ok && slices.Contains(appendedLists, path) {
-		for index := range list {
-			resolver.origins[fmt.Sprintf("%s[%d]", path, index)] = origin
 		}
 		return
 	}

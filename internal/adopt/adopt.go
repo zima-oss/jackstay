@@ -334,7 +334,11 @@ func (planner *planner) readConfig() (*jsondoc.Object, bool, error) {
 	if err != nil {
 		return nil, false, &UsageError{fmt.Sprintf("%s: %v", path, err)}
 	}
-	if problems := check.ConfigProblems(parsed); len(problems) > 0 {
+	merged, err := planner.resolved(parsed)
+	if err != nil {
+		return nil, false, &UsageError{fmt.Sprintf("%s is not usable (jst check): %v", path, err)}
+	}
+	if problems := check.ConfigProblems(merged); len(problems) > 0 {
 		return nil, false, &UsageError{fmt.Sprintf("%s is not usable (jst check): %s", path, strings.Join(problems, "; "))}
 	}
 	value, err := jsondoc.Parse(data)
@@ -704,9 +708,25 @@ func stringMap(object *jsondoc.Object, key string) map[string]string {
 	return out
 }
 
-// configChange judges the prospective jackstay.json and plans its write.
+// resolved is a jackstay.json with its `extends` applied, extended files read from the project (and
+// recorded among the plan's inputs).
+func (planner *planner) resolved(own config.Config) (config.Config, error) {
+	merged, _, err := config.Resolve(own, func(relative string) ([]byte, bool, error) {
+		text, exists, err := planner.read(filepath.FromSlash(relative))
+		return []byte(text), exists, err
+	})
+	return merged, err
+}
+
+// configChange judges the prospective jackstay.json, its `extends` applied, and plans its write.
 func (planner *planner) configChange(original *jsondoc.Object, existed bool) {
-	if problems := check.ConfigProblems(planner.plain); len(problems) > 0 {
+	problems := []string{}
+	if merged, err := planner.resolved(planner.plain); err != nil {
+		problems = append(problems, err.Error())
+	} else {
+		problems = check.ConfigProblems(merged)
+	}
+	if len(problems) > 0 {
 		planner.conflict(Conflict{ID: "jackstay.json:invalid", Path: config.Name,
 			What:   "with what jst adopt adds, jackstay.json would not be usable (jst check): " + strings.Join(problems, "; "),
 			Settle: "set the value in jackstay.json yourself (a value the project sets is never replaced); this cannot be excepted"})

@@ -40,9 +40,7 @@ func resolveProject(name, root string, discover bool) Settings {
 	}
 	var loaded config.Config
 	if root != "" {
-		if data, err := os.ReadFile(filepath.Join(root, config.Name)); err == nil { // #nosec G304 -- the project's jackstay.json
-			loaded, _ = config.Parse(data)
-		}
+		loaded, _, _ = config.ReadResolved(filepath.Join(root, config.Name))
 		if name == "" {
 			name = config.ProjectName(root, loaded, root)
 		}

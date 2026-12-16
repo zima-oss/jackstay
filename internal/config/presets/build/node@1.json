@@ -1,1 +1,3 @@
-{"paths": {"disposable": ["node_modules"]}}
+{"paths": {"classes": {
+    "node_modules": "disposable"
+}}}

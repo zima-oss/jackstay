@@ -806,7 +806,7 @@ func TestASchema5FileIsAdoptedAndItsKeysNeedTheRelease(t *testing.T) {
 	for pin, refused := range map[string]bool{"v0.7.1": true, "v0.7.2": false} {
 		root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":4,"project":"p","adopt":{"pin":"` + pin + `"}}`})
 		options := optionsFor(root)
-		options.Profile = exampleProfile(t, root, `{"paths": {"disposable": ["dist"]}}`, nil)
+		options.Profile = exampleProfile(t, root, `{"paths": {"classes": {"dist": "disposable"}}}`, nil)
 		_, err := Make(options)
 		if refused != (err != nil && strings.Contains(err.Error(), "`paths` need jackstay 0.7.2 or later, and this project is pinned to "+pin)) {
 			t.Errorf("pin %s: %v", pin, err)
@@ -818,5 +818,19 @@ func TestASchema5FileIsAdoptedAndItsKeysNeedTheRelease(t *testing.T) {
 		if text := read(t, root, "jackstay.json"); !strings.Contains(text, `"jackstay_schema": 5`) {
 			t.Errorf("pin %s wrote:\n%s", pin, text)
 		}
+	}
+}
+
+// adopt judges the file with its extends applied: a layer that is missing refuses the plan, and
+// one that is there is read.
+func TestAdoptJudgesTheFileWithItsExtends(t *testing.T) {
+	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":5,"project":"p","extends":["base.json"]}`})
+	if _, err := Make(optionsFor(root)); err == nil || !strings.Contains(err.Error(), "`extends[0]` (\"base.json\"): no such file") {
+		t.Errorf("a missing layer: %v", err)
+	}
+	root = project(t, map[string]string{"jackstay.json": `{"jackstay_schema":5,"project":"p","extends":["base.json"]}`,
+		"base.json": `{"brief": {"max_age_hours": 0}}`})
+	if _, err := Make(optionsFor(root)); err == nil || !strings.Contains(err.Error(), "brief.max_age_hours") {
+		t.Errorf("an unusable layer: %v", err)
 	}
 }
