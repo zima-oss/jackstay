@@ -293,7 +293,7 @@ and in `adopt.exceptions`:
 | `agents:edited` | the marked block's hash fails | moving the edit out (to the project's text or the profile), then `--accept` |
 | `agents:markers` | the markers are malformed | the file fixed by hand |
 | `agents:link` | `AGENTS.md` is a symbolic link | a file in place of the link, by hand |
-| `link:<path>` | a file the plan would write (`jackstay.json`, `.claude/settings.json`, a workflow) has a symbolic link on its path; the rest of the plan is still shown | a real folder (or file) in place of the link, by hand; cannot be accepted or excepted |
+| `link:<path>` | a file the plan would write (`jackstay.json`, `.claude/settings.json`, a workflow) has a symbolic link on its path or was read through one, or a workflow is a link adopt cannot read (out of the repository or to nothing); the rest of the plan is still shown, and an upgrade stays at its step 1 while one is under `.github/workflows` | a real folder (or file) in place of the link, by hand; cannot be accepted or excepted |
 | `workflow:<name>:unmarked` | `.github/workflows/<name>.yml` exists and is not jackstay's | `--accept` (jackstay's template replaces it), or an exception (the project keeps its own; the template is not written) |
 | `workflow:<name>:edited` | a marked workflow's hash fails | `--accept`, or an exception |
 | `file:<path>:missing` | the profile requires the path | creating it, or an exception |

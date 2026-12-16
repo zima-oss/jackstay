@@ -227,7 +227,7 @@ func (planner *planner) stepOneLeft(confirmed bool) (pending bool, blockers []st
 		pending = pending || strings.HasPrefix(change.ID, "workflow:")
 	}
 	for _, conflict := range planner.plan.Conflicts {
-		pending = pending || strings.HasPrefix(conflict.ID, "workflow:")
+		pending = pending || strings.HasPrefix(conflict.ID, "workflow:") || strings.HasPrefix(conflict.ID, "link:"+workflowsDir+"/")
 	}
 	if len(planner.retained) > 0 && !confirmed {
 		kept := slices.Clone(planner.retained)

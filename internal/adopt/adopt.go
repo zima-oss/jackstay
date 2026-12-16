@@ -212,6 +212,8 @@ type planner struct {
 	deferred []string
 	// exceptions are the project's adopt.exceptions.
 	exceptions map[string]string
+	// unchecked is the first write path whose links could not be looked up: the plan is refused.
+	unchecked error
 }
 
 // newPlanner is the planner of the project at root: the one place base is set, so every path
@@ -279,6 +281,9 @@ func makePlan(options Options) (*Plan, *planner, error) {
 	planner.except(exceptions)
 	if err := planner.accept(options.Accept); err != nil {
 		return nil, nil, err
+	}
+	if planner.unchecked != nil {
+		return nil, nil, &UsageError{planner.unchecked.Error()}
 	}
 	planner.sort()
 	return planner.plan, planner, nil
@@ -1559,7 +1564,9 @@ func (planner *planner) existingWorkflows() (map[string]string, error) {
 		}
 		text, exists, err := planner.read(workflowsDir + "/" + name)
 		if errors.Is(err, errUnseen) {
-			continue // unread: a template written there is a link conflict (change)
+			// Unread, it is neither managed nor kept: settled by hand before adopt goes on.
+			planner.linkConflict(workflowsDir + "/" + name)
+			continue
 		}
 		if err != nil {
 			return nil, err
@@ -1638,10 +1645,17 @@ func (planner *planner) accept(ids []string) error {
 	return nil
 }
 
-// change plans a write; one with a symbolic link on its path is a link conflict instead: writes
-// never go through a link.
+// change plans a write; one with a symbolic link on its path, or whose input was read through one,
+// is a link conflict instead: writes never go through a link.
 func (planner *planner) change(change Change, pending write) {
-	if linkOnPath(planner.root, pending.path) {
+	linked, err := linkOnPath(planner.root, pending.path)
+	if err != nil {
+		if planner.unchecked == nil {
+			planner.unchecked = fmt.Errorf("%s: looking for a symbolic link on its path: %w", pending.path, err)
+		}
+		return
+	}
+	if linked || planner.plan.inputs[pending.path].linked {
 		planner.linkConflict(pending.path)
 		return
 	}
@@ -1660,20 +1674,24 @@ func (planner *planner) linkConflict(relative string) {
 		Settle: "make the linked folder (or file) a real one, then rerun"})
 }
 
-// linkOnPath says whether a folder or the file on a path of the repository is a symbolic link.
-func linkOnPath(root, relative string) bool {
+// linkOnPath says whether a folder or the file on a path of the repository is a symbolic link; an
+// error when a part that may exist cannot be looked up.
+func linkOnPath(root, relative string) (bool, error) {
 	current := root
 	for _, part := range strings.Split(path.Clean(relative), "/") {
 		current = filepath.Join(current, part)
 		info, err := os.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil // the rest does not exist yet
+		}
 		if err != nil {
-			return false // the rest does not exist yet
+			return false, err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func (planner *planner) conflict(conflict Conflict) {
