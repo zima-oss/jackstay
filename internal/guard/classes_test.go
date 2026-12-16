@@ -188,25 +188,29 @@ func TestLinksInsideTheCheckoutStopDeletionByClass(t *testing.T) {
 	}
 }
 
-// A wildcard in a temporary folder is judged by what it matches now: a git checkout among the
-// matches keeps them all, for rm and for find alike.
-func TestAWildcardInATemporaryFolderIsJudgedByItsMatches(t *testing.T) {
+// A wildcard in a temporary folder is judged as 0.7.1 judged it, with no new allowance: find gets
+// no `-exec rm` shortcut for a start with a wildcard, whatever matches it (shell bracket negation
+// and names with brackets included), and a checkout named out in full is refused.
+func TestAWildcardInATemporaryFolderGetsNoNewAllowance(t *testing.T) {
 	scratch := t.TempDir()
-	for _, folder := range []string{"builds/repo/.git", "builds/plain", "clean/a", "clean/b"} {
+	for _, folder := range []string{"builds/build-repo/.git", "builds/repo-[old]/.git", "builds/plain"} {
 		if err := os.MkdirAll(filepath.Join(scratch, folder), 0o750); err != nil {
 			t.Fatal(err)
 		}
 	}
-	builds, clean := filepath.Join(scratch, "builds"), filepath.Join(scratch, "clean")
+	builds := filepath.Join(scratch, "builds")
 	for command, allowed := range map[string]bool{
-		"rm -rf " + builds + "/*":                             false, // builds/repo is a checkout
-		"find " + builds + "/* -maxdepth 0 -exec rm -rf {} +": false,
-		"find " + builds + "/* -delete":                       false,
-		"rm -rf " + builds + "/plain":                         true,
-		"rm -rf " + clean + "/*":                              true,
-		"find " + clean + "/* -maxdepth 0 -exec rm -rf {} +":  true,
-		"cd " + scratch + "/b* && rm -rf repo":                false, // the place is not fixed
-		"cd " + builds + " && rm -rf plain":                   true,
+		// No shortcut for a wildcard start, which may match a checkout.
+		"find " + builds + "/* -maxdepth 0 -exec rm -rf {} +":             false,
+		"find " + builds + "/build-[!0-9]* -maxdepth 0 -exec rm -rf {} +": false,
+		"find " + builds + "/repo-* -maxdepth 0 -exec rm -rf {} +":        false,
+		// A checkout written out in full, brackets and all, is refused.
+		"rm -rf '" + builds + "/repo-[old]'":                      false,
+		"rm -rf " + builds + "/build-repo":                        false,
+		"rm -rf " + builds + "/plain":                             true,
+		"find " + builds + "/plain -maxdepth 0 -exec rm -rf {} +": true,
+		"cd " + scratch + "/b* && rm -rf plain":                   false, // the place is not fixed
+		"cd " + builds + " && rm -rf plain":                       true,
 	} {
 		decision := Decide(command, Settings{Folder: "/Users/someone/project", Home: "/Users/someone",
 			ProjectRoot: "/Users/someone/project", Environ: map[string]string{"TMPDIR": os.TempDir()}, Git: NoGit{}, Deadline: testBudget})

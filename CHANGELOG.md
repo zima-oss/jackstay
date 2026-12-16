@@ -75,8 +75,7 @@ What changed in each jackstay release, newest first. The form follows
     with `-L`, `-H` or `-follow` (in a temporary folder too), are refused. For every allowance,
     temporary and cache folders included, a target with `..`, a wildcard in a folder it enters, or
     an entered link is refused first; a `cd` to such a place leaves the folder unknown (so
-    `cd .. && rm -rf build` is refused too), and a wildcard in a temporary folder is judged by each
-    folder it matches. Outside the checkout a project's entries never count; for
+    `cd .. && rm -rf build` is refused too). Outside the checkout a project's entries never count; for
     a schema-5 project no name does (only temporary and cache folders go), and for one of schema 4
     or below, or outside any project, the disposable names of `jackstay:legacy@1` do;
   - `jst tidy` removes a landed worktree's disposable ignored files with it, and moves its salvage

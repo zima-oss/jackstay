@@ -305,7 +305,9 @@ func (reader *reader) find(inv *invocation) {
 	for _, one := range starts {
 		text, ok := one.single()
 		whole := ok && reader.disposable(text, inv.here)
-		removable = removable && whole
+		// A start with a wildcard gets no shortcut for `-exec rm`: which folders it matches, a
+		// checkout among them, is not established.
+		removable = removable && whole && !strings.ContainsAny(text, "*?[")
 		if !whole && (!ok || !reader.fixedTarget(text, inv.here) || !reader.excepted("find-delete", text, inv.here)) {
 			safe = false
 		}

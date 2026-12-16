@@ -102,8 +102,8 @@ itself would, `rm -rf *` and `rm -rf out/*/reports` never. A path that enters a 
 checkout is refused. These hold for every deletion the guard allows, in temporary and cache
 folders too: a target with `..` in it, a wildcard in a folder it enters, or a link it enters below
 a folder the guard knows is refused before anything else is looked at. A `cd` to such a place
-leaves the folder unknown, so a relative path after it is refused. `rm -rf /tmp/builds/*` (and a
-`find` starting there) goes only when no match is a git checkout or the folder the work is in. `find` is judged by where it starts, not by the names it matches, and never
+leaves the folder unknown, so a relative path after it is refused. A `find` that starts at a
+wildcard (`find /tmp/builds/* -exec rm -rf {} +`) is refused: a checkout may be among the matches. `find` is judged by where it starts, not by the names it matches, and never
 with `-L`, `-H` or `-follow`: `find build -name '*.o' -delete` goes
 when `build` would, `find . -name node_modules -exec rm -rf {} +` is refused (`.` is the
 checkout). For those, name the folders (`rm -rf node_modules web/node_modules`) or move them with
