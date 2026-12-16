@@ -33,6 +33,18 @@ const (
  "land": {"autonomy": "merge-when-green", "checks": ["test"]}}`
 )
 
+func check(name string, state hosting.State) hosting.Check {
+	return hosting.Check{Name: name, State: state, Commit: "head"}
+}
+
+func required(names ...string) []hosting.RequiredCheck {
+	var out []hosting.RequiredCheck
+	for _, name := range names {
+		out = append(out, hosting.RequiredCheck{Name: name})
+	}
+	return out
+}
+
 // requiresTest are rules that require the check "test" and allow every merge method.
 var requiresTest = hosting.Rules{ChecksRead: true, Required: required("test"), UpToDateRead: true, QueueRead: true,
 	MethodsRead: true, Methods: []hosting.Method{hosting.Squash, hosting.Merge, hosting.Rebase}}

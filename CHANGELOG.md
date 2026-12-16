@@ -5,6 +5,20 @@ What changed in each jackstay release, newest first. The form follows
 [Semantic Versioning](https://semver.org/). Releases before 0.6.0 are on the
 [releases page](https://github.com/zima-oss/jackstay/releases).
 
+## Unreleased
+
+### Fixed
+
+- `jst checks wait` and `jst checks status` no longer say GREEN while a check the pull request's
+  base requires has not registered yet, or while a workflow run of its own events is still queued
+  or running on the head. Before, one check attached early (Dependabot's, say) and settled was
+  enough. The required checks are those `jst land` waits for: the base's rules and `land.checks`
+  in the base's `jackstay.json`; a missing one is shown as `NAME (not registered yet)`, a run as
+  `workflow NAME (in progress)`. Runs of other events, such as Dependabot's updates, are not
+  waited for. When the rules cannot be read and `land.checks` lists none, or the token cannot list
+  workflow runs, one line says so and the attached checks are judged as before. The timeout and
+  the exit codes are unchanged. [#218](https://github.com/zima-oss/jackstay/issues/218)
+
 ## 0.7.0 — 2026-12-15
 
 ### Added

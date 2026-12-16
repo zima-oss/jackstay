@@ -176,6 +176,26 @@ func (api client) MergeMethods(ctx context.Context) ([]string, bool, error) {
 	return methods, true, nil
 }
 
+// File is a file of the repository at ref, decoded.
+func (api client) File(ctx context.Context, path, ref string) ([]byte, error) {
+	content, err := githubapi.Read(ctx, api.Retry(), func() (*github.RepositoryContent, error) {
+		content, _, _, err := api.API().Repositories.GetContents(ctx, api.Owner(), api.Name(), path,
+			&github.RepositoryContentGetOptions{Ref: ref})
+		return content, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if content == nil {
+		return nil, fmt.Errorf("%s at %s is not a file", path, ref)
+	}
+	text, err := content.GetContent()
+	if err != nil {
+		return nil, fmt.Errorf("%s at %s: %w", path, ref, err)
+	}
+	return []byte(text), nil
+}
+
 // UpdateBranch asks GitHub to merge the base into the branch; GitHub answers 202 and does it in
 // the background, which is success here.
 func (api client) UpdateBranch(ctx context.Context, number int, headSHA string) error {

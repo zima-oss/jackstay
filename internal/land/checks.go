@@ -7,100 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/hosting"
 )
-
-// requiredChecks are the checks a merge needs (docs/design/land.md section 4): the base's rules'
-// and those `land.checks` lists in the base's file, never fewer. gate is "" when they make CI a
-// gate; else why they do not (the rules require none, or cannot be read and `checks` lists none).
-func requiredChecks(rules hosting.Rules, basePolicy config.Land) ([]hosting.RequiredCheck, string) {
-	var required []hosting.RequiredCheck
-	if rules.ChecksRead {
-		required = append(required, rules.Required...)
-	}
-	for _, name := range basePolicy.Checks {
-		listed := hosting.RequiredCheck{Name: name}
-		if !slices.ContainsFunc(required, func(check hosting.RequiredCheck) bool { return check.Name == name }) {
-			required = append(required, listed)
-		}
-	}
-	switch {
-	case len(required) > 0:
-		return required, ""
-	case !rules.ChecksRead:
-		unread := rules.Unread
-		if unread == "" {
-			unread = "the host did not say"
-		}
-		return nil, "the base's rules cannot be read (" + unread + ") and `land.checks` lists none"
-	default:
-		return nil, "the base's rules require no check and `land.checks` lists none"
-	}
-}
-
-// verdict is a change's checks judged.
-type verdict struct {
-	pending  []string        // required, not settled or not registered yet
-	failed   []hosting.Check // required, failed or cancelled
-	passed   int             // required, passed or skipped
-	reported []hosting.Check // not required, and failed, cancelled or pending: said, never waited for
-	onMerge  bool            // the required checks were judged on the test merge
-}
-
-// judge judges checks against the required ones. Each required check must pass or be skipped on
-// the commit the host judges: the test merge once it has results, else the head. With none
-// required (no gate), every check is waited for and reported, and none blocks.
-func judge(checks []hosting.Check, required []hosting.RequiredCheck) verdict {
-	var judged verdict
-	judged.onMerge = slices.ContainsFunc(checks, func(check hosting.Check) bool { return check.OnTestMerge })
-	if len(required) == 0 {
-		for _, check := range checks {
-			switch {
-			case !check.State.Settled():
-				judged.pending = append(judged.pending, check.Name)
-			case check.State == hosting.Fail || check.State == hosting.Cancelled:
-				judged.reported = append(judged.reported, check)
-			default:
-				judged.passed++
-			}
-		}
-		return judged
-	}
-	// A row counts as required when any requirement names it; each requirement is judged on every
-	// row that satisfies it (rulesets and classic protection may require one name twice, once with
-	// an app and once without).
-	for _, check := range checks {
-		if !slices.ContainsFunc(required, func(wanted hosting.RequiredCheck) bool { return wanted.SatisfiedBy(check) }) &&
-			check.State != hosting.Pass && check.State != hosting.Skipped {
-			judged.reported = append(judged.reported, check)
-		}
-	}
-	for _, wanted := range required {
-		var matching []hosting.Check
-		for _, check := range checks {
-			if wanted.SatisfiedBy(check) && check.OnTestMerge == judged.onMerge {
-				matching = append(matching, check)
-			}
-		}
-		failed := slices.IndexFunc(matching, func(check hosting.Check) bool {
-			return check.State == hosting.Fail || check.State == hosting.Cancelled
-		})
-		switch {
-		case len(matching) == 0:
-			judged.pending = append(judged.pending, wanted.String()+" (not registered yet)")
-		case failed >= 0:
-			if !slices.ContainsFunc(judged.failed, func(seen hosting.Check) bool { return seen == matching[failed] }) {
-				judged.failed = append(judged.failed, matching[failed])
-			}
-		case slices.ContainsFunc(matching, func(check hosting.Check) bool { return !check.State.Settled() }):
-			judged.pending = append(judged.pending, wanted.String())
-		default:
-			judged.passed++
-		}
-	}
-	return judged
-}
 
 // sameIdentity is what binds checks to a change: its repository, head, base, test merge and
 // description (the merge commit's message, which CI's lint of the Card line judged).
@@ -160,16 +68,16 @@ func (work *session) waitChecks(number int, headSHA, baseSHA string, required []
 			// The base moved: its policy and required checks are judged again before any check.
 			return after, exitLanded, nil
 		}
-		judged := judge(checks, required)
-		if len(judged.failed) > 0 && settledRead {
+		judged := hosting.Judge(checks, required)
+		if len(judged.Failed) > 0 && settledRead {
 			work.report(checks, judged)
 			if explainer, ok := work.host.(hosting.Explainer); ok {
-				if detail := explainer.Explain(work.ctx, judged.failed, work.options.lines); detail != "" {
+				if detail := explainer.Explain(work.ctx, judged.Failed, work.options.lines); detail != "" {
 					work.say("%s", detail)
 				}
 			}
-			return hosting.Change{}, 0, failf(exitRefused, "%d required check(s) of #%d did not pass: %s", len(judged.failed),
-				number, strings.Join(names(judged.failed), ", "))
+			return hosting.Change{}, 0, failf(exitRefused, "%d required check(s) of #%d did not pass: %s", len(judged.Failed),
+				number, strings.Join(names(judged.Failed), ", "))
 		}
 		if len(checks) == 0 && len(required) == 0 && !announced {
 			work.say("no checks registered for %s yet: waiting for them to appear (this is not a pass)", short(headSHA, 8))
@@ -182,20 +90,20 @@ func (work *session) waitChecks(number int, headSHA, baseSHA string, required []
 			work.say("no check registered for %s within %s: nothing to wait for", short(headSHA, 8), humanSeconds(checksAppearWait))
 			return after, exitLanded, nil
 		}
-		if settledRead && len(judged.pending) == 0 && (len(checks) > 0 || len(required) > 0) {
+		if settledRead && len(judged.Pending) == 0 && (len(checks) > 0 || len(required) > 0) {
 			work.report(checks, judged)
-			work.say("GREEN: %d required check(s) passed on %s, %s waiting.", judged.passed,
-				map[bool]string{true: "the test merge " + short(after.TestMerge, 8), false: "the head " + short(headSHA, 8)}[judged.onMerge],
+			work.say("GREEN: %d required check(s) passed on %s, %s waiting.", judged.Passed,
+				map[bool]string{true: "the test merge " + short(after.TestMerge, 8), false: "the head " + short(headSHA, 8)}[judged.OnMerge],
 				humanSeconds(work.deps.Clock.Now().Sub(started)))
 			return after, exitLanded, nil
 		}
-		if len(judged.pending) > 0 {
-			shown := judged.pending[:min(4, len(judged.pending))]
+		if len(judged.Pending) > 0 {
+			shown := judged.Pending[:min(4, len(judged.Pending))]
 			more := ""
-			if len(judged.pending) > len(shown) {
-				more = fmt.Sprintf(" (+%d)", len(judged.pending)-len(shown))
+			if len(judged.Pending) > len(shown) {
+				more = fmt.Sprintf(" (+%d)", len(judged.Pending)-len(shown))
 			}
-			work.say("  %s: %d pending — %s%s", humanSeconds(work.deps.Clock.Now().Sub(started)), len(judged.pending), strings.Join(shown, ", "), more)
+			work.say("  %s: %d pending — %s%s", humanSeconds(work.deps.Clock.Now().Sub(started)), len(judged.Pending), strings.Join(shown, ", "), more)
 		}
 		more, err := work.sleepUntil(deadline, work.options.interval)
 		if err != nil {
@@ -203,10 +111,10 @@ func (work *session) waitChecks(number int, headSHA, baseSHA string, required []
 		}
 		if !more {
 			work.report(checks, judged)
-			if len(judged.pending) == 0 {
+			if len(judged.Pending) == 0 {
 				return hosting.Change{}, 0, failf(exitPending, "no check registered for #%d within %s", number, humanSeconds(work.options.timeout))
 			}
-			return hosting.Change{}, 0, failf(exitPending, "still pending at the deadline: %s", strings.Join(judged.pending, ", "))
+			return hosting.Change{}, 0, failf(exitPending, "still pending at the deadline: %s", strings.Join(judged.Pending, ", "))
 		}
 	}
 }
@@ -220,7 +128,7 @@ func names(checks []hosting.Check) []string {
 }
 
 // report says each check, red first, and what is set aside.
-func (work *session) report(checks []hosting.Check, judged verdict) {
+func (work *session) report(checks []hosting.Check, judged hosting.Verdict) {
 	order := map[hosting.State]int{hosting.Fail: 0, hosting.Cancelled: 1, hosting.Pending: 2, hosting.Pass: 3, hosting.Skipped: 4}
 	sorted := slices.Clone(checks)
 	sort.SliceStable(sorted, func(left, right int) bool {
@@ -243,7 +151,7 @@ func (work *session) report(checks []hosting.Check, judged verdict) {
 			work.say("    %s", check.Note)
 		}
 	}
-	for _, check := range judged.reported {
+	for _, check := range judged.Reported {
 		work.say("not required: %s %s (reported, not waited for, never blocking)", check.Name, check.State)
 	}
 }
@@ -308,7 +216,7 @@ func (work *session) prepareLanding(number int, expected string, deadline time.T
 		if err != nil {
 			return ready{}, 0, fmt.Errorf("the rules of %s: %w", change.Base, err)
 		}
-		required, gate := requiredChecks(rules, decision.base)
+		required, gate := hosting.RequiredChecks(rules, decision.base.Checks)
 		if gate != "" {
 			decision.agentMay = false
 			decision.reasons = append(decision.reasons, gate)

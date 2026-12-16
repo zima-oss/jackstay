@@ -6,7 +6,8 @@
 //
 // Exit codes are a contract, because these run inside loops and gates: 0 the thing asked about is
 // fine; 1 it is not, the reason printed; 2 the request was wrong; 3 still pending at the deadline;
-// 4 the pull request's head moved while waiting; 5 an external format is not what jackstay assumes.
+// 4 the pull request's head moved while waiting, or its base changed while its checks were read; 5 an
+// external format is not what jackstay assumes.
 package gh
 
 import (
@@ -82,6 +83,9 @@ type GitHub interface {
 	MergeMethods(ctx context.Context) (methods []string, read bool, err error)
 	// BranchTip is the commit a branch is at on GitHub now.
 	BranchTip(ctx context.Context, branch string) (string, error)
+	// File is a file of the repository at a commit or branch (an error with status 404 when there
+	// is none).
+	File(ctx context.Context, path, ref string) ([]byte, error)
 }
 
 // Git asks git a question in the checkout (internal/gitcli.Git is one).

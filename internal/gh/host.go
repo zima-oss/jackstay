@@ -177,15 +177,22 @@ func (adapter *host) checksOf(ctx context.Context, rows []githubapi.Check, commi
 	defer adapter.mutex.Unlock()
 	checks := make([]hosting.Check, 0, len(result.rows))
 	for index, row := range result.rows {
-		check := hosting.Check{Name: row.Name, State: stateOf[row.Bucket()], Commit: commit, OnTestMerge: onTestMerge,
-			Link: row.Link, Workflow: row.Workflow, Note: result.rowNotes[index]}
-		if row.Kind == githubapi.CheckRun {
-			check.App = row.AppID
-		}
+		check := hostingCheck(row, commit, onTestMerge)
+		check.Note = result.rowNotes[index]
 		adapter.runs[checkKey{name: check.Name, commit: commit, link: check.Link}] = row.RunID
 		checks = append(checks, check)
 	}
 	return checks, nil
+}
+
+// hostingCheck is a row of a commit as a hosting check; the app is a check run's only.
+func hostingCheck(row githubapi.Check, commit string, onTestMerge bool) hosting.Check {
+	check := hosting.Check{Name: row.Name, State: stateOf[row.Bucket()], Commit: commit, OnTestMerge: onTestMerge,
+		Link: row.Link, Workflow: row.Workflow}
+	if row.Kind == githubapi.CheckRun {
+		check.App = row.AppID
+	}
+	return check
 }
 
 // Explain is, for each failed check, its failed step's log.
@@ -207,21 +214,13 @@ func (adapter *host) Explain(ctx context.Context, failed []hosting.Check, lines 
 // methods. A request GitHub refuses (403 or 404: a plan or a permission) leaves that part unread,
 // saying why; another failure is an error.
 func (adapter *host) Rules(ctx context.Context, branch string) (hosting.Rules, error) {
-	var rules hosting.Rules
-	var unread []string
-	branchRules, err := adapter.github.BranchRules(ctx, branch)
-	switch {
-	case refused(err):
-		unread = append(unread, fmt.Sprintf("GitHub refused to show the rules of %s (%v): the repository's plan or "+
-			"this account's permission keeps them hidden", branch, err))
-	case err != nil:
+	rules, err := branchRulesOf(ctx, adapter.github, branch)
+	if err != nil {
 		return hosting.Rules{}, err
-	default:
-		rules.ChecksRead, rules.UpToDateRead, rules.QueueRead = true, true, true
-		rules.UpToDate, rules.Queue = branchRules.UpToDate, branchRules.Queue
-		for _, check := range branchRules.Required {
-			rules.Required = append(rules.Required, hosting.RequiredCheck{Name: check.Name, App: check.AppID})
-		}
+	}
+	var unread []string
+	if rules.Unread != "" {
+		unread = append(unread, rules.Unread)
 	}
 	methods, read, err := adapter.github.MergeMethods(ctx)
 	switch {
@@ -239,6 +238,28 @@ func (adapter *host) Rules(ctx context.Context, branch string) (hosting.Rules, e
 		}
 	}
 	rules.Unread = strings.Join(unread, "; ")
+	return rules, nil
+}
+
+// branchRulesOf are a branch's rules (rulesets and classic protection) without the merge methods,
+// which `jst checks` does not need. A request GitHub refuses (403 or 404) leaves them unread,
+// saying why in Unread; another failure is an error.
+func branchRulesOf(ctx context.Context, client GitHub, branch string) (hosting.Rules, error) {
+	var rules hosting.Rules
+	branchRules, err := client.BranchRules(ctx, branch)
+	switch {
+	case refused(err):
+		rules.Unread = fmt.Sprintf("GitHub refused to show the rules of %s (%v): the repository's plan or "+
+			"this account's permission keeps them hidden", branch, err)
+	case err != nil:
+		return hosting.Rules{}, err
+	default:
+		rules.ChecksRead, rules.UpToDateRead, rules.QueueRead = true, true, true
+		rules.UpToDate, rules.Queue = branchRules.UpToDate, branchRules.Queue
+		for _, check := range branchRules.Required {
+			rules.Required = append(rules.Required, hosting.RequiredCheck{Name: check.Name, App: check.AppID})
+		}
+	}
 	return rules, nil
 }
 

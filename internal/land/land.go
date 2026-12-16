@@ -582,7 +582,7 @@ func (work *session) printPlan(open bool, ahead int, rules hosting.Rules, basePo
 			"'s commit it merges onto (`land.changed_pass`)")
 	}
 	plan = append(plan, "judge the paths it touches against the human paths of the base's and the change's jackstay.json")
-	required, gate := requiredChecks(rules, basePolicy)
+	required, gate := hosting.RequiredChecks(rules, basePolicy.Checks)
 	switch {
 	case gate != "":
 		plan = append(plan, "wait for the checks to settle and report them ("+gate+"): CI is not a gate here, so a person merges")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,8 +122,8 @@ func TestTheHeadIsComparedAfterTheRowsAreRead(t *testing.T) {
 	onChecks(bench.hub, shaA, []githubapi.Check{passed("test")})
 	bench.expect(exitMoved, "wait", "7")
 	calls := bench.hub.Calls()
-	if calls[1].Op != "Checks" || calls[2].Op != "PullRequest" {
-		t.Fatalf("the rows must be read before the head is compared: %v", calls)
+	if calls[1].Op != "WorkflowRuns" || calls[2].Op != "Checks" || calls[3].Op != "PullRequest" {
+		t.Fatalf("the runs, then the rows, must be read before the head is compared: %v", calls)
 	}
 }
 
@@ -281,8 +282,8 @@ func TestCIStatusHeadMovingWhileTheChecksAreReadIsExit4(t *testing.T) {
 	_, stderr := bench.expect(exitMoved, "status", "7")
 	contains(t, stderr, "moved from aaaaaaaa to bbbbbbbb")
 	calls := bench.hub.Calls()
-	if len(calls) != 3 || calls[1].Op != "Checks" || calls[2].Op != "PullRequest" {
-		t.Fatalf("the rows must be read before the head is compared: %v", calls)
+	if len(calls) != 4 || calls[1].Op != "WorkflowRuns" || calls[2].Op != "Checks" || calls[3].Op != "PullRequest" {
+		t.Fatalf("the runs, then the rows, must be read before the head is compared: %v", calls)
 	}
 }
 
@@ -496,4 +497,219 @@ func TestACancelledCheckRejectsAHeadThatMovesDuringRunLookup(t *testing.T) {
 	}))
 	_, stderr := bench.expect(exitMoved, "wait", "7", "--timeout", "30")
 	contains(t, stderr, "head of #7 changed")
+}
+
+// dependabot is the check run GitHub attaches at once from .github/dependabot.yml (#218).
+func dependabot() githubapi.Check {
+	row := checkRun("Dependabot", "COMPLETED", "SUCCESS", 0)
+	row.Workflow = ""
+	return row
+}
+
+// #218: one settled row is not GREEN while a check the base's rules require has not registered.
+func TestARequiredCheckNotRegisteredYetIsPending(t *testing.T) {
+	bench := newHarness(t, checkout(shaA))
+	bench.hub.rules = BranchRules{Required: []RequiredCheck{{Name: "ci-ok"}}}
+	onPull(bench.hub, pull(7, "feat", shaA))
+	onChecks(bench.hub, shaA, []githubapi.Check{dependabot()}, []githubapi.Check{dependabot(), pending("ci-ok")},
+		[]githubapi.Check{dependabot(), passed("ci-ok")})
+	stdout, _ := bench.expect(exitFine, "wait", "7", "--any-head", "--timeout", "3000", "--interval", "1")
+	contains(t, stdout, "0s: 1 pending — ci-ok (not registered yet)")
+	contains(t, stdout, "1s: 1 pending — ci-ok\n")
+	contains(t, stdout, "GREEN: 2 checks, 2s waiting.")
+
+	bench = newHarness(t, checkout(shaA))
+	bench.hub.rules = BranchRules{Required: []RequiredCheck{{Name: "ci-ok"}}}
+	onPull(bench.hub, pull(7, "feat", shaA))
+	onChecks(bench.hub, shaA, []githubapi.Check{dependabot()})
+	_, stderr := bench.expect(exitPending, "wait", "7", "--timeout", "2", "--interval", "1")
+	contains(t, stderr, "still pending after 2s: ci-ok (not registered yet)")
+}
+
+func TestACheckListedOnlyInTheBasesLandChecksIsRequired(t *testing.T) {
+	bench := newHarness(t, checkout(shaA))
+	based := pull(7, "feat", shaA)
+	based.BaseSHA = shaC
+	onPull(bench.hub, based)
+	bench.hub.files["jackstay.json@"+shaC] = answer([]byte(`{"jackstay_schema": 4, "land": {"autonomy": "prepare", "checks": ["ci-ok"]}}`))
+	onChecks(bench.hub, shaA, []githubapi.Check{dependabot()}, []githubapi.Check{dependabot(), passed("ci-ok")})
+	stdout, _ := bench.expect(exitFine, "wait", "7", "--timeout", "30", "--interval", "1")
+	contains(t, stdout, "0s: 1 pending — ci-ok (not registered yet)")
+	contains(t, stdout, "GREEN: 2 checks")
+}
+
+func TestRulesUnreadAndNoLandChecksJudgeTheAttachedChecksAndSaySo(t *testing.T) {
+	bench := newHarness(t, checkout(shaA))
+	bench.hub.rulesErr = answeredWith(http.StatusForbidden)
+	onPull(bench.hub, pull(7, "feat", shaA))
+	onChecks(bench.hub, shaA, []githubapi.Check{dependabot()})
+	stdout, _ := bench.expect(exitFine, "wait", "7", "--timeout", "30")
+	contains(t, stdout, "the base's rules cannot be read (GitHub refused to show the rules of main")
+	contains(t, stdout, "and `land.checks` lists none: judging the checks attached to the head")
+	contains(t, stdout, "GREEN: 1 checks")
+	if strings.Count(stdout, "judging the checks attached") != 1 {
+		t.Fatalf("the note is one line:\n%s", stdout)
+	}
+}
+
+func TestAWorkflowRunInFlightWithNoRowsYetIsPending(t *testing.T) {
+	bench := newHarness(t, checkout(shaA))
+	onPull(bench.hub, pull(7, "feat", shaA))
+	onChecks(bench.hub, shaA, []githubapi.Check{dependabot()})
+	others := []githubapi.WorkflowRun{
+		{ID: 3, Name: "Dependabot Updates", HeadSHA: shaA, Event: "dynamic", Status: "in_progress"},
+		{ID: 4, Name: "Deploy", HeadSHA: shaA, HeadBranch: "other", Event: "push", Status: "queued"},
+		{ID: 5, Name: "Elsewhere", HeadSHA: shaA, Event: "pull_request", Status: "queued", PullRequests: []int{8}},
+	}
+	bench.hub.OnWorkflowRuns(githubapi.RunFilter{HeadSHA: shaA},
+		answer(append([]githubapi.WorkflowRun{{ID: 9, Name: "CI", HeadSHA: shaA, HeadBranch: "feat", Event: "pull_request",
+			Status: "queued", PullRequests: []int{7}}}, others...)),
+		answer(append([]githubapi.WorkflowRun{{ID: 9, Name: "CI", HeadSHA: shaA, HeadBranch: "feat", Event: "pull_request",
+			Status: "in_progress", PullRequests: []int{7}}}, others...)),
+		answer(append([]githubapi.WorkflowRun{{ID: 9, Name: "CI", HeadSHA: shaA, HeadBranch: "feat", Event: "pull_request",
+			Status: "completed", Conclusion: "success", PullRequests: []int{7}}}, others...)))
+	stdout, _ := bench.expect(exitFine, "wait", "7", "--timeout", "30", "--interval", "1")
+	contains(t, stdout, "0s: 1 pending — workflow CI (queued)")
+	contains(t, stdout, "1s: 1 pending — workflow CI (in progress)")
+	contains(t, stdout, "GREEN: 1 checks, 2s waiting.")
+	lacks(t, stdout, "Dependabot Updates")
+	lacks(t, stdout, "Deploy")
+	lacks(t, stdout, "Elsewhere")
+
+	bench = newHarness(t, checkout(shaA))
+	onPull(bench.hub, pull(7, "feat", shaA))
+	onChecks(bench.hub, shaA, []githubapi.Check{dependabot()})
+	bench.hub.OnWorkflowRuns(githubapi.RunFilter{HeadSHA: shaA}, answer([]githubapi.WorkflowRun{
+		{ID: 9, Name: "CI", HeadSHA: shaA, HeadBranch: "feat", Event: "push", Status: "waiting"}}))
+	_, stderr := bench.expect(exitPending, "wait", "7", "--timeout", "2", "--interval", "1")
+	contains(t, stderr, "still pending after 2s: workflow CI (waiting)")
+}
+
+func TestWorkflowRunsThatCannotBeListedAreSaidAndNotWaitedFor(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusNotFound} {
+		bench := newHarness(t, checkout(shaA))
+		onPull(bench.hub, pull(7, "feat", shaA))
+		onChecks(bench.hub, shaA, []githubapi.Check{pending("test")}, []githubapi.Check{passed("test")})
+		bench.hub.OnWorkflowRuns(githubapi.RunFilter{HeadSHA: shaA}, githubfake.Fail[[]githubapi.WorkflowRun](answeredWith(status)))
+		stdout, _ := bench.expect(exitFine, "wait", "7", "--timeout", "30", "--interval", "1")
+		contains(t, stdout, "GitHub refused to list the workflow runs of aaaaaaaa")
+		contains(t, stdout, "GREEN: 1 checks")
+		if strings.Count(stdout, "refused to list") != 1 || bench.hub.count("WorkflowRuns") != 1 {
+			t.Fatalf("said once and not asked again (%d asks):\n%s", bench.hub.count("WorkflowRuns"), stdout)
+		}
+	}
+}
+
+func TestCIStatusIsPendingWhileARequiredCheckIsNotRegistered(t *testing.T) {
+	bench := newHarness(t, checkout(shaA))
+	bench.hub.rules = BranchRules{Required: []RequiredCheck{{Name: "ci-ok"}}}
+	onPull(bench.hub, pull(7, "feat", shaA))
+	onChecks(bench.hub, shaA, []githubapi.Check{dependabot()}, []githubapi.Check{dependabot(), passed("ci-ok")})
+	stdout, _ := bench.expect(exitPending, "status", "7")
+	contains(t, stdout, "  ci-ok (not registered yet)")
+	bench.expect(exitFine, "status", "7")
+}
+
+// movingHub moves the pull request's head while the workflow runs are listed: a push during the
+// reads of a look (#218 review).
+type movingHub struct {
+	*fakeGitHub
+	moved bool
+}
+
+func (hub *movingHub) WorkflowRuns(ctx context.Context, filter githubapi.RunFilter) ([]githubapi.WorkflowRun, error) {
+	if !hub.moved {
+		hub.moved = true
+		hub.OnPullRequest(7, answer(pull(7, "feat", shaB)))
+	}
+	return hub.fakeGitHub.WorkflowRuns(ctx, filter)
+}
+
+func TestAHeadThatMovesWhileTheRunsAreListedIsNeverGreenForTheOldHead(t *testing.T) {
+	for _, anyHead := range []bool{false, true} {
+		hub := &movingHub{fakeGitHub: newGitHub()}
+		hub.OnPullRequest(7, answer(pull(7, "feat", shaA)))
+		onChecks(hub.fakeGitHub, shaA, []githubapi.Check{passed("test")})
+		onChecks(hub.fakeGitHub, shaB, []githubapi.Check{pending("test")}, []githubapi.Check{failed("test", 0)})
+		var output strings.Builder
+		work := session{ctx: context.Background(), deps: Deps{Stdout: &output, Clock: newClock()}, github: hub, repository: "owner/checkout"}
+		code, err := work.ciWait(7, waitOptions{timeout: 30 * time.Second, interval: time.Second, lines: 5, anyHead: anyHead})
+		lacks(t, output.String(), "GREEN")
+		if !anyHead {
+			if codeOf(err) != exitMoved {
+				t.Fatalf("exit %d: %v\n%s", code, err, output.String())
+			}
+			continue
+		}
+		if code != exitNotFine || err != nil {
+			t.Fatalf("--any-head: exit %d: %v\n%s", code, err, output.String())
+		}
+		contains(t, output.String(), "moved from aaaaaaaa to bbbbbbbb; following it")
+	}
+}
+
+// finishingHub is a run that attaches a failing job and finishes right after the first read of a
+// look, whichever read that is: before it, the run is in progress and only lint has passed; after
+// it, the run is completed and test failed (#218 review).
+type finishingHub struct {
+	*fakeGitHub
+	reads int
+}
+
+func (hub *finishingHub) finished() bool {
+	hub.reads++
+	return hub.reads > 1
+}
+
+func (hub *finishingHub) Checks(context.Context, string) ([]githubapi.Check, error) {
+	if hub.finished() {
+		return []githubapi.Check{passed("lint"), failed("test", 0)}, nil
+	}
+	return []githubapi.Check{passed("lint")}, nil
+}
+
+func (hub *finishingHub) WorkflowRuns(context.Context, githubapi.RunFilter) ([]githubapi.WorkflowRun, error) {
+	run := githubapi.WorkflowRun{ID: 9, Name: "CI", HeadSHA: shaA, HeadBranch: "feat", Event: "pull_request",
+		Status: "in_progress", PullRequests: []int{7}}
+	if hub.finished() {
+		run.Status, run.Conclusion = "completed", "failure"
+	}
+	return []githubapi.WorkflowRun{run}, nil
+}
+
+// Rows read before the runs would hold only lint's pass while the run, listed after, has finished:
+// GREEN without the failure. The runs are read first, so the look waits or sees the failure.
+func TestARunThatFinishesRedBetweenTheReadsIsNotGreen(t *testing.T) {
+	hub := &finishingHub{fakeGitHub: newGitHub()}
+	hub.OnPullRequest(7, answer(pull(7, "feat", shaA)))
+	var output strings.Builder
+	work := session{ctx: context.Background(), deps: Deps{Stdout: &output, Clock: newClock()}, github: hub, repository: "owner/checkout"}
+	code, err := work.ciWait(7, waitOptions{timeout: 30 * time.Second, interval: time.Second, lines: 5})
+	if code != exitNotFine || err != nil {
+		t.Fatalf("exit %d: %v\n%s", code, err, output.String())
+	}
+	contains(t, output.String(), "RED: 1 of 2 checks did not pass.")
+	lacks(t, output.String(), "GREEN")
+
+	hub = &finishingHub{fakeGitHub: newGitHub()}
+	hub.OnPullRequest(7, answer(pull(7, "feat", shaA)))
+	work = session{ctx: context.Background(), deps: Deps{Stdout: &output, Clock: newClock()}, github: hub, repository: "owner/checkout"}
+	if code, err := work.ciStatus(7); code != exitNotFine || err != nil {
+		t.Fatalf("status: exit %d: %v", code, err)
+	}
+}
+
+func TestCIStatusBaseChangingWhileTheChecksAreReadIsExit4(t *testing.T) {
+	for _, moved := range []struct{ base, baseSHA string }{{"main", shaC}, {"release", shaB}} {
+		bench := newHarness(t, checkout(shaA))
+		before, after := pull(7, "feat", shaA), pull(7, "feat", shaA)
+		before.BaseSHA = shaB
+		after.Base, after.BaseSHA = moved.base, moved.baseSHA
+		onPull(bench.hub, before, after)
+		onChecks(bench.hub, shaA, []githubapi.Check{passed("test")})
+		stdout, stderr := bench.expect(exitMoved, "status", "7")
+		contains(t, stderr, "the base of #7 changed from main at bbbbbbbb to "+moved.base+" at "+short(moved.baseSHA, 8))
+		lacks(t, stderr, "head")
+		lacks(t, stdout, "GREEN")
+	}
 }
