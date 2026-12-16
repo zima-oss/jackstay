@@ -5,6 +5,25 @@ What changed in each jackstay release, newest first. The form follows
 [Semantic Versioning](https://semver.org/). Releases before 0.6.0 are on the
 [releases page](https://github.com/zima-oss/jackstay/releases).
 
+## Unreleased
+
+### Added
+
+- `jackstay.json` has schema 5. `extends` lays the file over presets that jackstay ships
+  (`jackstay:GROUP/NAME@N`) and over local files, in order, then the file itself: objects merge
+  key by key, lists and values replace, except the folder classes, which add up. `$schema`,
+  `jackstay_schema` and `project` are never taken from an extended file. A preset never changes
+  once released; a change ships as the next number.
+- `paths.disposable` and `paths.salvage` class a checkout's ignored folders (deleted without a
+  word, or kept in the trash), with `paths.salvage_limit_mb`. An entry is a name matched at any
+  depth or a glob anchored at the project's root; `jst check` refuses malformed globs, ones that
+  would cover nearly everything and ones that would cover an `.env` file. Schema 5 no longer reads
+  `guard.regenerable`. A file of schema 4 or below keeps today's lists, shipped as the preset
+  `jackstay:legacy@1`.
+- `worktrees.dir`: where `jst start` puts a worktree when not given `--path`.
+- `jst check --effective` prints the merged file, and `--effective --origins` where each value came
+  from; `jst check --preset NAME` prints a preset and `jst check --preset list` names them.
+
 ## 0.7.1 — 2026-12-16
 
 ### Fixed

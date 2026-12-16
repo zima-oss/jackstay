@@ -167,18 +167,40 @@ or above its folder; anything of that name stops the search (a folder, a broken 
 above never stands in for one whose file cannot be read.
 
 The file is read strictly: one JSON object, no key twice in one object, every number finite.
-`"jackstay_schema"` is required, 1 to 4. The sections `cards`, `ids`, `records`, `changes`,
+`"jackstay_schema"` is required, 1 to 5. The sections `cards`, `ids`, `records`, `changes`,
 `procs`, `release`, `github`, `review` and `adopt` need 2. The sections and keys a jackstay before
 0.6.0 does not know (`config.Stage3Sections`, `config.Schema3Keys`) need 3, and the keys and values
 a jackstay before 0.7.0 refuses (`config.Schema4Keys`: new keys of `lock`, of a test scope or step,
 `"kind": "setup"`, `{files}` in a scope's `run` and the newer guard rule ids in `guard.rules`)
-need 4. A file for a later jackstay is refused with the advice to upgrade, never half-read.
+need 4. `extends`, `paths` and `worktrees` (`config.Stage5Sections`) need 5, which also refuses
+`guard.regenerable` (its names go in `paths.disposable`). A file for a later jackstay is refused with the advice to upgrade, never half-read.
 `project`, a non-empty string, names the project. Without it the name is the main checkout's
 folder name, else the folder's own. Inside a clean copy that `--commit` made, the copy's marker
 names the project ([discard-and-clean-gate.md](discard-and-clean-gate.md) section 3).
 
 Every section is optional. Keys, types and defaults are one table, `config.Table` in
 `internal/config`; a new key goes into it with the command that reads it.
+
+**`extends` (schema 5).** The file may be laid over presets jackstay ships
+(`jackstay:GROUP/NAME@N`, JSON files embedded from `internal/config/presets/`) and local files
+(paths relative to the file that names them, which may extend in turn). `config.Resolve` applies
+them in order, then the file itself, as tsconfig does: objects merge key by key, lists and scalars
+replace, except `paths.disposable` and `paths.salvage`, which add up without repeats so presets
+combine. `$schema`, `jackstay_schema`, `project` and `extends` are never taken from an extended
+file. An unknown preset, a missing or malformed file, an unknown key in one, or a cycle makes the
+whole file unusable. `config.Load` returns the merged file, so no command reads a layer alone; the
+origin of each leaf (`config.Origins`) is what `jst check --effective --origins` prints. A numbered
+preset never changes once released: a change ships as `@N+1`. Presets hold only `paths`.
+
+**Folder classes (`paths`, schema 5).** `disposable` is deleted without a word; `salvage` is
+moved to the trash before a worktree is removed; where both cover a path, disposable wins.
+An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's
+root (`*`, `?` within a part, `**` for whole parts) and covers what is below what it matches
+(`config.MatchPath`; `config.PathClasses.Class`). The check refuses a malformed glob, one that
+would cover nearly everything, and one that covers an `.env` file. A file of schema 4 or below
+has the classes of `jackstay:legacy@1`, the lists held in code before schema 5 (the guard's
+regenerable names, the test cache's regenerable and agent folders, tidy's runtime names and
+paths), plus its `guard.regenerable`.
 
 | section | read by | specified in |
 |---|---|---|
@@ -196,6 +218,8 @@ Every section is optional. Keys, types and defaults are one table, `config.Table
 | `review` | `jst review` | review.md |
 | `adopt` | `jst adopt` | adopt.md |
 | `telemetry` | the journal | observability.md section 10 |
+| `extends` | every command, through `config.Load` | this section |
+| `paths`, `worktrees` | not read yet: the guard, `jst tidy`, the test cache and `jst start` move to them | this section |
 
 **Checked in two passes.** First every key against the table: an unknown key (the allowed keys
 named), a wrong type, a pattern that does not compile. Then each section's meaning, as its spec

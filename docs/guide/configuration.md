@@ -51,9 +51,99 @@ jst check
 | `baseline` | what `jst baseline` counts | `jst baseline --help` |
 | `chat` | chat between this repository's agent sessions | [Session chat](session-chat.md) |
 | `status` | the repositories `jst status` reads when none are named | [`jst status`](status.md) |
+| `extends`, `paths`, `worktrees` | the presets and files this one builds on, folder classes, where worktrees go | below |
 
 Every section and key, with its type, default and meaning: [Configuration
 reference](../reference/configuration.md).
+
+## Building on presets: `extends`
+
+From schema 5 (jackstay 0.7.2), a file can be laid over presets that jackstay ships and over
+files of your own:
+
+```json
+{
+  "jackstay_schema": 5,
+  "extends": ["jackstay:build/node@1", "jackstay:os/macos@1", "jackstay:agents/claude@1", "config/jackstay.base.json"],
+  "paths": {"disposable": ["dist"]}
+}
+```
+
+- An entry is a preset, `jackstay:GROUP/NAME@N`, or a path to a JSON file relative to the file
+  that names it. A local file may have its own `extends`; a cycle is an error.
+- They are applied in order, then the file itself on top. Objects merge key by key; lists and
+  values replace the one before. The exception is `paths.disposable` and `paths.salvage`: their
+  entries add up (without repeats), so presets combine.
+- `$schema`, `jackstay_schema` and `project` are never taken from an extended file: they belong to
+  the file itself.
+- An unknown preset, a missing file, a malformed entry or an unknown key in an extended file makes
+  `jst check` fail (exit 2), and every command refuses the file.
+
+Every command reads the merged file. To see it:
+
+```sh
+jst check --effective            # the merged file, as JSON
+jst check --effective --origins  # each value's key and where it came from
+```
+
+`--origins` prints one line per value, its key then its origin: `jackstay.json` for the file
+itself, a preset's name, or a local file's path from the project's root. Each entry of
+`paths.disposable` and `paths.salvage` has a line of its own (`paths.disposable[2]`).
+
+### The presets
+
+`jst check --preset list` names them and `jst check --preset NAME` prints one. A preset's content
+never changes once released: a change ships as the next number (`@2`), so `extends` means the same
+after an upgrade. Presets hold only `paths`.
+
+| Preset | `disposable` | `salvage` |
+|---|---|---|
+| `build/swift@1` | `.build`, `DerivedData` | |
+| `build/node@1` | `node_modules` | |
+| `build/python@1` | `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`, `venv`, `htmlcov`, `*.egg-info` | |
+| `build/jvm@1` | `.gradle`, `target` | |
+| `build/rust@1` | `target` | |
+| `os/macos@1` | `.DS_Store` | |
+| `agents/claude@1` | `.cc-writes` | `.claude/settings.local.json` |
+| `agents/omc@1` | `.omc/state`, `.omc/logs`, `.omc/sessions` | `.omc/plans`, `.omc/handoffs`, `.omc/research`, `.omc/artifacts`, `.omc/ultragoal`, `.omc/notepad.md`, `.omc/project-memory.json` |
+| `agents/omx@1` | `.omx/state`, `.omx/logs`, `.omx/sessions` | `.omx/plans`, `.omx/handoffs` |
+| `agents/codex@1` | | `.codex/**` |
+| `agents/cursor@1` | | `.cursor/**` |
+| `legacy@1` | all of the build, OS and runtime entries above, `target` and `.gradle` included | `.claude/**`, `.omc/**`, `.omx/**`, `.codex/**`, `.cursor/**` |
+
+`.claude/worktrees` is in no preset's `disposable`: it holds worktrees.
+
+`legacy@1` is what jackstay held in code before schema 5, and what a file of schema 4 or below
+still gets, with its `guard.regenerable` names added as disposable. Its `disposable` is the union
+of three lists: the guard's built-in regenerable names (`.build` to `*.egg-info`), the test
+cache's regenerable folders (adding `target` and `.gradle`), and tidy's runtime state
+(`.cc-writes`, `.DS_Store`, and `state`, `logs` and `sessions` under `.omc` and `.omx`). Its
+`salvage` is the agents' folders the test cache's clean check passed over.
+
+## Folder classes: `paths`
+
+`paths` (schema 5) says what jackstay may do with the ignored files of a checkout:
+
+- `disposable`: deleted without a word (build outputs, caches, runtime state).
+- `salvage`: moved to `jst trash`, kept and restorable, before a worktree is removed.
+- `salvage_limit_mb` (default 200): past this, a landed worktree is kept and its folders named,
+  so a forgotten build folder does not fill the trash.
+
+Where an entry of each class covers the same path, disposable wins: salvage `.omc/**` and let
+`.omc/state` go. An entry is either:
+
+- a name, without `/`: it matches a file or folder of that name at any depth (`node_modules`,
+  `*.egg-info`);
+- a glob with `/`, anchored at the project's root: `*` and `?` stay within one part, `**` stands
+  for zero or more whole parts (`web/**/dist`). It covers what it matches and everything below.
+
+`jst check` refuses a malformed glob, a leading or trailing `/`, one that would cover nearly
+everything (`*`, `?*`, `**/*`) and one that would cover an `.env` file. An entry that matches
+nothing is fine: build outputs are often absent. Schema 5 no longer reads `guard.regenerable`:
+list those names in `paths.disposable`.
+
+`worktrees.dir` (schema 5) names the folder, relative to the main checkout, where `jst start`
+puts a worktree when it is not given `--path`.
 
 ## Rules for many projects: profiles
 

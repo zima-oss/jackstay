@@ -82,12 +82,13 @@ project's: `jst adopt` reads it to find conflicts and never changes it.
 
 - **Created** with `{"jackstay_schema": 2, "project": "<the folder's name>"}` when the project has none;
   a jackstay of 0.6.0 or later writes `{"$schema": "<its schema on its tag>", "jackstay_schema": 3, …}`,
-  and one of 0.7.0 or later `"jackstay_schema": 4`.
+  and one of 0.7.0 or later `"jackstay_schema": 4` (0.7.2 too, until adopt proposes `extends`).
 - **`jackstay_schema` moved to 3** when the file would carry a key that needs 3 (`config.Schema3Keys`).
   A key the apply adds is refused instead while the project is pinned (`adopt.pin`) to a jackstay
   before 0.6.0 (W-090), which would refuse the file.
 - **`jackstay_schema` moved to 4** the same way, for a key that needs 4 (`config.Schema4Keys`), and
-  refused while the pin is before 0.7.0. A file without such a key keeps its number.
+  refused while the pin is before 0.7.0. A file without such a key keeps its number. Schema 5
+  likewise, for a key that needs 5 (`config.Schema5Keys`), refused while the pin is before 0.7.2.
 - **`jackstay_schema` moved from 1 to 2** when the file would carry a section that needs 2 (`config`'s
   `Stage1Sections`, which gains `adopt`). Schema 1 to 2 is a number only (2 reads every schema-1
   file the same way).
