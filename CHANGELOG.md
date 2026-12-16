@@ -72,7 +72,9 @@ What changed in each jackstay release, newest first. The form follows
     web/node_modules`), start find at a disposable folder, or move them with `jst trash PATH…`.
     A wildcard may stand only in the last name and is judged by the folder before it: `rm -rf
     dist/*` goes only when `dist` would. A path that enters a link inside the checkout, and a find
-    with `-L`, `-H` or `-follow` (in a temporary folder too), are refused. Outside the checkout a project's entries never count; for
+    with `-L`, `-H` or `-follow` (in a temporary folder too), are refused. For every allowance,
+    temporary and cache folders included, a target with `..`, a wildcard in a folder it enters, or
+    an entered link is refused first. Outside the checkout a project's entries never count; for
     a schema-5 project no name does (only temporary and cache folders go), and for one of schema 4
     or below, or outside any project, the disposable names of `jackstay:legacy@1` do;
   - `jst tidy` removes a landed worktree's disposable ignored files with it, and moves its salvage

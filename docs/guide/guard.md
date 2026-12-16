@@ -99,7 +99,9 @@ The path must be written out: a variable or a command's output (`rm -rf "$ROOT/n
 refused, and so is a path where the folder the command runs in is not known. A wildcard may stand
 only in the last name, and is judged by the folder before it: `rm -rf dist/*` goes when `dist`
 itself would, `rm -rf *` and `rm -rf out/*/reports` never. A path that enters a link inside the
-checkout is refused. `find` is judged by where it starts, not by the names it matches, and never
+checkout is refused. These hold for every deletion the guard allows, in temporary and cache
+folders too: a target with `..` in it, a wildcard in a folder it enters, or a link it enters below
+a folder the guard knows is refused before anything else is looked at. `find` is judged by where it starts, not by the names it matches, and never
 with `-L`, `-H` or `-follow`: `find build -name '*.o' -delete` goes
 when `build` would, `find . -name node_modules -exec rm -rf {} +` is refused (`.` is the
 checkout). For those, name the folders (`rm -rf node_modules web/node_modules`) or move them with

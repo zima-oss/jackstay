@@ -219,7 +219,8 @@ func (reader *reader) rm(inv *invocation) {
 			bad = append(bad, one.written+" (its path is only known when the command runs)")
 		default:
 			for _, text := range one.texts {
-				if !reader.disposable(text, inv.here) && !reader.excepted("rm-recursive", text, inv.here) {
+				if !reader.disposable(text, inv.here) &&
+					(!reader.fixedTarget(text, inv.here) || !reader.excepted("rm-recursive", text, inv.here)) {
 					bad = append(bad, one.written)
 					break
 				}
@@ -305,7 +306,7 @@ func (reader *reader) find(inv *invocation) {
 		text, ok := one.single()
 		whole := ok && reader.disposable(text, inv.here)
 		removable = removable && whole
-		if !whole && (!ok || !reader.excepted("find-delete", text, inv.here)) {
+		if !whole && (!ok || !reader.fixedTarget(text, inv.here) || !reader.excepted("find-delete", text, inv.here)) {
 			safe = false
 		}
 	}

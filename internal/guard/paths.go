@@ -206,6 +206,54 @@ func (reader *reader) disposableClass(target string) bool {
 	return false
 }
 
+// fixedTarget says whether a deletion target may be judged at all, before any path is cleaned and
+// before any allowance (a temporary or cache folder, a class, an exception) is looked at: it has no
+// `..`, a wildcard at most in its last name, and it enters no link (on disk, or one the line makes)
+// below the folders the guard knows (temporary and cache folders, the checkout, the home folder),
+// each folder on the way looked at with lstat. A `..` after a link, or a wildcard the shell expands
+// through one, reaches what the cleaned path does not name.
+func (reader *reader) fixedTarget(target string, here *state) bool {
+	parts := strings.Split(strings.TrimRight(target, "/"), "/")
+	for index, part := range parts {
+		if part == ".." || (index < len(parts)-1 && strings.ContainsAny(part, "*?[")) {
+			return false
+		}
+	}
+	bases := here.places
+	if path.IsAbs(target) {
+		bases = []string{"/"}
+	}
+	for _, base := range bases {
+		place := base
+		for _, part := range parts[:len(parts)-1] {
+			if part == "" || part == "." {
+				continue
+			}
+			place = path.Join(place, part)
+			_, made := here.links[place]
+			info, err := os.Lstat(place)
+			if (made || err == nil && info.Mode()&os.ModeSymlink != 0) && !reader.knownAbove(place) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// knownAbove says whether a folder is one the guard knows, or above one: a link there (`/tmp` to
+// `/private/tmp`, a home folder elsewhere) is the machine's own, not one a target enters.
+func (reader *reader) knownAbove(folder string) bool {
+	known := append(append(append(append(append([]string{}, temporaryRoots...), deepRoots...), reader.exact...),
+		reader.caches...), reader.goCaches...)
+	known = append(known, reader.projectRoot, reader.home)
+	for _, root := range known {
+		if root != "" && atOrUnder(root, folder) {
+			return true
+		}
+	}
+	return false
+}
+
 // linkInside says whether a folder on the way from the checkout's root (each of the names given,
 // in turn) is a symbolic link.
 func (reader *reader) linkInside(folders []string) bool {
@@ -381,7 +429,7 @@ func (reader *reader) throwaway(folder string, here *state) bool {
 // path fixed inside the checkout.
 func (reader *reader) disposable(target string, here *state) bool {
 	into := strings.HasSuffix(target, "/") || strings.HasSuffix(target, "/.")
-	if target == "" {
+	if target == "" || !reader.fixedTarget(target, here) {
 		return false
 	}
 	if path.IsAbs(target) {

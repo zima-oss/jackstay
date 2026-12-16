@@ -52,14 +52,20 @@ func TestTheGuardAllowsOnlyDisposableClasses(t *testing.T) {
 		`rm -rf "$UNKNOWN/dist"`: false,
 		"rm -rf \"$(pwd)/out\"":  false,
 		// find: where it starts decides, never the names it matches.
-		"find . -name out -type d -delete":              false, // `.` is the checkout
-		"find . -name dist -type d -delete":             false,
-		"find . -name report.log -delete":               false, // archive/report.log is keep
-		"find out -name '*.o' -delete":                  true,
-		"find out logs -type f -delete":                 true,
-		"find out dist -delete":                         false,
-		"find dist -name '*.js' -delete":                false, // dist may hold keep-me
-		"find out -name x -exec rm -rf {} +":            true,
+		"find . -name out -type d -delete":   false, // `.` is the checkout
+		"find . -name dist -type d -delete":  false,
+		"find . -name report.log -delete":    false, // archive/report.log is keep
+		"find out -name '*.o' -delete":       true,
+		"find out logs -type f -delete":      true,
+		"find out dist -delete":              false,
+		"find dist -name '*.js' -delete":     false, // dist may hold keep-me
+		"find out -name x -exec rm -rf {} +": true,
+		// A wildcard in a folder entered under a temporary or cache folder: refused too.
+		"rm -rf /var/folders/ab/cdef/T/x/*":             true,
+		"rm -rf /var/folders/ab/cdef/T/x/*/reports":     false,
+		"rm -rf /Users/someone/.cache/build/*":          true,
+		"rm -rf /Users/someone/.cache/build/*/x":        false,
+		"rm -rf /var/folders/ab/cdef/T/x/../y":          false, // `..` is never judged
 		"find -L out -type f -delete":                   false, // following links, find leaves out
 		"find out -follow -delete":                      false,
 		"find -H out -exec rm -rf {} +":                 false,
@@ -132,12 +138,13 @@ func TestLinksInsideTheCheckoutStopDeletionByClass(t *testing.T) {
 	savedTemporary, savedDeep := temporaryRoots, deepRoots
 	temporaryRoots, deepRoots = nil, nil
 	t.Cleanup(func() { temporaryRoots, deepRoots = savedTemporary, savedDeep })
-	for _, folder := range []string{"out/build", "vault/reports"} {
+	for _, folder := range []string{"out/build", "vault/reports", "vault/build", "home/.cache/build"} {
 		if err := os.MkdirAll(filepath.Join(root, folder), 0o750); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for link, to := range map[string]string{"out/current": "../vault", "out/latest": "build"} {
+	for link, to := range map[string]string{"out/current": "../vault", "out/latest": "build", "out/deep": "../vault/build",
+		"home/.cache/build/current": "../../../vault"} {
 		if err := os.Symlink(to, filepath.Join(root, link)); err != nil {
 			t.Fatal(err)
 		}
@@ -154,8 +161,14 @@ func TestLinksInsideTheCheckoutStopDeletionByClass(t *testing.T) {
 		"find out -type f -delete":         true,
 		"find -L out -type f -delete":      false,
 		"find out/current -type f -delete": true, // without -L or -H find does not follow its start: the link goes
+		// `..` after a link: the cleaned path names out/reports, the file system reaches vault/reports.
+		"rm -rf out/deep/../reports":               false,
+		"find out/deep/../reports -delete":         false,
+		"rm -rf out/build/../build":                false,
+		"rm -rf home/.cache/build/current/reports": false, // a link entered in a cache folder
+		"rm -rf home/.cache/build/x":               true,
 	} {
-		decision := Decide(command, Settings{Folder: root, Home: "/Users/someone", ProjectRoot: root, Classes: &classes,
+		decision := Decide(command, Settings{Folder: root, Home: filepath.Join(root, "home"), ProjectRoot: root, Classes: &classes,
 			Environ: map[string]string{"TMPDIR": "/nonexistent/T/"}, Git: NoGit{}, Deadline: testBudget})
 		got := !slices.Contains(decision.Rules(), "rm-recursive") && !slices.Contains(decision.Rules(), "find-delete")
 		if got != allowed {

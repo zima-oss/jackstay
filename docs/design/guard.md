@@ -116,6 +116,12 @@ again", not "ask the owner".
   to: a `mktemp` clone, a repository in the scratch folder; never the session's own folder) is
   exempt from the `reset`, `checkout`, `switch`, `restore`, `clean`, `rm`, `read-tree` and
   `checkout-index` rules. Its branches, stash and pushes are not.
+- **Fixed targets** (`reader.fixedTarget`), checked first for every allowance (temporary, cache,
+  class, exception), before any path is cleaned: a target with a `..` component, a wildcard in any
+  name but the last, or an entered link (on disk, by `lstat` of each folder on the way, or one the
+  line makes) below the folders the guard knows (temporary and cache folders, the checkout, the
+  home folder; a link at or above one, such as `/tmp`, is the machine's) is refused. Cleaning
+  `out/current/../reports` would name `out/reports` while the file system reaches past the link.
 - **Disposable classes**: deletion by class is judged on a fixed path inside the checkout. A target
   counts only when it is a literal path (no variable, no command's output) that resolves strictly
   inside the project's checkout, its `paths.classes` call it `disposable` (`implementation.md`

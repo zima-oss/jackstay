@@ -408,7 +408,7 @@
 {"source": "StateIsCertainOrUnknown.path-escapes-scratch", "line": "ln -s ~/proj /tmp/l && cd /tmp/l && git reset --hard", "expect": {"refused": true}, "id": "0407"}
 {"source": "StateIsCertainOrUnknown.path-escapes-scratch", "line": "ln -s ~/proj /tmp/l && rm -rf /tmp/l", "expect": {"rules": []}, "id": "0408"}
 {"source": "StateIsCertainOrUnknown.path-escapes-scratch", "line": "ln -s /tmp/a /tmp/l && rm -rf /tmp/l/", "expect": {"rules": []}, "id": "0409"}
-{"source": "StateIsCertainOrUnknown.path-escapes-scratch", "line": "T=$(mktemp -d); rm -rf \"$T/../other\"", "expect": {"rules": []}, "id": "0410"}
+{"source": "Refused.target-not-fixed", "line": "T=$(mktemp -d); rm -rf \"$T/../other\"", "expect": {"has": "rm-recursive"}, "id": "0410"}
 {"source": "StateIsCertainOrUnknown.wrapper-commands", "line": "xcrun git reset --hard", "expect": {"has": "git-reset-hard"}, "id": "0411"}
 {"source": "StateIsCertainOrUnknown.wrapper-commands", "line": "xcrun --sdk macosx git reset --hard", "expect": {"has": "git-reset-hard"}, "id": "0412"}
 {"source": "StateIsCertainOrUnknown.wrapper-commands", "line": "arch -arm64 git reset --hard", "expect": {"has": "git-reset-hard"}, "id": "0413"}
@@ -640,8 +640,8 @@
 {"source": "Refused.project-root-build-folder", "line": "rm -rf */.build/", "expect": {"has": "rm-recursive"}, "id": "0639"}
 {"source": "Allowed.loop-and-branch-values", "line": "for p in .build .venv; do rm -rf \"$p\"; done", "expect": {"rules": []}, "id": "0640"}
 {"source": "Allowed.loop-and-branch-values", "line": "for p in /tmp/a /tmp/b; do rm -rf \"$p\"; done", "expect": {"rules": []}, "id": "0641"}
-{"source": "Allowed.loop-and-branch-values", "line": "for d in */.build; do rm -rf \"$d\"; done", "expect": {"rules": []}, "id": "0642"}
-{"source": "Allowed.loop-and-branch-values", "line": "rm -rf */.build", "expect": {"rules": []}, "id": "0643"}
+{"source": "Refused.target-not-fixed", "line": "for d in */.build; do rm -rf \"$d\"; done", "expect": {"has": "rm-recursive"}, "id": "0642"}
+{"source": "Refused.target-not-fixed", "line": "rm -rf */.build", "expect": {"has": "rm-recursive"}, "id": "0643"}
 {"source": "Allowed.loop-and-branch-values", "line": "for p in /tmp/a /tmp/b; do rm -rf $p/x; done", "expect": {"rules": []}, "id": "0644"}
 {"source": "Allowed.loop-and-branch-values", "line": "for i in 1 2 3; do for j in a b; do rm -rf /tmp/$i/$j; done; done", "expect": {"rules": []}, "id": "0645"}
 {"source": "Allowed.loop-and-branch-values", "line": "for p in .build node_modules\ndo\n  rm -rf \"$p\"\ndone", "expect": {"rules": []}, "id": "0646"}
