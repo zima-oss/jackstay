@@ -1,0 +1,4 @@
+{"paths": {
+  "disposable": [".omc/state", ".omc/logs", ".omc/sessions"],
+  "salvage": [".omc/plans", ".omc/handoffs", ".omc/research", ".omc/artifacts", ".omc/ultragoal", ".omc/notepad.md", ".omc/project-memory.json"]
+}}

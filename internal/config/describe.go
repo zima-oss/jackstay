@@ -3,6 +3,13 @@ package config
 // keyDescriptions says what each key of jackstay.json does, in one sentence: the configuration
 // reference (docs/reference/configuration.md) and the editor schema are made from it.
 var keyDescriptions = map[string]string{
+	"extends":                              "Lays this file over presets (`jackstay:GROUP/NAME@N`, see `jst check --preset list`) and local files (relative to this one), in order: objects merge key by key, lists and values replace, except `paths.disposable` and `paths.salvage`, which add up; `$schema`, `jackstay_schema` and `project` are never taken from them (schema 5).",
+	"paths":                                "Classes the project's ignored folders and files: what may be deleted without a word and what is kept in the trash (schema 5).",
+	"paths.disposable":                     "Lists what may be deleted without a word (build outputs, runtime state): a name matches at any depth; an entry with `/` is a glob from the project's root (`*`, `?`, `**`) and covers what is below it.",
+	"paths.salvage":                        "Lists what is moved to `jst trash`, kept and restorable, before a worktree is removed; where an entry of `disposable` covers the same path, disposable wins.",
+	"paths.salvage_limit_mb":               "Keeps a landed worktree, naming its folders, when what would be salvaged from it is larger than this many megabytes.",
+	"worktrees":                            "Says where worktrees go (schema 5).",
+	"worktrees.dir":                        "Names the folder `jst start` puts a worktree in when not given `--path`, relative to the main checkout (default `.claude/worktrees` when ignored, else `<repo>-worktrees` beside it).",
 	"$schema":                              "Points editors at the JSON Schema of one jackstay release, for completion and early diagnostics; `jst check` stays the judge.",
 	"adopt":                                "Holds what `jst adopt` keeps in the project's file: the workflows' pin, the profile and the conflicts kept on purpose.",
 	"adopt.exceptions":                     "Keeps adoption conflicts on purpose, each by its ID with the reason the project gives.",
@@ -59,7 +66,7 @@ var keyDescriptions = map[string]string{
 	"guard.deny[].instead":                 "Tells the agent what to run instead (default \"ask the owner\").",
 	"guard.deny[].unless":                  "Lets a command through when its words, joined by spaces, match this pattern (RE2).",
 	"guard.deny[].why":                     "Says why the rule refuses (default \"this project refuses it (jackstay.json)\").",
-	"guard.regenerable":                    "Adds folder names that may always be deleted inside the project, beside the built-in ones (`.build`, `node_modules`, …); `jst tidy` reads them too.",
+	"guard.regenerable":                    "Adds folder names that may always be deleted inside the project, beside the built-in ones (`.build`, `node_modules`, …); `jst tidy` reads them too. Schema 4 and below only: schema 5 lists them in `paths.disposable`.",
 	"guard.rules":                          "Sets the level and path exceptions of built-in guard rules, by rule id.",
 	"guard.rules.*":                        "Sets one built-in rule's level and, for `rm-recursive` and `find-delete`, its path exceptions.",
 	"guard.rules.*.level":                  "Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`).",
@@ -69,7 +76,7 @@ var keyDescriptions = map[string]string{
 	"ids.*.also_in":                        "Names files whose numbers of this series also count as taken (an old ledger's rows), written from the repository's root.",
 	"ids.*.files":                          "Gives the path pattern of the series' files, with `{n}` once in the file's name where the number is.",
 	"ids.*.width":                          "Pads the number with zeros to this many digits, 1 to 9 (default 1).",
-	"jackstay_schema":                      "Says which jackstay the file was written for (1 to 4), so an older jackstay refuses keys it does not know instead of half-reading them.",
+	"jackstay_schema":                      "Says which jackstay the file was written for (1 to 5), so an older jackstay refuses keys it does not know instead of half-reading them.",
 	"lock":                                 "Turns on the lock that heavy test runs take in turn: the machine's, or the repository's.",
 	"lock.also_hold":                       "Names older lock files that a locked run holds together with the shared lock.",
 	"lock.also_hold[]":                     "Defines one older lock: its file and the variable its script reads.",

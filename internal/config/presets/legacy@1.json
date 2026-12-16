@@ -1,0 +1,9 @@
+{"paths": {
+  "disposable": [
+    ".build", "DerivedData", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".venv", "venv", "htmlcov", "*.egg-info",
+    "target", ".gradle",
+    ".cc-writes", ".DS_Store",
+    ".omc/state", ".omc/logs", ".omc/sessions", ".omx/state", ".omx/logs", ".omx/sessions"
+  ],
+  "salvage": [".claude/**", ".omc/**", ".omx/**", ".codex/**", ".cursor/**"]
+}}

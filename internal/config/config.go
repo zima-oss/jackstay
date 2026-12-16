@@ -46,13 +46,31 @@ func EditorSchemaURL(release string) string {
 }
 
 // Schema is the newest jackstay.json this jackstay reads.
-const Schema = 4
+const Schema = 5
 
 // Schema3Release is the first jackstay that reads "jackstay_schema": 3.
 const Schema3Release = "0.6.0"
 
 // Schema4Release is the first jackstay that reads "jackstay_schema": 4.
 const Schema4Release = "0.7.0"
+
+// Schema5Release is the first jackstay that reads "jackstay_schema": 5.
+const Schema5Release = "0.7.2"
+
+// Stage5Sections need "jackstay_schema": 5: `extends`, the folder classes and where worktrees go.
+var Stage5Sections = []string{"extends", "paths", "worktrees"}
+
+// Schema5Keys are the keys of config that need "jackstay_schema": 5: what a jackstay before 0.7.2
+// does not know.
+func Schema5Keys(config Config) []string {
+	var found []string
+	for _, key := range Stage5Sections {
+		if _, ok := config[key]; ok {
+			found = append(found, key)
+		}
+	}
+	return found
+}
 
 // Stage1Sections need "jackstay_schema": 2.
 var Stage1Sections = []string{"cards", "ids", "records", "changes", "procs", "release", "github", "review", "adopt"}
@@ -273,16 +291,13 @@ func strictValue(decoder *json.Decoder) (any, error) {
 
 // Load is (root, usable sections) of the project around start; ("", empty) without a jackstay.json.
 // need names the sections the caller reads; nil means every one. The file's own keys are always needed.
+// What it returns is the file with its `extends` applied (Resolve).
 func Load(start string, need []string) (string, Config, error) {
 	root, path := Find(start)
 	if path == "" {
 		return "", Config{}, nil
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", nil, &Error{path + ": " + err.Error()}
-	}
-	parsed, err := Parse(data)
+	parsed, _, err := ReadResolved(path)
 	if err != nil {
 		return "", nil, &Error{path + ": " + err.Error()}
 	}
@@ -510,6 +525,12 @@ var Table = object(
 	"$schema", str(),
 	"jackstay_schema", integer(),
 	"project", str(),
+	// The presets and files this one is laid over (Resolve).
+	"extends", texts(),
+	// The folder classes: what may be deleted, and what is kept in the trash (PathClasses).
+	"paths", pathsSection,
+	// Where `jst start` puts a worktree when not given `--path`, from the main checkout.
+	"worktrees", object("dir", str()),
 	"chat", chatSection,
 	// The defaults of `jst brief`.
 	"brief", briefSection,
@@ -562,6 +583,10 @@ var Table = object(
 	"telemetry", object("keep_days", integer(), "compress_after_days", integer(), "commands", str()),
 	"test", testSection,
 )
+
+// fileKeys are the top-level keys about the file itself rather than a feature: SectionProblems
+// judges them with the file, not as sections.
+var fileKeys = map[string]bool{"$schema": true, "jackstay_schema": true, "project": true, "extends": true}
 
 func isInt(value any) bool {
 	parsed, ok := value.(json.Number)
@@ -730,14 +755,28 @@ func SectionProblems(config Config) Problems {
 					strings.Join(newer, "`, `"), Schema4Release))
 			}
 		}
+		if isInt(schema) && schemaNumber < 5 || isOne {
+			if newer := Schema5Keys(config); len(newer) > 0 {
+				top = append(top, fmt.Sprintf("`%s` need `\"jackstay_schema\": 5` (jackstay %s or later; older ones refuse the file)",
+					strings.Join(newer, "`, `"), Schema5Release))
+			}
+		}
 	}
 	for _, key := range sortedKeys(config) {
 		sub, known := Table.keys[key]
 		switch {
 		case !known:
 			top = append(top, fmt.Sprintf("unknown key `%s` (the keys here are: %s)", key, Table.names()))
-		case key == "jackstay_schema" || key == "project" || key == "$schema":
+		case fileKeys[key]:
 			top = append(top, typeProblems(config[key], sub, key)...)
+		}
+	}
+	if len(top) == 0 {
+		for index, raw := range items(config["extends"]) {
+			entry, _ := raw.(string)
+			if problem := extendsProblem(entry); problem != "" {
+				top = append(top, fmt.Sprintf("`extends[%d]` (%q): %s", index, entry, problem))
+			}
 		}
 	}
 	problems.add("", top...)
@@ -747,11 +786,12 @@ func SectionProblems(config Config) Problems {
 		}
 	}
 	for _, key := range sortedKeys(config) {
-		if sub, known := Table.keys[key]; known && key != "jackstay_schema" && key != "project" && key != "$schema" {
+		if sub, known := Table.keys[key]; known && !fileKeys[key] {
 			problems.add(key, typeProblems(config[key], sub, key)...)
 		}
 	}
-	for _, section := range []string{"receipts", "lock", "guard", "baseline", "adopt", "test", "github", "telemetry", "land", "chat", "trash"} {
+	for _, section := range []string{"receipts", "lock", "guard", "baseline", "adopt", "test", "github", "telemetry", "land", "chat", "trash",
+		"paths", "worktrees"} {
 		if _, ok := config[section]; ok && len(problems.found[section]) == 0 {
 			problems.add(section, sectionCheck(section, config)...)
 		}
@@ -862,6 +902,9 @@ func sectionCheck(section string, config Config) []string {
 		}
 	case "guard":
 		found = append(found, guardRulesProblems(objectOf(objectOf(config["guard"])["rules"]))...)
+		if schema, _ := numberOf(config["jackstay_schema"]); schema >= 5 && has(objectOf(config["guard"]), "regenerable") {
+			found = append(found, "`guard.regenerable` is not read in schema 5: list the folders in `paths.disposable`")
+		}
 		for index, rawEntry := range items(objectOf(config["guard"])["regenerable"]) {
 			content, _ := rawEntry.(string)
 			switch strings.TrimSpace(content) {
@@ -904,6 +947,21 @@ func sectionCheck(section string, config Config) []string {
 		}
 	case "land":
 		found = landProblems(objectOf(config["land"]))
+	case "paths":
+		for _, class := range []string{PathDisposable, PathSalvage} {
+			for index, raw := range items(objectOf(config["paths"])[class]) {
+				entry, _ := raw.(string)
+				if problem := PathEntryProblem(entry); problem != "" {
+					found = append(found, fmt.Sprintf("`paths.%s[%d]` (%q) %s", class, index, entry, problem))
+				}
+			}
+		}
+	case "worktrees":
+		if folder, ok := objectOf(config["worktrees"])["dir"].(string); ok {
+			if filepath.IsAbs(folder) || strings.HasPrefix(folder, "~") || filepath.Clean(folder) == "." {
+				found = append(found, fmt.Sprintf("`worktrees.dir` must be a folder relative to the main checkout, other than the checkout itself: %q", folder))
+			}
+		}
 	case "trash":
 		if keep, ok := objectOf(config["trash"])["keep"].(string); ok && keep != "on" && keep != "off" {
 			found = append(found, fmt.Sprintf("`trash.keep` must be \"on\" or \"off\": %q", keep))
@@ -1652,7 +1710,7 @@ func textsAt(members map[string]any, key string) []string {
 func Sections(except ...string) []string {
 	var out []string
 	for key := range Table.keys {
-		if key != "jackstay_schema" && key != "project" && !contains(except, key) {
+		if key != "jackstay_schema" && key != "project" && key != "extends" && !contains(except, key) {
 			out = append(out, key)
 		}
 	}

@@ -794,3 +794,29 @@ func TestALandOnlyProjectGetsTheLintWorkflow(t *testing.T) {
 		t.Fatalf("a land-only project's workflows: %v", names)
 	}
 }
+
+// A schema-5 file with `extends` is adopted as written; a profile that adds a schema-5 key is
+// refused while the pin is before 0.7.2, and moves a schema-4 file to 5 once it is not.
+func TestASchema5FileIsAdoptedAndItsKeysNeedTheRelease(t *testing.T) {
+	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":5,"project":"p","extends":["jackstay:os/macos@1"]}`})
+	applyTwice(t, optionsFor(root))
+	if text := read(t, root, "jackstay.json"); !strings.Contains(text, `"jackstay:os/macos@1"`) || !strings.Contains(text, `"jackstay_schema":5`) {
+		t.Errorf("a schema-5 file became:\n%s", text)
+	}
+	for pin, refused := range map[string]bool{"v0.7.1": true, "v0.7.2": false} {
+		root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":4,"project":"p","adopt":{"pin":"` + pin + `"}}`})
+		options := optionsFor(root)
+		options.Profile = exampleProfile(t, root, `{"paths": {"disposable": ["dist"]}}`, nil)
+		_, err := Make(options)
+		if refused != (err != nil && strings.Contains(err.Error(), "`paths` need jackstay 0.7.2 or later, and this project is pinned to "+pin)) {
+			t.Errorf("pin %s: %v", pin, err)
+		}
+		if refused {
+			continue
+		}
+		applyTwice(t, options)
+		if text := read(t, root, "jackstay.json"); !strings.Contains(text, `"jackstay_schema": 5`) {
+			t.Errorf("pin %s wrote:\n%s", pin, text)
+		}
+	}
+}

@@ -1,0 +1,4 @@
+{"paths": {
+  "disposable": [".omx/state", ".omx/logs", ".omx/sessions"],
+  "salvage": [".omx/plans", ".omx/handoffs"]
+}}

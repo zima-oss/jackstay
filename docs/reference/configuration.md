@@ -10,7 +10,8 @@ key's description in `internal/config/describe.go`, not here.
 | Key | Type | What it does |
 |---|---|---|
 | `$schema` | string | Points editors at the JSON Schema of one jackstay release, for completion and early diagnostics; `jst check` stays the judge. |
-| `jackstay_schema` | integer | Says which jackstay the file was written for (1 to 4), so an older jackstay refuses keys it does not know instead of half-reading them. One of `1`, `2`, `3`, `4`. |
+| `extends` | list of strings | Lays this file over presets (`jackstay:GROUP/NAME@N`, see `jst check --preset list`) and local files (relative to this one), in order: objects merge key by key, lists and values replace, except `paths.disposable` and `paths.salvage`, which add up; `$schema`, `jackstay_schema` and `project` are never taken from them (schema 5). |
+| `jackstay_schema` | integer | Says which jackstay the file was written for (1 to 5), so an older jackstay refuses keys it does not know instead of half-reading them. One of `1`, `2`, `3`, `4`, `5`. |
 | `project` | string | Names the project; without it the name is the main checkout's folder name. |
 
 ## `adopt`
@@ -113,7 +114,7 @@ Adapts the guard to the project: extra regenerable folders, the project's own ru
 | `deny[].instead` | string | Tells the agent what to run instead (default "ask the owner"). |
 | `deny[].unless` | regex | Lets a command through when its words, joined by spaces, match this pattern (RE2). |
 | `deny[].why` | string | Says why the rule refuses (default "this project refuses it (jackstay.json)"). |
-| `regenerable` | list of strings | Adds folder names that may always be deleted inside the project, beside the built-in ones (`.build`, `node_modules`, …); `jst tidy` reads them too. |
+| `regenerable` | list of strings | Adds folder names that may always be deleted inside the project, beside the built-in ones (`.build`, `node_modules`, …); `jst tidy` reads them too. Schema 4 and below only: schema 5 lists them in `paths.disposable`. |
 | `rules` | map of objects | Sets the level and path exceptions of built-in guard rules, by rule id. |
 | `rules.*` | object | Sets one built-in rule's level and, for `rm-recursive` and `find-delete`, its path exceptions. |
 | `rules.*.level` | string | Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`). |
@@ -154,6 +155,16 @@ Turns on the lock that heavy test runs take in turn: the machine's, or the repos
 | `also_hold[].path` | string | Gives the older lock's file, an absolute path or one beginning `~/`. |
 | `enabled` | boolean | Makes `jst test` take the lock for this project (off by default; `--lock` and `--no-lock` decide one call). |
 | `scope` | string | Says which runs take turns: `machine` (default), every locked run on the machine; `repository`, the locked runs of this repository's worktrees, by a lock file in its common git folder, while other repositories run at the same time. |
+
+## `paths`
+
+Classes the project's ignored folders and files: what may be deleted without a word and what is kept in the trash (schema 5).
+
+| Key | Type | What it does |
+|---|---|---|
+| `disposable` | list of strings | Lists what may be deleted without a word (build outputs, runtime state): a name matches at any depth; an entry with `/` is a glob from the project's root (`*`, `?`, `**`) and covers what is below it. |
+| `salvage` | list of strings | Lists what is moved to `jst trash`, kept and restorable, before a worktree is removed; where an entry of `disposable` covers the same path, disposable wins. |
+| `salvage_limit_mb` | integer | Keeps a landed worktree, naming its folders, when what would be salvaged from it is larger than this many megabytes. From 1 to 100000; default 200. |
 
 ## `procs`
 
@@ -344,3 +355,11 @@ Sets whether `jst trash` and `jst discard` keep what they delete.
 |---|---|---|
 | `keep` | string | "off" (default): delete at once and log each deletion; "on" (experimental): keep a copy for `keep_days`, which `jst trash restore` brings back. |
 | `keep_days` | integer | With `keep` on, keeps a trash entry for this many days (default 7). |
+
+## `worktrees`
+
+Says where worktrees go (schema 5).
+
+| Key | Type | What it does |
+|---|---|---|
+| `dir` | string | Names the folder `jst start` puts a worktree in when not given `--path`, relative to the main checkout (default `.claude/worktrees` when ignored, else `<repo>-worktrees` beside it). |

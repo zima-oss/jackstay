@@ -1,0 +1,1 @@
+{"paths": {"disposable": ["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".venv", "venv", "htmlcov", "*.egg-info"]}}
