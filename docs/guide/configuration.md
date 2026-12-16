@@ -14,7 +14,7 @@ jst check
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/zima-oss/jackstay/v0.7.1/schemas/jackstay.schema.json",
+  "$schema": "https://raw.githubusercontent.com/zima-oss/jackstay/v0.7.2/schemas/jackstay.schema.json",
   "jackstay_schema": 3,
   "project": "my-service",
   "test": {

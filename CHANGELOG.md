@@ -5,7 +5,7 @@ What changed in each jackstay release, newest first. The form follows
 [Semantic Versioning](https://semver.org/). Releases before 0.6.0 are on the
 [releases page](https://github.com/zima-oss/jackstay/releases).
 
-## Unreleased
+## 0.7.2 — 2026-12-16
 
 ### Added
 
