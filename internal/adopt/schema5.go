@@ -2,7 +2,9 @@ package adopt
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -37,11 +39,12 @@ var presetSigns = []struct {
 }
 
 // detectedPresets are the presets a project at root needs by what is there: a build tool's file, an
-// agent's folder, and `os/macos@1` on a Mac.
-func detectedPresets(root string) []string {
+// agent's folder, and `os/macos@1` on a Mac. writesHook says this plan writes the Claude Code hook
+// into .claude/settings.json, so `agents/claude@1` belongs even before `.claude` is there.
+func detectedPresets(root string, writesHook bool) []string {
 	var found []string
 	for _, each := range presetSigns {
-		present := each.signs == nil && hostOS == "darwin"
+		present := each.signs == nil && hostOS == "darwin" || each.preset == "agents/claude@1" && writesHook
 		for _, sign := range each.signs {
 			if _, err := os.Lstat(filepath.Join(root, sign)); err == nil {
 				present = true
@@ -70,7 +73,9 @@ func (planner *planner) toSchema5(original *jsondoc.Object) {
 	if schemaBelow(document, 5) && pinReads && (!planner.existed || planner.options.Pin) {
 		document.Set("jackstay_schema", json.Number("5"))
 	}
-	presets := detectedPresets(planner.root)
+	// hook writes .claude/settings.json with the guard whenever the file is not there.
+	_, settingsErr := os.Lstat(filepath.Join(planner.root, filepath.FromSlash(settingsFile)))
+	presets := detectedPresets(planner.root, errors.Is(settingsErr, fs.ErrNotExist))
 	if schemaBelow(document, 5) {
 		if planner.existed && pinReads {
 			planner.noteOnce(fmt.Sprintf("jackstay.json is schema %s: schema 5 reads its folder classes from presets; "+

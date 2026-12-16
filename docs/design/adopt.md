@@ -95,7 +95,8 @@ project's: `jst adopt` reads it to find conflicts and never changes it.
   5. The file gets `extends` of the presets detected at the project's top (when it has none:
   `package.json`/`node_modules` → `build/node@1`, `Package.swift` → `build/swift@1`,
   `pyproject.toml`/`requirements.txt`/`setup.py` → `build/python@1`, `build.gradle`/`pom.xml` →
-  `build/jvm@1`, `Cargo.toml` → `build/rust@1`, a Mac → `os/macos@1`, `.claude` and the other agents'
+  `build/jvm@1`, `Cargo.toml` → `build/rust@1`, a Mac → `os/macos@1`, `.claude` or the hook the
+  same plan writes into an absent `.claude/settings.json` → `agents/claude@1`, the other agents'
   folders → `agents/…@1`), and its `guard.regenerable` names become `"disposable"` entries of
   `paths.classes` (an entry the file has wins; one that `config.RegenerableProblem` refuses is
   dropped); `guard` goes when nothing else is in it. A file that stays below 5 gets a note saying

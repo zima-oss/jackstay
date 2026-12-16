@@ -837,13 +837,14 @@ func TestAdoptJudgesTheFileWithItsExtends(t *testing.T) {
 }
 
 // A jackstay of 0.7.2 or later writes a new file at schema 5 with an `extends` of the presets the
-// project shows: a build tool's file, an agent's folder, and os/macos@1 on a Mac.
+// project shows: a build tool's file, an agent's folder, and os/macos@1 on a Mac. The plan writes
+// the Claude Code hook, so agents/claude@1 is there though `.claude` was not.
 func TestANewFileGetsSchema5AndTheDetectedPresets(t *testing.T) {
 	saved := hostOS
 	t.Cleanup(func() { hostOS = saved })
 	for host, want := range map[string]string{
-		"linux":  `"extends":["jackstay:build/node@1","jackstay:build/rust@1","jackstay:agents/omc@1"]`,
-		"darwin": `"extends":["jackstay:build/node@1","jackstay:build/rust@1","jackstay:os/macos@1","jackstay:agents/omc@1"]`,
+		"linux":  `"extends":["jackstay:build/node@1","jackstay:build/rust@1","jackstay:agents/claude@1","jackstay:agents/omc@1"]`,
+		"darwin": `"extends":["jackstay:build/node@1","jackstay:build/rust@1","jackstay:os/macos@1","jackstay:agents/claude@1","jackstay:agents/omc@1"]`,
 	} {
 		hostOS = host
 		root := project(t, map[string]string{"package.json": "{}", "Cargo.toml": "", ".omc/notepad.md": "x"})
@@ -872,14 +873,14 @@ func TestMovingToSchema5MigratesGuardRegenerable(t *testing.T) {
 	options.Version = "0.7.2"
 	made := plan(t, options)
 	if !slices.ContainsFunc(made.Notes, func(note string) bool {
-		return strings.Contains(note, "schema 4") && strings.Contains(note, `["jackstay:build/python@1"]`) && strings.Contains(note, "--pin")
+		return strings.Contains(note, "schema 4") && strings.Contains(note, `["jackstay:build/python@1","jackstay:agents/claude@1"]`) && strings.Contains(note, "--pin")
 	}) {
 		t.Errorf("notes %v", made.Notes)
 	}
 	options.Pin = true
 	applyTwice(t, options)
 	text := strings.Join(strings.Fields(read(t, root, "jackstay.json")), "")
-	for _, want := range []string{`"jackstay_schema":5`, `"extends":["jackstay:build/python@1"]`, `"paths":{"classes":{"out":"disposable"}}`} {
+	for _, want := range []string{`"jackstay_schema":5`, `"extends":["jackstay:build/python@1","jackstay:agents/claude@1"]`, `"paths":{"classes":{"out":"disposable"}}`} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s not in:\n%s", want, text)
 		}

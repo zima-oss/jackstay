@@ -173,7 +173,7 @@ type reader struct {
 	goCaches    []string // Go's build and module caches: regenerable whole
 	projectRoot string
 	classes     config.PathClasses // the project's folder classes: its disposable paths may go
-	outside     config.PathClasses // jackstay's own (legacy@1): its disposable names may go outside the project
+	outside     config.PathClasses // legacy@1's, for a project of schema 4 or below or none: its disposable names may go outside the checkout
 	deny        []denyRule
 	exceptions  map[string][]exception // guard.rules' path exceptions, by rule
 	alone       bool                   // the line is one plain rm or find call: path exceptions may apply
@@ -239,11 +239,14 @@ func newReader(line string, settings Settings) *reader {
 		}
 	}
 	reader.goCaches = reader.goCacheFolders()
-	reader.outside = config.Config{}.PathClasses()
 	if settings.Classes != nil {
 		reader.classes = *settings.Classes
 	} else {
 		reader.classes = config.Config{"guard": settings.Guard}.PathClasses()
+	}
+	if reader.classes.Legacy {
+		// Schema 5 holds no hidden list: outside its checkout only temporary and cache folders go.
+		reader.outside = config.Config{}.PathClasses()
 	}
 	reader.loadGuard(settings.Guard)
 	reader.alone = len(reader.exceptions) > 0 && aloneCommand(line)

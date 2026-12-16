@@ -84,13 +84,15 @@ folder:
 | `build.gradle`, `build.gradle.kts` or `pom.xml` | `jackstay:build/jvm@1` |
 | `Cargo.toml` | `jackstay:build/rust@1` |
 | a Mac (adopt runs on one) | `jackstay:os/macos@1` |
-| `.claude`, `.omc`, `.omx`, `.codex`, `.cursor` | `jackstay:agents/claude@1`, `…/omc@1`, `…/omx@1`, `…/codex@1`, `…/cursor@1` |
+| `.claude`, or the Claude Code hook adopt writes in the same plan | `jackstay:agents/claude@1` |
+| `.omc`, `.omx`, `.codex`, `.cursor` | `jackstay:agents/omc@1`, `…/omx@1`, `…/codex@1`, `…/cursor@1` |
 
 A new `jackstay.json` that adopt writes is schema 5 the same way. Check the result with
 `jst check --effective --origins`, and add what your project makes beyond the presets, such as
 `"dist": "disposable"`. What schema 5 leaves unclassified is salvaged by `jst tidy` and makes the
 checkout unclean for the test cache when a rule outside the committed `.gitignore` files hides it,
-so class what your tools write. `worktrees.dir` chooses where `jst start` puts worktrees.
+so class what your tools write. Outside the checkout of a schema-5 project the guard deletes nothing
+by name: only temporary and cache folders. `worktrees.dir` chooses where `jst start` puts worktrees.
 
 ## Upgrading to 0.7.0
 

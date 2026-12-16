@@ -36,6 +36,9 @@ var pathsSection = object("classes", mapOf(str()),
 type PathClasses struct {
 	Classes        map[string]string
 	SalvageLimitMB int
+	// Legacy says the classes are those of a file of schema 4 or below (or of no file):
+	// `jackstay:legacy@1`'s, which the guard also applies outside the checkout.
+	Legacy bool
 }
 
 // PathClasses are the folder classes the configuration gives. A file of schema 5 says them in
@@ -44,7 +47,8 @@ type PathClasses struct {
 // `guard.regenerable` names are disposable too. An entry that cannot be used is left out.
 func (config Config) PathClasses() PathClasses {
 	section := objectOf(config["paths"])
-	if schema, _ := numberOf(config["jackstay_schema"]); schema < 5 {
+	schema, _ := numberOf(config["jackstay_schema"])
+	if schema < 5 {
 		legacy, _ := presetConfig(LegacyPreset)
 		section = objectOf(legacy["paths"])
 		classes := objectOf(section["classes"])
@@ -56,7 +60,8 @@ func (config Config) PathClasses() PathClasses {
 		}
 		section["classes"] = classes
 	}
-	found := PathClasses{Classes: map[string]string{}, SalvageLimitMB: boundedValue(section, pathsSection, "salvage_limit_mb")}
+	found := PathClasses{Classes: map[string]string{}, SalvageLimitMB: boundedValue(section, pathsSection, "salvage_limit_mb"),
+		Legacy: schema < 5}
 	for entry, raw := range objectOf(section["classes"]) {
 		if class, _ := raw.(string); PathClassProblem(entry, class) == "" {
 			found.Classes[entry] = class

@@ -170,9 +170,9 @@ func (reader *reader) regenerableName(name string) bool {
 }
 
 // disposableClass says whether an absolute path is disposable by the folder classes. Strictly
-// inside the project's checkout the project's classes decide, from the path relative to it; outside
-// it only jackstay's own disposable names count (`jackstay:legacy@1`'s), so that a project's file
-// never makes a folder elsewhere deletable (A13).
+// inside the project's checkout the project's classes decide, from the path relative to it. Outside
+// it a project's entries never count (A13): for a project of schema 4 or below, or outside any
+// project, the disposable names of `jackstay:legacy@1` do; for one of schema 5, none.
 func (reader *reader) disposableClass(target string) bool {
 	if reader.projectRoot != "" && under(target, reader.projectRoot) && target != reader.projectRoot {
 		relative := strings.TrimPrefix(strings.TrimPrefix(target, reader.projectRoot), "/")

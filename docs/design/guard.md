@@ -118,8 +118,10 @@ again", not "ask the owner".
   `checkout-index` rules. Its branches, stash and pushes are not.
 - **Disposable classes**: strictly inside the project's checkout, a path its `paths.classes` calls
   `disposable` (`implementation.md` section 3.2: the most specific entry wins; salvage, keep and
-  unclassified paths are refused). Outside the checkout only the disposable names of
-  `jackstay:legacy@1` count, never a project's entries. A file of schema 4 or below has
+  unclassified paths are refused). A project's entries never count outside its checkout (A13).
+  Outside the checkout of a schema-5 project no name counts: schema 5 holds no hidden list, so only
+  temporary and cache folders go there. For a project of schema 4 or below, or outside any project,
+  the disposable names of `jackstay:legacy@1` count outside too. A file of schema 4 or below has
   `jackstay:legacy@1`'s classes and its `guard.regenerable` names as disposable names; the plain
   spellings of "everything" make `jackstay.json` unusable, and another name that matches nearly
   every name, holds a slash or could match an `.env` is passed over and said (`regenerable-ignored`).

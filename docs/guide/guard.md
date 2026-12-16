@@ -91,12 +91,13 @@ Inside the project's checkout, `rm -r` of a path goes ahead when the project's `
 preset such as `jackstay:build/node@1` in `extends`. A `salvage` or `keep` path, or one no entry
 classes, is refused. The same holds for `find … -name NAME -delete` and for a path whose start is
 known only when the command runs (`rm -rf "$ROOT/node_modules"`): its last name must be a
-disposable name. Outside the checkout only jackstay's own disposable names count (those of
-`jackstay:legacy@1`), never a project's.
+disposable name. A project's entries never count outside its checkout. Outside the checkout of a
+schema-5 project no name counts at all: only temporary and cache folders may go.
 
 A file of schema 4 or below has the classes of `jackstay:legacy@1` (the build folders `.build`,
 `DerivedData`, `node_modules`, `__pycache__`, `target` and the rest, and agents' runtime state),
-with its `guard.regenerable` names disposable too. Schema 5 does not read `guard.regenerable`.
+with its `guard.regenerable` names disposable too; outside its checkout (and outside any project)
+`jackstay:legacy@1`'s disposable names may go as well. Schema 5 does not read `guard.regenerable`.
 
 When `git branch -D` or `git worktree remove --force` would be refused, the guard asks GitHub once,
 as the project's `github.account`, whether a pull request from that branch was merged with the

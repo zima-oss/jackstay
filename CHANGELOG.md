@@ -48,8 +48,9 @@ What changed in each jackstay release, newest first. The form follows
 - The guard, `jst tidy` and the test cache's clean check read the folder classes and hold no list
   of names of their own:
   - inside the checkout, `rm -r` (and `find -name NAME -delete`) goes ahead only for a path the
-    project's classes call `disposable`; outside it only the disposable names of
-    `jackstay:legacy@1` count, never a project's;
+    project's classes call `disposable`. Outside the checkout a project's entries never count; for
+    a schema-5 project no name does (only temporary and cache folders go), and for one of schema 4
+    or below, or outside any project, the disposable names of `jackstay:legacy@1` do;
   - `jst tidy` removes a landed worktree's disposable ignored files with it, and moves its salvage
     and unclassified ignored files (an `.env`, say) into one kept `jst trash` entry first, a folder
     of the worktree's name that `jst trash restore` puts back, kept for `trash.keep_days` whatever
