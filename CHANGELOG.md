@@ -68,7 +68,9 @@ What changed in each jackstay release, newest first. The form follows
     names it matches (`find . -name node_modules -exec rm -rf {} +`, `find . -name
     __pycache__ -delete`) are now refused. Write the paths out (`rm -rf node_modules
     web/node_modules`), start find at a disposable folder, or move them with `jst trash PATH…`.
-    A wildcard is judged by the folder before it: `rm -rf dist/*` goes only when `dist` would. Outside the checkout a project's entries never count; for
+    A wildcard may stand only in the last name and is judged by the folder before it: `rm -rf
+    dist/*` goes only when `dist` would. A path that enters a link inside the checkout, and a find
+    with `-L`, `-H` or `-follow` (in a temporary folder too), are refused. Outside the checkout a project's entries never count; for
     a schema-5 project no name does (only temporary and cache folders go), and for one of schema 4
     or below, or outside any project, the disposable names of `jackstay:legacy@1` do;
   - `jst tidy` removes a landed worktree's disposable ignored files with it, and moves its salvage

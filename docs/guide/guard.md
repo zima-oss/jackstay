@@ -96,9 +96,11 @@ cannot be applied, or `paths` is unusable) has nothing deleted by class until `j
 a repository without a `jackstay.json` gets `jackstay:legacy@1`'s classes.
 
 The path must be written out: a variable or a command's output (`rm -rf "$ROOT/node_modules"`) is
-refused, and so is a path where the folder the command runs in is not known. A wildcard is judged
-by the folder before it: `rm -rf dist/*` goes when `dist` itself would, `rm -rf *` never. `find`
-is judged by where it starts, not by the names it matches: `find build -name '*.o' -delete` goes
+refused, and so is a path where the folder the command runs in is not known. A wildcard may stand
+only in the last name, and is judged by the folder before it: `rm -rf dist/*` goes when `dist`
+itself would, `rm -rf *` and `rm -rf out/*/reports` never. A path that enters a link inside the
+checkout is refused. `find` is judged by where it starts, not by the names it matches, and never
+with `-L`, `-H` or `-follow`: `find build -name '*.o' -delete` goes
 when `build` would, `find . -name node_modules -exec rm -rf {} +` is refused (`.` is the
 checkout). For those, name the folders (`rm -rf node_modules web/node_modules`) or move them with
 `jst trash PATH…`. A project's entries never count outside its checkout. Outside the checkout of a

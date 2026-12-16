@@ -121,11 +121,13 @@ again", not "ask the owner".
   inside the project's checkout, its `paths.classes` call it `disposable` (`implementation.md`
   section 3.2: the most specific entry wins; salvage, keep and unclassified paths are refused) and
   it is uniform: no entry of another class could cover something inside it more specifically
-  (`config.PathClasses.Uniform`). A target with a wildcard is judged by the fixed folder before its
-  first wildcard, which must pass the same test (`rm -rf dist/*` only when `dist` is uniformly
-  disposable; a wildcard right in the root never). `find … -delete`, and `-exec rm` with options
-  only, are judged by their starting paths, each of which must pass; the names find matches never
-  count (`find . -name X -delete` starts at the checkout's root, which is never disposable). Where
+  (`config.PathClasses.Uniform`). A wildcard may stand only in the last name, and the folder
+  before it must pass the same test (`rm -rf dist/*` only when `dist` is uniformly disposable; a
+  wildcard right in the root, or in a folder the path enters, never: the shell may expand it
+  through a link). No folder the path enters inside the checkout may be a link, as written or
+  resolved (each looked at with `lstat`; no tree is walked). `find … -delete`, and `-exec rm` with
+  options only, are judged by their starting paths, each of which must pass, and never with `-L`,
+  `-H` or `-follow`, which reach past the start; the names find matches never count (`find . -name X -delete` starts at the checkout's root, which is never disposable). Where
   the folder a command runs in is not known, nothing passes. The hook never walks the disk to
   settle a mixed folder: it refuses. A
   `jackstay.json` whose classes cannot be established (`config.ClassesAt` fails) gives none, so

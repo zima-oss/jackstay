@@ -298,13 +298,14 @@ func (reader *reader) find(inv *invocation) {
 	}
 	// -L, -H and -follow follow links below the start, which the start's resolution does not see.
 	following := slices.ContainsFunc(values, func(text string) bool { return text == "-L" || text == "-H" || text == "-follow" })
+	// Following links, find reaches past what its starts are: it never deletes by class or exception.
 	removable := len(starts) > 0 && !following
-	safe := len(starts) > 0
+	safe := removable
 	for _, one := range starts {
 		text, ok := one.single()
 		whole := ok && reader.disposable(text, inv.here)
 		removable = removable && whole
-		if !whole && (!ok || following || !reader.excepted("find-delete", text, inv.here)) {
+		if !whole && (!ok || !reader.excepted("find-delete", text, inv.here)) {
 			safe = false
 		}
 	}

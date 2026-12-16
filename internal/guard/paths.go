@@ -164,18 +164,26 @@ func realPathOfExisting(target string) string {
 // `disposable` and no entry of another class may apply below it (PathClasses.Uniform: the hook
 // never walks the disk to settle a mixed folder). A path with a wildcard is judged by the fixed
 // folder before its first wildcard, which must pass the same test: what the shell expands it to is
-// under that folder. Outside the checkout a project's entries never count (A13): for a project of
+// under that folder. A wildcard counts only in the last name: in a folder the path enters, the
+// shell may expand it through a link to anywhere. Nor may a folder the path enters inside the
+// checkout be a link (each is looked at with lstat; no tree is walked). Outside the checkout a project's entries never count (A13): for a project of
 // schema 4 or below, or outside any project, the disposable names of `jackstay:legacy@1` do; for
 // one of schema 5, none.
 func (reader *reader) disposableClass(target string) bool {
 	if reader.projectRoot != "" && under(target, reader.projectRoot) && target != reader.projectRoot {
 		relative := strings.TrimPrefix(strings.TrimPrefix(target, reader.projectRoot), "/")
-		var fixed []string
-		for _, part := range strings.Split(relative, "/") {
+		parts := strings.Split(relative, "/")
+		for _, part := range parts[:len(parts)-1] {
 			if strings.ContainsAny(part, "*?[") {
-				break
+				return false // a wildcard in a folder the path enters
 			}
-			fixed = append(fixed, part)
+		}
+		if reader.linkInside(parts[:len(parts)-1]) {
+			return false
+		}
+		fixed := parts
+		if strings.ContainsAny(parts[len(parts)-1], "*?[") {
+			fixed = parts[:len(parts)-1]
 		}
 		if len(fixed) == 0 {
 			return false // a wildcard right in the checkout's root
@@ -192,6 +200,19 @@ func (reader *reader) disposableClass(target string) bool {
 			continue
 		}
 		if class, entry := reader.outside.Class(part); class == config.PathDisposable && !strings.Contains(entry, "/") {
+			return true
+		}
+	}
+	return false
+}
+
+// linkInside says whether a folder on the way from the checkout's root (each of the names given,
+// in turn) is a symbolic link.
+func (reader *reader) linkInside(folders []string) bool {
+	place := reader.projectRoot
+	for _, name := range folders {
+		place = path.Join(place, name)
+		if info, err := os.Lstat(place); err == nil && info.Mode()&os.ModeSymlink != 0 {
 			return true
 		}
 	}
@@ -242,6 +263,14 @@ func (reader *reader) disposableAt(target string, into bool, here *state) bool {
 	}
 	if reader.inCache(lexical) && reader.inCache(real) {
 		return true
+	}
+	// The path as written must not enter a link inside the checkout either: what it resolves to
+	// now is not what a wildcard or a later change may reach through it.
+	if reader.projectRoot != "" && under(lexical, reader.projectRoot) {
+		parts := strings.Split(strings.TrimPrefix(strings.TrimPrefix(lexical, reader.projectRoot), "/"), "/")
+		if reader.linkInside(parts[:len(parts)-1]) {
+			return false
+		}
 	}
 	return reader.disposableClass(real)
 }

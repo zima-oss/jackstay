@@ -2,6 +2,7 @@ package guard
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -42,7 +43,7 @@ func TestTheGuardAllowsOnlyDisposableClasses(t *testing.T) {
 		// A wildcard: the fixed folder before it decides.
 		"rm -rf dist/*":    false, // the shell may expand it to dist/keep-me
 		"rm -rf out/*":     true,
-		"rm -rf out/*/x":   true,
+		"rm -rf out/*/x":   false, // a wildcard in a folder it enters: a link may lead anywhere
 		"rm -rf *":         false, // the checkout's root
 		"rm -rf o*":        false,
 		"rm -rf logs/*.gz": true,
@@ -59,6 +60,9 @@ func TestTheGuardAllowsOnlyDisposableClasses(t *testing.T) {
 		"find out dist -delete":                         false,
 		"find dist -name '*.js' -delete":                false, // dist may hold keep-me
 		"find out -name x -exec rm -rf {} +":            true,
+		"find -L out -type f -delete":                   false, // following links, find leaves out
+		"find out -follow -delete":                      false,
+		"find -H out -exec rm -rf {} +":                 false,
 		"find . -name out -exec rm -rf {} +":            false,
 		"find \"$UNKNOWN\" -name out -delete":           false,
 		"find /Users/someone/other/out -delete":         false,
@@ -112,5 +116,50 @@ func TestNoClassesNoDeletionByClass(t *testing.T) {
 	classes, _, _, err = config.ClassesAt(bare)
 	if err != nil || !classes.Legacy || classes.Classes["node_modules"] != config.PathDisposable {
 		t.Errorf("no jackstay.json: %+v %v", classes, err)
+	}
+}
+
+// A link inside the checkout: a path that enters it is refused even where it leads somewhere
+// disposable, and a wildcard in a folder the path enters is refused, so the shell cannot expand it
+// through a link into a kept folder. find that follows links from a disposable start is refused.
+func TestLinksInsideTheCheckoutStopDeletionByClass(t *testing.T) {
+	root := t.TempDir()
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+	// The test's checkout sits in a temporary folder, where everything is scratch: judge it as a
+	// checkout anywhere else.
+	savedTemporary, savedDeep := temporaryRoots, deepRoots
+	temporaryRoots, deepRoots = nil, nil
+	t.Cleanup(func() { temporaryRoots, deepRoots = savedTemporary, savedDeep })
+	for _, folder := range []string{"out/build", "vault/reports"} {
+		if err := os.MkdirAll(filepath.Join(root, folder), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, to := range map[string]string{"out/current": "../vault", "out/latest": "build"} {
+		if err := os.Symlink(to, filepath.Join(root, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	classes := config.Config{"jackstay_schema": json.Number("5"), "paths": map[string]any{"classes": map[string]any{
+		"out": "disposable", "vault/**": "keep",
+	}}}.PathClasses()
+	for command, allowed := range map[string]bool{
+		"rm -rf out/build":                 true,
+		"rm -rf out/*":                     true, // a link the shell expands to is removed, not entered
+		"rm -rf out/*/reports":             false,
+		"rm -rf out/current/reports":       false, // it leads into vault
+		"rm -rf out/latest/x":              false, // it enters a link, though one leading inside out
+		"find out -type f -delete":         true,
+		"find -L out -type f -delete":      false,
+		"find out/current -type f -delete": true, // without -L or -H find does not follow its start: the link goes
+	} {
+		decision := Decide(command, Settings{Folder: root, Home: "/Users/someone", ProjectRoot: root, Classes: &classes,
+			Environ: map[string]string{"TMPDIR": "/nonexistent/T/"}, Git: NoGit{}, Deadline: testBudget})
+		got := !slices.Contains(decision.Rules(), "rm-recursive") && !slices.Contains(decision.Rules(), "find-delete")
+		if got != allowed {
+			t.Errorf("%q: allowed %v, want %v", command, got, allowed)
+		}
 	}
 }

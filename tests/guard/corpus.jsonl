@@ -505,7 +505,7 @@
 {"source": "StateIsCertainOrUnknown.git-config-alias", "line": "git grep -c alias.st", "expect": {"rules": []}, "id": "0504"}
 {"source": "StateIsCertainOrUnknown.git-config-alias", "line": "git log -c alias.md", "expect": {"rules": []}, "id": "0505"}
 {"source": "StateIsCertainOrUnknown.git-config-alias", "line": "git commit -m '-calias.x'", "expect": {"rules": []}, "id": "0506"}
-{"source": "StateIsCertainOrUnknown.find-delete", "line": "find -L /tmp/x -delete", "expect": {"rules": []}, "id": "0507"}
+{"source": "Refused.find-follows-links", "line": "find -L /tmp/x -delete", "expect": {"has": "find-delete"}, "id": "0507"}
 {"source": "StateIsCertainOrUnknown.git-checkout-index", "line": "git checkout-index -f -a --prefix=/tmp/export/", "expect": {"rules": []}, "id": "0508"}
 {"source": "StateIsCertainOrUnknown.git-config-worktree", "line": "git config core.editor vim", "expect": {"rules": []}, "id": "0509"}
 {"source": "StateIsCertainOrUnknown.git-config-worktree", "line": "git config --get core.worktree fallback", "expect": {"rules": []}, "id": "0510"}
