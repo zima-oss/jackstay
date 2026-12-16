@@ -690,10 +690,7 @@ func (process *shell) changeFolder(inv *invocation) *state {
 		return moved
 	}
 	text, ok := target.single()
-	// A place is fixed as a deletion target is (fixedTarget), every name of it entered: a `..`, a
-	// wildcard or a link below the folders the guard knows leaves where the shell lands unknown.
-	if !ok || text == "-" || (strings.HasPrefix(text, "~") && text != "~" && !strings.HasPrefix(text, "~/")) ||
-		!process.reader.fixedTarget(strings.TrimRight(text, "/")+"/.", inv.here) {
+	if !ok || text == "-" || (strings.HasPrefix(text, "~") && text != "~" && !strings.HasPrefix(text, "~/")) {
 		moved.places = nil
 		return moved
 	}

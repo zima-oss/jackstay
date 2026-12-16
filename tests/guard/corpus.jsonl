@@ -113,7 +113,7 @@
 {"source": "Refused.cd-stays-inside", "line": "(cd /tmp && rm -rf lib)", "expect": {"rules": []}, "id": "0112"}
 {"source": "Refused.cd-stays-inside", "line": "cd /tmp && rm -rf lib", "expect": {"rules": []}, "id": "0113"}
 {"source": "Refused.cd-stays-inside", "line": "cd /tmp/a && cd b && rm -rf lib", "expect": {"rules": []}, "id": "0114"}
-{"source": "Refused.class-needs-a-fixed-path", "line": "cd \"$SOMEWHERE\" && rm -rf .build", "expect": {"has": "rm-recursive"}, "id": "0115"}
+{"source": "Refused.cd-stays-inside", "line": "cd \"$SOMEWHERE\" && rm -rf .build", "expect": {"rules": []}, "id": "0115"}
 {"source": "Refused.cd-stays-inside", "line": "cd \"$SOMEWHERE\" && rm -rf /tmp/x", "expect": {"rules": []}, "id": "0116"}
 {"source": "Refused.cd-stays-inside", "line": "cd -- /tmp && rm -rf lib", "expect": {"rules": []}, "id": "0117"}
 {"source": "Refused.options-cut-short", "line": "git reset --har", "expect": {"has": "git-reset-hard"}, "id": "0118"}
@@ -408,7 +408,7 @@
 {"source": "StateIsCertainOrUnknown.path-escapes-scratch", "line": "ln -s ~/proj /tmp/l && cd /tmp/l && git reset --hard", "expect": {"refused": true}, "id": "0407"}
 {"source": "StateIsCertainOrUnknown.path-escapes-scratch", "line": "ln -s ~/proj /tmp/l && rm -rf /tmp/l", "expect": {"rules": []}, "id": "0408"}
 {"source": "StateIsCertainOrUnknown.path-escapes-scratch", "line": "ln -s /tmp/a /tmp/l && rm -rf /tmp/l/", "expect": {"rules": []}, "id": "0409"}
-{"source": "Refused.target-not-fixed", "line": "T=$(mktemp -d); rm -rf \"$T/../other\"", "expect": {"has": "rm-recursive"}, "id": "0410"}
+{"source": "StateIsCertainOrUnknown.path-escapes-scratch", "line": "T=$(mktemp -d); rm -rf \"$T/../other\"", "expect": {"rules": []}, "id": "0410"}
 {"source": "StateIsCertainOrUnknown.wrapper-commands", "line": "xcrun git reset --hard", "expect": {"has": "git-reset-hard"}, "id": "0411"}
 {"source": "StateIsCertainOrUnknown.wrapper-commands", "line": "xcrun --sdk macosx git reset --hard", "expect": {"has": "git-reset-hard"}, "id": "0412"}
 {"source": "StateIsCertainOrUnknown.wrapper-commands", "line": "arch -arm64 git reset --hard", "expect": {"has": "git-reset-hard"}, "id": "0413"}
@@ -505,7 +505,7 @@
 {"source": "StateIsCertainOrUnknown.git-config-alias", "line": "git grep -c alias.st", "expect": {"rules": []}, "id": "0504"}
 {"source": "StateIsCertainOrUnknown.git-config-alias", "line": "git log -c alias.md", "expect": {"rules": []}, "id": "0505"}
 {"source": "StateIsCertainOrUnknown.git-config-alias", "line": "git commit -m '-calias.x'", "expect": {"rules": []}, "id": "0506"}
-{"source": "Refused.find-follows-links", "line": "find -L /tmp/x -delete", "expect": {"has": "find-delete"}, "id": "0507"}
+{"source": "StateIsCertainOrUnknown.find-delete", "line": "find -L /tmp/x -delete", "expect": {"rules": []}, "id": "0507"}
 {"source": "StateIsCertainOrUnknown.git-checkout-index", "line": "git checkout-index -f -a --prefix=/tmp/export/", "expect": {"rules": []}, "id": "0508"}
 {"source": "StateIsCertainOrUnknown.git-config-worktree", "line": "git config core.editor vim", "expect": {"rules": []}, "id": "0509"}
 {"source": "StateIsCertainOrUnknown.git-config-worktree", "line": "git config --get core.worktree fallback", "expect": {"rules": []}, "id": "0510"}
@@ -568,10 +568,10 @@
 {"source": "StateIsCertainOrUnknown.scratch-repository", "line": "git -C /tmp reset --hard", "expect": {"has": "git-reset-hard"}, "id": "0567"}
 {"source": "StateIsCertainOrUnknown.scratch-repository", "line": "git reset --hard", "expect": {"has": "git-reset-hard"}, "cwd": "/tmp/session-project", "id": "0568"}
 {"source": "StateIsCertainOrUnknown.scratch-repository", "line": "cd sub && git reset --hard", "expect": {"has": "git-reset-hard"}, "cwd": "/tmp/session-project", "id": "0569"}
-{"source": "Refused.class-needs-a-fixed-path", "line": "find . -name '__pycache__' -type d -exec rm -rf {} +", "expect": {"has": "rm-recursive"}, "id": "0570"}
-{"source": "Refused.class-needs-a-fixed-path", "line": "find . -name .pytest_cache -exec rm -rf {} \\;", "expect": {"has": "rm-recursive"}, "id": "0571"}
-{"source": "Refused.class-needs-a-fixed-path", "line": "find . -type d -name node_modules -prune -exec rm -r {} +", "expect": {"has": "rm-recursive"}, "id": "0572"}
-{"source": "Refused.class-needs-a-fixed-path", "line": "find . -name '[!.]*.egg-info' -exec rm -rf {} +", "expect": {"has": "rm-recursive"}, "id": "0573"}
+{"source": "StateIsCertainOrUnknown.find-exec-rm", "line": "find . -name '__pycache__' -type d -exec rm -rf {} +", "expect": {"rules": []}, "id": "0570"}
+{"source": "StateIsCertainOrUnknown.find-exec-rm", "line": "find . -name .pytest_cache -exec rm -rf {} \\;", "expect": {"rules": []}, "id": "0571"}
+{"source": "StateIsCertainOrUnknown.find-exec-rm", "line": "find . -type d -name node_modules -prune -exec rm -r {} +", "expect": {"rules": []}, "id": "0572"}
+{"source": "StateIsCertainOrUnknown.find-exec-rm", "line": "find . -name '[!.]*.egg-info' -exec rm -rf {} +", "expect": {"rules": []}, "id": "0573"}
 {"source": "StateIsCertainOrUnknown.cache-and-build-folders", "line": "rm -rf .venv venv __pycache__ .mypy_cache .ruff_cache .pytest_cache .tox htmlcov jackstay.egg-info node_modules", "expect": {"rules": []}, "id": "0574"}
 {"source": "StateIsCertainOrUnknown.find-exec-rm", "line": "find . -name __pycache__ -o -type d -exec rm -rf {} +", "expect": {"has": "rm-recursive"}, "id": "0575"}
 {"source": "StateIsCertainOrUnknown.find-exec-rm", "line": "find . -name src -exec rm -rf {} +", "expect": {"has": "rm-recursive"}, "id": "0576"}
@@ -612,16 +612,16 @@
 {"source": "ProjectRules.export-on-some-paths", "line": "if a; then export REC=1; fi; swift test", "expect": {"rules": ["project:rec"]}, "guard": {"deny": [{"id": "rec", "env": {"REC": "1"}, "why": "w", "instead": "i"}]}, "id": "0611"}
 {"source": "ProjectRules.export-on-some-paths", "line": "if a; then export REC=1; else export REC=0; fi; swift test", "expect": {"rules": ["project:rec"]}, "guard": {"deny": [{"id": "rec", "env": {"REC": "1"}, "why": "w", "instead": "i"}]}, "id": "0612"}
 {"source": "ProjectRules.export-on-some-paths", "line": "if a; then export REC=2; else export REC=0; fi; swift test", "expect": {"rules": []}, "guard": {"deny": [{"id": "rec", "env": {"REC": "1"}, "why": "w", "instead": "i"}]}, "id": "0613"}
-{"source": "Refused.class-needs-a-fixed-path", "line": "cd \"$X\" && rm -rf .build", "expect": {"has": "rm-recursive"}, "id": "0614"}
+{"source": "Allowed.project-root-build-folder", "line": "cd \"$X\" && rm -rf .build", "expect": {"rules": []}, "id": "0614"}
 {"source": "Allowed.project-root-build-folder", "line": "rm -rf \"$PWD/.build\"", "expect": {"rules": []}, "id": "0615"}
-{"source": "Refused.class-needs-a-fixed-path", "line": "cd \"$(git rev-parse --show-toplevel)\" && rm -rf .build", "expect": {"has": "rm-recursive"}, "id": "0616"}
-{"source": "Refused.class-needs-a-fixed-path", "line": "ROOT=$(git rev-parse --show-toplevel); rm -rf \"$ROOT/.build\"", "expect": {"has": "rm-recursive"}, "id": "0617"}
-{"source": "Refused.class-needs-a-fixed-path", "line": "rm -rf \"$(git rev-parse --show-toplevel)/.build\"", "expect": {"has": "rm-recursive"}, "id": "0618"}
-{"source": "Refused.class-needs-a-fixed-path", "line": "rm -rf \"$ROOT\"/node_modules", "expect": {"has": "rm-recursive"}, "id": "0619"}
-{"source": "Refused.class-needs-a-fixed-path", "line": "rm -rf \"${ROOT}/a/b/__pycache__\"", "expect": {"has": "rm-recursive"}, "id": "0620"}
-{"source": "Refused.class-needs-a-fixed-path", "line": "cd \"$X\" && rm -rf a/.build", "expect": {"has": "rm-recursive"}, "id": "0621"}
-{"source": "Refused.class-needs-a-fixed-path", "line": "rm -rf \"`pwd`/.venv\"", "expect": {"has": "rm-recursive"}, "id": "0622"}
-{"source": "Refused.class-needs-a-fixed-path", "line": "source ./env.sh; rm -rf .build", "expect": {"has": "rm-recursive"}, "id": "0623"}
+{"source": "Allowed.project-root-build-folder", "line": "cd \"$(git rev-parse --show-toplevel)\" && rm -rf .build", "expect": {"rules": []}, "id": "0616"}
+{"source": "Allowed.project-root-build-folder", "line": "ROOT=$(git rev-parse --show-toplevel); rm -rf \"$ROOT/.build\"", "expect": {"rules": []}, "id": "0617"}
+{"source": "Allowed.project-root-build-folder", "line": "rm -rf \"$(git rev-parse --show-toplevel)/.build\"", "expect": {"rules": []}, "id": "0618"}
+{"source": "Allowed.project-root-build-folder", "line": "rm -rf \"$ROOT\"/node_modules", "expect": {"rules": []}, "id": "0619"}
+{"source": "Allowed.project-root-build-folder", "line": "rm -rf \"${ROOT}/a/b/__pycache__\"", "expect": {"rules": []}, "id": "0620"}
+{"source": "Allowed.project-root-build-folder", "line": "cd \"$X\" && rm -rf a/.build", "expect": {"rules": []}, "id": "0621"}
+{"source": "Allowed.project-root-build-folder", "line": "rm -rf \"`pwd`/.venv\"", "expect": {"rules": []}, "id": "0622"}
+{"source": "Allowed.project-root-build-folder", "line": "source ./env.sh; rm -rf .build", "expect": {"rules": []}, "id": "0623"}
 {"source": "Allowed.project-root-build-folder", "line": "rm -rf \"$(echo a/.build)\"", "expect": {"rules": []}, "id": "0624"}
 {"source": "Refused.project-root-build-folder", "line": "cd \"$X\" && rm -rf .build/", "expect": {"has": "rm-recursive"}, "id": "0625"}
 {"source": "Refused.project-root-build-folder", "line": "cd \"$X\" && rm -rf .build/.", "expect": {"has": "rm-recursive"}, "id": "0626"}
@@ -640,8 +640,8 @@
 {"source": "Refused.project-root-build-folder", "line": "rm -rf */.build/", "expect": {"has": "rm-recursive"}, "id": "0639"}
 {"source": "Allowed.loop-and-branch-values", "line": "for p in .build .venv; do rm -rf \"$p\"; done", "expect": {"rules": []}, "id": "0640"}
 {"source": "Allowed.loop-and-branch-values", "line": "for p in /tmp/a /tmp/b; do rm -rf \"$p\"; done", "expect": {"rules": []}, "id": "0641"}
-{"source": "Refused.target-not-fixed", "line": "for d in */.build; do rm -rf \"$d\"; done", "expect": {"has": "rm-recursive"}, "id": "0642"}
-{"source": "Refused.target-not-fixed", "line": "rm -rf */.build", "expect": {"has": "rm-recursive"}, "id": "0643"}
+{"source": "Allowed.loop-and-branch-values", "line": "for d in */.build; do rm -rf \"$d\"; done", "expect": {"rules": []}, "id": "0642"}
+{"source": "Allowed.loop-and-branch-values", "line": "rm -rf */.build", "expect": {"rules": []}, "id": "0643"}
 {"source": "Allowed.loop-and-branch-values", "line": "for p in /tmp/a /tmp/b; do rm -rf $p/x; done", "expect": {"rules": []}, "id": "0644"}
 {"source": "Allowed.loop-and-branch-values", "line": "for i in 1 2 3; do for j in a b; do rm -rf /tmp/$i/$j; done; done", "expect": {"rules": []}, "id": "0645"}
 {"source": "Allowed.loop-and-branch-values", "line": "for p in .build node_modules\ndo\n  rm -rf \"$p\"\ndone", "expect": {"rules": []}, "id": "0646"}

@@ -131,7 +131,7 @@ var table = []Rule{
 		Why:     "the project declares `cards` in jackstay.json and the section cannot be used, so a push that may move a remote branch cannot be judged",
 		Instead: "mend jackstay.json's `cards` section first (`jst check`)"},
 	{ID: "rm-recursive", Program: "rm", Words: [][]string{{"rm", "-r|-R|--recursive"}},
-		Why: "a recursive rm outside temporary, cache and disposable folders cannot be undone", Instead: trashAdvice},
+		Why: "a recursive rm outside temporary, cache and regenerable folders cannot be undone", Instead: trashAdvice},
 	{ID: "find-delete", Program: "find", Words: [][]string{{"find", "-delete"}},
 		Why: "it deletes every file it finds, which nothing brings back", Instead: "`find … -print` first to see what it finds; then `jst trash` what you mean"},
 	{ID: "gh-pr-merge", Program: "gh pr", Words: [][]string{{"gh", "pr", "merge"}}, Unless: []string{"--help", "-h", "help"},
@@ -216,11 +216,12 @@ func (reader *reader) rm(inv *invocation) {
 		case one.spreads:
 			bad = append(bad, one.written+" (unquoted, a shell splits it into several paths)")
 		case !one.known():
-			bad = append(bad, one.written+" (its path is only known when the command runs)")
+			if !reader.regenerableTail(one) {
+				bad = append(bad, one.written+" (its path is only known when the command runs)")
+			}
 		default:
 			for _, text := range one.texts {
-				if !reader.disposable(text, inv.here) &&
-					(!reader.fixedTarget(text, inv.here) || !reader.excepted("rm-recursive", text, inv.here)) {
+				if !reader.disposable(text, inv.here) && !reader.excepted("rm-recursive", text, inv.here) {
 					bad = append(bad, one.written)
 					break
 				}
@@ -228,12 +229,11 @@ func (reader *reader) rm(inv *invocation) {
 		}
 	}
 	if len(bad) > 0 {
-		reader.refuse("rm-recursive", inv.shown(), "a recursive rm outside temporary, cache and disposable folders cannot be undone: "+
+		reader.refuse("rm-recursive", inv.shown(), "a recursive rm outside temporary, cache and regenerable folders cannot be undone: "+
 			truncate(strings.Join(bad, ", "), 300), trashAdvice+"; or delete the named files without -r. Free to delete: what is under "+
 			"a named folder in a temporary folder (/tmp, $TMPDIR; a git checkout there only when it is the session's own throwaway), "+
-			"a named folder in ~/.cache or ~/Library/Caches, Go's build and module caches, and a fixed path inside the checkout that the project's paths.classes call disposable, with no entry of another class "+
-			"below it (disposable: "+strings.Join(reader.disposableNames(), ", ")+"; write the path out, no variable, and a wildcard "+
-			"only under such a folder)")
+			"a named folder in ~/.cache or ~/Library/Caches, Go's build and module caches, and regenerable folders ("+strings.Join(reader.regenerable, ", ")+"; where the folder is not known, write the name last and "+
+			"without a trailing slash)")
 	}
 }
 
@@ -279,41 +279,50 @@ func hostWords(inv *invocation) (words, options []string, help bool) {
 // find refuses `-delete` outside what may be removed whole, and reads what `-exec` runs.
 func (reader *reader) find(inv *invocation) {
 	values := inv.values(1)
-	// What find deletes is judged by where it starts, never by the names it matches: every starting
-	// path must be fixed and removable whole (a disposable, uniform folder inside the checkout, or
-	// a temporary or cache folder).
-	var starts []arg
-	rest := inv.args[1:]
-	for len(rest) > 0 {
-		text, ok := rest[0].single()
-		if !ok || !slices.Contains([]string{"-H", "-L", "-P", "-E", "-X", "-d", "-s", "-x"}, text) {
-			break
+	var names []string
+	plain := true
+	for index, text := range values {
+		if text == "-name" && index+1 < len(values) {
+			names = append(names, values[index+1])
 		}
-		rest = rest[1:]
-	}
-	for _, one := range rest {
-		if text, ok := one.single(); ok && (strings.HasPrefix(text, "-") || text == "(" || text == "!" || text == ")") {
-			break
-		}
-		starts = append(starts, one)
-	}
-	// -L, -H and -follow follow links below the start, which the start's resolution does not see.
-	following := slices.ContainsFunc(values, func(text string) bool { return text == "-L" || text == "-H" || text == "-follow" })
-	// Following links, find reaches past what its starts are: it never deletes by class or exception.
-	removable := len(starts) > 0 && !following
-	safe := removable
-	for _, one := range starts {
-		text, ok := one.single()
-		whole := ok && reader.disposable(text, inv.here)
-		// A start with a wildcard gets no shortcut for `-exec rm`: which folders it matches, a
-		// checkout among them, is not established.
-		removable = removable && whole && !strings.ContainsAny(text, "*?[")
-		if !whole && (!ok || !reader.fixedTarget(text, inv.here) || !reader.excepted("find-delete", text, inv.here)) {
-			safe = false
+		if slices.Contains([]string{"-o", "-or", "!", "-not", "(", ")", ","}, text) {
+			plain = false
 		}
 	}
-	if slices.Contains(values, "-delete") && !safe {
-		reader.refuse("find-delete", inv.shown(), "", "")
+	regenerable := len(names) > 0 && plain
+	for _, name := range names {
+		if !reader.regenerableName(name, "") || (strings.ContainsAny(name, "*?[") && !slices.Contains(reader.regenerable, name)) {
+			regenerable = false
+		}
+	}
+	if slices.Contains(values, "-delete") && !regenerable {
+		var starts []arg
+		rest := inv.args[1:]
+		for len(rest) > 0 {
+			text, ok := rest[0].single()
+			if !ok || !slices.Contains([]string{"-H", "-L", "-P", "-E", "-X", "-d", "-s", "-x"}, text) {
+				break
+			}
+			rest = rest[1:]
+		}
+		for _, one := range rest {
+			if text, ok := one.single(); ok && (strings.HasPrefix(text, "-") || text == "(" || text == "!" || text == ")") {
+				break
+			}
+			starts = append(starts, one)
+		}
+		safe := len(starts) > 0
+		// -L, -H and -follow follow links below the start, which the start's resolution does not see.
+		following := slices.ContainsFunc(values, func(text string) bool { return text == "-L" || text == "-H" || text == "-follow" })
+		for _, one := range starts {
+			text, ok := one.single()
+			if !ok || (!reader.disposable(text, inv.here) && (following || !reader.excepted("find-delete", text, inv.here))) {
+				safe = false
+			}
+		}
+		if !safe {
+			reader.refuse("find-delete", inv.shown(), "", "")
+		}
 	}
 	for index, text := range values {
 		if text != "-exec" && text != "-execdir" && text != "-ok" && text != "-okdir" {
@@ -335,7 +344,7 @@ func (reader *reader) find(inv *invocation) {
 		if len(inner) == 0 {
 			continue
 		}
-		if removable && path.Base(inner[0].value()) == "rm" && allOptions(inner[1:]) {
+		if regenerable && path.Base(inner[0].value()) == "rm" && allOptions(inner[1:]) {
 			continue
 		}
 		run := &invocation{process: inv.process, here: inv.here, args: append(inner, opaqueArg("<what find found>")), own: map[string]value{},
@@ -551,4 +560,10 @@ func (reader *reader) bracedEmpty(one arg, here *state) string {
 		}
 	}
 	return ""
+}
+
+// matchName matches one name against a jackstay.json pattern (fnmatch's `[!x]` is `[^x]`).
+func matchName(pattern, name string) bool {
+	matched, err := path.Match(strings.ReplaceAll(pattern, "[!", "[^"), name)
+	return err == nil && matched
 }

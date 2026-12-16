@@ -23,9 +23,8 @@ type denyRule struct {
 	instead string
 }
 
-// loadGuard reads the project's `guard` section: its deny rules, and (schema 4 and below) a
-// `guard.regenerable` name that is not applied is said. One entry that cannot be applied is passed
-// over and said; the rest holds.
+// loadGuard reads the project's `guard` section: its regenerable names and its deny rules. One
+// entry that cannot be applied is passed over and said; the rest holds.
 func (reader *reader) loadGuard(section map[string]any) {
 	if section == nil {
 		return
@@ -41,6 +40,7 @@ func (reader *reader) loadGuard(section map[string]any) {
 			reader.warn(warnRegenerable, fmt.Sprintf("jackstay.json: the guard.regenerable entry %q %s, and is not applied", entry, problem))
 			continue
 		}
+		reader.declared = append(reader.declared, name)
 	}
 	reader.loadExceptions(section)
 	rules, _ := section["deny"].([]any)
