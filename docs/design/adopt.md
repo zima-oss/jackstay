@@ -85,9 +85,15 @@ the plan means (`land`, `adopt.profile`, `adopt.profile_sha256`, `adopt.pin`, `a
 the choices, what the workflows and the AGENTS block are rendered from) is read from the file with
 its `extends` applied: the project's as it is (`planner.was`), or the prospective one with the
 layers this plan adds, a profile's `extends` among them (`planner.eff`). The file as written is
-read only for the schema-stage key checks and to place an edit. A value is written into it only
-when the value in effect differs from what it should be (`planner.set`); when the layers below the
-file give the value, a local key that shadows it is dropped instead. A default is filled only where
+read only for the schema-stage key checks and to place an edit. The schema the file will have is
+decided first (`targetSchema`), and its layers are resolved at that schema from the start, so a
+file this plan moves to 5 has a profile's `extends` in effect before any default, answer or pin is
+judged. A value is written into it only when the value in effect differs from what it should be
+(`planner.set`): every default, answer (each question's `Edits`, computed from the effective
+configuration: `--chat off` also turns off every integration enabled in effect), `--autonomy`, pin
+and schema number goes through it; when the layers below the file give the value, a local key that
+shadows it is dropped instead. Only the move to schema 5 edits the file directly, translating its
+own keys (`extends` of the presets, `guard.regenerable`). A default is filled only where
 the prospective effective configuration lacks the key; an inherited pin stays inherited unless
 `--pin` asks; an inherited profile is loaded and checked against the digest in effect, and
 `--profile` and `--profile-sha256` override. A layer that cannot be applied refuses the plan.

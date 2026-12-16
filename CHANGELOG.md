@@ -40,7 +40,9 @@ What changed in each jackstay release, newest first. The form follows
   profile adds keeps its land protections), an inherited `adopt.pin` stays inherited unless
   `--pin` asks, an inherited `adopt.profile` is loaded and an inherited `adopt.profile_sha256`
   checked, defaults go only where the merged file lacks a key, and a layer that cannot be applied
-  refuses the plan.
+  refuses the plan. A file the plan moves to schema 5 has its new layers in effect before anything
+  is judged; `--chat off` turns off every chat integration enabled in effect; an answer or
+  `--autonomy` that gives back what the layers give drops the local override.
 - `jst check --effective` prints the merged file, and `--effective --origins` where each value came
   from; `jst check --preset NAME` prints a preset and `jst check --preset list` names them.
 

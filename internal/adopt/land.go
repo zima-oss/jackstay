@@ -46,28 +46,17 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 	if install.Compare(planner.options.Version, config.Schema3Release) < 0 {
 		return false, nil
 	}
-	document := planner.document
-	inEffect := planner.plain.Section("land")
 	if _, present := planner.was("land"); present {
-		// The section is there, written or inherited: what it lacks in effect goes into the file's
-		// own `land`, which the merge lays over an inherited one, and nothing it has is replaced.
-		local := document.Object("land")
-		created := local == nil
-		if created {
-			local = jsondoc.NewObject()
-		}
-		before := len(local.Keys())
-		current, _ := inEffect["autonomy"].(string)
+		// The section is there, written or inherited: what it lacks in effect is set, and nothing it
+		// has is replaced.
+		before := jsondoc.Clone(planner.document)
+		current := textOf(planner.eff("land.autonomy"))
 		if given := planner.options.Autonomy; given != "" && given != current {
-			local.Set("autonomy", given)
+			planner.set("land.autonomy", given)
 			planner.note(fmt.Sprintf("land.autonomy changes from %q to %q (--autonomy)", current, given))
 		}
-		fillLand(local, inEffect)
-		added := len(local.Keys()) > before
-		if created && added {
-			document.Set("land", local)
-		}
-		return added, planner.noteHumanPaths()
+		planner.fillLand()
+		return !jsondoc.Equal(before, planner.document), planner.noteHumanPaths()
 	}
 	if planner.existed {
 		pin := textOf(planner.was("adopt.pin"))
@@ -107,52 +96,39 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 		planner.note(fmt.Sprintf("land.autonomy is a person's choice: --apply asks it at a terminal, or takes --autonomy "+
 			"%s|%s (the plan shows %s)", config.AutonomyMergeWhenGreen, config.AutonomyPrepare, autonomy))
 	}
-	section := document.Object("land")
-	if section == nil {
-		section = jsondoc.NewObject()
+	if _, present := planner.eff("land.host"); !present {
+		planner.set("land.host", "github")
 	}
-	if _, present := inEffect["host"]; !present {
-		section.Set("host", "github")
-	}
-	if current, _ := inEffect["autonomy"].(string); current != autonomy {
-		section.Set("autonomy", autonomy)
-	}
+	planner.set("land.autonomy", autonomy)
 	keys := make([]string, 0, len(planner.profileLand))
 	for key := range planner.profileLand {
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
 	for _, key := range keys {
-		if _, present := inEffect[key]; !present && key != "autonomy" {
-			section.Set(key, jsondoc.FromPlain(planner.profileLand[key]))
+		if _, present := planner.eff("land." + key); !present && key != "autonomy" {
+			planner.set("land."+key, planner.profileLand[key])
 		}
 	}
-	fillLand(section, inEffect)
-	if len(section.Keys()) > 0 {
-		document.Set("land", section)
-	}
+	planner.fillLand()
 	return true, planner.noteHumanPaths()
 }
 
-// fillLand adds the keys a `land` section lacks in effect (written in section, or in inEffect, the
-// section as the project's `extends` give it), with their defaults, so the file says it all.
-func fillLand(section *jsondoc.Object, inEffect map[string]any) {
+// fillLand sets the keys `land` lacks in effect, with their defaults, so the policy says it all.
+func (planner *planner) fillLand() {
 	for _, key := range []string{"host", "method", "checks", "human_paths"} {
-		if _, present := section.Get(key); present {
-			continue
-		}
-		if _, inherited := inEffect[key]; inherited {
+		if _, present := planner.eff("land." + key); present {
 			continue
 		}
 		switch key {
 		case "host":
-			section.Set(key, "github")
+			planner.set("land."+key, "github")
 		case "method":
-			section.Set(key, "squash")
+			planner.set("land."+key, "squash")
 		case "human_paths":
-			section.Set(key, []any{config.AgentSettingsPath})
+			planner.set("land."+key, []any{config.AgentSettingsPath})
 		default:
-			section.Set(key, []any{})
+			planner.set("land."+key, []any{})
 		}
 	}
 }

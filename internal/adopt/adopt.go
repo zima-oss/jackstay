@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -188,6 +189,10 @@ type planner struct {
 	plain             config.Config
 	inherited         config.Config
 	effectiveOriginal config.Config
+	// target is the schema the prospective file will have, decided before anything is merged
+	// (targetSchema): its layers are resolved at that schema from the start, so a default, an
+	// answer and the pin are judged against every layer the written file will have.
+	target int
 	// existed says the project had a jackstay.json before this plan.
 	existed bool
 	// profileLand is the profile's `land` defaults for a project without a section (nil: none).
@@ -457,6 +462,7 @@ func mainFolder(root string) string {
 // becomes 3 or 4.
 func (planner *planner) prospective(original *jsondoc.Object, chosen *profile.Profile) error {
 	planner.document = jsondoc.Clone(original).(*jsondoc.Object)
+	planner.target = planner.targetSchema(original, chosen)
 	if err := planner.effective(); err != nil {
 		return err
 	}
@@ -467,7 +473,7 @@ func (planner *planner) prospective(original *jsondoc.Object, chosen *profile.Pr
 		}
 		// The layers a profile adds come first: the other defaults are judged against what they give.
 		if layers, present := defaults["extends"]; present {
-			mergeDefaults(planner.document, map[string]any{"extends": layers}, planner.plain)
+			planner.fillDefaults(map[string]any{"extends": layers}, nil)
 			delete(defaults, "extends")
 			if err := planner.effective(); err != nil {
 				return err
@@ -479,7 +485,7 @@ func (planner *planner) prospective(original *jsondoc.Object, chosen *profile.Pr
 			planner.profileLand, _ = defaults["land"].(map[string]any)
 			delete(defaults, "land")
 		}
-		mergeDefaults(planner.document, defaults, planner.plain)
+		planner.fillDefaults(defaults, nil)
 		if err := planner.effective(); err != nil {
 			return err
 		}
@@ -551,9 +557,12 @@ func (planner *planner) choose(original *jsondoc.Object) error {
 				choice.From += fmt.Sprintf(", which offers %s (%s)", offered, from)
 			}
 		}
-		// The overlay stays minimal: an answer already in effect is not written again.
-		if current, set := question.Key.Read(coming); choice.Written && (!set || current != choice.Value) {
-			question.Key.Write(planner.document, choice.Value)
+		// Each value the answer needs, judged against the configuration in effect, goes through set:
+		// one already in effect is not written, one the layers give drops a local override.
+		if choice.Written {
+			for _, edit := range question.Key.Edits(coming, choice.Value) {
+				planner.setAt(edit.Path, edit.Value)
+			}
 		}
 		planner.plan.Choices = append(planner.plan.Choices, choice)
 	}
@@ -611,7 +620,7 @@ func (planner *planner) settle(original *jsondoc.Object, chosen *profile.Profile
 	if schema, _ := planner.document.Get("jackstay_schema"); fmt.Sprint(schema) == "1" {
 		for _, key := range config.Stage1Sections {
 			if _, present := planner.document.Get(key); present {
-				planner.document.Set("jackstay_schema", json.Number("2"))
+				planner.set("jackstay_schema", json.Number("2"))
 				break
 			}
 		}
@@ -641,7 +650,7 @@ func (planner *planner) settle(original *jsondoc.Object, chosen *profile.Profile
 				strings.Join(added, "`, `"), stage.release, pin, config.Name, stage.release)}
 		}
 		if schemaBelow(planner.document, stage.schema) {
-			planner.document.Set("jackstay_schema", json.Number(fmt.Sprint(stage.schema)))
+			planner.set("jackstay_schema", json.Number(fmt.Sprint(stage.schema)))
 		}
 	}
 	planner.toSchema5(original)
@@ -674,50 +683,43 @@ func (planner *planner) usesVersion(chosen *profile.Profile) bool {
 	return false
 }
 
-// mergeDefaults adds to document what the project's effective configuration lacks: a key absent
+// fillDefaults sets, through set, what the prospective effective configuration lacks: a key absent
 // from it whole, inside an object it has only the keys absent from it; a value the project has,
-// written or inherited through `extends`, is never replaced. A default inside an inherited object
-// goes into a local object of that name, which the merge lays over the inherited one. New keys go
-// in lexical order.
-func mergeDefaults(document *jsondoc.Object, defaults, effective map[string]any) {
+// written or inherited through `extends`, is never replaced. New keys go in lexical order.
+func (planner *planner) fillDefaults(defaults map[string]any, below []string) {
 	keys := make([]string, 0, len(defaults))
 	for key := range defaults {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		inEffect, present := effective[key]
+		path := append(slices.Clone(below), key)
+		inEffect, present := lookupAt(planner.plain, path)
 		if !present {
-			document.Set(key, jsondoc.FromPlain(defaults[key]))
+			planner.setAt(path, defaults[key])
 			continue
 		}
-		effectiveObject, isObject := inEffect.(map[string]any)
-		wanted, wantedObject := defaults[key].(map[string]any)
-		if !isObject || !wantedObject {
-			continue
-		}
-		inner := document.Object(key)
-		created := inner == nil
-		if created {
-			inner = jsondoc.NewObject()
-		}
-		mergeDefaults(inner, wanted, effectiveObject)
-		if created && len(inner.Keys()) > 0 {
-			document.Set(key, inner)
+		_, isObject := inEffect.(map[string]any)
+		if wanted, wantedObject := defaults[key].(map[string]any); isObject && wantedObject {
+			planner.fillDefaults(wanted, path)
 		}
 	}
 }
 
 // eff is the value at a dotted path of the prospective configuration, its `extends` applied.
-func (planner *planner) eff(path string) (any, bool) { return lookup(planner.plain, path) }
+func (planner *planner) eff(path string) (any, bool) {
+	return lookupAt(planner.plain, strings.Split(path, "."))
+}
 
 // was is the value at a dotted path of the project's configuration as it is, merged.
-func (planner *planner) was(path string) (any, bool) { return lookup(planner.effectiveOriginal, path) }
+func (planner *planner) was(path string) (any, bool) {
+	return lookupAt(planner.effectiveOriginal, strings.Split(path, "."))
+}
 
-// lookup is the value at a dotted path of a plain configuration.
-func lookup(plain map[string]any, path string) (any, bool) {
+// lookupAt is the value at a path of keys in a plain configuration.
+func lookupAt(plain map[string]any, keys []string) (any, bool) {
 	var value any = plain
-	for _, key := range strings.Split(path, ".") {
+	for _, key := range keys {
 		object, ok := value.(map[string]any)
 		if !ok {
 			return nil, false
@@ -735,15 +737,19 @@ func textOf(value any, _ bool) string {
 	return written
 }
 
-// set makes the prospective configuration's value at a dotted path value, writing the least into
-// the local document: nothing when the value is in effect already; the local key dropped when the
-// layers below the file give the value; else the key written, objects made on the way.
-func (planner *planner) set(path string, value any) {
-	if current, present := planner.eff(path); present && samePlain(current, value) {
+// set is setAt for a dotted path.
+func (planner *planner) set(path string, value any) { planner.setAt(strings.Split(path, "."), value) }
+
+// setAt makes the prospective configuration's value at a path of keys value, writing the least
+// into the local document: nothing when the value is in effect already; the local key dropped when
+// the layers below the file give the value; else the key written, objects made on the way. It is
+// the one way the plan edits a value of jackstay.json (the move to schema 5 aside, which
+// translates the file's own keys).
+func (planner *planner) setAt(keys []string, value any) {
+	if current, present := lookupAt(planner.plain, keys); present && samePlain(current, value) {
 		return
 	}
-	keys := strings.Split(path, ".")
-	if below, present := lookup(planner.inherited, path); present && samePlain(below, value) {
+	if below, present := lookupAt(planner.inherited, keys); present && samePlain(below, value) {
 		planner.document = dropLocal(planner.document, keys)
 	} else {
 		object := planner.document
@@ -836,11 +842,17 @@ func (planner *planner) resolved(own config.Config) (config.Config, error) {
 // it would write.
 func (planner *planner) effective() error {
 	planner.own = config.Config(jsondoc.ToPlain(planner.document).(map[string]any))
-	merged, err := planner.resolved(planner.own)
+	// Resolved at the target schema: a file this plan moves to 5 has its layers from the start.
+	resolving := planner.own
+	if planner.target >= 5 && schemaBelow(planner.document, 5) {
+		resolving = maps.Clone(planner.own)
+		resolving["jackstay_schema"] = json.Number("5")
+	}
+	merged, err := planner.resolved(resolving)
 	if err != nil {
 		return &UsageError{fmt.Sprintf("with what jst adopt would write, %s's extends cannot be applied: %v", config.Name, err)}
 	}
-	layers := config.Config{"jackstay_schema": planner.own["jackstay_schema"]}
+	layers := config.Config{"jackstay_schema": resolving["jackstay_schema"]}
 	if extends, present := planner.own["extends"]; present {
 		layers["extends"] = extends
 	}

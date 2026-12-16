@@ -3,6 +3,7 @@ package choices
 import (
 	"bufio"
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,7 +93,7 @@ func TestCheckNamesTheAnswers(t *testing.T) {
 	}
 }
 
-func TestKeysReadAndWriteTheirConfiguration(t *testing.T) {
+func TestKeysReadTheirConfigurationAndSayTheirEdits(t *testing.T) {
 	parsed, err := jsondoc.Parse([]byte(`{"project":"p","review":{"brief":"b"}}`))
 	if err != nil {
 		t.Fatal(err)
@@ -101,15 +102,12 @@ func TestKeysReadAndWriteTheirConfiguration(t *testing.T) {
 	if _, set := Reviewer.Key.Read(document); set {
 		t.Fatal("review.use read from a file without it")
 	}
-	Reviewer.Key.Write(document, "codex,claude-code")
-	if value, set := Reviewer.Key.Read(document); !set || value != "codex,claude-code" {
-		t.Fatal(value)
+	edits := Reviewer.Key.Edits(document, "codex,claude-code")
+	if len(edits) != 1 || strings.Join(edits[0].Path, ".") != "review.use" || fmt.Sprint(edits[0].Value) != "[codex claude-code]" {
+		t.Fatalf("reviewer edits %+v", edits)
 	}
-	Chat.Key.Write(document, "on")
-	text := string(jsondoc.Format(document))
-	if !strings.Contains(text, `"use": [`) || !strings.Contains(text, `"enabled": true`) ||
-		strings.Index(text, `"brief"`) > strings.Index(text, `"use"`) {
-		t.Fatalf("written:\n%s", text)
+	if edits := Chat.Key.Edits(document, "on"); len(edits) != 1 || edits[0].Value != true {
+		t.Fatalf("chat on edits %+v", edits)
 	}
 }
 
@@ -123,18 +121,20 @@ func TestAnEmptyReviewerListIsTheProjectsChoice(t *testing.T) {
 	}
 }
 
-func TestChatOffIsKeptAndTurnsOffTheIntegrations(t *testing.T) {
+// Off turns off every integration enabled in effect, and leaves the others alone.
+func TestChatOffTurnsOffTheIntegrationsInEffect(t *testing.T) {
 	parsed, err := jsondoc.Parse([]byte(`{"chat":{"enabled":true,"codex_bridge":{"enabled":true,"socket":"s"},"claude_code":{"enabled":false}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	document := parsed.(*jsondoc.Object)
-	Chat.Key.Write(document, "off")
-	if value, set := Chat.Key.Read(document); !set || value != "off" {
-		t.Fatalf("chat off not kept: %q %v", value, set)
+	var paths []string
+	for _, edit := range Chat.Key.Edits(parsed.(*jsondoc.Object), "off") {
+		if edit.Value != false {
+			t.Fatalf("an off edit sets %v", edit.Value)
+		}
+		paths = append(paths, strings.Join(edit.Path, "."))
 	}
-	text := string(jsondoc.Format(document))
-	if strings.Contains(text, `"enabled": true`) || !strings.Contains(text, `"socket": "s"`) {
-		t.Fatalf("written:\n%s", text)
+	if strings.Join(paths, " ") != "chat.enabled chat.codex_bridge.enabled" {
+		t.Fatalf("off edits %v", paths)
 	}
 }

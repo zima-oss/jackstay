@@ -3,6 +3,7 @@ package adopt
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -170,5 +171,96 @@ func TestAdoptKeepsEveryInheritedValueUnlessAFlagAsks(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A profile that moves a schema-4 file to schema 5 with its own `extends`: the layer is resolved
+// before the profile's other defaults are judged, so its land.checks and its pin stand.
+func TestALayerAddedWithTheMoveToSchema5IsResolvedFirst(t *testing.T) {
+	root := project(t, map[string]string{
+		"jackstay.json": `{"jackstay_schema": 4, "project": "p", "land": {"autonomy": "prepare"}}`,
+		"shared.json":   `{"land": {"checks": ["ci"]}, "adopt": {"pin": "v0.7.2"}}`,
+	})
+	options := landOptions(root, "")
+	options.Version = "0.7.3"
+	options.Profile = exampleProfile(t, root, `{"extends": ["shared.json"], "land": {"checks": []}}`, nil)
+	apply(t, options)
+	leaves := effectiveLeaves(t, root)
+	if leaves["jackstay_schema"] != "5" || leaves["land.checks"] != `["ci"]` || leaves["adopt.pin"] != `"v0.7.2"` {
+		t.Errorf("schema %s, land.checks %s, adopt.pin %s", leaves["jackstay_schema"], leaves["land.checks"], leaves["adopt.pin"])
+	}
+	own := mustParse(t, read(t, root, config.Name))
+	if _, written := own.Section("land")["checks"]; written {
+		t.Errorf("the file's own land shadows the layer: %v", own.Section("land"))
+	}
+	if _, written := own.Section("adopt")["pin"]; written {
+		t.Errorf("the file got its own pin: %v", own.Section("adopt"))
+	}
+}
+
+// --chat off over an inherited chat turns off every integration enabled in effect, so the file
+// stays valid.
+func TestChatOffOverAnInheritedChatTurnsItsIntegrationsOff(t *testing.T) {
+	root := project(t, map[string]string{
+		"jackstay.json": `{"jackstay_schema": 5, "project": "p", "extends": ["base.json"]}`,
+		"base.json":     `{"chat": {"enabled": true, "codex_bridge": {"enabled": true}, "claude_code": {"enabled": true}}}`,
+	})
+	options := optionsFor(root)
+	options.Version = "0.7.2"
+	options.Answers = map[string]string{"chat": "off"}
+	apply(t, options)
+	leaves := effectiveLeaves(t, root)
+	for _, key := range []string{"chat.enabled", "chat.codex_bridge.enabled", "chat.claude_code.enabled"} {
+		if leaves[key] != "false" {
+			t.Errorf("%s in effect is %s", key, leaves[key])
+		}
+	}
+}
+
+// An answer or --autonomy that gives back what the layers give drops the local override.
+func TestAnAnswerTheLayersGiveDropsTheLocalOverride(t *testing.T) {
+	root := project(t, map[string]string{
+		"jackstay.json": `{"jackstay_schema": 5, "project": "p", "extends": ["base.json"],
+			"land": {"autonomy": "merge-when-green"}, "review": {"use": ["claude-code"]}}`,
+		"base.json": `{"land": {"host": "github", "autonomy": "prepare", "method": "squash", "checks": [], "human_paths": [".claude/settings.json"]},
+			"review": {"use": ["codex"]}}`,
+	})
+	options := landOptions(root, config.AutonomyPrepare)
+	options.Version = "0.7.2"
+	options.Answers = map[string]string{"reviewer": "codex"}
+	apply(t, options)
+	own := mustParse(t, read(t, root, config.Name))
+	if own.Section("land") != nil || own.Section("review") != nil {
+		t.Errorf("local overrides left: land %v, review %v", own.Section("land"), own.Section("review"))
+	}
+	leaves := effectiveLeaves(t, root)
+	if leaves["land.autonomy"] != `"prepare"` || leaves["review.use"] != `["codex"]` {
+		t.Errorf("in effect: autonomy %s, review.use %s", leaves["land.autonomy"], leaves["review.use"])
+	}
+}
+
+// The plan is made from the resolved configuration: a layer the profile adds that is missing
+// refuses it, and an inherited section shapes the workflows and the AGENTS block.
+func TestAdoptPlansFromTheResolvedConfiguration(t *testing.T) {
+	root := project(t, map[string]string{
+		"jackstay.json": `{"jackstay_schema": 5, "project": "p", "extends": ["base.json"]}`,
+		"base.json":     `{"land": {"host": "github", "autonomy": "prepare", "method": "squash", "checks": [], "human_paths": [".claude/settings.json"]}}`,
+	})
+	options := optionsFor(root)
+	options.Version = "0.7.2"
+	made := plan(t, options)
+	if !slices.Contains(changeIDs(made.Changes), "workflow:card-line") {
+		t.Errorf("the inherited land section wants no workflow: %v", changeIDs(made.Changes))
+	}
+	block, err := BlockOf(options)
+	if err != nil || !strings.Contains(block, "jst land") {
+		t.Errorf("the AGENTS block leaves out the inherited land section: %v", err)
+	}
+	bare := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 5, "project": "p"}`})
+	options = optionsFor(bare)
+	options.Version = "0.7.2"
+	options.Profile = exampleProfile(t, bare, `{"extends": ["missing.json"]}`, nil)
+	if _, err := Make(options); err == nil {
+		t.Error("a profile's missing layer did not refuse the plan")
 	}
 }

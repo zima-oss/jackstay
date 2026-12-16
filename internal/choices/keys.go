@@ -30,22 +30,17 @@ func (reviewUse) Read(document *jsondoc.Object) (string, bool) {
 	return strings.Join(names, ","), true
 }
 
-func (reviewUse) Write(document *jsondoc.Object, value string) {
-	review := document.Object("review")
-	if review == nil {
-		review = jsondoc.NewObject()
-	}
+func (reviewUse) Edits(_ *jsondoc.Object, value string) []Edit {
 	names := []any{}
 	for _, name := range strings.Split(value, ",") {
 		names = append(names, name)
 	}
-	review.Set("use", names)
-	document.Set("review", review)
+	return []Edit{{Path: []string{"review", "use"}, Value: names}}
 }
 
 // chatEnabled is `chat.enabled`, written either way so the answer is kept. The chat section needs
 // schema 3 and a pin of 0.6.0 or later; adopt does not ask it of an older pin. Off also turns off
-// the engine integrations, which need chat on.
+// every engine integration enabled in effect, written or inherited, which needs chat on.
 type chatEnabled struct{}
 
 func (chatEnabled) Name() string { return "chat.enabled" }
@@ -65,20 +60,24 @@ func (chatEnabled) Read(document *jsondoc.Object) (string, bool) {
 	return "off", true
 }
 
-func (chatEnabled) Write(document *jsondoc.Object, value string) {
-	chat := document.Object("chat")
-	if chat == nil {
-		chat = jsondoc.NewObject()
+// chatIntegrations are the engine integrations under `chat`, each with its own `enabled`.
+var chatIntegrations = []string{"codex_bridge", "claude_code"}
+
+func (chatEnabled) Edits(effective *jsondoc.Object, value string) []Edit {
+	edits := []Edit{{Path: []string{"chat", "enabled"}, Value: value == "on"}}
+	if value == "on" {
+		return edits
 	}
-	chat.Set("enabled", value == "on")
-	if value != "on" {
-		for _, integration := range []string{"codex_bridge", "claude_code"} {
-			if engine := chat.Object(integration); engine != nil {
-				if enabled, _ := engine.Get("enabled"); enabled == true {
-					engine.Set("enabled", false)
-				}
+	chat := effective.Object("chat")
+	for _, integration := range chatIntegrations {
+		if chat == nil {
+			break
+		}
+		if engine := chat.Object(integration); engine != nil {
+			if enabled, _ := engine.Get("enabled"); enabled == true {
+				edits = append(edits, Edit{Path: []string{"chat", integration, "enabled"}, Value: false})
 			}
 		}
 	}
-	document.Set("chat", chat)
+	return edits
 }
