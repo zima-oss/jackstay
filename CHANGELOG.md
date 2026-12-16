@@ -5,6 +5,15 @@ What changed in each jackstay release, newest first. The form follows
 [Semantic Versioning](https://semver.org/). Releases before 0.6.0 are on the
 [releases page](https://github.com/zima-oss/jackstay/releases).
 
+## Unreleased
+
+### Fixed
+
+- `jst adopt` no longer refuses a repository whose `CLAUDE.md` is a symbolic link (#226). A link to
+  `AGENTS.md` is that file; a link to another file of the repository is read through; a link leaving
+  the repository or dangling is a note. `AGENTS.md` as a link is the conflict `agents:link`, and an
+  extended file of `jackstay.json` is read through a link inside the repository.
+
 ## 0.7.2 — 2026-12-16
 
 ### Added

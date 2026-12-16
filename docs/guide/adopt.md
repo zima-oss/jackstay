@@ -71,7 +71,9 @@ The block lists, one line per task, the `jst` commands this project has enabled:
 background, branches, discard, the guard, GitHub, review, cards, numbers, changelog, releases, what
 happened, healthy here. It names only commands the installed jackstay has and sections the
 project's `jackstay.json` has. Claude Code reads it through the `CLAUDE.md` that holds
-`@AGENTS.md`.
+`@AGENTS.md`, or through a `CLAUDE.md` that is a symbolic link to `AGENTS.md`. A `CLAUDE.md` that
+links to another file of the repository is read through; one that links out of the repository, or
+to nothing, gets a note, since `jst adopt` cannot see whether it reads `AGENTS.md`.
 
 ```sh
 jst adopt --block
@@ -114,6 +116,7 @@ nothing at all. Each conflict has a stable ID:
 |---|---|---|
 | `agents:edited` | the text between the markers was edited by hand | move your lines outside the markers, then `--accept agents:edited` |
 | `agents:markers` | the markers are malformed | fixing the file by hand |
+| `agents:link` | `AGENTS.md` is a symbolic link (jackstay writes only the repository's own files) | making it a file; a `CLAUDE.md` linking to `AGENTS.md` is fine |
 | `workflow:<name>:unmarked` | a workflow of that name exists and is not jackstay's | `--accept`, or an exception |
 | `workflow:<name>:edited` | a jackstay workflow was edited | `--accept`, or an exception |
 | `file:<path>:missing`, `file:<path>:present` | the profile requires or forbids a path | the change the profile names, or an exception |

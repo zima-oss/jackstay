@@ -191,7 +191,12 @@ Where it goes:
 
 - `AGENTS.md` at the project's root; created when missing. If `CLAUDE.md` is missing too, it is
   created holding `@AGENTS.md` (Claude Code reads `CLAUDE.md`). If `CLAUDE.md` exists and names
-  neither `AGENTS.md` nor the block, a note says so; it is not changed.
+  neither `AGENTS.md` nor the block, a note says so; it is not changed. `CLAUDE.md` is only read,
+  so a symbolic link there is followed: one to `AGENTS.md` is that file (no change, no note), one
+  to another file of the repository is read through, and one leaving the repository or dangling is
+  a note. Files adopt writes keep refusing a link on their path; `AGENTS.md` as a link is the
+  conflict `agents:link`, settled by hand. An extended file of `jackstay.json`, also only read, is
+  read through a link inside the repository.
 - In place of the markers when they are there; else appended at the end, after one blank line.
   A block fitted by hand, without the markers, is not recognised; remove it when adopting.
 - A file with two begin markers, an end before a begin or a begin with no end: a conflict
@@ -283,6 +288,7 @@ and in `adopt.exceptions`:
 |---|---|---|
 | `agents:edited` | the marked block's hash fails | moving the edit out (to the project's text or the profile), then `--accept` |
 | `agents:markers` | the markers are malformed | the file fixed by hand |
+| `agents:link` | `AGENTS.md` is a symbolic link | a file in place of the link, by hand |
 | `workflow:<name>:unmarked` | `.github/workflows/<name>.yml` exists and is not jackstay's | `--accept` (jackstay's template replaces it), or an exception (the project keeps its own; the template is not written) |
 | `workflow:<name>:edited` | a marked workflow's hash fails | `--accept`, or an exception |
 | `file:<path>:missing` | the profile requires the path | creating it, or an exception |
