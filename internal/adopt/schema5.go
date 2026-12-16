@@ -65,7 +65,8 @@ func detectedPresets(root string, writesHook bool) []string {
 // is told what to write.
 func (planner *planner) toSchema5(original *jsondoc.Object) {
 	document := planner.document
-	if !schemaBelow(original, 5) || install.Compare(planner.options.Version, config.Schema5Release) < 0 {
+	// The upgrade's pin-only step keeps the schema (pinStepKeepsSchema); a later plan moves it.
+	if !schemaBelow(original, 5) || install.Compare(planner.options.Version, config.Schema5Release) < 0 || planner.pinStep(original) {
 		return
 	}
 	pin, _ := getString(document.Object("adopt"), "pin")

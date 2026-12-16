@@ -175,8 +175,13 @@ type planner struct {
 	// what a relative recorded path is relative to, so it means one file in every worktree.
 	base     string
 	plan     *Plan
-	document *jsondoc.Object // the prospective jackstay.json
-	plain    config.Config
+	document *jsondoc.Object // the prospective jackstay.json, as written: what the plan edits
+	// own is document as plain values; plain is the prospective file's effective configuration,
+	// its `extends` applied, which planning, validation and rendering read; effectiveOriginal is the
+	// same for the project's file as it is.
+	own               config.Config
+	plain             config.Config
+	effectiveOriginal config.Config
 	// existed says the project had a jackstay.json before this plan.
 	existed bool
 	// profileLand is the profile's `land` defaults for a project without a section (nil: none).
@@ -189,7 +194,7 @@ type planner struct {
 	upgrading bool
 	// retained are the workflows the project keeps: its own, and those kept by an exception.
 	retained []string
-	// deferred are the schema-3 keys this plan adds while the upgrade is before its second step.
+	// deferred are the keys needing a newer schema this plan adds while the upgrade is before its second step.
 	deferred []string
 	// exceptions are the project's adopt.exceptions.
 	exceptions map[string]string
@@ -326,6 +331,7 @@ func (planner *planner) readConfig() (*jsondoc.Object, bool, error) {
 		}
 		fresh.Set("project", filepath.Base(planner.root))
 		planner.plan.Project = filepath.Base(planner.root)
+		planner.effectiveOriginal = config.Config(jsondoc.ToPlain(fresh).(map[string]any))
 		return fresh, false, nil
 	}
 	data := []byte(text)
@@ -340,6 +346,7 @@ func (planner *planner) readConfig() (*jsondoc.Object, bool, error) {
 	if problems := check.ConfigProblems(merged); len(problems) > 0 {
 		return nil, false, &UsageError{fmt.Sprintf("%s is not usable (jst check): %s", path, strings.Join(problems, "; "))}
 	}
+	planner.effectiveOriginal = merged
 	value, err := jsondoc.Parse(data)
 	if err != nil {
 		return nil, false, &UsageError{fmt.Sprintf("%s: %v", path, err)}
@@ -448,7 +455,7 @@ func mainFolder(root string) string {
 func (planner *planner) prospective(original *jsondoc.Object, chosen *profile.Profile) error {
 	document := jsondoc.Clone(original).(*jsondoc.Object)
 	if chosen != nil {
-		mergeDefaults(document, chosen.Defaults)
+		mergeDefaults(document, chosen.Defaults, planner.effectiveOriginal)
 		if planner.options.Profile != "" {
 			setAdopt(document, "profile", planner.plan.Profile)
 		}
@@ -458,7 +465,7 @@ func (planner *planner) prospective(original *jsondoc.Object, chosen *profile.Pr
 	}
 	// A profile's `land` defaults never make the first policy by themselves: landSection decides
 	// it from the project's own file, and the profile fills only its other keys.
-	if original.Object("land") == nil {
+	if _, inherited := planner.effectiveOriginal["land"]; !inherited {
 		planner.profileLand = document.Object("land")
 		document = withoutKey(document, "land")
 	}
@@ -485,9 +492,13 @@ func (planner *planner) choose(original, document *jsondoc.Object) error {
 	// project there (land.md section 5) are adopt's own, and the next apply asks it (W-096).
 	// The upgrade's second step makes the file schema 3, so it asks too.
 	beforeSchema3 := schemaBelow(original, 3) && !planner.options.landNow
+	effective, _ := jsondoc.FromPlain(map[string]any(planner.effectiveOriginal)).(*jsondoc.Object)
+	if effective == nil {
+		effective = original
+	}
 	for _, question := range choices.All() {
 		choice := Choice{ID: question.ID, Key: question.Key.Name()}
-		ownValue, own := question.Key.Read(original)
+		ownValue, own := question.Key.Read(effective)
 		fromProfile, profiled := question.Key.Read(document)
 		answer, given := planner.options.Answers[question.ID]
 		switch {
@@ -567,7 +578,9 @@ func withLand(plain map[string]any) map[string]any {
 // then sets plain from the document.
 func (planner *planner) settle(original *jsondoc.Object, chosen *profile.Profile) error {
 	document := planner.document
-	planner.plain = config.Config(jsondoc.ToPlain(document).(map[string]any))
+	if err := planner.effective(); err != nil {
+		return err
+	}
 	// --pin moves a pin the file has even when no workflow uses it now: a later one may.
 	if pin, _ := getString(document.Object("adopt"), "pin"); planner.usesVersion(chosen) || pin != "" && planner.options.Pin {
 		if pin == "" || planner.options.Pin {
@@ -589,7 +602,7 @@ func (planner *planner) settle(original *jsondoc.Object, chosen *profile.Profile
 		schema  int
 	}{{config.Schema3Keys, config.Schema3Release, 3}, {config.Schema4Keys, config.Schema4Release, 4},
 		{config.Schema5Keys, config.Schema5Release, 5}} {
-		newer := stage.keys(planner.plain)
+		newer := stage.keys(planner.own)
 		if len(newer) == 0 {
 			continue
 		}
@@ -612,8 +625,7 @@ func (planner *planner) settle(original *jsondoc.Object, chosen *profile.Profile
 		}
 	}
 	planner.toSchema5(original)
-	planner.plain = config.Config(jsondoc.ToPlain(planner.document).(map[string]any))
-	return nil
+	return planner.effective()
 }
 
 // workflowValues are the values a managed workflow is rendered with, for the pin given.
@@ -642,24 +654,38 @@ func (planner *planner) usesVersion(chosen *profile.Profile) bool {
 	return false
 }
 
-// mergeDefaults adds what the project lacks: a missing key whole, inside an object only missing
-// keys; a value the project has is never replaced. New keys go in lexical order.
-func mergeDefaults(document *jsondoc.Object, defaults map[string]any) {
+// mergeDefaults adds to document what the project's effective configuration lacks: a key absent
+// from it whole, inside an object it has only the keys absent from it; a value the project has,
+// written or inherited through `extends`, is never replaced. A default inside an inherited object
+// goes into a local object of that name, which the merge lays over the inherited one. New keys go
+// in lexical order.
+func mergeDefaults(document *jsondoc.Object, defaults, effective map[string]any) {
 	keys := make([]string, 0, len(defaults))
 	for key := range defaults {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		existing, present := document.Get(key)
+		inEffect, present := effective[key]
 		if !present {
-			document.Set(key, jsondoc.FromPlain(defaults[key]))
+			if _, written := document.Get(key); !written {
+				document.Set(key, jsondoc.FromPlain(defaults[key]))
+			}
 			continue
 		}
-		inner, isObject := existing.(*jsondoc.Object)
+		effectiveObject, isObject := inEffect.(map[string]any)
 		wanted, wantedObject := defaults[key].(map[string]any)
-		if isObject && wantedObject {
-			mergeDefaults(inner, wanted)
+		if !isObject || !wantedObject {
+			continue
+		}
+		inner := document.Object(key)
+		created := inner == nil
+		if created {
+			inner = jsondoc.NewObject()
+		}
+		mergeDefaults(inner, wanted, effectiveObject)
+		if created && len(inner.Keys()) > 0 {
+			document.Set(key, inner)
 		}
 	}
 }
@@ -718,15 +744,22 @@ func (planner *planner) resolved(own config.Config) (config.Config, error) {
 	return merged, err
 }
 
+// effective sets own and plain from the prospective document: plain is its effective configuration.
+// A layer of `extends` that is missing or unusable refuses the plan: no command could read the file
+// it would write.
+func (planner *planner) effective() error {
+	planner.own = config.Config(jsondoc.ToPlain(planner.document).(map[string]any))
+	merged, err := planner.resolved(planner.own)
+	if err != nil {
+		return &UsageError{fmt.Sprintf("with what jst adopt would write, %s's extends cannot be applied: %v", config.Name, err)}
+	}
+	planner.plain = merged
+	return nil
+}
+
 // configChange judges the prospective jackstay.json, its `extends` applied, and plans its write.
 func (planner *planner) configChange(original *jsondoc.Object, existed bool) {
-	problems := []string{}
-	if merged, err := planner.resolved(planner.plain); err != nil {
-		problems = append(problems, err.Error())
-	} else {
-		problems = check.ConfigProblems(merged)
-	}
-	if len(problems) > 0 {
+	if problems := check.ConfigProblems(planner.plain); len(problems) > 0 {
 		planner.conflict(Conflict{ID: "jackstay.json:invalid", Path: config.Name,
 			What:   "with what jst adopt adds, jackstay.json would not be usable (jst check): " + strings.Join(problems, "; "),
 			Settle: "set the value in jackstay.json yourself (a value the project sets is never replaced); this cannot be excepted"})

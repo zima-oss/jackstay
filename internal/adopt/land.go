@@ -46,15 +46,32 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 		return false, nil
 	}
 	document := planner.document
-	if existing := original.Object("land"); existing != nil {
-		current, _ := getString(existing, "autonomy")
+	if _, present := planner.effectiveOriginal["land"]; present {
+		// The section is there, written or inherited: what it lacks in effect goes into the file's
+		// own `land`, which the merge lays over an inherited one, and nothing it has is replaced.
+		inEffect := planner.plain.Section("land")
+		local := document.Object("land")
+		created := local == nil
+		if created {
+			local = jsondoc.NewObject()
+		}
+		before := len(local.Keys())
+		current, _ := inEffect["autonomy"].(string)
 		if given := planner.options.Autonomy; given != "" && given != current {
-			document.Object("land").Set("autonomy", given)
+			local.Set("autonomy", given)
 			planner.note(fmt.Sprintf("land.autonomy changes from %q to %q (--autonomy)", current, given))
 		}
-		fillLand(document.Object("land"))
-		planner.noteHumanPaths(document.Object("land"))
-		return false, nil
+		fillLand(local, inEffect)
+		added := len(local.Keys()) > before
+		if created && added {
+			document.Set("land", local)
+		}
+		humanPaths, written := local.Get("human_paths")
+		if !written {
+			humanPaths = inEffect["human_paths"]
+		}
+		planner.noteHumanPaths(humanPaths)
+		return added, nil
 	}
 	if planner.existed {
 		pin, _ := getString(original.Object("adopt"), "pin")
@@ -78,7 +95,7 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 				// whether step 1 is done, and plans again with landNow if it is. A schema-3 key this
 				// apply adds waits for step 2.
 				planner.upgrading, planner.landComing = true, true
-				planner.deferred = planner.schema3Added(original)
+				planner.deferred = planner.schemaAdded(original)
 				return true, nil
 			}
 			planner.upgradeNotes(2)
@@ -105,16 +122,21 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 			}
 		}
 	}
-	fillLand(section)
-	planner.noteHumanPaths(section)
+	fillLand(section, nil)
+	humanPaths, _ := section.Get("human_paths")
+	planner.noteHumanPaths(humanPaths)
 	document.Set("land", section)
 	return true, nil
 }
 
-// fillLand adds the keys a `land` section lacks, with their defaults, so the file says it all.
-func fillLand(section *jsondoc.Object) {
+// fillLand adds the keys a `land` section lacks in effect (written in section, or in inEffect, the
+// section as the project's `extends` give it), with their defaults, so the file says it all.
+func fillLand(section *jsondoc.Object, inEffect map[string]any) {
 	for _, key := range []string{"host", "method", "checks", "human_paths"} {
 		if _, present := section.Get(key); present {
+			continue
+		}
+		if _, inherited := inEffect[key]; inherited {
 			continue
 		}
 		switch key {
@@ -130,9 +152,8 @@ func fillLand(section *jsondoc.Object) {
 	}
 }
 
-// noteHumanPaths says when the section's human_paths leaves the agent's own settings out.
-func (planner *planner) noteHumanPaths(section *jsondoc.Object) {
-	value, _ := section.Get("human_paths")
+// noteHumanPaths says when the section's human_paths, as in effect, leaves the agent's own settings out.
+func (planner *planner) noteHumanPaths(value any) {
 	list, _ := value.([]any)
 	if !slices.Contains(list, any(config.AgentSettingsPath)) {
 		planner.note(config.HumanPathsNote)
@@ -153,32 +174,56 @@ func (planner *planner) upgradeNotes(due int) {
 	}
 }
 
-// schema3Added are the keys needing schema 3 that this plan adds to the project's file.
-func (planner *planner) schema3Added(original *jsondoc.Object) []string {
-	before := config.Schema3Keys(config.Config(jsondoc.ToPlain(original).(map[string]any)))
+// schemaAdded are the keys needing a newer schema (3, 4 or 5) that this plan adds to the project's
+// file as written.
+func (planner *planner) schemaAdded(original *jsondoc.Object) []string {
+	plainOriginal := config.Config(jsondoc.ToPlain(original).(map[string]any))
 	var added []string
-	for _, key := range config.Schema3Keys(planner.plain) {
-		if !slices.Contains(before, key) {
-			added = append(added, key)
+	for _, keys := range []func(config.Config) []string{config.Schema3Keys, config.Schema4Keys, config.Schema5Keys} {
+		before := keys(plainOriginal)
+		for _, key := range keys(planner.own) {
+			if !slices.Contains(before, key) && !slices.Contains(added, key) {
+				added = append(added, key)
+			}
 		}
 	}
 	return added
 }
 
-// schemaWaits refuses a key needing schema 3 before the upgrade's second step: the 0.5.x the
+// schemaWaits refuses a key needing a newer schema before the upgrade's second step: the 0.5.x the
 // workflows still download would refuse the file (adopt.profile_sha256 from --profile-sha256, say).
 func schemaWaits(added []string) error {
-	return &UsageError{fmt.Sprintf("the upgrade's step 1 of %d keeps jackstay.json at schema 2, and this apply would add `%s`, "+
-		"which needs schema 3: leave it out now (record the profile digest in step 2, or after the upgrade)",
+	return &UsageError{fmt.Sprintf("the upgrade's step 1 of %d keeps jackstay.json at its schema, and this apply would add `%s`, "+
+		"which needs a newer one: leave it out now (record the profile digest in step 2, or after the upgrade)",
 		len(upgradeSteps), strings.Join(added, "`, `"))}
 }
 
-// pinStepKeepsSchema refuses a first step that would raise jackstay.json to schema 3.
+// pinStepKeepsSchema refuses a first step that would change jackstay.json's schema in any way: a
+// key that needs a newer one, or a move of `jackstay_schema` itself.
 func (planner *planner) pinStepKeepsSchema(original *jsondoc.Object) error {
-	if added := planner.schema3Added(original); len(added) > 0 {
+	if added := planner.schemaAdded(original); len(added) > 0 {
 		return schemaWaits(added)
 	}
+	before, _ := original.Get("jackstay_schema")
+	after, _ := planner.document.Get("jackstay_schema")
+	if fmt.Sprint(before) != fmt.Sprint(after) {
+		return &UsageError{fmt.Sprintf("the upgrade's step 1 of %d keeps jackstay.json at schema %v, and this apply would make it %v",
+			len(upgradeSteps), before, after)}
+	}
 	return nil
+}
+
+// pinStep says this plan is the upgrade's first step, the pin and the workflows alone, in which
+// jackstay.json keeps its schema: an existing file with no `land` in effect, pinned to a jackstay
+// before 0.6.0, or pinned at all while below schema 3 and before the second step.
+func (planner *planner) pinStep(original *jsondoc.Object) bool {
+	if _, present := planner.effectiveOriginal["land"]; present || !planner.existed ||
+		install.Compare(planner.options.Version, config.Schema3Release) < 0 {
+		return false
+	}
+	pin, _ := getString(original.Object("adopt"), "pin")
+	return pin != "" && (install.Compare(strings.TrimPrefix(pin, "v"), config.Schema3Release) < 0 ||
+		schemaBelow(original, 3) && !planner.options.landNow)
 }
 
 // ConfirmWorkflows is the exception by which a person confirms that no workflow the project keeps
