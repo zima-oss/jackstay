@@ -22,7 +22,13 @@ What changed in each jackstay release, newest first. The form follows
   wins, then the safer class. `jst check` refuses malformed globs, ones that would cover nearly
   everything, and a disposable entry that can match an `.env` file. Schema 5 no longer reads
   `guard.regenerable`.
-- `worktrees.dir`: where `jst start` puts a worktree when not given `--path`.
+- `worktrees.dir`: where `jst start` puts a worktree when not given `--path`, relative to the main
+  checkout (`../trees` leaves it). `jst baseline` also reads the transcripts of worktrees there.
+- `jst adopt` with a jackstay of 0.7.2 or later writes a new `jackstay.json` at schema 5, and
+  `jst adopt --apply --pin` moves a file whose pin then reads 5. Moving, it writes an `extends` of
+  the presets it detects (a build tool's file, an agent's folder, a Mac) and turns
+  `guard.regenerable` into disposable `paths.classes` entries; `--plan` on a file that stays below 5
+  says what it would write. `docs/guide/upgrading.md` has a section for 0.7.2.
 - `jst check --effective` prints the merged file, and `--effective --origins` where each value came
   from; `jst check --preset NAME` prints a preset and `jst check --preset list` names them.
 

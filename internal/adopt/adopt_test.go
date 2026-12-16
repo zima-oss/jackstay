@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -832,5 +833,58 @@ func TestAdoptJudgesTheFileWithItsExtends(t *testing.T) {
 		"base.json": `{"brief": {"max_age_hours": 0}}`})
 	if _, err := Make(optionsFor(root)); err == nil || !strings.Contains(err.Error(), "brief.max_age_hours") {
 		t.Errorf("an unusable layer: %v", err)
+	}
+}
+
+// A jackstay of 0.7.2 or later writes a new file at schema 5 with an `extends` of the presets the
+// project shows: a build tool's file, an agent's folder, and os/macos@1 on a Mac.
+func TestANewFileGetsSchema5AndTheDetectedPresets(t *testing.T) {
+	saved := hostOS
+	t.Cleanup(func() { hostOS = saved })
+	for host, want := range map[string]string{
+		"linux":  `"extends":["jackstay:build/node@1","jackstay:build/rust@1","jackstay:agents/omc@1"]`,
+		"darwin": `"extends":["jackstay:build/node@1","jackstay:build/rust@1","jackstay:os/macos@1","jackstay:agents/omc@1"]`,
+	} {
+		hostOS = host
+		root := project(t, map[string]string{"package.json": "{}", "Cargo.toml": "", ".omc/notepad.md": "x"})
+		if output, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+			t.Fatalf("git init: %v %s", err, output)
+		}
+		options := optionsFor(root)
+		options.Version = "0.7.2"
+		applyTwice(t, options)
+		text := read(t, root, "jackstay.json")
+		if !strings.Contains(text, `"jackstay_schema": 5`) || !strings.Contains(strings.Join(strings.Fields(text), ""), want) {
+			t.Errorf("%s wrote:\n%s", host, text)
+		}
+	}
+}
+
+// Moving a file to schema 5 (here with --pin) turns its guard.regenerable names into disposable
+// paths.classes; without --pin the plan says what to write.
+func TestMovingToSchema5MigratesGuardRegenerable(t *testing.T) {
+	saved := hostOS
+	t.Cleanup(func() { hostOS = saved })
+	hostOS = "linux"
+	file := `{"jackstay_schema":4,"project":"p","guard":{"regenerable":["out/","?*"]}}`
+	root := project(t, map[string]string{"jackstay.json": file, "pyproject.toml": ""})
+	options := optionsFor(root)
+	options.Version = "0.7.2"
+	made := plan(t, options)
+	if !slices.ContainsFunc(made.Notes, func(note string) bool {
+		return strings.Contains(note, "schema 4") && strings.Contains(note, `["jackstay:build/python@1"]`) && strings.Contains(note, "--pin")
+	}) {
+		t.Errorf("notes %v", made.Notes)
+	}
+	options.Pin = true
+	applyTwice(t, options)
+	text := strings.Join(strings.Fields(read(t, root, "jackstay.json")), "")
+	for _, want := range []string{`"jackstay_schema":5`, `"extends":["jackstay:build/python@1"]`, `"paths":{"classes":{"out":"disposable"}}`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s not in:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "regenerable") || strings.Contains(text, `"?*"`) || strings.Contains(text, `"guard"`) {
+		t.Errorf("guard.regenerable left:\n%s", text)
 	}
 }

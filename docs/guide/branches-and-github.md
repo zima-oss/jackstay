@@ -17,8 +17,10 @@ cd ../fix-parser-2
 ```
 
 `jst start` fetches, then makes the branch on the default branch as fetched (not a stale local
-`main`), in a worktree of its own, and prints its folder: `.claude/worktrees/NAME` when git ignores
-that folder, else `<checkout>-worktrees/NAME` beside the checkout. `--path` chooses the folder;
+`main`), in a worktree of its own, and prints its folder: `WORKTREES/NAME` when `jackstay.json` sets
+`worktrees.dir` (relative to the main checkout; `../trees` leaves it), else `.claude/worktrees/NAME`
+when git ignores that folder, else `<checkout>-worktrees/NAME` beside the checkout. `jst tidy` finds
+worktrees through git, wherever they are. `--path` chooses the folder;
 `--from REF` starts from another commit. Every flag and exit status: `jst start --help`.
 
 ## Bring a branch up to date: `jst sync`

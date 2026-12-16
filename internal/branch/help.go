@@ -18,8 +18,9 @@ example: jst sync --push
 const startHelp = startUsage + `
 
   --from REF    start from REF instead of the default branch
-  --path DIR    the worktree's folder (default .claude/worktrees/NAME when git ignores it there,
-                else a folder beside the checkout, CHECKOUT-worktrees/NAME)
+  --path DIR    the worktree's folder (default worktrees.dir/NAME when jackstay.json sets it,
+                relative to the main checkout; else .claude/worktrees/NAME when git ignores it
+                there, else a folder beside the checkout, CHECKOUT-worktrees/NAME)
   --no-fetch    do not fetch the remote first
 
 exit: 0 made; 1 git refused; 2 the request (a taken name or folder, a REF that is not a commit).

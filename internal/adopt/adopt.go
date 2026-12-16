@@ -315,8 +315,7 @@ func (planner *planner) readConfig() (*jsondoc.Object, bool, error) {
 		fresh := jsondoc.NewObject()
 		switch {
 		case install.Compare(planner.options.Version, config.Schema4Release) >= 0:
-			// Schema 5 is written once adopt proposes the file's `extends`: until then a new file
-			// keeps the folder classes of schema 4 (config.LegacyPreset).
+			// toSchema5 moves a new file to 5, with its `extends`, when the pin reads it.
 			fresh.Set("$schema", config.EditorSchemaURL(planner.options.Version))
 			fresh.Set("jackstay_schema", json.Number("4"))
 		case install.Compare(planner.options.Version, config.Schema3Release) >= 0:
@@ -612,7 +611,8 @@ func (planner *planner) settle(original *jsondoc.Object, chosen *profile.Profile
 			document.Set("jackstay_schema", json.Number(fmt.Sprint(stage.schema)))
 		}
 	}
-	planner.plain = config.Config(jsondoc.ToPlain(document).(map[string]any))
+	planner.toSchema5(original)
+	planner.plain = config.Config(jsondoc.ToPlain(planner.document).(map[string]any))
 	return nil
 }
 

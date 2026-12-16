@@ -205,7 +205,12 @@ pinned jackstay would refuse the whole file. `jst adopt` keeps to this: it write
 schema 3 only for jackstay 0.6.0 or later, and refuses to add a schema-3 key while the project is
 pinned to an older release. Schema 4 is the same one release on: **do not add a schema-4 key
 while the pin is older than 0.7.0**; `jst adopt` refuses to, and moves the file to 4 only when it
-adds one, so a file without them keeps its number. Schema 5 is the same with 0.7.2. When you move the pin, land the workflows that
+adds one, so a file without them keeps its number. Schema 5 is the same with 0.7.2, and more: with
+a jackstay of 0.7.2 or later a new file is written at 5, and `jst adopt --apply --pin` moves a file
+whose pin then reads 5. Moving, adopt writes an `extends` of the presets it detects (build tools'
+files, agents' folders, a Mac) and turns `guard.regenerable` into disposable `paths.classes`
+entries; `--plan` on a file that stays below 5 says what it would write
+([Upgrading to 0.7.2](upgrading.md#upgrading-to-072)). When you move the pin, land the workflows that
 download it before a change that adds keys of the newer schema: until then, CI still runs the older
 release.
 

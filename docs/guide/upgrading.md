@@ -48,6 +48,50 @@ of them still downloads an older jackstay.
 [Adopting a project](adopt.md) explains the plan and its conflicts; every new key is in the
 [configuration reference](../reference/configuration.md).
 
+## Upgrading to 0.7.2
+
+0.7.2 reads `"jackstay_schema": 5`, and files at 1 to 4 as before. Schema 5 says which ignored
+files and folders are made again, which are worth keeping, and which must stay, in `paths.classes`,
+usually through presets in `extends` ([configuration](configuration.md#folder-classes-paths)).
+The guard, `jst tidy` and the test cache's clean check read these classes; no list of names is held
+in code any more.
+
+**What a file of schema 4 or below gets.** Its classes are those of `jackstay:legacy@1`, the union
+of the lists earlier releases held in code, and its `guard.regenerable` names are disposable too.
+Against 0.7.1 that changes a few things: the guard also lets `rm -r` delete `target`, `.gradle`,
+`.cc-writes`, `.DS_Store` and the agents' runtime state; the agents' folders are salvage; and
+`jst tidy` no longer keeps a landed worktree for an ignored file it cannot class: it moves the file
+into the trash first, restorable with `jst trash restore`, and removes the worktree.
+
+**Moving a project to schema 5.** Move the pin first, as for every schema:
+
+```sh
+jst adopt --plan
+jst adopt --apply --pin
+```
+
+With a jackstay of 0.7.2 or later, `jst adopt --plan` on a file below 5 says what schema 5 would
+hold, and `--apply --pin` writes it once the pin is 0.7.2 or later: `"jackstay_schema": 5`, an
+`extends` of the presets the project shows, and its `guard.regenerable` names as `"disposable"`
+entries of `paths.classes` (schema 5 refuses `guard.regenerable`). Adopt looks at the project's top
+folder:
+
+| it finds | `extends` gets |
+|---|---|
+| `package.json` or `node_modules` | `jackstay:build/node@1` |
+| `Package.swift` | `jackstay:build/swift@1` |
+| `pyproject.toml`, `requirements.txt` or `setup.py` | `jackstay:build/python@1` |
+| `build.gradle`, `build.gradle.kts` or `pom.xml` | `jackstay:build/jvm@1` |
+| `Cargo.toml` | `jackstay:build/rust@1` |
+| a Mac (adopt runs on one) | `jackstay:os/macos@1` |
+| `.claude`, `.omc`, `.omx`, `.codex`, `.cursor` | `jackstay:agents/claude@1`, `…/omc@1`, `…/omx@1`, `…/codex@1`, `…/cursor@1` |
+
+A new `jackstay.json` that adopt writes is schema 5 the same way. Check the result with
+`jst check --effective --origins`, and add what your project makes beyond the presets, such as
+`"dist": "disposable"`. What schema 5 leaves unclassified is salvaged by `jst tidy` and makes the
+checkout unclean for the test cache when a rule outside the committed `.gitignore` files hides it,
+so class what your tools write. `worktrees.dir` chooses where `jst start` puts worktrees.
+
 ## Upgrading to 0.7.0
 
 0.7.0 reads `"jackstay_schema": 4`, and files at 1 to 3 as before. The keys 0.7.0 adds need 4

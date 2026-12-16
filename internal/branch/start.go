@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/zima-oss/jackstay/internal/config"
 )
 
 const startUsage = "usage: jst start NAME [--from REF] [--path DIR] [--no-fetch]"
@@ -83,6 +85,16 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 		return refused("%s is not a commit here", base)
 	}
 	path := request.path
+	if path == "" {
+		_, loaded, err := config.Load(where.main, []string{"worktrees"})
+		if err != nil {
+			return refused("%v", err)
+		}
+		// worktrees.dir is relative to the main checkout, and may leave it (`../wt`).
+		if dir, _ := loaded.Section("worktrees")["dir"].(string); dir != "" {
+			path = filepath.Join(where.main, dir, slug(request.name))
+		}
+	}
 	if path == "" {
 		inside := filepath.Join(".claude", "worktrees", slug(request.name))
 		if main.succeeds("check-ignore", "-q", inside) {

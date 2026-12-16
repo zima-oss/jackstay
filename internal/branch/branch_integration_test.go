@@ -598,6 +598,19 @@ func TestStartInsideDotClaudeWhenGitIgnoresIt(t *testing.T) {
 	}
 }
 
+// worktrees.dir puts the worktree under it, relative to the main checkout, even from another
+// worktree; `..` leaves the checkout.
+func TestStartInWorktreesDir(t *testing.T) {
+	fix := newFixture(t, "origin")
+	fix.write(fix.root, "jackstay.json", `{"jackstay_schema": 5, "worktrees": {"dir": "../trees"}}`)
+	fix.start("feat/one", "--no-fetch").want(t, 0, "cd "+filepath.Join(fix.base, "trees", "feat-one"))
+	tree := filepath.Join(fix.base, "trees", "feat-one")
+	t.Chdir(tree)
+	fix.start("two", "--no-fetch").want(t, 0, filepath.Join(fix.base, "trees", "two"))
+	fix.write(fix.root, "jackstay.json", `{"jackstay_schema": 5, "worktrees": {"dir": "/abs"}}`)
+	fix.start("three", "--no-fetch").want(t, 2, "worktrees.dir")
+}
+
 func TestStartFromAWorktreeUsesTheMainCheckout(t *testing.T) {
 	fix := newFixture(t, "origin")
 	tree := filepath.Join(fix.base, "tree")
