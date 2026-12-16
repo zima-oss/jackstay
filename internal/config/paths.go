@@ -456,10 +456,9 @@ func RegenerableProblem(name string) string {
 	return PathClassProblem(name, PathDisposable)
 }
 
-// nestedClassProblems refuse a `keep` or `salvage` entry that lies inside a `disposable` one, so
-// that a disposable path's subtree is disposable throughout. A disposable name (no `/`) covers an
-// entry with a part it matches or is written as; a disposable glob with `/` covers an entry whose
-// leading parts it matches (what it matches and what is below). The reverse, a disposable entry
+// nestedClassProblems refuse a `keep` or `salvage` entry that could match a path at or below a
+// `disposable` one, so that a disposable path's subtree is disposable throughout. The judgement is
+// on what the patterns can match, not on their text (coversEntry). The reverse, a disposable entry
 // inside a salvage or keep one (`.omc/state` in `.omc/**`), is fine.
 func nestedClassProblems(classes map[string]any) []string {
 	var found []string
@@ -472,20 +471,50 @@ func nestedClassProblems(classes map[string]any) []string {
 				continue
 			}
 			if coversEntry(outer, inner) {
-				found = append(found, fmt.Sprintf("`paths.classes` entry %q (%q) lies inside the disposable entry %q: a disposable path is disposable throughout; drop one of them, or name the disposable folders beside it",
+				found = append(found, fmt.Sprintf("`paths.classes` entry %q (%q) can match a path at or below the disposable entry %q: a disposable path is disposable throughout; drop one of them, or name the disposable folders beside it",
 					inner, classes[inner], outer))
+				break
 			}
 		}
 	}
 	return found
 }
 
-// coversEntry says whether a disposable entry covers what another entry names.
+// coversEntry says whether a protected entry (keep or salvage) can match a path at or below a
+// disposable entry. A disposable name (no `/`) can hold anything: a protected name always can be
+// below it, and an anchored one can when a part before its last is `**`, or any part (a last `**`
+// aside) can match the name. A disposable glob with `/` covers an entry whose leading parts it
+// matches.
 func coversEntry(outer, inner string) bool {
-	if !strings.Contains(outer, "/") && slices.Contains(strings.Split(inner, "/"), outer) {
+	if strings.Contains(outer, "/") {
+		return matchPathUnchecked(outer, inner)
+	}
+	if !strings.Contains(inner, "/") {
 		return true
 	}
-	return matchPathUnchecked(outer, inner)
+	parts := strings.Split(inner, "/")
+	for index, part := range parts {
+		last := index == len(parts)-1
+		if part == "**" {
+			if !last {
+				return true
+			}
+			continue
+		}
+		if partCanMatch(part, outer) {
+			return true
+		}
+	}
+	return false
+}
+
+// partCanMatch says whether a part of a pattern can match some name a name pattern matches: a
+// wildcard part may, when the name is a glob; otherwise each is matched against the other.
+func partCanMatch(part, name string) bool {
+	if strings.ContainsAny(name, "*?[") {
+		return strings.ContainsAny(part, "*?[") || matchPart(name, part)
+	}
+	return matchPart(part, name)
 }
 
 // Uniform says whether everything below a folder (written from the project's root with `/`) has the

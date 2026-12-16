@@ -117,7 +117,8 @@ again", not "ask the owner".
   exempt from the `reset`, `checkout`, `switch`, `restore`, `clean`, `rm`, `read-tree` and
   `checkout-index` rules. Its branches, stash and pushes are not.
 - **Regenerable names**: the names (entries without `/`) the project's `paths.classes` call
-  `disposable`, its `extends` applied (`config.ClassesAt`); entries with `/` are read only by
+  `disposable`, its `extends` applied (`config.ClassesAt`). Inside the checkout a name counts only
+  strictly below its root, and a path at or above the root never counts by name; entries with `/` are read only by
   `jst tidy` and the test cache, never by the guard. A file of schema 4 or below, and a repository
   without a `jackstay.json`, has `jackstay:legacy@1`'s (`.build`, `DerivedData`, `node_modules`,
   `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`, `venv`, `htmlcov`,

@@ -420,21 +420,31 @@ func TestPresetsAreValid(t *testing.T) {
 	}
 }
 
-// A keep or salvage entry inside a disposable one is refused; the reverse nesting is fine, and so is
-// every preset together.
+// A keep or salvage entry that can match a path at or below a disposable one is refused, judged on
+// what the patterns can match; the reverse nesting is fine, and so is every preset, alone with
+// jackstay:legacy@1 and all together.
 func TestNestedClassesAreRefused(t *testing.T) {
 	for _, pair := range []struct {
 		disposable, other string
 		refused           bool
 	}{
 		{"dist", "dist/keep-me", true},
+		{"dist", "*/notes", true},
+		{"dist", "**/notes", true},
+		{"dist", "d?st/notes", true},
+		{"dist", "notes", true}, // a name can be below any disposable name
 		{"node_modules", "**/node_modules/x", true},
+		{"node_modules", "web/node_modules", true},
 		{"[!.]*.egg-info", "pkg.egg-info", true},
-		{"[!.]*.egg-info", "lib/[!.]*.egg-info/notes", true},
+		{"[!.]*.egg-info", "lib/*/notes", true},
+		{"[!.]*.egg-info", "lib/pkg.egg-info/notes", true},
 		{"out/**", "out/keep", true},
 		{"web/cache", "web/cache/x", true},
 		{".omc/state", ".omc/**", false},
-		{"dist", "distribution", false},
+		{"[!.]*.egg-info", ".claude/**", false},
+		{"[!.]*.egg-info", ".omc/plans", false},
+		{"dist", "web/notes", false},
+		{"dist", "distribution/notes", false},
 		{"web/cache", "web/other", false},
 		{"web/cache", "cache", false},
 	} {
@@ -449,20 +459,28 @@ func TestNestedClassesAreRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if found := SectionProblems(parsed).Of("paths"); len(found) != 1 || !strings.Contains(found[0], "lies inside the disposable entry") {
+	if found := SectionProblems(parsed).Of("paths"); len(found) != 1 || !strings.Contains(found[0], "at or below the disposable entry") {
 		t.Errorf("jst check on a keep entry inside a disposable one: %v", found)
 	}
-	all := map[string]any{}
-	for _, name := range PresetNames() {
-		parsed, err := presetConfig(name)
-		if err != nil {
-			t.Fatal(err)
+	classesOf := func(names ...string) map[string]any {
+		merged := map[string]any{}
+		for _, name := range names {
+			parsed, err := presetConfig(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for entry, class := range objectOf(objectOf(parsed["paths"])["classes"]) {
+				merged[entry] = class
+			}
 		}
-		for entry, class := range objectOf(objectOf(parsed["paths"])["classes"]) {
-			all[entry] = class
+		return merged
+	}
+	for _, name := range PresetNames() {
+		if found := nestedClassProblems(classesOf(name, LegacyPreset)); len(found) > 0 {
+			t.Errorf("%s with %s: %v", name, LegacyPreset, found)
 		}
 	}
-	if found := nestedClassProblems(all); len(found) > 0 {
+	if found := nestedClassProblems(classesOf(PresetNames()...)); len(found) > 0 {
 		t.Errorf("the presets together: %v", found)
 	}
 }

@@ -24,7 +24,7 @@ func allowedWith(t *testing.T, command string, guard map[string]any, classes *co
 func TestSchema5RegenerableNamesComeFromTheClasses(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "jackstay.json"), `{"jackstay_schema": 5, "project": "p", "extends": ["jackstay:build/node@1", "base.json"],
-		"paths": {"classes": {"out": "disposable", "web/cache": "disposable", "vault": "keep"}}}`)
+		"paths": {"classes": {"out": "disposable", "web/cache": "disposable", "docs/vault": "keep"}}}`)
 	write(t, filepath.Join(root, "base.json"), `{"paths": {"classes": {"[!.]*.egg-info": "disposable"}}}`)
 	classes, _, _, err := config.ClassesAt(root)
 	if err != nil {
@@ -37,7 +37,7 @@ func TestSchema5RegenerableNamesComeFromTheClasses(t *testing.T) {
 		"find . -name '[!.]*.egg-info' -exec rm -rf {} +": true,
 		"rm -rf /Users/someone/other/out":                 true,  // names hold outside the checkout, as before
 		"rm -rf web/cache":                                false, // an entry with `/`: not the guard's
-		"rm -rf vault":                                    false,
+		"rm -rf docs/vault":                               false,
 		"rm -rf .build":                                   false, // not in this project's classes
 	} {
 		if got := allowedWith(t, command, nil, &classes); got != allowed {
@@ -83,5 +83,30 @@ func TestNoClassesNoNames(t *testing.T) {
 	classes, _, _, err = config.ClassesAt(t.TempDir())
 	if err != nil || !classes.Legacy || !allowedWith(t, "rm -rf node_modules", nil, &classes) {
 		t.Errorf("no jackstay.json: %+v %v", classes, err)
+	}
+}
+
+// Inside a checkout a disposable name counts only strictly below its root: a checkout kept under a
+// folder of that name is not regenerable as a whole. Outside any checkout the names hold as before.
+func TestADisposableNameAboveTheCheckoutDoesNotCount(t *testing.T) {
+	root := "/Users/someone/build/project"
+	classes := config.Config{"jackstay_schema": json.Number("5"),
+		"paths": map[string]any{"classes": map[string]any{"build": "disposable"}}}.PathClasses()
+	for command, allowed := range map[string]bool{
+		"rm -rf src":                    false,
+		"rm -rf build":                  true,
+		"rm -rf web/build/x":            true,
+		"rm -rf /Users/someone/build":   false, // the checkout's parent
+		"rm -rf /Users/someone/x/build": true,  // outside the checkout, as before
+	} {
+		decision := Decide(command, Settings{Folder: root, Home: "/Users/someone", ProjectRoot: root, Classes: &classes,
+			Git: NoGit{}, Deadline: testBudget})
+		if got := !slices.Contains(decision.Rules(), "rm-recursive"); got != allowed {
+			t.Errorf("%q: allowed %v, want %v", command, got, allowed)
+		}
+	}
+	decision := Decide("rm -rf src", Settings{Folder: root, Home: "/Users/someone", Classes: &classes, Git: NoGit{}, Deadline: testBudget})
+	if slices.Contains(decision.Rules(), "rm-recursive") {
+		t.Error("outside any checkout a name above the path no longer counts")
 	}
 }

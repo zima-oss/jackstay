@@ -216,8 +216,18 @@ func (reader *reader) disposableAt(target string, into bool, here *state) bool {
 		return true
 	}
 	parts := strings.Split(real, "/")
+	// Inside the checkout only a name strictly below its root counts: a checkout kept under a
+	// folder called `build` does not make all of it regenerable, nor that folder itself.
+	if reader.projectRoot != "" && atOrUnder(reader.projectRoot, real) {
+		return false
+	}
+	inside := reader.projectRoot != "" && atOrUnder(real, reader.projectRoot)
 	for index, part := range parts {
-		if reader.regenerableName(part, strings.Join(parts[:index+1], "/")) {
+		where := strings.Join(parts[:index+1], "/")
+		if inside && !under(where, reader.projectRoot) {
+			continue
+		}
+		if reader.regenerableName(part, where) {
 			return true
 		}
 	}

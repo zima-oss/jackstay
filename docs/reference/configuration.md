@@ -162,7 +162,7 @@ Classes the project's ignored folders and files: what may be deleted without a w
 
 | Key | Type | What it does |
 |---|---|---|
-| `classes` | map of strings | Gives each path entry its class: `disposable` (deleted without a word), `salvage` (moved to `jst trash` before a worktree is removed) or `keep` (the worktree is kept and the entry named). An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's root (`*`, `?`, `**`) and covers what is below it. Where several cover a path, the one with more parts wins, then the safer class. A `keep` or `salvage` entry inside a `disposable` one is refused. The guard reads only the disposable names (entries without `/`). |
+| `classes` | map of strings | Gives each path entry its class: `disposable` (deleted without a word), `salvage` (moved to `jst trash` before a worktree is removed) or `keep` (the worktree is kept and the entry named). An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's root (`*`, `?`, `**`) and covers what is below it. Where several cover a path, the one with more parts wins, then the safer class. A `keep` or `salvage` entry that can match a path at or below a `disposable` one is refused. The guard reads only the disposable names (entries without `/`). |
 | `salvage_limit_mb` | integer | Keeps a landed worktree, naming its folders, when what would be salvaged from it is larger than this many megabytes. From 1 to 100000; default 200. |
 
 ## `procs`

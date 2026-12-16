@@ -89,7 +89,9 @@ regenerable folders (below).
 The guard's regenerable names are the names your project's `paths.classes` call `disposable`
 ([configuration](configuration.md#folder-classes-paths)): the entries without `/`, such as
 `node_modules` from the preset `jackstay:build/node@1` or `[!.]*.egg-info` from
-`jackstay:build/python@1`. A path with such a name in it may be deleted with `rm -r`, and
+`jackstay:build/python@1`. A path with such a name in it may be deleted with `rm -r` (inside
+the checkout, a name strictly below its root: a checkout kept under a folder called `build` is not
+deletable for that, nor is that folder), and
 `find . -name <name> -exec rm -rf {} +` (or `-delete`) goes when every `-name` is one. Entries with
 `/` (`web/cache`, `.omc/state`) are not read by the guard: only `jst tidy` and the test cache read
 them.

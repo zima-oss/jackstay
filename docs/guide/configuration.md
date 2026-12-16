@@ -155,10 +155,17 @@ is exact, not a sample of names). So not `.env*`, `web/.env.preview`, `.e*`, `*.
 matches nothing is fine: build outputs are often absent. Schema 5 no longer reads
 `guard.regenerable`: give those names `"disposable"` in `paths.classes`.
 
-`jst check` also refuses a `keep` or `salvage` entry that lies inside a `disposable` one, so a
-disposable path is disposable throughout. A disposable name (no `/`) covers an entry with a part it
-matches or is written as (`node_modules` covers `**/node_modules/x` and `web/node_modules`); a
-disposable glob with `/` covers an entry whose leading parts it matches (`out/**` covers
+`jst check` also refuses a `keep` or `salvage` entry that can match a path at or below a
+`disposable` one, so a disposable path is disposable throughout. It judges what the patterns can
+match, not their text. Beside a disposable name (no `/`), which can stand at any depth:
+
+- a protected name is always refused (`notes` could be inside any `node_modules`);
+- a protected glob with `/` is refused when a part before its last is `**`, or a part can match the
+  name (`node_modules` refuses `**/node_modules/x`, `web/node_modules` and `*/notes`; for a name
+  that is a glob, such as `[!.]*.egg-info`, any wildcard part can match it). A last `**` is passed
+  over: `.claude/**` is fine.
+
+A disposable glob with `/` covers an entry whose leading parts it matches (`out/**` covers
 `out/keep`). The reverse is fine: a disposable entry inside a salvage or keep one (`.omc/state`
 inside `.omc/**`). To keep one folder of a build output, name the disposable folders beside it
 instead.

@@ -24,8 +24,9 @@ What changed in each jackstay release, newest first. The form follows
   a name matched at any depth or a glob anchored at the project's root; the most specific entry
   wins, then the safer class. `jst check` refuses malformed globs, ones that would cover nearly
   everything, a disposable entry that can match an `.env` file, and a `keep` or `salvage` entry
-  that lies inside a `disposable` one (`dist` disposable with `dist/keep-me` kept), so a disposable
-  path is disposable throughout; a disposable entry inside a salvage or keep one (`.omc/state` in
+  that can match a path at or below a `disposable` one (`dist` disposable with `dist/keep-me` or
+  `*/notes` kept, or any kept name beside a disposable name), so a disposable path is disposable
+  throughout; a disposable entry inside a salvage or keep one (`.omc/state` in
   `.omc/**`) is fine. Schema 5 no longer reads `guard.regenerable`.
 - `worktrees.dir`: where `jst start` puts a worktree when not given `--path`, relative to the main
   checkout (`../trees` leaves it). `jst baseline` also reads the transcripts of worktrees there.
@@ -65,7 +66,8 @@ What changed in each jackstay release, newest first. The form follows
 - The guard, `jst tidy` and the test cache's clean check read the folder classes and hold no list
   of names of their own:
   - the guard's regenerable names come from the disposable names of `paths.classes`: the
-    entries without `/`, matched at any depth as before, `extends` applied. Entries with `/` are
+    entries without `/`, matched at any depth as before, `extends` applied; inside the checkout
+    only below its root, so a checkout under a folder of such a name is not deletable by it. Entries with `/` are
     read only by `jst tidy` and the test cache. A file of schema 4 or below, and a repository
     without a `jackstay.json`, has `jackstay:legacy@1`'s names and its `guard.regenerable`; a
     `jackstay.json` whose classes cannot be established gives none until `jst check` passes. The
