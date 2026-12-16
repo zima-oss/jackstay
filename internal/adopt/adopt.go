@@ -15,6 +15,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -147,6 +148,8 @@ type Choice struct {
 type fileInput struct {
 	text   string
 	exists bool
+	// linked: read through a symbolic link that stays inside the repository (readLinked).
+	linked bool
 }
 
 type write struct {
@@ -851,8 +854,13 @@ func stringMap(value any, _ bool) map[string]string {
 // recorded among the plan's inputs).
 func (planner *planner) resolved(own config.Config) (config.Config, error) {
 	merged, _, err := config.Resolve(own, func(relative string) ([]byte, bool, error) {
-		text, exists, err := planner.read(filepath.FromSlash(relative))
-		return []byte(text), exists, err
+		// adopt never writes an extended file: read through a link inside the repository.
+		input, _, err := readLinked(planner.root, relative)
+		if err != nil {
+			return nil, false, err
+		}
+		planner.plan.inputs[filepath.FromSlash(relative)] = input
+		return []byte(input.text), input.exists, nil
 	})
 	return merged, err
 }
@@ -1059,6 +1067,41 @@ func readInput(root, relative string) (fileInput, error) {
 	return fileInput{text: string(data), exists: true}, nil
 }
 
+// errUnseen is a symbolic link that leaves the repository, dangles, or names what is not a file.
+var errUnseen = errors.New("a symbolic link leaves the repository or names no regular file")
+
+// readLinked reads a file adopt never writes, following symbolic links that stay inside the
+// repository: the input and, for a link, its target relative to the root. Writes keep InRepo's
+// refusal of links.
+func readLinked(root, relative string) (fileInput, string, error) {
+	_, err := changes.InRepo(root, relative)
+	clean := path.Clean(filepath.ToSlash(relative))
+	if err == nil || clean == ".." || strings.HasPrefix(clean, "../") || path.IsAbs(clean) {
+		input, err := readInput(root, relative)
+		return input, "", err
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return fileInput{}, "", err
+	}
+	target, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(clean)))
+	if err != nil {
+		return fileInput{}, "", errUnseen
+	}
+	inside, err := filepath.Rel(realRoot, target)
+	if err != nil || inside == "." || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) {
+		return fileInput{}, "", errUnseen
+	}
+	if info, err := os.Stat(target); err != nil || !info.Mode().IsRegular() {
+		return fileInput{}, "", errUnseen
+	}
+	data, err := os.ReadFile(target) // #nosec G304 -- a file of the repository, read only
+	if err != nil {
+		return fileInput{}, "", err
+	}
+	return fileInput{text: string(data), exists: true, linked: true}, filepath.ToSlash(inside), nil
+}
+
 func (planner *planner) read(relative string) (string, bool, error) {
 	input, err := readInput(planner.root, relative)
 	if err != nil {
@@ -1070,6 +1113,12 @@ func (planner *planner) read(relative string) (string, bool, error) {
 
 // agents plans the block in AGENTS.md and CLAUDE.md's reference to it (spec section 3.2).
 func (planner *planner) agents(body string) error {
+	if info, err := os.Lstat(filepath.Join(planner.root, agentsFile)); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		planner.conflict(Conflict{ID: "agents:link", Path: agentsFile,
+			What:   "AGENTS.md is a symbolic link; jackstay writes only the repository's own files",
+			Settle: "make AGENTS.md a file (a link the other way, CLAUDE.md -> AGENTS.md, is fine), then rerun"})
+		return nil
+	}
 	content, existed, err := planner.read(agentsFile)
 	if err != nil {
 		return err
@@ -1102,10 +1151,22 @@ func (planner *planner) agents(body string) error {
 			What:   "AGENTS.md's jackstay-adopt markers do not make one block (two begins, an end before its begin, or a begin with no end)",
 			Settle: "fix the markers by hand"})
 	}
-	claude, claudeExists, err := planner.read(claudeFile)
-	if err != nil {
-		return err
+	// adopt writes CLAUDE.md only when there is none: an existing one is read through a link.
+	input, target, err := readLinked(planner.root, claudeFile)
+	switch {
+	case errors.Is(err, errUnseen):
+		if link, _ := os.Readlink(filepath.Join(planner.root, claudeFile)); path.Clean(link) == agentsFile {
+			return nil // a link to the AGENTS.md this plan creates
+		}
+		planner.note("CLAUDE.md is a symbolic link that leaves the repository or names no file: jst adopt cannot see whether it reads AGENTS.md")
+		return nil
+	case err != nil:
+		return &UsageError{err.Error()}
+	case target == agentsFile:
+		return nil // the same file: Claude Code reads the block through the link
 	}
+	planner.plan.inputs[claudeFile] = input
+	claude, claudeExists := input.text, input.exists
 	switch {
 	case !claudeExists:
 		planner.change(Change{ID: "claude-md", Path: claudeFile, What: "new: @AGENTS.md (Claude Code reads CLAUDE.md)"},
@@ -1584,7 +1645,14 @@ func (planner *planner) sort() {
 }
 
 func (plan *Plan) checkInput(relative string, expected fileInput) error {
-	actual, err := readInput(plan.Root, relative)
+	read := readInput
+	if expected.linked {
+		read = func(root, relative string) (fileInput, error) {
+			input, _, err := readLinked(root, relative)
+			return input, err
+		}
+	}
+	actual, err := read(plan.Root, relative)
 	if err != nil {
 		return fmt.Errorf("checking %s before apply: %w", relative, err)
 	}

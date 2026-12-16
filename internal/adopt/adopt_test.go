@@ -889,3 +889,108 @@ func TestMovingToSchema5MigratesGuardRegenerable(t *testing.T) {
 		t.Errorf("guard.regenerable left:\n%s", text)
 	}
 }
+
+func link(t *testing.T, root, name, target string) {
+	t.Helper()
+	full := filepath.Join(root, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, full); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func notesAbout(notes []string, subject string) []string {
+	var out []string
+	for _, note := range notes {
+		if strings.HasPrefix(note, subject) {
+			out = append(out, note)
+		}
+	}
+	return out
+}
+
+// A CLAUDE.md that links to AGENTS.md is AGENTS.md: no change, no note, and apply writes the block
+// into AGENTS.md and leaves the link a link (issue #226). It holds before AGENTS.md exists too.
+func TestClaudeLinkedToAgentsIsAgents(t *testing.T) {
+	for _, agents := range []bool{true, false} {
+		files := map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "linked"}`, ".claude/settings.json": projectsSettings}
+		if agents {
+			files["AGENTS.md"] = "Our instructions.\n"
+		}
+		root := project(t, files)
+		link(t, root, "CLAUDE.md", "AGENTS.md")
+		made := plan(t, optionsFor(root))
+		if slices.Contains(changeIDs(made.Changes), "claude-md") || len(notesAbout(made.Notes, "CLAUDE.md")) != 0 {
+			t.Fatalf("AGENTS.md %v: changes %v, notes %v", agents, changeIDs(made.Changes), made.Notes)
+		}
+		applyTwice(t, optionsFor(root))
+		if text := read(t, root, "AGENTS.md"); !strings.Contains(text, "jackstay-adopt: begin agents-block") {
+			t.Fatalf("AGENTS.md %v: no block:\n%s", agents, text)
+		}
+		if info, err := os.Lstat(filepath.Join(root, "CLAUDE.md")); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("AGENTS.md %v: CLAUDE.md is no longer a link (%v)", agents, err)
+		}
+	}
+}
+
+// A CLAUDE.md that links to another file of the repository is read through, read only.
+func TestClaudeLinkedInsideTheRepositoryIsReadThrough(t *testing.T) {
+	for _, text := range []string{"@AGENTS.md\n", "Our own notes.\n"} {
+		root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "linked"}`,
+			".claude/settings.json": projectsSettings, "docs/x.md": text})
+		link(t, root, "CLAUDE.md", "docs/x.md")
+		made := plan(t, optionsFor(root))
+		notes := notesAbout(made.Notes, "CLAUDE.md")
+		imports := strings.HasPrefix(text, "@")
+		if slices.Contains(changeIDs(made.Changes), "claude-md") || imports != (len(notes) == 0) ||
+			!imports && !strings.Contains(notes[0], "does not read AGENTS.md") {
+			t.Fatalf("%q: changes %v, notes %v", text, changeIDs(made.Changes), made.Notes)
+		}
+		apply(t, optionsFor(root))
+		if read(t, root, "docs/x.md") != text {
+			t.Fatalf("%q: the link's target was written", text)
+		}
+	}
+}
+
+// A CLAUDE.md that links out of the repository, or to nothing, is a note and never a failure.
+func TestClaudeLinkedOutsideOrDanglingIsANote(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "CLAUDE.md")
+	if err := os.WriteFile(outside, []byte("@AGENTS.md\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{outside, "missing.md", "docs"} {
+		root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "linked"}`, "docs/keep": ""})
+		link(t, root, "CLAUDE.md", target)
+		made := plan(t, optionsFor(root))
+		notes := notesAbout(made.Notes, "CLAUDE.md")
+		if slices.Contains(changeIDs(made.Changes), "claude-md") || len(notes) != 1 || !strings.Contains(notes[0], "cannot see whether it reads AGENTS.md") {
+			t.Fatalf("%s: changes %v, notes %v", target, changeIDs(made.Changes), made.Notes)
+		}
+	}
+}
+
+// adopt writes AGENTS.md, so a link there is a conflict settled by hand, not an error.
+func TestAgentsLinkIsAConflict(t *testing.T) {
+	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "linked"}`, "docs/agents.md": "Ours.\n"})
+	link(t, root, "AGENTS.md", "docs/agents.md")
+	made := plan(t, optionsFor(root))
+	if got := ids(made.Conflicts); !slices.Equal(got, []string{"agents:link"}) {
+		t.Fatalf("conflicts %v", got)
+	}
+	if err := made.Apply(); !errors.Is(err, ErrConflicts) {
+		t.Fatalf("apply: %v", err)
+	}
+}
+
+// adopt never writes an extended file: a layer that links inside the repository is read through.
+func TestAnExtendedFileLinkedInsideTheRepositoryIsRead(t *testing.T) {
+	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":5,"project":"p","extends":["base.json"]}`,
+		"config/base.json": `{"brief": {"max_age_hours": 0}}`})
+	link(t, root, "base.json", "config/base.json")
+	if _, err := Make(optionsFor(root)); err == nil || !strings.Contains(err.Error(), "brief.max_age_hours") {
+		t.Errorf("the linked layer was not read: %v", err)
+	}
+}
