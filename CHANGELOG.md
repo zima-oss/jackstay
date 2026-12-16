@@ -13,6 +13,11 @@ What changed in each jackstay release, newest first. The form follows
   `AGENTS.md` is that file; a link to another file of the repository is read through; a link leaving
   the repository or dangling is a note. `AGENTS.md` as a link is the conflict `agents:link`, and an
   extended file of `jackstay.json` is read through a link inside the repository.
+- `jst adopt` in a linked worktree detects presets also by the main checkout's folders, where the
+  git-ignored agent folders are (#227).
+- `jst adopt` no longer stops the whole plan when a symbolic link is on the path of a file it writes
+  (#230): that change is the conflict `link:<path>`, the rest of the plan is shown, and nothing is
+  written through the link.
 
 ## 0.7.2 — 2026-12-16
 

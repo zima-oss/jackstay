@@ -212,6 +212,8 @@ type planner struct {
 	deferred []string
 	// exceptions are the project's adopt.exceptions.
 	exceptions map[string]string
+	// unchecked is the first write path whose links could not be looked up: the plan is refused.
+	unchecked error
 }
 
 // newPlanner is the planner of the project at root: the one place base is set, so every path
@@ -280,6 +282,9 @@ func makePlan(options Options) (*Plan, *planner, error) {
 	if err := planner.accept(options.Accept); err != nil {
 		return nil, nil, err
 	}
+	if planner.unchecked != nil {
+		return nil, nil, &UsageError{planner.unchecked.Error()}
+	}
 	planner.sort()
 	return planner.plan, planner, nil
 }
@@ -327,6 +332,9 @@ func projectRoot(dir string) (string, error) {
 func (planner *planner) readConfig() (*jsondoc.Object, bool, error) {
 	path := filepath.Join(planner.root, config.Name)
 	text, exists, err := planner.read(config.Name)
+	if errors.Is(err, errUnseen) {
+		return nil, false, &UsageError{fmt.Sprintf("%s: %v", config.Name, err)}
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -1102,8 +1110,14 @@ func readLinked(root, relative string) (fileInput, string, error) {
 	return fileInput{text: string(data), exists: true, linked: true}, filepath.ToSlash(inside), nil
 }
 
+// read is a file the plan may write, read through a symbolic link that stays inside the repository
+// so the plan can say what it would change there (change makes that change a link conflict);
+// errUnseen, unwrapped, when such a link leaves the repository or names no file.
 func (planner *planner) read(relative string) (string, bool, error) {
-	input, err := readInput(planner.root, relative)
+	input, _, err := readLinked(planner.root, relative)
+	if errors.Is(err, errUnseen) {
+		return "", false, err
+	}
 	if err != nil {
 		return "", false, &UsageError{err.Error()}
 	}
@@ -1197,6 +1211,10 @@ func replaceLines(lines []string, start, stop int, text string) string {
 // hook plans the guard hook in .claude/settings.json (spec section 3.3).
 func (planner *planner) hook() error {
 	content, existed, err := planner.read(settingsFile)
+	if errors.Is(err, errUnseen) {
+		planner.linkConflict(settingsFile) // the guard is written there unless the file has it
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -1545,6 +1563,11 @@ func (planner *planner) existingWorkflows() (map[string]string, error) {
 			continue
 		}
 		text, exists, err := planner.read(workflowsDir + "/" + name)
+		if errors.Is(err, errUnseen) {
+			// Unread, it is neither managed nor kept: settled by hand before adopt goes on.
+			planner.linkConflict(workflowsDir + "/" + name)
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -1622,9 +1645,53 @@ func (planner *planner) accept(ids []string) error {
 	return nil
 }
 
+// change plans a write; one with a symbolic link on its path, or whose input was read through one,
+// is a link conflict instead: writes never go through a link.
 func (planner *planner) change(change Change, pending write) {
+	linked, err := linkOnPath(planner.root, pending.path)
+	if err != nil {
+		if planner.unchecked == nil {
+			planner.unchecked = fmt.Errorf("%s: looking for a symbolic link on its path: %w", pending.path, err)
+		}
+		return
+	}
+	if linked || planner.plan.inputs[pending.path].linked {
+		planner.linkConflict(pending.path)
+		return
+	}
 	planner.plan.Changes = append(planner.plan.Changes, change)
 	planner.plan.writes = append(planner.plan.writes, pending)
+}
+
+// linkConflict is the conflict of a write with a symbolic link on its path, once per path.
+func (planner *planner) linkConflict(relative string) {
+	id := "link:" + relative
+	if slices.ContainsFunc(planner.plan.Conflicts, func(conflict Conflict) bool { return conflict.ID == id }) {
+		return
+	}
+	planner.conflict(Conflict{ID: id, Path: relative,
+		What:   relative + ": a symbolic link is on its path; jackstay writes only inside the repository's own folders",
+		Settle: "make the linked folder (or file) a real one, then rerun"})
+}
+
+// linkOnPath says whether a folder or the file on a path of the repository is a symbolic link; an
+// error when a part that may exist cannot be looked up.
+func linkOnPath(root, relative string) (bool, error) {
+	current := root
+	for _, part := range strings.Split(path.Clean(relative), "/") {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil // the rest does not exist yet
+		}
+		if err != nil {
+			return false, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (planner *planner) conflict(conflict Conflict) {

@@ -985,6 +985,39 @@ func TestAgentsLinkIsAConflict(t *testing.T) {
 	}
 }
 
+// A folder adopt writes into that is a symbolic link, inside the repository or out of it, is a
+// conflict on that change: the rest of the plan is still shown and nothing goes through the link.
+func TestALinkedFolderOnAWritePathIsAConflict(t *testing.T) {
+	outside := t.TempDir()
+	for _, target := range []string{"real", outside} {
+		root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "linked"}`, "real/keep": ""})
+		link(t, root, ".claude", target)
+		made := plan(t, optionsFor(root))
+		if got := ids(made.Conflicts); !slices.Equal(got, []string{"link:.claude/settings.json"}) {
+			t.Fatalf("%s: conflicts %v", target, got)
+		}
+		if changed := changeIDs(made.Changes); !slices.Contains(changed, "agents-block") || slices.Contains(changed, "hook:guard") {
+			t.Fatalf("%s: changes %v", target, changed)
+		}
+		if err := made.Apply(); !errors.Is(err, ErrConflicts) {
+			t.Fatalf("%s: apply: %v", target, err)
+		}
+		if _, err := os.Lstat(filepath.Join(root, "real", "settings.json")); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s: written through the link: %v", target, err)
+		}
+	}
+	root := project(t, map[string]string{"real/keep": "", "jackstay.json": `{"jackstay_schema": 2, "project": "linked",
+		"cards": {"dir": "docs/cards", "id": "S-[0-9]+", "unit": "pr", "since": "2026-11-17"}}`})
+	link(t, root, ".github", "real")
+	made := plan(t, optionsFor(root))
+	if got := ids(made.Conflicts); !slices.Equal(got, []string{"link:.github/workflows/card-line.yml"}) {
+		t.Fatalf("conflicts %v", got)
+	}
+	if changed := changeIDs(made.Changes); !slices.Contains(changed, "hook:guard") || slices.ContainsFunc(changed, func(id string) bool { return strings.HasPrefix(id, "workflow:") }) {
+		t.Fatalf("changes %v", changed)
+	}
+}
+
 // adopt never writes an extended file: a layer that links inside the repository is read through.
 func TestAnExtendedFileLinkedInsideTheRepositoryIsRead(t *testing.T) {
 	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":5,"project":"p","extends":["base.json"]}`,

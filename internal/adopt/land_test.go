@@ -507,6 +507,46 @@ func TestAKeptWorkflowThatNeverNamesJackstayNeedsTheConfirmation(t *testing.T) {
 	}
 }
 
+// A workflow adopt cannot read (a link out of the repository or to nothing) is a conflict, never
+// dropped: the upgrade stays at step 1 until it is settled.
+func TestAnUnreadableWorkflowLinkKeepsTheUpgradeAtStepOne(t *testing.T) {
+	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "p", "adopt": {"pin": "v0.6.0"}}`,
+		".claude/settings.json": projectsSettings, "CLAUDE.md": "@AGENTS.md\n"})
+	link(t, root, ".github/workflows/build.yml", "missing.yml")
+	made := plan(t, landOptions(root, ""))
+	if got := ids(made.Conflicts); !slices.Equal(got, []string{"link:.github/workflows/build.yml"}) {
+		t.Fatalf("conflicts %v", got)
+	}
+	if made.AsksAutonomy() || slices.Contains(changeIDs(made.Changes), "jackstay.json") {
+		t.Fatalf("step 2 offered: changes %v", changeIDs(made.Changes))
+	}
+}
+
+// A linked workflow that needs rewriting for the new pin is pending workflow work: step 1 stays.
+func TestALinkedWorkflowToReplaceKeepsTheUpgradeAtStepOne(t *testing.T) {
+	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "p", "cards": {"dir": "docs/cards", "id": "C-[0-9]+", "unit": "pr", "since": "2026-11-17"}}`,
+		".claude/settings.json": projectsSettings, "CLAUDE.md": "@AGENTS.md\n", "docs/keep": ""})
+	old := optionsFor(root)
+	old.Version = "0.5.11"
+	applyTwice(t, old)
+	workflow := filepath.Join(root, ".github", "workflows", "card-line.yml")
+	if err := os.Rename(workflow, filepath.Join(root, "docs", "card-line.yml")); err != nil {
+		t.Fatal(err)
+	}
+	link(t, root, ".github/workflows/card-line.yml", "../../docs/card-line.yml")
+	moved := strings.Replace(read(t, root, "jackstay.json"), `"v0.5.11"`, `"v0.6.0"`, 1)
+	if err := os.WriteFile(filepath.Join(root, "jackstay.json"), []byte(moved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	made := plan(t, landOptions(root, ""))
+	if got := ids(made.Conflicts); !slices.Equal(got, []string{"link:.github/workflows/card-line.yml"}) {
+		t.Fatalf("conflicts %v", got)
+	}
+	if made.AsksAutonomy() || slices.Contains(changeIDs(made.Changes), "jackstay.json") {
+		t.Fatalf("step 2 offered: changes %v", changeIDs(made.Changes))
+	}
+}
+
 // adopt reads the effective configuration: a project that writes autonomy and inherits the rest of
 // its land section through extends keeps it, and no default replaces an inherited list.
 func TestAnInheritedLandSectionSurvivesAdopt(t *testing.T) {

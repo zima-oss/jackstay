@@ -106,6 +106,43 @@ func TestARecordedProfileIsTheMainCheckoutsInALinkedWorktree(t *testing.T) {
 	}
 }
 
+// In a linked worktree, presets are chosen also by the main checkout's folders: the git-ignored
+// agent folders are only there, and tidy reads the classes from there.
+func TestPresetsInALinkedWorktreeSeeTheMainCheckout(t *testing.T) {
+	saved := hostOS
+	t.Cleanup(func() { hostOS = saved })
+	hostOS = "linux"
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	main := filepath.Join(top, "main")
+	writeFiles(t, main, map[string]string{
+		".gitignore":      ".claude/worktrees/\n.omc/\n.omx/\n",
+		".omc/notepad.md": "x",
+		".omx/state":      "x",
+		"README.md":       "x\n",
+	})
+	worktree := filepath.Join(main, ".claude", "worktrees", "x")
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"commit", "-q", "-m", "start"},
+		{"worktree", "add", "-q", "-b", "x", worktree}} {
+		command := exec.Command("git", append([]string{"-C", main}, args...)...)
+		command.Env = append(command.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, output)
+		}
+	}
+	options := optionsFor(worktree)
+	options.Version = "0.7.2"
+	applyTwice(t, options)
+	text := strings.Join(strings.Fields(read(t, worktree, "jackstay.json")), "")
+	if want := `"extends":["jackstay:agents/claude@1","jackstay:agents/omc@1","jackstay:agents/omx@1"]`; !strings.Contains(text, want) {
+		t.Errorf("%s not in:\n%s", want, text)
+	}
+}
+
 func writeFiles(t *testing.T, root string, files map[string]string) {
 	t.Helper()
 	for name, text := range files {
