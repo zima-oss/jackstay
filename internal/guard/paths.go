@@ -306,6 +306,20 @@ func (reader *reader) disposableAt(target string, into bool, here *state) bool {
 		if (reader.workPlace(lexical) || reader.workPlace(real)) && !reader.ownScratch(lexical, real) {
 			return false
 		}
+		if strings.ContainsAny(path.Base(lexical), "*?[") {
+			// Each folder the wildcard matches now (one folder read, no tree walked) is judged as
+			// that path written out would be.
+			matches, err := filepath.Glob(lexical)
+			if err != nil {
+				return false
+			}
+			for _, match := range matches {
+				if !reader.disposableAt(match, false, here) {
+					return false
+				}
+			}
+			return true
+		}
 		found := reader.checkoutAround(real)
 		return found == "" || reader.throwaway(found, here)
 	}

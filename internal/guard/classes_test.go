@@ -167,9 +167,49 @@ func TestLinksInsideTheCheckoutStopDeletionByClass(t *testing.T) {
 		"rm -rf out/build/../build":                false,
 		"rm -rf home/.cache/build/current/reports": false, // a link entered in a cache folder
 		"rm -rf home/.cache/build/x":               true,
+		// The cache's `current` links into vault: a wildcard the shell expands through it.
+		"rm -rf ~/.cache/build/*/reports":       false,
+		"rm -rf ~/.cache/build/current/reports": false,
+		// A place is fixed as a target is: a wildcard, `..` or a link entered on the way to it leaves
+		// where the shell lands unknown, and a relative target after it is refused.
+		"cd ~/.cache/build/cur* && rm -rf reports":    false,
+		"cd ~/.cache/build/current && rm -rf reports": false,
+		"cd out/latest && rm -rf x":                   false,
+		"cd out/../out && rm -rf build":               false,
+		"cd out && rm -rf build":                      true,
+		"cd ~/.cache/build && rm -rf x":               true,
 	} {
 		decision := Decide(command, Settings{Folder: root, Home: filepath.Join(root, "home"), ProjectRoot: root, Classes: &classes,
 			Environ: map[string]string{"TMPDIR": "/nonexistent/T/"}, Git: NoGit{}, Deadline: testBudget})
+		got := !slices.Contains(decision.Rules(), "rm-recursive") && !slices.Contains(decision.Rules(), "find-delete")
+		if got != allowed {
+			t.Errorf("%q: allowed %v, want %v", command, got, allowed)
+		}
+	}
+}
+
+// A wildcard in a temporary folder is judged by what it matches now: a git checkout among the
+// matches keeps them all, for rm and for find alike.
+func TestAWildcardInATemporaryFolderIsJudgedByItsMatches(t *testing.T) {
+	scratch := t.TempDir()
+	for _, folder := range []string{"builds/repo/.git", "builds/plain", "clean/a", "clean/b"} {
+		if err := os.MkdirAll(filepath.Join(scratch, folder), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	builds, clean := filepath.Join(scratch, "builds"), filepath.Join(scratch, "clean")
+	for command, allowed := range map[string]bool{
+		"rm -rf " + builds + "/*":                             false, // builds/repo is a checkout
+		"find " + builds + "/* -maxdepth 0 -exec rm -rf {} +": false,
+		"find " + builds + "/* -delete":                       false,
+		"rm -rf " + builds + "/plain":                         true,
+		"rm -rf " + clean + "/*":                              true,
+		"find " + clean + "/* -maxdepth 0 -exec rm -rf {} +":  true,
+		"cd " + scratch + "/b* && rm -rf repo":                false, // the place is not fixed
+		"cd " + builds + " && rm -rf plain":                   true,
+	} {
+		decision := Decide(command, Settings{Folder: "/Users/someone/project", Home: "/Users/someone",
+			ProjectRoot: "/Users/someone/project", Environ: map[string]string{"TMPDIR": os.TempDir()}, Git: NoGit{}, Deadline: testBudget})
 		got := !slices.Contains(decision.Rules(), "rm-recursive") && !slices.Contains(decision.Rules(), "find-delete")
 		if got != allowed {
 			t.Errorf("%q: allowed %v, want %v", command, got, allowed)

@@ -122,6 +122,11 @@ again", not "ask the owner".
   line makes) below the folders the guard knows (temporary and cache folders, the checkout, the
   home folder; a link at or above one, such as `/tmp`, is the machine's) is refused. Cleaning
   `out/current/../reports` would name `out/reports` while the file system reaches past the link.
+  A place `cd` goes to is fixed the same way, every name of it entered: a `..`, a wildcard or an
+  entered link there leaves the place unknown, and a relative target after it is refused. A
+  wildcard in the last name inside a temporary folder is judged by what it matches now (one folder
+  read): each match must pass as that path written out would, a git checkout or the workplace among
+  them refuses the whole.
 - **Disposable classes**: deletion by class is judged on a fixed path inside the checkout. A target
   counts only when it is a literal path (no variable, no command's output) that resolves strictly
   inside the project's checkout, its `paths.classes` call it `disposable` (`implementation.md`
