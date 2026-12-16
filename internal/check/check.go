@@ -44,8 +44,12 @@ func init() {
 const usage = "usage: jst check [--effective [--origins]] [DIR] | jst check --preset NAME|list"
 
 func run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
-	if len(args) == 2 && args[0] == "--preset" {
-		return preset(args[1], stdout, stderr)
+	if len(args) > 0 && args[0] == "--preset" {
+		if len(args) != 2 {
+			fmt.Fprintln(stderr, usage)
+			return 2
+		}
+		return preset(args[len(args)-1], stdout, stderr)
 	}
 	effective, origins := false, false
 	var rest []string

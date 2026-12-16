@@ -180,7 +180,7 @@ func (resolver *resolver) apply(layer Config, folder string, chain []string, whe
 		if slices.Contains(chain, target) {
 			return fmt.Errorf("%s: a cycle: %s", here, strings.Join(resolver.labels(append(slices.Clone(chain), target)), " → "))
 		}
-		data, err := os.ReadFile(target) // #nosec G304 -- a file the project's jackstay.json names
+		data, err := os.ReadFile(target) // #nosec G304 G703 -- a file the project's jackstay.json names
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("%s: no such file", here)
