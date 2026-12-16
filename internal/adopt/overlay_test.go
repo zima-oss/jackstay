@@ -264,3 +264,40 @@ func TestAdoptPlansFromTheResolvedConfiguration(t *testing.T) {
 		t.Error("a profile's missing layer did not refuse the plan")
 	}
 }
+
+// A layer the profile adds that carries adopt.profile_sha256: the profile is checked against it on
+// the first plan, not only on the next run.
+func TestADigestALayerBringsIsCheckedOnTheFirstPlan(t *testing.T) {
+	root := project(t, map[string]string{
+		"jackstay.json": `{"jackstay_schema": 5, "project": "p"}`,
+		"shared.json":   `{"adopt": {"profile_sha256": "` + strings.Repeat("0", 64) + `"}}`,
+	})
+	options := optionsFor(root)
+	options.Version = "0.7.2"
+	options.Profile = exampleProfile(t, root, `{"extends": ["shared.json"]}`, nil)
+	if _, err := Make(options); err == nil || !strings.Contains(err.Error(), "adopt.profile_sha256") {
+		t.Errorf("the layer's digest was not checked: %v", err)
+	}
+}
+
+// A plan whose only change drops a local override says so.
+func TestARemovedOverrideIsDescribed(t *testing.T) {
+	root := project(t, map[string]string{
+		"jackstay.json": `{"jackstay_schema": 5, "project": "p", "extends": ["base.json"], "review": {"use": ["claude-code"]}}`,
+		"base.json": `{"review": {"use": ["codex"]}, "adopt": {"pin": "v0.7.2"},
+			"land": {"host": "github", "autonomy": "prepare", "method": "squash", "checks": [], "human_paths": [".claude/settings.json"]}}`,
+	})
+	options := optionsFor(root)
+	options.Version = "0.7.2"
+	options.Answers = map[string]string{"reviewer": "codex"}
+	made := plan(t, options)
+	for _, change := range made.Changes {
+		if change.ID == config.Name {
+			if change.What != "remove review" {
+				t.Errorf("described as %q", change.What)
+			}
+			return
+		}
+	}
+	t.Errorf("no jackstay.json change: %v", changeIDs(made.Changes))
+}

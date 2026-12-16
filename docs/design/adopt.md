@@ -96,7 +96,11 @@ shadows it is dropped instead. Only the move to schema 5 edits the file directly
 own keys (`extends` of the presets, `guard.regenerable`). A default is filled only where
 the prospective effective configuration lacks the key; an inherited pin stays inherited unless
 `--pin` asks; an inherited profile is loaded and checked against the digest in effect, and
-`--profile` and `--profile-sha256` override. A layer that cannot be applied refuses the plan.
+`--profile` and `--profile-sha256` override. Once the prospective layers are resolved, the profile
+is checked again against `adopt.profile_sha256` as the prospective file gives it (a layer the
+profile adds may carry one), and the plan keeps that digest for delivery to load it by. The
+description of the file's change names keys the plan removes (a dropped override) as well as
+those it adds and changes. A layer that cannot be applied refuses the plan.
 
 - **Created** with `{"jackstay_schema": 2, "project": "<the folder's name>"}` when the project has none;
   a jackstay of 0.6.0 or later writes `{"$schema": "<its schema on its tag>", "jackstay_schema": 3, …}`,

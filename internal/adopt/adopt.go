@@ -412,6 +412,21 @@ func (planner *planner) readProfile() (*profile.Profile, error) {
 	return loaded, nil
 }
 
+// verifyProfile checks the loaded profile against adopt.profile_sha256 as the prospective
+// configuration gives it, when that differs from the digest it was loaded with, and keeps that
+// digest in the plan, by which delivery loads the profile again.
+func (planner *planner) verifyProfile(chosen *profile.Profile) error {
+	digest := textOf(planner.eff("adopt.profile_sha256"))
+	if digest == "" || strings.EqualFold(digest, planner.plan.ProfileSHA256) {
+		return nil
+	}
+	if _, err := profile.LoadPinned(chosen.Path, digest); err != nil {
+		return &UsageError{"the profile, against adopt.profile_sha256 as jackstay.json would give it: " + err.Error()}
+	}
+	planner.plan.ProfileSHA256 = digest
+	return nil
+}
+
 // resolveGiven is --profile's file and the form jackstay.json records: `~/…` and absolute paths as
 // given, anything else relative to the project's folder in the main checkout (planner.base).
 func (planner *planner) resolveGiven(given string) (string, string, error) {
@@ -494,6 +509,11 @@ func (planner *planner) prospective(original *jsondoc.Object, chosen *profile.Pr
 		}
 		if planner.options.ProfileSHA256 != "" {
 			planner.set("adopt.profile_sha256", strings.ToLower(planner.plan.ProfileSHA256))
+		}
+		// The profile is checked against the digest the prospective configuration gives: a layer the
+		// profile adds may carry one, which the next run would check.
+		if err := planner.verifyProfile(chosen); err != nil {
+			return err
 		}
 	}
 	// The answers come first: a section one adds can make a workflow need the pin settled below.
@@ -882,7 +902,7 @@ func (planner *planner) configChange(original *jsondoc.Object, existed bool) {
 	planner.change(Change{ID: "jackstay.json", Path: config.Name, What: what}, write{path: config.Name, data: jsondoc.Format(planner.document)})
 }
 
-// differences say what changed between two objects, key by key.
+// differences say what changed between two objects, key by key: added, changed and removed.
 func differences(before, after *jsondoc.Object, prefix string) []string {
 	var found []string
 	for _, key := range after.Keys() {
@@ -901,6 +921,11 @@ func differences(before, after *jsondoc.Object, prefix string) []string {
 			} else {
 				found = append(found, fmt.Sprintf("%s %s -> %s", where, short(oldValue), short(newValue)))
 			}
+		}
+	}
+	for _, key := range before.Keys() {
+		if _, present := after.Get(key); !present {
+			found = append(found, "remove "+prefix+key)
 		}
 	}
 	return found
