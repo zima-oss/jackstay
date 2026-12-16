@@ -38,18 +38,19 @@ var upgradeSteps = []string{
 // or becomes schema 3 gets the section whole. A schema-2 file of a project upgrading from 0.5.x
 // gets it only as the second of two pull requests: after the pin and the workflows that download
 // it, which the first step writes as the coming policy needs them (Make decides when the first
-// step is done). The section is decided from the project's own file: a profile's defaults fill a
-// new section's other keys, never autonomy. changed says the pin and the schema must be settled
-// again.
+// step is done). Whether the project has a policy is decided from its configuration as it is,
+// written or inherited; autonomy of a new one is a person's choice. Every other key is filled
+// only where the prospective configuration, with the layers this plan adds, lacks it: a profile's
+// defaults first, then jackstay's. changed says the pin and the schema must be settled again.
 func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Profile) (changed bool, err error) {
 	if install.Compare(planner.options.Version, config.Schema3Release) < 0 {
 		return false, nil
 	}
 	document := planner.document
-	if _, present := planner.effectiveOriginal["land"]; present {
+	inEffect := planner.plain.Section("land")
+	if _, present := planner.was("land"); present {
 		// The section is there, written or inherited: what it lacks in effect goes into the file's
 		// own `land`, which the merge lays over an inherited one, and nothing it has is replaced.
-		inEffect := planner.plain.Section("land")
 		local := document.Object("land")
 		created := local == nil
 		if created {
@@ -66,22 +67,17 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 		if created && added {
 			document.Set("land", local)
 		}
-		humanPaths, written := local.Get("human_paths")
-		if !written {
-			humanPaths = inEffect["human_paths"]
-		}
-		planner.noteHumanPaths(humanPaths)
-		return added, nil
+		return added, planner.noteHumanPaths()
 	}
 	if planner.existed {
-		pin, _ := getString(original.Object("adopt"), "pin")
+		pin := textOf(planner.was("adopt.pin"))
 		if pin != "" && install.Compare(strings.TrimPrefix(pin, "v"), config.Schema3Release) < 0 {
 			if err := planner.pinStepKeepsSchema(original); err != nil {
 				return false, err
 			}
 			// The workflows this step writes are those the coming policy needs, once they download
 			// a jackstay that reads it.
-			newPin, _ := getString(document.Object("adopt"), "pin")
+			newPin := textOf(planner.eff("adopt.pin"))
 			planner.landComing = install.Compare(strings.TrimPrefix(newPin, "v"), config.Schema3Release) >= 0
 			planner.upgradeNotes(1)
 			return false, nil
@@ -111,22 +107,31 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 		planner.note(fmt.Sprintf("land.autonomy is a person's choice: --apply asks it at a terminal, or takes --autonomy "+
 			"%s|%s (the plan shows %s)", config.AutonomyMergeWhenGreen, config.AutonomyPrepare, autonomy))
 	}
-	section := jsondoc.NewObject()
-	section.Set("host", "github")
-	section.Set("autonomy", autonomy)
-	if planner.profileLand != nil {
-		for _, key := range planner.profileLand.Keys() {
-			if key != "autonomy" {
-				value, _ := planner.profileLand.Get(key)
-				section.Set(key, value)
-			}
+	section := document.Object("land")
+	if section == nil {
+		section = jsondoc.NewObject()
+	}
+	if _, present := inEffect["host"]; !present {
+		section.Set("host", "github")
+	}
+	if current, _ := inEffect["autonomy"].(string); current != autonomy {
+		section.Set("autonomy", autonomy)
+	}
+	keys := make([]string, 0, len(planner.profileLand))
+	for key := range planner.profileLand {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		if _, present := inEffect[key]; !present && key != "autonomy" {
+			section.Set(key, jsondoc.FromPlain(planner.profileLand[key]))
 		}
 	}
-	fillLand(section, nil)
-	humanPaths, _ := section.Get("human_paths")
-	planner.noteHumanPaths(humanPaths)
-	document.Set("land", section)
-	return true, nil
+	fillLand(section, inEffect)
+	if len(section.Keys()) > 0 {
+		document.Set("land", section)
+	}
+	return true, planner.noteHumanPaths()
 }
 
 // fillLand adds the keys a `land` section lacks in effect (written in section, or in inEffect, the
@@ -152,12 +157,18 @@ func fillLand(section *jsondoc.Object, inEffect map[string]any) {
 	}
 }
 
-// noteHumanPaths says when the section's human_paths, as in effect, leaves the agent's own settings out.
-func (planner *planner) noteHumanPaths(value any) {
+// noteHumanPaths says when land.human_paths, as in effect after this plan's edits, leaves the
+// agent's own settings out.
+func (planner *planner) noteHumanPaths() error {
+	if err := planner.effective(); err != nil {
+		return err
+	}
+	value, _ := planner.eff("land.human_paths")
 	list, _ := value.([]any)
 	if !slices.Contains(list, any(config.AgentSettingsPath)) {
 		planner.note(config.HumanPathsNote)
 	}
+	return nil
 }
 
 // upgradeNotes say the steps of the upgrade in order and which one is due.
@@ -221,7 +232,7 @@ func (planner *planner) pinStep(original *jsondoc.Object) bool {
 		install.Compare(planner.options.Version, config.Schema3Release) < 0 {
 		return false
 	}
-	pin, _ := getString(original.Object("adopt"), "pin")
+	pin := textOf(planner.was("adopt.pin"))
 	return pin != "" && (install.Compare(strings.TrimPrefix(pin, "v"), config.Schema3Release) < 0 ||
 		schemaBelow(original, 3) && !planner.options.landNow)
 }

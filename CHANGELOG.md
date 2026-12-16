@@ -34,10 +34,13 @@ What changed in each jackstay release, newest first. The form follows
   says what it would write. `docs/guide/upgrading.md` has a section for 0.7.2. The first step of
   the two-step upgrade from 0.5.x (the pin and the workflows) keeps the file's schema, whatever
   would change it; the move to 5 comes in a later apply.
-- `jst adopt` plans from the effective configuration, its `extends` applied: a value inherited
-  from a layer is never replaced by a default (an inherited `land.checks` or `land.human_paths`
-  survives a local `land.autonomy`), defaults go only where the merged file lacks a key, and a
-  layer that cannot be applied refuses the plan.
+- `jst adopt` reads only the effective configuration, its `extends` applied, and writes only a
+  minimal local overlay: a value inherited from a layer is never replaced by a default (an
+  inherited `land.checks` or `land.human_paths` survives a local `land.autonomy`, and a layer a
+  profile adds keeps its land protections), an inherited `adopt.pin` stays inherited unless
+  `--pin` asks, an inherited `adopt.profile` is loaded and an inherited `adopt.profile_sha256`
+  checked, defaults go only where the merged file lacks a key, and a layer that cannot be applied
+  refuses the plan.
 - `jst check --effective` prints the merged file, and `--effective --origins` where each value came
   from; `jst check --preset NAME` prints a preset and `jst check --preset list` names them.
 

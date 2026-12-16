@@ -80,6 +80,18 @@ project's: `jst adopt` reads it to find conflicts and never changes it.
 
 ### 3.1 `jackstay.json`
 
+Adopt reads only the effective configuration and writes only a minimal local overlay. Every value
+the plan means (`land`, `adopt.profile`, `adopt.profile_sha256`, `adopt.pin`, `adopt.exceptions`,
+the choices, what the workflows and the AGENTS block are rendered from) is read from the file with
+its `extends` applied: the project's as it is (`planner.was`), or the prospective one with the
+layers this plan adds, a profile's `extends` among them (`planner.eff`). The file as written is
+read only for the schema-stage key checks and to place an edit. A value is written into it only
+when the value in effect differs from what it should be (`planner.set`); when the layers below the
+file give the value, a local key that shadows it is dropped instead. A default is filled only where
+the prospective effective configuration lacks the key; an inherited pin stays inherited unless
+`--pin` asks; an inherited profile is loaded and checked against the digest in effect, and
+`--profile` and `--profile-sha256` override. A layer that cannot be applied refuses the plan.
+
 - **Created** with `{"jackstay_schema": 2, "project": "<the folder's name>"}` when the project has none;
   a jackstay of 0.6.0 or later writes `{"$schema": "<its schema on its tag>", "jackstay_schema": 3, …}`,
   and one of 0.7.0 or later `"jackstay_schema": 4`; one of 0.7.2 or later writes 5 when the pin

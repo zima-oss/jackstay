@@ -7,6 +7,7 @@
 package adopt
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -173,19 +174,24 @@ type planner struct {
 	root    string
 	// base is the project's folder in the main checkout (root itself outside a linked worktree):
 	// what a relative recorded path is relative to, so it means one file in every worktree.
-	base     string
-	plan     *Plan
-	document *jsondoc.Object // the prospective jackstay.json, as written: what the plan edits
-	// own is document as plain values; plain is the prospective file's effective configuration,
-	// its `extends` applied, which planning, validation and rendering read; effectiveOriginal is the
-	// same for the project's file as it is.
+	base string
+	plan *Plan
+	// Adopt reads only the effective configuration and writes only a minimal local overlay.
+	// document is the prospective jackstay.json as written: what the plan edits, read only for the
+	// schema-stage key checks (own is it as plain values) and to place an edit. Every value the plan
+	// means is read through eff (plain: the prospective file with its `extends` applied) or was
+	// (effectiveOriginal: the project's file as it is, merged), and written through set, which
+	// writes into document only what the layers below it do not already give (inherited: the
+	// prospective file's layers without the file itself).
+	document          *jsondoc.Object
 	own               config.Config
 	plain             config.Config
+	inherited         config.Config
 	effectiveOriginal config.Config
 	// existed says the project had a jackstay.json before this plan.
 	existed bool
 	// profileLand is the profile's `land` defaults for a project without a section (nil: none).
-	profileLand *jsondoc.Object
+	profileLand map[string]any
 	// landComing says the workflows are those of a project with a `land` section, which the
 	// upgrade's second step writes.
 	landComing bool
@@ -245,9 +251,9 @@ func makePlan(options Options) (*Plan, *planner, error) {
 		return nil, nil, err
 	}
 	planner.existed = existed
-	exceptions := stringMap(original.Object("adopt"), "exceptions")
-	planner.exceptions = stringMap(original.Object("adopt"), "exceptions")
-	chosen, err := planner.readProfile(original)
+	exceptions := stringMap(planner.was("adopt.exceptions"))
+	planner.exceptions = stringMap(planner.was("adopt.exceptions"))
+	chosen, err := planner.readProfile()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -352,21 +358,18 @@ func (planner *planner) readConfig() (*jsondoc.Object, bool, error) {
 		return nil, false, &UsageError{fmt.Sprintf("%s: %v", path, err)}
 	}
 	object, _ := value.(*jsondoc.Object)
-	planner.plan.Project, _ = parsed["project"].(string)
+	planner.plan.Project = textOf(planner.was("project"))
 	if planner.plan.Project == "" {
 		planner.plan.Project = filepath.Base(planner.root)
 	}
 	return object, true, nil
 }
 
-// readProfile loads --profile, else the profile jackstay.json names.
-func (planner *planner) readProfile(original *jsondoc.Object) (*profile.Profile, error) {
-	recorded := ""
-	recordedDigest := ""
-	if adoptSection := original.Object("adopt"); adoptSection != nil {
-		recorded, _ = getString(adoptSection, "profile")
-		recordedDigest, _ = getString(adoptSection, "profile_sha256")
-	}
+// readProfile loads --profile, else the profile the project's configuration names, written or
+// inherited, and checks it against --profile-sha256, else the digest the configuration gives.
+func (planner *planner) readProfile() (*profile.Profile, error) {
+	recorded := textOf(planner.was("adopt.profile"))
+	recordedDigest := textOf(planner.was("adopt.profile_sha256"))
 	given := planner.options.Profile
 	digest := planner.options.ProfileSHA256
 	if digest == "" {
@@ -453,25 +456,42 @@ func mainFolder(root string) string {
 // pinned to a jackstay before 0.6.0 or 0.7.0, which would refuse the file; with them, the schema
 // becomes 3 or 4.
 func (planner *planner) prospective(original *jsondoc.Object, chosen *profile.Profile) error {
-	document := jsondoc.Clone(original).(*jsondoc.Object)
+	planner.document = jsondoc.Clone(original).(*jsondoc.Object)
+	if err := planner.effective(); err != nil {
+		return err
+	}
 	if chosen != nil {
-		mergeDefaults(document, chosen.Defaults, planner.effectiveOriginal)
+		defaults := map[string]any{}
+		for key, value := range chosen.Defaults {
+			defaults[key] = value
+		}
+		// The layers a profile adds come first: the other defaults are judged against what they give.
+		if layers, present := defaults["extends"]; present {
+			mergeDefaults(planner.document, map[string]any{"extends": layers}, planner.plain)
+			delete(defaults, "extends")
+			if err := planner.effective(); err != nil {
+				return err
+			}
+		}
+		// A profile's `land` defaults never make the first policy by themselves: landSection decides
+		// it from the project's own configuration, and the profile fills only its other keys.
+		if _, present := planner.was("land"); !present {
+			planner.profileLand, _ = defaults["land"].(map[string]any)
+			delete(defaults, "land")
+		}
+		mergeDefaults(planner.document, defaults, planner.plain)
+		if err := planner.effective(); err != nil {
+			return err
+		}
 		if planner.options.Profile != "" {
-			setAdopt(document, "profile", planner.plan.Profile)
+			planner.set("adopt.profile", planner.plan.Profile)
 		}
 		if planner.options.ProfileSHA256 != "" {
-			setAdopt(document, "profile_sha256", strings.ToLower(planner.plan.ProfileSHA256))
+			planner.set("adopt.profile_sha256", strings.ToLower(planner.plan.ProfileSHA256))
 		}
 	}
-	// A profile's `land` defaults never make the first policy by themselves: landSection decides
-	// it from the project's own file, and the profile fills only its other keys.
-	if _, inherited := planner.effectiveOriginal["land"]; !inherited {
-		planner.profileLand = document.Object("land")
-		document = withoutKey(document, "land")
-	}
-	planner.document = document
 	// The answers come first: a section one adds can make a workflow need the pin settled below.
-	if err := planner.choose(original, document); err != nil {
+	if err := planner.choose(original); err != nil {
 		return err
 	}
 	if err := planner.settle(original, chosen); err != nil {
@@ -487,19 +507,18 @@ func (planner *planner) prospective(original *jsondoc.Object, chosen *profile.Pr
 // choose settles the reviewer and chat questions (W-090): a flag, else the project's own value, else
 // the profile's, else the person's answer when there is a person to ask, else nothing is written and
 // the plan says what applies and how to choose.
-func (planner *planner) choose(original, document *jsondoc.Object) error {
+func (planner *planner) choose(original *jsondoc.Object) error {
 	// A schema-3 question is asked only of a file that is schema 3 already: the steps that take a
 	// project there (land.md section 5) are adopt's own, and the next apply asks it (W-096).
 	// The upgrade's second step makes the file schema 3, so it asks too.
 	beforeSchema3 := schemaBelow(original, 3) && !planner.options.landNow
-	effective, _ := jsondoc.FromPlain(map[string]any(planner.effectiveOriginal)).(*jsondoc.Object)
-	if effective == nil {
-		effective = original
-	}
+	before, _ := jsondoc.FromPlain(map[string]any(planner.effectiveOriginal)).(*jsondoc.Object)
+	coming, _ := jsondoc.FromPlain(map[string]any(planner.plain)).(*jsondoc.Object)
 	for _, question := range choices.All() {
 		choice := Choice{ID: question.ID, Key: question.Key.Name()}
-		ownValue, own := question.Key.Read(effective)
-		fromProfile, profiled := question.Key.Read(document)
+		ownValue, own := question.Key.Read(before)
+		// What the profile brings, as a default or through a layer it adds.
+		fromProfile, profiled := question.Key.Read(coming)
 		answer, given := planner.options.Answers[question.ID]
 		switch {
 		case given && question.Schema3 && beforeSchema3:
@@ -532,12 +551,13 @@ func (planner *planner) choose(original, document *jsondoc.Object) error {
 				choice.From += fmt.Sprintf(", which offers %s (%s)", offered, from)
 			}
 		}
-		if choice.Written {
-			question.Key.Write(document, choice.Value)
+		// The overlay stays minimal: an answer already in effect is not written again.
+		if current, set := question.Key.Read(coming); choice.Written && (!set || current != choice.Value) {
+			question.Key.Write(planner.document, choice.Value)
 		}
 		planner.plan.Choices = append(planner.plan.Choices, choice)
 	}
-	return nil
+	return planner.effective()
 }
 
 // withoutKey is the object without one key, the others in their order.
@@ -577,21 +597,21 @@ func withLand(plain map[string]any) map[string]any {
 // settle writes the pin a workflow needs and moves the schema the prospective file's keys need,
 // then sets plain from the document.
 func (planner *planner) settle(original *jsondoc.Object, chosen *profile.Profile) error {
-	document := planner.document
 	if err := planner.effective(); err != nil {
 		return err
 	}
-	// --pin moves a pin the file has even when no workflow uses it now: a later one may.
-	if pin, _ := getString(document.Object("adopt"), "pin"); planner.usesVersion(chosen) || pin != "" && planner.options.Pin {
+	// --pin moves a pin the project has even when no workflow uses it now: a later one may. A pin in
+	// effect, written or inherited, stays as it is without --pin.
+	if pin := textOf(planner.eff("adopt.pin")); planner.usesVersion(chosen) || pin != "" && planner.options.Pin {
 		if pin == "" || planner.options.Pin {
 			pin = "v" + planner.options.Version
 		}
-		setAdopt(document, "pin", pin)
+		planner.set("adopt.pin", pin)
 	}
-	if schema, _ := document.Get("jackstay_schema"); fmt.Sprint(schema) == "1" {
+	if schema, _ := planner.document.Get("jackstay_schema"); fmt.Sprint(schema) == "1" {
 		for _, key := range config.Stage1Sections {
-			if _, present := document.Get(key); present {
-				document.Set("jackstay_schema", json.Number("2"))
+			if _, present := planner.document.Get(key); present {
+				planner.document.Set("jackstay_schema", json.Number("2"))
 				break
 			}
 		}
@@ -614,14 +634,14 @@ func (planner *planner) settle(original *jsondoc.Object, chosen *profile.Profile
 			}
 		}
 		// W-090: a pinned project is read by its pinned jackstay too (its workflows download it).
-		if pin, _ := getString(document.Object("adopt"), "pin"); len(added) > 0 && pin != "" &&
+		if pin := textOf(planner.eff("adopt.pin")); len(added) > 0 && pin != "" &&
 			install.Compare(strings.TrimPrefix(pin, "v"), stage.release) < 0 {
 			return &UsageError{fmt.Sprintf("`%s` need jackstay %s or later, and this project is pinned to %s, which would refuse %s: "+
 				"leave them out until the pin is %s or later (`jst adopt --apply --pin` with a newer jackstay)",
 				strings.Join(added, "`, `"), stage.release, pin, config.Name, stage.release)}
 		}
-		if schemaBelow(document, stage.schema) {
-			document.Set("jackstay_schema", json.Number(fmt.Sprint(stage.schema)))
+		if schemaBelow(planner.document, stage.schema) {
+			planner.document.Set("jackstay_schema", json.Number(fmt.Sprint(stage.schema)))
 		}
 	}
 	planner.toSchema5(original)
@@ -668,9 +688,7 @@ func mergeDefaults(document *jsondoc.Object, defaults, effective map[string]any)
 	for _, key := range keys {
 		inEffect, present := effective[key]
 		if !present {
-			if _, written := document.Get(key); !written {
-				document.Set(key, jsondoc.FromPlain(defaults[key]))
-			}
+			document.Set(key, jsondoc.FromPlain(defaults[key]))
 			continue
 		}
 		effectiveObject, isObject := inEffect.(map[string]any)
@@ -690,15 +708,90 @@ func mergeDefaults(document *jsondoc.Object, defaults, effective map[string]any)
 	}
 }
 
-func setAdopt(document *jsondoc.Object, key, value string) {
-	section := document.Object("adopt")
-	if section == nil {
-		section = jsondoc.NewObject()
-		document.Set("adopt", section)
+// eff is the value at a dotted path of the prospective configuration, its `extends` applied.
+func (planner *planner) eff(path string) (any, bool) { return lookup(planner.plain, path) }
+
+// was is the value at a dotted path of the project's configuration as it is, merged.
+func (planner *planner) was(path string) (any, bool) { return lookup(planner.effectiveOriginal, path) }
+
+// lookup is the value at a dotted path of a plain configuration.
+func lookup(plain map[string]any, path string) (any, bool) {
+	var value any = plain
+	for _, key := range strings.Split(path, ".") {
+		object, ok := value.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if value, ok = object[key]; !ok {
+			return nil, false
+		}
 	}
-	if current, _ := getString(section, key); current != value {
-		section.Set(key, value)
+	return value, true
+}
+
+// textOf is a looked-up value as a string ("" when absent or not a string).
+func textOf(value any, _ bool) string {
+	written, _ := value.(string)
+	return written
+}
+
+// set makes the prospective configuration's value at a dotted path value, writing the least into
+// the local document: nothing when the value is in effect already; the local key dropped when the
+// layers below the file give the value; else the key written, objects made on the way.
+func (planner *planner) set(path string, value any) {
+	if current, present := planner.eff(path); present && samePlain(current, value) {
+		return
 	}
+	keys := strings.Split(path, ".")
+	if below, present := lookup(planner.inherited, path); present && samePlain(below, value) {
+		planner.document = dropLocal(planner.document, keys)
+	} else {
+		object := planner.document
+		for _, key := range keys[:len(keys)-1] {
+			inner := object.Object(key)
+			if inner == nil {
+				inner = jsondoc.NewObject()
+				object.Set(key, inner)
+			}
+			object = inner
+		}
+		object.Set(keys[len(keys)-1], jsondoc.FromPlain(value))
+	}
+	// The local value wins the merge: the effective configuration now holds value there.
+	target := map[string]any(planner.plain)
+	for _, key := range keys[:len(keys)-1] {
+		inner, ok := target[key].(map[string]any)
+		if !ok {
+			inner = map[string]any{}
+			target[key] = inner
+		}
+		target = inner
+	}
+	target[keys[len(keys)-1]] = value
+	planner.own = config.Config(jsondoc.ToPlain(planner.document).(map[string]any))
+}
+
+// dropLocal is the object without the key at a path, and without an object that leaves empty.
+func dropLocal(object *jsondoc.Object, keys []string) *jsondoc.Object {
+	if len(keys) == 1 {
+		return withoutKey(object, keys[0])
+	}
+	inner := object.Object(keys[0])
+	if inner == nil {
+		return object
+	}
+	if inner = dropLocal(inner, keys[1:]); len(inner.Keys()) == 0 {
+		return withoutKey(object, keys[0])
+	}
+	object.Set(keys[0], inner)
+	return object
+}
+
+// samePlain says two plain JSON values are the same value.
+func samePlain(one, other any) bool {
+	first, err := json.Marshal(one)
+	second, otherErr := json.Marshal(other)
+	return err == nil && otherErr == nil && bytes.Equal(first, second)
 }
 
 // schemaBelow says the file's `jackstay_schema` is below schema: absent, `true` (1) and a number
@@ -718,18 +811,12 @@ func getString(object *jsondoc.Object, key string) (string, bool) {
 	return text, present
 }
 
-func stringMap(object *jsondoc.Object, key string) map[string]string {
+// stringMap is a looked-up object of strings (empty when absent).
+func stringMap(value any, _ bool) map[string]string {
 	out := map[string]string{}
-	if object == nil {
-		return out
-	}
-	inner := object.Object(key)
-	if inner == nil {
-		return out
-	}
-	for _, name := range inner.Keys() {
-		value, _ := inner.Get(name)
-		out[name], _ = value.(string)
+	object, _ := value.(map[string]any)
+	for name, item := range object {
+		out[name], _ = item.(string)
 	}
 	return out
 }
@@ -753,7 +840,15 @@ func (planner *planner) effective() error {
 	if err != nil {
 		return &UsageError{fmt.Sprintf("with what jst adopt would write, %s's extends cannot be applied: %v", config.Name, err)}
 	}
-	planner.plain = merged
+	layers := config.Config{"jackstay_schema": planner.own["jackstay_schema"]}
+	if extends, present := planner.own["extends"]; present {
+		layers["extends"] = extends
+	}
+	below, err := planner.resolved(layers)
+	if err != nil {
+		return &UsageError{fmt.Sprintf("with what jst adopt would write, %s's extends cannot be applied: %v", config.Name, err)}
+	}
+	planner.plain, planner.inherited = merged, below
 	return nil
 }
 

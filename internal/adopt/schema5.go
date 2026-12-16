@@ -69,7 +69,7 @@ func (planner *planner) toSchema5(original *jsondoc.Object) {
 	if !schemaBelow(original, 5) || install.Compare(planner.options.Version, config.Schema5Release) < 0 || planner.pinStep(original) {
 		return
 	}
-	pin, _ := getString(document.Object("adopt"), "pin")
+	pin := textOf(planner.eff("adopt.pin"))
 	pinReads := pin == "" || install.Compare(strings.TrimPrefix(pin, "v"), config.Schema5Release) >= 0
 	if schemaBelow(document, 5) && pinReads && (!planner.existed || planner.options.Pin) {
 		document.Set("jackstay_schema", json.Number("5"))

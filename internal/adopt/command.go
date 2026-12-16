@@ -275,7 +275,7 @@ func BlockOf(options Options) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	chosen, err := planner.readProfile(original)
+	chosen, err := planner.readProfile()
 	if err != nil {
 		return "", err
 	}
