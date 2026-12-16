@@ -102,7 +102,7 @@ after an upgrade. Presets hold only `paths.classes`.
 |---|---|---|
 | `build/swift@1` | `.build`, `DerivedData` | |
 | `build/node@1` | `node_modules` | |
-| `build/python@1` | `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`, `venv`, `htmlcov`, `*.egg-info` | |
+| `build/python@1` | `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`, `venv`, `htmlcov`, `[!.]*.egg-info` | |
 | `build/jvm@1` | `.gradle`, `target` | |
 | `build/rust@1` | `target` | |
 | `os/macos@1` | `.DS_Store` | |
@@ -117,7 +117,7 @@ after an upgrade. Presets hold only `paths.classes`.
 
 `legacy@1` is what jackstay held in code before schema 5, and what a file of schema 4 or below
 still gets, with its `guard.regenerable` names added as disposable. Its disposable entries are the
-union of three lists: the guard's built-in regenerable names (`.build` to `*.egg-info`), the test
+union of three lists: the guard's built-in regenerable names (`.build` to `*.egg-info`, written `[!.]*.egg-info`, since `*.egg-info` would match `.env.egg-info`), the test
 cache's regenerable folders (adding `target` and `.gradle`), and tidy's runtime state
 (`.cc-writes`, `.DS_Store`, and `state`, `logs` and `sessions` under `.omc` and `.omx`). Its
 salvage entries are the agents' folders the test cache's clean check passed over.
@@ -138,7 +138,7 @@ named, so a forgotten build folder does not fill the trash.
 An entry is either:
 
 - a name, without `/`: it matches a file or folder of that name at any depth (`node_modules`,
-  `*.egg-info`);
+  `[!.]*.egg-info`);
 - a glob with `/`, anchored at the project's root: `*` and `?` stay within one part, `**` stands
   for zero or more whole parts (`web/**/dist`). It covers what it matches and everything below.
 
@@ -147,9 +147,11 @@ counting for none (`.omc/state` beats `.omc/**`; a name is one part). Between en
 the safer class wins: `keep`, then `salvage`, then `disposable`.
 
 `jst check` refuses a malformed glob, a leading or trailing `/`, and one that would cover nearly
-everything (`*`, `?*`, `**/*`). A `disposable` entry must not match an `.env` file (`.env`,
-`.env.*`) at any depth: not `.env*`, `web/.env`, `**/.env*`, nor a glob ending in `**` or `*`
-(`build/*` matches `build/.env`). `salvage` and `keep` never delete, so they may. An entry that
+everything (`*`, `?*`, `**/*`). A `disposable` entry must not match an `.env` file at any depth:
+its last part, as a glob, must match no name of the family `.env` and `.env.<anything>` (the check
+is exact, not a sample of names). So not `.env*`, `web/.env.preview`, `.e*`, `*.local`, `**/.env*`,
+`*.egg-info` (it matches `.env.egg-info`: write `[!.]*.egg-info`), nor a glob ending in `**` or `*`
+(`build/*` matches `build/.env`); `.environment` and `env` are fine. `salvage` and `keep` never delete, so they may. An entry that
 matches nothing is fine: build outputs are often absent. Schema 5 no longer reads
 `guard.regenerable`: give those names `"disposable"` in `paths.classes`.
 

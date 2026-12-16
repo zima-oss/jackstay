@@ -118,7 +118,11 @@ again", not "ask the owner".
   `checkout-index` rules. Its branches, stash and pushes are not.
 - **Disposable classes**: strictly inside the project's checkout, a path its `paths.classes` calls
   `disposable` (`implementation.md` section 3.2: the most specific entry wins; salvage, keep and
-  unclassified paths are refused). A project's entries never count outside its checkout (A13).
+  unclassified paths are refused) and uniform: no entry of another class could cover something
+  inside it more specifically (`config.PathClasses.Uniform`; for `find -name` and a place not known,
+  `UniformName`). The hook never walks the disk to settle a mixed folder: it refuses. A
+  `jackstay.json` whose classes cannot be established (`config.ClassesAt` fails) gives none, so
+  nothing is deleted by class; without a `jackstay.json`, `jackstay:legacy@1`'s classes apply. A project's entries never count outside its checkout (A13).
   Outside the checkout of a schema-5 project no name counts: schema 5 holds no hidden list, so only
   temporary and cache folders go there. For a project of schema 4 or below, or outside any project,
   the disposable names of `jackstay:legacy@1` count outside too. A file of schema 4 or below has

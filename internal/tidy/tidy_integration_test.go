@@ -619,7 +619,7 @@ func TestTidySalvagesIntoTheTrashAndRemovesTheWorktree(t *testing.T) {
 	if !slices.Equal(salvage, []string{".env unclassified", ".omc/plans/next.md salvage"}) {
 		t.Errorf("salvage %v", salvage)
 	}
-	if !slices.Contains(got.Disposable, "Pkg/.build") || !slices.Contains(got.Disposable, ".omc/state/s.json") {
+	if !slices.Contains(got.Disposable, "Pkg/.build") || !slices.Contains(got.Disposable, ".omc/state") {
 		t.Errorf("disposable %v", got.Disposable)
 	}
 	var shown bytes.Buffer
@@ -705,6 +705,24 @@ func TestATrashFailureKeepsTheWorktree(t *testing.T) {
 	}
 	if !slices.Contains(heads(fix), "done") {
 		t.Error("the branch was deleted")
+	}
+}
+
+// A jackstay.json whose classes cannot be established keeps every finished worktree, naming the
+// error: nothing is removed or salvaged by a guess.
+func TestUnknownClassesKeepEveryWorktree(t *testing.T) {
+	fix := newFixture(t)
+	write(t, filepath.Join(fix.root, "jackstay.json"), `{"jackstay_schema": 5, "extends": ["missing.json"]}`)
+	place := fix.add("done", nil)
+	write(t, filepath.Join(place, ".build", "out"), "x\n")
+	found := fix.plain(scope{})
+	got := treeVerdicts(found)["wt-done"]
+	if got.Remove || !strings.Contains(keepIDs(got.Keep), whyClassesUnknown) || !strings.Contains(details(got.Keep), "missing.json") {
+		t.Fatalf("wt-done: %s / %s", keepIDs(got.Keep), details(got.Keep))
+	}
+	fix.fix(found)
+	if _, err := os.Stat(filepath.Join(place, ".build", "out")); err != nil {
+		t.Errorf("the worktree's files went: %v", err)
 	}
 }
 

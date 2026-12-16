@@ -10,7 +10,7 @@
     ".venv": "disposable",
     "venv": "disposable",
     "htmlcov": "disposable",
-    "*.egg-info": "disposable",
+    "[!.]*.egg-info": "disposable",
     "target": "disposable",
     ".gradle": "disposable",
     ".cc-writes": "disposable",

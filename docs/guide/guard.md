@@ -89,7 +89,11 @@ disposable folders.
 Inside the project's checkout, `rm -r` of a path goes ahead when the project's `paths.classes`
 (see [configuration](configuration.md)) calls it `disposable`: `"node_modules": "disposable"`, or a
 preset such as `jackstay:build/node@1` in `extends`. A `salvage` or `keep` path, or one no entry
-classes, is refused. The same holds for `find … -name NAME -delete` and for a path whose start is
+classes, is refused, and so is a disposable folder inside which a more specific entry of another
+class could apply (`dist` with `dist/keep-me` kept): the guard does not look at the disk to see
+whether such a path is there. A project whose `jackstay.json` gives no classes (its `extends`
+cannot be applied, or `paths` is unusable) has nothing deleted by class until `jst check` passes;
+a repository without a `jackstay.json` gets `jackstay:legacy@1`'s classes. The same holds for `find … -name NAME -delete` and for a path whose start is
 known only when the command runs (`rm -rf "$ROOT/node_modules"`): its last name must be a
 disposable name. A project's entries never count outside its checkout. Outside the checkout of a
 schema-5 project no name counts at all: only temporary and cache folders may go.

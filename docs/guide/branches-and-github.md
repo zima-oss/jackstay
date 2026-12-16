@@ -65,7 +65,9 @@ kept.
   - a `keep` file keeps the worktree, and so do more salvage bytes than `paths.salvage_limit_mb`
     (200 by default) or a move into the trash that fails.
 
-  Each line that keeps a worktree names the entry or key that decided, where it came from, and what
+  When the main checkout's `jackstay.json` gives no classes (its `extends` cannot be applied, say),
+  every finished worktree is kept with a line naming the error; without a `jackstay.json`,
+  `jackstay:legacy@1`'s classes apply. Each line that keeps a worktree names the entry or key that decided, where it came from, and what
   to change. Without `--fix`, the report says what each removal would delete and salvage, with
   sizes.
 - `--fix` judges each item again right before removing it, runs `git worktree remove` without

@@ -1059,7 +1059,9 @@ held by a ref) and:
   assume-unchanged;
 - no ignored path is classed `keep` by the main checkout's `paths.classes` (section 3.2; a folder
   git names whole is looked into when an entry of another class could cover something inside it),
-  and the salvage and unclassified ones total at most `paths.salvage_limit_mb`. Disposable ones go
+  and the salvage and unclassified ones total at most `paths.salvage_limit_mb`. Classes that cannot
+  be established (`config.ClassesAt`: a `jackstay.json` whose `extends` or `paths` is unusable) keep
+  every finished worktree (`classes-unknown`); no `jackstay.json` at all means `jackstay:legacy@1`. Disposable ones go
   with the worktree; salvage and unclassified ones are moved first into one kept `jst trash` entry
   (`trash.Salvage`: a folder of the worktree's name holding them with their layout, kept
   `trash.keep_days` whatever `trash.keep` says, put back by `jst trash restore`). A move that fails

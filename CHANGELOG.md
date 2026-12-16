@@ -16,6 +16,9 @@ What changed in each jackstay release, newest first. The form follows
   once released; a change ships as the next number. Every command reads the merged file; one that
   reads a commit's `jackstay.json` (`jst land`, `jst lint`, `jst test --commit`, `jst release`)
   reads its extended files from that commit, and a missing or unusable layer refuses.
+- A disposable entry is refused when its last part, as a glob, can match any name of the family
+  `.env`, `.env.<anything>` (an exact check, not a sample of names). The presets write
+  `[!.]*.egg-info`, since `*.egg-info` matches `.env.egg-info`.
 - `paths.classes` gives each path entry a class: `disposable` (deleted without a word), `salvage`
   (kept in the trash) or `keep` (the worktree is kept), with `paths.salvage_limit_mb`. An entry is
   a name matched at any depth or a glob anchored at the project's root; the most specific entry
@@ -48,13 +51,16 @@ What changed in each jackstay release, newest first. The form follows
 - The guard, `jst tidy` and the test cache's clean check read the folder classes and hold no list
   of names of their own:
   - inside the checkout, `rm -r` (and `find -name NAME -delete`) goes ahead only for a path the
-    project's classes call `disposable`. Outside the checkout a project's entries never count; for
+    project's classes call `disposable` and inside which no more specific entry of another class
+    could apply; a project whose classes cannot be established has nothing deleted by class. Outside the checkout a project's entries never count; for
     a schema-5 project no name does (only temporary and cache folders go), and for one of schema 4
     or below, or outside any project, the disposable names of `jackstay:legacy@1` do;
   - `jst tidy` removes a landed worktree's disposable ignored files with it, and moves its salvage
     and unclassified ignored files (an `.env`, say) into one kept `jst trash` entry first, a folder
     of the worktree's name that `jst trash restore` puts back, kept for `trash.keep_days` whatever
-    `trash.keep` says. Before, an unclassified ignored file kept the worktree. A `keep` file, more
+    `trash.keep` says. Before, an unclassified ignored file kept the worktree. When the main
+    checkout's `jackstay.json` gives no classes (an `extends` that cannot be applied, say), every
+    finished worktree is kept with the error named; without a `jackstay.json`, legacy@1 applies. A `keep` file, more
     than `paths.salvage_limit_mb` to salvage, or a move into the trash that fails keeps it. Without
     `--fix` the report says what would be removed and salvaged, with sizes. The main checkout's
     classes decide, not a worktree's own `jackstay.json`;

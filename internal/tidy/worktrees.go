@@ -59,20 +59,18 @@ func parseWorktrees(listed []byte) []tree {
 type classing struct {
 	classes config.PathClasses
 	origin  func(entry string) string
+	// problem is why a jackstay.json there gives no classes ("" when it does, or when there is no
+	// jackstay.json and `jackstay:legacy@1`'s apply): then no worktree is removed.
+	problem string
 }
 
-// classingOf reads the classes from the jackstay.json at or above folder; one that cannot be used
-// gives `jackstay:legacy@1`'s.
+// classingOf reads the classes from the jackstay.json at or above folder (config.ClassesAt).
 func classingOf(folder string) classing {
-	root, loaded, err := config.Load(folder, []string{})
+	classes, loaded, origins, err := config.ClassesAt(folder)
 	if err != nil {
-		root, loaded = "", config.Config{}
+		return classing{classes: classes, origin: func(string) string { return config.Name }, problem: err.Error()}
 	}
-	var origins config.Origins
-	if root != "" {
-		_, origins, _ = config.ReadResolved(filepath.Join(root, config.Name))
-	}
-	return classing{classes: loaded.PathClasses(), origin: func(entry string) string { return loaded.ClassOrigin(entry, origins) }}
+	return classing{classes: classes, origin: func(entry string) string { return loaded.ClassOrigin(entry, origins) }}
 }
 
 // A salvaged path is an ignored file or folder a worktree's removal moves into `jst trash` first:

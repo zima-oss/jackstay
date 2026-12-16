@@ -166,7 +166,7 @@ func (reader *reader) regenerableName(name string) bool {
 		return false
 	}
 	class, _ := reader.classes.Class(name)
-	return class == config.PathDisposable
+	return class == config.PathDisposable && reader.classes.UniformName(name)
 }
 
 // disposableClass says whether an absolute path is disposable by the folder classes. Strictly
@@ -177,13 +177,16 @@ func (reader *reader) disposableClass(target string) bool {
 	if reader.projectRoot != "" && under(target, reader.projectRoot) && target != reader.projectRoot {
 		relative := strings.TrimPrefix(strings.TrimPrefix(target, reader.projectRoot), "/")
 		class, _ := reader.classes.Class(relative)
-		return class == config.PathDisposable
+		// A more specific entry of another class inside it keeps the whole: the hook does not walk
+		// the disk to see whether such a path is there.
+		return class == config.PathDisposable && reader.classes.Uniform(relative)
 	}
 	for _, part := range strings.Split(target, "/") {
 		if part == "" {
 			continue
 		}
-		if class, entry := reader.outside.Class(part); class == config.PathDisposable && !strings.Contains(entry, "/") {
+		if class, entry := reader.outside.Class(part); class == config.PathDisposable && !strings.Contains(entry, "/") &&
+			reader.outside.UniformName(part) {
 			return true
 		}
 	}

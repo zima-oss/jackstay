@@ -300,6 +300,11 @@ func (tidy *tidier) judgeTree(ctx context.Context, judge *judge, here repo, each
 	if decided.finished {
 		// The main checkout's classes decide: the branch is finished, so its work is on the default
 		// branch, and a file the branch changed cannot make its own ignored files disposable.
+		if how.problem != "" {
+			// Without the classes nothing can be told disposable or worth salvaging: nothing goes.
+			item.Keep = append(item.Keep, reason{ID: whyClassesUnknown, Detail: "the folder classes cannot be established (" +
+				how.problem + "): nothing is removed or salvaged until jackstay.json is usable (jst check)"})
+		}
 		reasons, ignored := treeReasons(ctx, each.path, how)
 		item.Keep = append(item.Keep, reasons...)
 		item.Disposable, item.Salvage = ignored.disposable, ignored.salvage
@@ -341,7 +346,7 @@ func (tidy *tidier) settings(main string, found *report) (config.Config, string)
 	githubProblem := err.Error()
 	_, loaded, err = config.Load(main, []string{})
 	if err != nil {
-		found.Notes = append(found.Notes, note{ID: noteConfig, Detail: err.Error() + ": its paths.classes are not applied (jackstay:legacy@1's are)"})
+		found.Notes = append(found.Notes, note{ID: noteConfig, Detail: err.Error() + ": no worktree is removed while its folder classes cannot be established"})
 		return config.Config{}, githubProblem
 	}
 	return loaded, githubProblem

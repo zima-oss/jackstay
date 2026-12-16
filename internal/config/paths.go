@@ -70,6 +70,27 @@ func (config Config) PathClasses() PathClasses {
 	return found
 }
 
+// ClassesAt are the folder classes of the project around folder, its merged configuration and where
+// each value came from. Without a jackstay.json they are those of `jackstay:legacy@1`, as for a file
+// of schema 4 or below: an unadopted repository is treated like an old one. A jackstay.json whose
+// classes cannot be established (its `extends` cannot be applied, or the file or its `paths`
+// section is unusable) gives an error, and no classes: a caller then deletes nothing by class.
+func ClassesAt(folder string) (PathClasses, Config, Origins, error) {
+	_, file := Find(folder)
+	if file == "" {
+		return Config{}.PathClasses(), Config{}, nil, nil
+	}
+	_, loaded, err := Load(folder, []string{"paths"})
+	if err != nil {
+		return PathClasses{Classes: map[string]string{}}, nil, nil, err
+	}
+	_, origins, err := ReadResolved(file)
+	if err != nil {
+		return PathClasses{Classes: map[string]string{}}, nil, nil, err
+	}
+	return loaded.PathClasses(), loaded, origins, nil
+}
+
 // Class is the class of a path written from the project's root with `/`, and the entry that gave
 // it: ("", "") when no entry covers the path. When several entries cover it, the most specific
 // wins: the one with more parts, a `**` part counting for none (`.omc/state` beats `.omc/**`; a
@@ -185,24 +206,196 @@ func PathEntryProblem(entry string) string {
 	return "would cover nearly everything: name at least one folder without a wildcard"
 }
 
-// secretNames are names of a project's secrets: `.env` and its variants.
-var secretNames = []string{".env", ".env.local", ".env.production", ".env.staging", ".env.test", ".env.a.b"}
-
-// CoversSecret says whether an entry could match an `.env` file (`.env`, `.env.*`) itself, at any
-// depth: a name that matches such a name, or a glob whose last part does or is `**`. (Every entry
-// covers what is below what it matches; that is the folder's, not a match of the file.)
+// CoversSecret says whether an entry could match an `.env` file itself, at any depth: whether its
+// last part, as a glob, matches some name of the family `.env` and `.env.<anything>`, or is `**`.
+// The answer is exact: the glob and the family are both small automata, and their product is
+// searched (globCanMatchSecret). (Every entry covers what is below what it matches; that is the
+// folder's, not a match of the file.)
 func CoversSecret(entry string) bool {
 	parts := strings.Split(entry, "/")
 	last := parts[len(parts)-1]
-	if last == "**" {
-		return true
+	return last == "**" || globCanMatchSecret(last)
+}
+
+// The family's automaton: `.env` read letter by letter, accepted, then `.` and anything at all.
+const (
+	secretStart = iota
+	secretDot
+	secretE
+	secretN
+	secretEnv     // `.env`: accepted
+	secretAnyMore // `.env.` and whatever follows: accepted
+	secretDead
+)
+
+// secretStep is the family's automaton on one rune.
+func secretStep(state int, letter rune) int {
+	switch {
+	case state == secretAnyMore:
+		return secretAnyMore
+	case state == secretEnv && letter == '.':
+		return secretAnyMore
+	case state == secretStart && letter == '.':
+		return secretDot
+	case state == secretDot && letter == 'e':
+		return secretE
+	case state == secretE && letter == 'n':
+		return secretN
+	case state == secretN && letter == 'v':
+		return secretEnv
 	}
-	for _, name := range secretNames {
-		if matchPart(last, name) {
-			return true
+	return secretDead
+}
+
+// A globToken is one element of a glob part: a literal rune, `?`, `*`, or a class.
+type globToken struct {
+	kind    byte // 'l' literal, '?' one rune, '*' any runes, '[' a class
+	letter  rune
+	ranges  [][2]rune
+	negated bool
+}
+
+// globTokens reads one part of a glob as path.Match does (`\` escapes, `[^…]` and `[!…]` negate);
+// false when it is malformed.
+func globTokens(pattern string) ([]globToken, bool) {
+	runes := []rune(pattern)
+	var tokens []globToken
+	for index := 0; index < len(runes); index++ {
+		switch letter := runes[index]; letter {
+		case '*':
+			tokens = append(tokens, globToken{kind: '*'})
+		case '?':
+			tokens = append(tokens, globToken{kind: '?'})
+		case '\\':
+			if index++; index >= len(runes) {
+				return nil, false
+			}
+			tokens = append(tokens, globToken{kind: 'l', letter: runes[index]})
+		case '[':
+			token := globToken{kind: '['}
+			index++
+			if index < len(runes) && (runes[index] == '^' || runes[index] == '!') {
+				token.negated = true
+				index++
+			}
+			for first := true; ; first = false {
+				if index >= len(runes) {
+					return nil, false
+				}
+				if runes[index] == ']' && !first {
+					break
+				}
+				low, ok := classRune(runes, &index)
+				if !ok {
+					return nil, false
+				}
+				high := low
+				if index < len(runes) && runes[index] == '-' && index+1 < len(runes) && runes[index+1] != ']' {
+					index++
+					if high, ok = classRune(runes, &index); !ok {
+						return nil, false
+					}
+				}
+				token.ranges = append(token.ranges, [2]rune{low, high})
+			}
+			tokens = append(tokens, token)
+		default:
+			tokens = append(tokens, globToken{kind: 'l', letter: letter})
 		}
 	}
-	return false
+	return tokens, true
+}
+
+// classRune reads one rune of a class, escaped or not, and moves past it.
+func classRune(runes []rune, index *int) (rune, bool) {
+	if runes[*index] == '\\' {
+		*index++
+		if *index >= len(runes) {
+			return 0, false
+		}
+	}
+	letter := runes[*index]
+	*index++
+	return letter, true
+}
+
+// accepts says whether a token takes one rune (never `/`, which no part holds).
+func (token globToken) accepts(letter rune) bool {
+	switch token.kind {
+	case 'l':
+		return token.letter == letter
+	case '[':
+		inside := false
+		for _, bounds := range token.ranges {
+			inside = inside || bounds[0] <= letter && letter <= bounds[1]
+		}
+		return inside != token.negated && letter != '/'
+	}
+	return letter != '/'
+}
+
+// secretLetters are the runes the family's automaton tells apart.
+var secretLetters = []rune{'.', 'e', 'n', 'v'}
+
+// other is a rune the token takes that the family's automaton does not tell apart (none: false).
+func (token globToken) other() bool {
+	switch token.kind {
+	case 'l':
+		return !slices.Contains(secretLetters, token.letter)
+	case '[':
+		if token.negated {
+			return true // finitely many ranges leave runes beyond them, past `v` and `/` too
+		}
+		for _, bounds := range token.ranges {
+			if bounds[1]-bounds[0] > 5 {
+				return true
+			}
+			for letter := bounds[0]; letter <= bounds[1]; letter++ {
+				if !slices.Contains(secretLetters, letter) && letter != '/' {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return true
+}
+
+// globCanMatchSecret says whether one glob part matches some name of the `.env` family: a search of
+// the product of the glob's tokens and the family's automaton, each rune the automaton tells apart
+// tried, and one other rune standing for all the rest. A malformed glob matches nothing.
+func globCanMatchSecret(pattern string) bool {
+	tokens, ok := globTokens(pattern)
+	if !ok {
+		return false
+	}
+	type at struct{ token, state int }
+	seen := map[at]bool{}
+	var reach func(here at) bool
+	reach = func(here at) bool {
+		if here.state == secretDead || seen[here] {
+			return false
+		}
+		seen[here] = true
+		if here.token == len(tokens) {
+			return here.state == secretEnv || here.state == secretAnyMore
+		}
+		token := tokens[here.token]
+		next := here.token + 1
+		if token.kind == '*' {
+			if reach(at{next, here.state}) {
+				return true
+			}
+			next = here.token // `*` stays after taking a rune
+		}
+		for _, letter := range secretLetters {
+			if token.accepts(letter) && reach(at{next, secretStep(here.state, letter)}) {
+				return true
+			}
+		}
+		return token.other() && reach(at{next, secretStep(here.state, 'x')})
+	}
+	return reach(at{0, secretStart})
 }
 
 // namePatternProblem judges a name entry: it must not match nearly every name (the guard's rule
@@ -270,11 +463,40 @@ func (classes PathClasses) Uniform(folder string) bool {
 	own, _ := classes.Class(folder)
 	parts := strings.Split(folder, "/")
 	for entry, class := range classes.Classes {
-		if class == own {
+		// An entry that covers the folder itself lost to the folder's own there, and covers what
+		// is below no more specifically: it loses there too.
+		if class == own || matchPathUnchecked(entry, folder) {
 			continue
 		}
 		if !strings.Contains(entry, "/") || extendsBelow(strings.Split(entry, "/"), parts) {
 			return false
+		}
+	}
+	return true
+}
+
+// UniformName says whether everything below any folder of this name, at any depth, has the
+// folder's own class: no entry of another class could cover a path inside one more specifically (a
+// name that is not this one, or a glob with a part this name could stand at, itself or a `**`,
+// followed by a part that is not `**`). It answers for `find -name NAME` and for a path whose place
+// cannot be named.
+func (classes PathClasses) UniformName(name string) bool {
+	own, _ := classes.Class(name)
+	for entry, class := range classes.Classes {
+		if class == own {
+			continue
+		}
+		if !strings.Contains(entry, "/") {
+			if !matchPart(entry, name) {
+				return false
+			}
+			continue
+		}
+		pattern := strings.Split(entry, "/")
+		for index, part := range pattern {
+			if (part == "**" || matchPart(part, name)) && slices.ContainsFunc(pattern[index+1:], func(later string) bool { return later != "**" }) {
+				return false
+			}
 		}
 	}
 	return true

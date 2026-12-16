@@ -30,6 +30,7 @@ const (
 	whyHiddenEdits     = "hidden-edits"
 	whyUncommitted     = "uncommitted"
 	whyClassKeep       = "class-keep"
+	whyClassesUnknown  = "classes-unknown"
 	whySalvageLimit    = "salvage-over-limit"
 	whyStatusFailed    = "git-status-failed"
 	whyInUse           = "in-use"

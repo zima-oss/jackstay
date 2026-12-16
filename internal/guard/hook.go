@@ -97,7 +97,8 @@ func projectOf(folder string) project {
 		found.name = config.ProjectName(root, loaded, folder)
 	}
 	found.guard = loaded.Section("guard")
-	found.classes = loaded.PathClasses()
+	// A jackstay.json whose classes cannot be established gives none: nothing is deleted by class.
+	found.classes, _, _, _ = config.ClassesAt(folder)
 	found.cards, found.broken = CardsOf(folder)
 	return found
 }

@@ -255,7 +255,7 @@ func TestMatchPath(t *testing.T) {
 		{"node_modules", "node_modules", true},
 		{"node_modules", "web/app/node_modules/react/index.js", true},
 		{"node_modules", "web/node_modules_old/x", false},
-		{"*.egg-info", "src/pkg.egg-info/PKG-INFO", true},
+		{"[!.]*.egg-info", "src/pkg.egg-info/PKG-INFO", true},
 		{".omc/state", ".omc/state", true},
 		{".omc/state", ".omc/state/sessions/x.json", true},
 		{".omc/state", "sub/.omc/state/x.json", false},
@@ -280,7 +280,7 @@ func TestMatchPath(t *testing.T) {
 
 func TestPathEntryProblem(t *testing.T) {
 	for entry, usable := range map[string]bool{
-		"node_modules": true, ".DS_Store": true, "*.egg-info": true, ".omc/state": true, ".codex/**": true,
+		"node_modules": true, ".DS_Store": true, "[!.]*.egg-info": true, ".omc/state": true, ".codex/**": true,
 		"web/**/dist": true, "**/coverage": true, "build/*": true,
 		"": false, " dist": false, "*": false, "**": false, "?*": false, "*/*": false, "**/*": false, "*.*": false,
 		"x": false, "src": false, "Sources": false,
@@ -297,9 +297,14 @@ func TestPathEntryProblem(t *testing.T) {
 // keep may cover a folder that holds one.
 func TestADisposableEntryNeverMatchesASecret(t *testing.T) {
 	for entry, secret := range map[string]bool{
-		"node_modules": false, ".omc/state": false, "web/**/dist": false, "*.egg-info": false, ".cc-writes": false,
-		".env": true, ".env*": true, ".env.*": true, "*.local": true, ".e?v": true, "web/.env": true, "web/.env.staging": true,
+		"node_modules": false, ".omc/state": false, "web/**/dist": false, "[!.]*.egg-info": false, ".cc-writes": false,
+		"*.egg-info": true, // `.env.egg-info` is of the family
+		".env":       true, ".env*": true, ".env.*": true, "*.local": true, ".e?v": true, "web/.env": true, "web/.env.staging": true,
 		"**/.env*": true, "a/b/c/.env.production": true, "build/*": true, ".codex/**": true, "web/*/.env?*": true,
+		// Not from a sample list: any name of the family `.env`, `.env.<anything>`.
+		".env.development": true, "web/.env.preview": true, ".e*": true, ".env?x": true, "[.]env*": true, ".en[v]": true,
+		`\.env`: true, ".env.[!a]*": true, "[^a].env": false, ".env.x[!/]": true,
+		".environment": false, "env": false, ".envrc": false, ".en": false, "x.env": false, ".env[a-z]": false,
 	} {
 		problem := PathClassProblem(entry, PathDisposable)
 		if got := problem != ""; got != secret {
@@ -316,6 +321,19 @@ func TestADisposableEntryNeverMatchesASecret(t *testing.T) {
 			if MatchPath(entry, probe) && PathClassProblem(entry, PathDisposable) == "" {
 				t.Errorf("disposable %q matches %q and is allowed", entry, probe)
 			}
+		}
+	}
+}
+
+// globCanMatchSecret is exact for the glob's own syntax.
+func TestGlobCanMatchSecret(t *testing.T) {
+	for pattern, want := range map[string]bool{
+		".env": true, ".env.": true, ".env.a.b": true, "?env": true, "????": true, "???": false, "?????": true, "[!.]*": false,
+		"*": true, "[.][e][n][v]": true, "[!.]env": false, ".[a-m]nv": true, ".[f-z]nv": false, "*v": true, "*.v": true, "[!.]*.v": false,
+		".env.*": true, "*.local": true, "*.env": true, "[": false,
+	} {
+		if got := globCanMatchSecret(pattern); got != want {
+			t.Errorf("%q: %v, want %v", pattern, got, want)
 		}
 	}
 }
@@ -391,7 +409,7 @@ func TestPresetsAreValid(t *testing.T) {
 	}
 	classes := objectOf(objectOf(legacy["paths"])["classes"])
 	for _, entry := range []string{".build", "DerivedData", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache",
-		".ruff_cache", ".tox", ".venv", "venv", "htmlcov", "*.egg-info", "target", ".gradle", ".cc-writes", ".DS_Store",
+		".ruff_cache", ".tox", ".venv", "venv", "htmlcov", "[!.]*.egg-info", "target", ".gradle", ".cc-writes", ".DS_Store",
 		".omc/state", ".omc/logs", ".omc/sessions", ".omx/state", ".omx/logs", ".omx/sessions"} {
 		if classes[entry] != PathDisposable {
 			t.Errorf("legacy@1 lacks %s", entry)
@@ -399,5 +417,48 @@ func TestPresetsAreValid(t *testing.T) {
 	}
 	if _, err := Preset("jackstay:" + LegacyPreset); err != nil {
 		t.Errorf("a preset named with its prefix: %v", err)
+	}
+}
+
+// Uniform and UniformName say whether an entry of another class could apply inside a folder.
+func TestUniform(t *testing.T) {
+	classes := PathClasses{Classes: map[string]string{
+		"dist": PathDisposable, "dist/keep-me": PathKeep, ".claude/**": PathSalvage, ".claude/.cc-writes": PathDisposable,
+		"out": PathDisposable, "**/secret": PathKeep,
+	}}
+	for folder, want := range map[string]bool{
+		"dist": false, "web/dist": false, // `**/secret` could be inside either
+		".claude/.cc-writes": false, ".claude": false,
+	} {
+		if got := classes.Uniform(folder); got != want {
+			t.Errorf("Uniform(%q) = %v, want %v", folder, got, want)
+		}
+	}
+	delete(classes.Classes, "**/secret")
+	for folder, want := range map[string]bool{"dist": false, "web/dist": true, ".claude/.cc-writes": true, ".claude": false, "out": true} {
+		if got := classes.Uniform(folder); got != want {
+			t.Errorf("without **/secret, Uniform(%q) = %v, want %v", folder, got, want)
+		}
+	}
+	for name, want := range map[string]bool{"dist": false, "out": true, ".cc-writes": false} {
+		if got := classes.UniformName(name); got != want {
+			t.Errorf("UniformName(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// Replacing a value forgets the origins of its own leaves only: a key with a dot in it is one key.
+func TestOriginsFollowKeysNotDots(t *testing.T) {
+	files := map[string]string{"base.json": `{"paths": {"classes": {"dist": "disposable", "dist.cache": "disposable"}}}`}
+	read := func(relative string) ([]byte, bool, error) {
+		text, ok := files[relative]
+		return []byte(text), ok, nil
+	}
+	_, origins, err := ResolveData([]byte(`{"jackstay_schema": 5, "extends": ["base.json"], "paths": {"classes": {"dist": "keep"}}}`), read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if origins["paths.classes.dist.cache"] != "base.json" || origins["paths.classes.dist"] != Name {
+		t.Errorf("origins %v", origins)
 	}
 }

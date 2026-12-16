@@ -247,14 +247,24 @@ func (resolver *resolver) merge(target, layer map[string]any, prefix, origin str
 			}
 			continue
 		}
-		for leaf := range resolver.origins {
-			if leaf == here || strings.HasPrefix(leaf, here+".") {
-				delete(resolver.origins, leaf)
-			}
+		if old, had := target[key]; had {
+			resolver.forget(old, here)
 		}
 		target[key] = copyValue(layer[key])
 		resolver.record(target[key], here, origin)
 	}
+}
+
+// forget drops the origins of the leaves of a value being replaced, by its own keys: a key with a
+// dot in it (`dist.cache` beside `dist`) is one key, never a path below another.
+func (resolver *resolver) forget(value any, path string) {
+	if members, ok := value.(map[string]any); ok && len(members) > 0 {
+		for key, member := range members {
+			resolver.forget(member, joinPath(path, key))
+		}
+		return
+	}
+	delete(resolver.origins, path)
 }
 
 // record sets the origin of every leaf of value, at path.
