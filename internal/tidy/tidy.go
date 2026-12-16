@@ -192,6 +192,9 @@ func show(found *report, out io.Writer) {
 			branch = "detached"
 		}
 		fmt.Fprintf(out, "%s worktree %s [%s]: %s\n", label, item.Path, branch, text)
+		if item.Remove {
+			showIgnored(item, out)
+		}
 	}
 	for _, item := range found.Branches {
 		label, text := "keep  ", details(item.Keep)
@@ -205,8 +208,26 @@ func show(found *report, out io.Writer) {
 	}
 }
 
+// showIgnored says what removing a worktree does with its ignored files.
+func showIgnored(item treeItem, out io.Writer) {
+	if len(item.Disposable) > 0 {
+		fmt.Fprintf(out, "       removes %d disposable: %s\n", len(item.Disposable), some(item.Disposable))
+	}
+	if len(item.Salvage) > 0 {
+		var total int64
+		said := make([]string, 0, len(item.Salvage))
+		for _, one := range item.Salvage {
+			total += one.Bytes
+			said = append(said, fmt.Sprintf("%s (%s, %s)", one.Path, one.Class, sizeText(one.Bytes)))
+		}
+		fmt.Fprintf(out, "       salvages %d into jst trash first (%s, restorable): %s\n", len(item.Salvage), sizeText(total), some(said))
+	}
+}
+
 func actionLine(done action) string {
 	switch done.ID {
+	case didSalvage:
+		return "salvaged from worktree " + done.Target + ": " + done.Detail
 	case didRemoveTree:
 		return "removed worktree " + done.Target
 	case didDeleteBranch:

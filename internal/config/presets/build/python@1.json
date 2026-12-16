@@ -1,0 +1,11 @@
+{"paths": {"classes": {
+    "__pycache__": "disposable",
+    ".pytest_cache": "disposable",
+    ".mypy_cache": "disposable",
+    ".ruff_cache": "disposable",
+    ".tox": "disposable",
+    ".venv": "disposable",
+    "venv": "disposable",
+    "htmlcov": "disposable",
+    "[!.]*.egg-info": "disposable"
+}}}

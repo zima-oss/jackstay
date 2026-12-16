@@ -1,0 +1,7 @@
+{"paths": {"classes": {
+    ".omx/state": "disposable",
+    ".omx/logs": "disposable",
+    ".omx/sessions": "disposable",
+    ".omx/plans": "salvage",
+    ".omx/handoffs": "salvage"
+}}}

@@ -80,14 +80,49 @@ project's: `jst adopt` reads it to find conflicts and never changes it.
 
 ### 3.1 `jackstay.json`
 
+Adopt reads only the effective configuration and writes only a minimal local overlay. Every value
+the plan means (`land`, `adopt.profile`, `adopt.profile_sha256`, `adopt.pin`, `adopt.exceptions`,
+the choices, what the workflows and the AGENTS block are rendered from) is read from the file with
+its `extends` applied: the project's as it is (`planner.was`), or the prospective one with the
+layers this plan adds, a profile's `extends` among them (`planner.eff`). The file as written is
+read only for the schema-stage key checks and to place an edit. The schema the file will have is
+decided first (`targetSchema`), and its layers are resolved at that schema from the start, so a
+file this plan moves to 5 has a profile's `extends` in effect before any default, answer or pin is
+judged. A value is written into it only when the value in effect differs from what it should be
+(`planner.set`): every default, answer (each question's `Edits`, computed from the effective
+configuration: `--chat off` also turns off every integration enabled in effect), `--autonomy`, pin
+and schema number goes through it; when the layers below the file give the value, a local key that
+shadows it is dropped instead. Only the move to schema 5 edits the file directly, translating its
+own keys (`extends` of the presets, `guard.regenerable`). A default is filled only where
+the prospective effective configuration lacks the key; an inherited pin stays inherited unless
+`--pin` asks; an inherited profile is loaded and checked against the digest in effect, and
+`--profile` and `--profile-sha256` override. Once the prospective layers are resolved, the profile
+is checked again against `adopt.profile_sha256` as the prospective file gives it (a layer the
+profile adds may carry one), and the plan keeps that digest for delivery to load it by. The
+description of the file's change names keys the plan removes (a dropped override) as well as
+those it adds and changes. A layer that cannot be applied refuses the plan.
+
 - **Created** with `{"jackstay_schema": 2, "project": "<the folder's name>"}` when the project has none;
   a jackstay of 0.6.0 or later writes `{"$schema": "<its schema on its tag>", "jackstay_schema": 3, …}`,
-  and one of 0.7.0 or later `"jackstay_schema": 4`.
+  and one of 0.7.0 or later `"jackstay_schema": 4`; one of 0.7.2 or later writes 5 when the pin
+  (the one it sets, or none) reads it.
 - **`jackstay_schema` moved to 3** when the file would carry a key that needs 3 (`config.Schema3Keys`).
   A key the apply adds is refused instead while the project is pinned (`adopt.pin`) to a jackstay
   before 0.6.0 (W-090), which would refuse the file.
 - **`jackstay_schema` moved to 4** the same way, for a key that needs 4 (`config.Schema4Keys`), and
-  refused while the pin is before 0.7.0. A file without such a key keeps its number.
+  refused while the pin is before 0.7.0. A file without such a key keeps its number. Schema 5
+  likewise, for a key that needs 5 (`config.Schema5Keys`), refused while the pin is before 0.7.2.
+- **`jackstay_schema` moved to 5 with its classes** (`toSchema5`, jackstay 0.7.2 or later): a new
+  file, a file the apply moves to 5 for its keys, or one whose pin `--pin` moves while the pin reads
+  5. The file gets `extends` of the presets detected at the project's top (when it has none:
+  `package.json`/`node_modules` → `build/node@1`, `Package.swift` → `build/swift@1`,
+  `pyproject.toml`/`requirements.txt`/`setup.py` → `build/python@1`, `build.gradle`/`pom.xml` →
+  `build/jvm@1`, `Cargo.toml` → `build/rust@1`, a Mac → `os/macos@1`, `.claude` or the hook the
+  same plan writes into an absent `.claude/settings.json` → `agents/claude@1`, the other agents'
+  folders → `agents/…@1`), and its `guard.regenerable` names become `"disposable"` entries of
+  `paths.classes` (an entry the file has wins; one that `config.RegenerableProblem` refuses is
+  dropped); `guard` goes when nothing else is in it. A file that stays below 5 gets a note saying
+  what the move would write.
 - **`jackstay_schema` moved from 1 to 2** when the file would carry a section that needs 2 (`config`'s
   `Stage1Sections`, which gains `adopt`). Schema 1 to 2 is a number only (2 reads every schema-1
   file the same way).

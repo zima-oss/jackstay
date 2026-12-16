@@ -3,7 +3,6 @@ package tidy
 import (
 	"context"
 	"errors"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -124,10 +123,4 @@ func realPath(target string) string {
 // inside says whether place is folder or inside it (both real paths).
 func inside(place, folder string) bool {
 	return place == folder || strings.HasPrefix(place, strings.TrimSuffix(folder, "/")+"/")
-}
-
-// matchName is a shell pattern against one name, `[!…]` read as `[^…]` (fnmatch's spelling).
-func matchName(pattern, name string) bool {
-	matched, err := path.Match(strings.ReplaceAll(pattern, "[!", "[^"), name)
-	return err == nil && matched
 }

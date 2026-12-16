@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime/debug"
 	"slices"
@@ -63,6 +64,7 @@ type project struct {
 	name    string
 	root    string
 	guard   map[string]any
+	classes config.PathClasses
 	cards   map[string]any
 	broken  bool   // it declares `cards` and the section cannot be used
 	problem string // why its jackstay.json cannot be used, or ""
@@ -95,6 +97,8 @@ func projectOf(folder string) project {
 		found.name = config.ProjectName(root, loaded, folder)
 	}
 	found.guard = loaded.Section("guard")
+	// A jackstay.json whose classes cannot be established gives none: nothing is deleted by class.
+	found.classes, _, _, _ = config.ClassesAt(folder)
 	found.cards, found.broken = CardsOf(folder)
 	return found
 }
@@ -125,6 +129,11 @@ func declaresCards(folder string) bool {
 	parsed, err := config.Parse(data)
 	if err != nil {
 		return cardsMember.Match(data)
+	}
+	if _, extends := parsed["extends"]; extends {
+		if parsed, _, err = config.ResolveData(data, config.DiskReader(filepath.Dir(place))); err != nil {
+			return true // an extended file that cannot be read may declare it
+		}
 	}
 	_, ok := parsed["cards"]
 	return ok
@@ -158,7 +167,7 @@ func environment() map[string]string {
 
 func (found project) settingsFor(folder string, scratch []string, within budgets) Settings {
 	return Settings{Folder: folder, Environ: environment(), Scratch: scratch, Home: homedir.AccountHome(),
-		ProjectRoot: found.root, Guard: found.guard, Cards: found.cards, CardsBroken: found.broken, CardsAt: CardsOf,
+		ProjectRoot: found.root, Guard: found.guard, Classes: &found.classes, Cards: found.cards, CardsBroken: found.broken, CardsAt: CardsOf,
 		Git: NewGitWithBudget(CardRange, within.question, within.call), TrashKeep: trash.Keeps(folder),
 		Deadline: within.reading, Merged: MergedOnHost}
 }

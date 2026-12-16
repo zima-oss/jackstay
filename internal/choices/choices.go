@@ -61,11 +61,18 @@ func (question Question) Values() string {
 type Key interface {
 	// Name is the key as a person reads it (`review.use`).
 	Name() string
-	// Read is the project's value, false when the file does not set it.
+	// Read is the project's value, false when the configuration does not set it.
 	Read(document *jsondoc.Object) (string, bool)
-	// Write sets the answer. An answer that equals what the absent key means may leave the file
-	// unchanged.
-	Write(document *jsondoc.Object, value string)
+	// Edits are the values that make the answer hold in a configuration whose effective form (its
+	// `extends` applied) is given: every key whose value must change for the result to be the
+	// answer and valid, with the value it must have. The caller writes them as it writes any value.
+	Edits(effective *jsondoc.Object, value string) []Edit
+}
+
+// Edit is one value an answer needs: Path is the keys from the top of jackstay.json.
+type Edit struct {
+	Path  []string
+	Value any
 }
 
 // The questions, in the order they are asked.

@@ -57,10 +57,7 @@ func ProjectName(scope Scope) string {
 	if place == "" {
 		return ""
 	}
-	loaded := config.Config{}
-	if data, err := os.ReadFile(place); err == nil { // #nosec G304 -- the project's jackstay.json
-		loaded, _ = config.Parse(data)
-	}
+	loaded, _, _ := config.ReadResolved(place)
 	return config.ProjectName(root, loaded, root)
 }
 

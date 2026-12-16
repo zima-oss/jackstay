@@ -2,7 +2,11 @@ package tidy
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"time"
+
+	"github.com/zima-oss/jackstay/internal/trash"
 )
 
 // The identifiers of what --fix did or called off.
@@ -10,6 +14,7 @@ const (
 	didRemoveTree   = "removed-worktree"
 	didDeleteBranch = "deleted-branch"
 	didKeepTree     = "kept-worktree"
+	didSalvage      = "salvaged"
 	didKeepBranch   = "kept-branch"
 	didFailTree     = "remove-failed"
 	didFailBranch   = "delete-failed"
@@ -78,9 +83,23 @@ func (tidy *tidier) fix(ctx context.Context, found *report, say func(action)) in
 			say(action{ID: didKeepTree, Target: item.Path, Detail: "it changed since the survey (" + whyNot + ")"})
 			continue
 		}
+		kept, err := salvage(main, *now)
+		if err != nil {
+			failures++
+			say(action{ID: didKeepTree, Target: item.Path, Detail: "moving its ignored files into jst trash failed (" + err.Error() +
+				"): the worktree is kept"})
+			continue
+		}
+		if kept != "" {
+			say(action{ID: didSalvage, Target: item.Path, Detail: kept})
+		}
 		if _, err := here.run(ctx, "worktree", "remove", item.Path); err != nil {
 			failures++
-			say(action{ID: didFailTree, Target: item.Path, Detail: gitSaid(err, 300)})
+			detail := gitSaid(err, 300)
+			if kept != "" {
+				detail += " (its salvaged files stay in jst trash: " + kept + ")"
+			}
+			say(action{ID: didFailTree, Target: item.Path, Detail: detail})
 			continue
 		}
 		gone[item.Path] = true
@@ -123,6 +142,33 @@ func (tidy *tidier) fix(ctx context.Context, found *report, say func(action)) in
 		say(action{ID: didDeleteBranch, Target: item.Name, Detail: item.Why.Detail})
 	}
 	return failures
+}
+
+// salvageInto is trash.Salvage; a test makes it fail.
+var salvageInto = trash.Salvage
+
+// salvage moves a worktree's salvage and unclassified ignored files into one kept `jst trash` entry,
+// whatever `trash.keep` says, and says what it did ("" when there was nothing to move).
+func salvage(main string, item treeItem) (string, error) {
+	if len(item.Salvage) == 0 {
+		return "", nil
+	}
+	folder, err := trash.Folder()
+	if err != nil {
+		return "", err
+	}
+	paths := make([]string, 0, len(item.Salvage))
+	var total int64
+	for _, one := range item.Salvage {
+		paths = append(paths, one.Path)
+		total += one.Bytes
+	}
+	entry, err := salvageInto(folder, item.Path, paths, trash.ProjectOf(main), trash.Session(), "tidy", trash.KeepDays(main), time.Now())
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d ignored paths (%s) kept in jst trash as %s for %d days (`jst trash restore %s` puts them back)",
+		len(paths), sizeText(total), entry.ID, *entry.KeepDays, entry.ID), nil
 }
 
 func details(reasons []reason) string {

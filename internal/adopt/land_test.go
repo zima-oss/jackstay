@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -141,6 +142,13 @@ func TestAJackstayBefore060WritesNoLandSection(t *testing.T) {
 // The upgrade from 0.5.11 is two pull requests, in order: the pin with the workflows that download
 // 0.6.0 (schema 2), then schema 3 with the land section. 0.6.0 reads the schema-2 file meanwhile.
 func TestTheUpgradeFrom0511IsTwoStepsInOrder(t *testing.T) {
+	// 0.7.2 writes schema 5 when it moves a file, never in the pin-only step.
+	for _, version := range []string{"0.6.0", "0.7.2"} {
+		t.Run(version, func(t *testing.T) { upgradeInTwoSteps(t, version) })
+	}
+}
+
+func upgradeInTwoSteps(t *testing.T, version string) {
 	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "p", "cards": {"dir": "docs/cards", "id": "C-[0-9]+", "unit": "pr", "since": "2026-11-17"}}`,
 		".claude/settings.json": projectsSettings, "CLAUDE.md": "@AGENTS.md\n"})
 	old := optionsFor(root)
@@ -157,6 +165,7 @@ func TestTheUpgradeFrom0511IsTwoStepsInOrder(t *testing.T) {
 		return 0
 	}
 	newer := landOptions(root, "")
+	newer.Version = version
 	// Step 1: the pin and the workflows; the file stays schema 2 and gets no land section.
 	if made := plan(t, newer); due(made) != 1 || made.AsksAutonomy() || slices.Contains(changeIDs(made.Changes), "jackstay.json") {
 		t.Fatalf("before the pin: step %d, changes %v", due(made), changeIDs(made.Changes))
@@ -167,10 +176,10 @@ func TestTheUpgradeFrom0511IsTwoStepsInOrder(t *testing.T) {
 		t.Fatalf("step 1 wrote %v", got)
 	}
 	text := read(t, root, "jackstay.json")
-	if !strings.Contains(text, `"pin": "v0.6.0"`) || !strings.Contains(text, `"jackstay_schema": 2`) || strings.Contains(text, `"land"`) {
+	if !strings.Contains(text, `"pin": "v`+version+`"`) || !strings.Contains(text, `"jackstay_schema": 2`) || strings.Contains(text, `"land"`) {
 		t.Fatalf("after step 1:\n%s", text)
 	}
-	if !strings.Contains(read(t, root, ".github/workflows/card-line.yml"), "v0.6.0") {
+	if !strings.Contains(read(t, root, ".github/workflows/card-line.yml"), "v"+version) {
 		t.Fatal("step 1 did not write the workflows for the new pin")
 	}
 	if _, err := config.Parse([]byte(text)); err != nil {
@@ -191,7 +200,9 @@ func TestTheUpgradeFrom0511IsTwoStepsInOrder(t *testing.T) {
 	if err != nil || !ok || land.Autonomy != config.AutonomyMergeWhenGreen || !strings.Contains(read(t, root, "jackstay.json"), `"jackstay_schema": 3`) {
 		t.Fatalf("after step 2: %+v %v %v", land, ok, err)
 	}
-	if final := plan(t, landOptions(root, "")); due(final) != 0 || final.AsksAutonomy() || len(final.Changes) != 0 {
+	finalOptions := landOptions(root, "")
+	finalOptions.Version = version
+	if final := plan(t, finalOptions); due(final) != 0 || final.AsksAutonomy() || len(final.Changes) != 0 {
 		t.Fatalf("after the upgrade: changes %v, notes %v", changeIDs(final.Changes), final.Notes)
 	}
 }
@@ -493,5 +504,40 @@ func TestAKeptWorkflowThatNeverNamesJackstayNeedsTheConfirmation(t *testing.T) {
 	}
 	if made := plan(t, landOptions(root, "")); !made.AsksAutonomy() || len(made.Blockers) != 0 {
 		t.Fatalf("confirmed: blockers %v", made.Blockers)
+	}
+}
+
+// adopt reads the effective configuration: a project that writes autonomy and inherits the rest of
+// its land section through extends keeps it, and no default replaces an inherited list.
+func TestAnInheritedLandSectionSurvivesAdopt(t *testing.T) {
+	root := project(t, map[string]string{
+		"jackstay.json": `{"jackstay_schema": 5, "project": "p", "extends": ["base.json"], "land": {"autonomy": "prepare"}}`,
+		"base.json":     `{"land": {"host": "github", "method": "merge", "checks": ["ci"], "human_paths": ["infra/**"]}}`,
+	})
+	options := landOptions(root, "")
+	options.Version = "0.7.2"
+	applyTwice(t, options)
+	written := mustParse(t, read(t, root, "jackstay.json"))
+	if got := written.Section("land"); len(got) != 1 || got["autonomy"] != "prepare" {
+		t.Errorf("the file's own land became %v", got)
+	}
+	merged, _, err := config.ReadResolved(filepath.Join(root, "jackstay.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	land := merged.Section("land")
+	if land["method"] != "merge" || fmt.Sprint(land["checks"]) != "[ci]" || fmt.Sprint(land["human_paths"]) != "[infra/**]" {
+		t.Errorf("land in effect: %v", land)
+	}
+}
+
+// A profile that adds an extends naming a missing file refuses the plan.
+func TestAMissingLayerTheProfileAddsRefusesThePlan(t *testing.T) {
+	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 5, "project": "p"}`})
+	options := optionsFor(root)
+	options.Version = "0.7.2"
+	options.Profile = exampleProfile(t, root, `{"extends": ["shared.json"]}`, nil)
+	if _, err := Make(options); err == nil || !strings.Contains(err.Error(), "no such file") {
+		t.Errorf("err %v", err)
 	}
 }

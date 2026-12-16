@@ -17,8 +17,10 @@ cd ../fix-parser-2
 ```
 
 `jst start` fetches, then makes the branch on the default branch as fetched (not a stale local
-`main`), in a worktree of its own, and prints its folder: `.claude/worktrees/NAME` when git ignores
-that folder, else `<checkout>-worktrees/NAME` beside the checkout. `--path` chooses the folder;
+`main`), in a worktree of its own, and prints its folder: `WORKTREES/NAME` when `jackstay.json` sets
+`worktrees.dir` (relative to the main checkout; `../trees` leaves it), else `.claude/worktrees/NAME`
+when git ignores that folder, else `<checkout>-worktrees/NAME` beside the checkout. `jst tidy` finds
+worktrees through git, wherever they are. `--path` chooses the folder;
 `--from REF` starts from another commit. Every flag and exit status: `jst start --help`.
 
 ## Bring a branch up to date: `jst sync`
@@ -52,8 +54,22 @@ kept.
 - A branch is finished when its commits are on the default branch, when merging it would change
   nothing, or when GitHub lists a merged pull request at its tip. It is kept when a pull request
   from it is open, or when nothing shows it finished.
-- A worktree is removed only with nothing modified, staged or untracked, nothing ignored but
-  regenerable folders, not locked, and no process working in it.
+- A worktree is removed only with nothing modified, staged or untracked, not locked, and no
+  process working in it. Its ignored files go by their class in `paths.classes` (the main
+  checkout's `jackstay.json`; see [configuration](configuration.md)):
+  - `disposable` files are removed with the worktree;
+  - `salvage` files, and ignored files no entry classes, are moved first into one `jst trash` entry
+    for the worktree, a folder of the worktree's name holding them with their layout. The entry is
+    kept for `trash.keep_days` whatever `trash.keep` says; `jst trash restore ENTRY` puts them back
+    where they were;
+  - a `keep` file keeps the worktree, and so do more salvage bytes than `paths.salvage_limit_mb`
+    (200 by default) or a move into the trash that fails.
+
+  When the main checkout's `jackstay.json` gives no classes (its `extends` cannot be applied, say),
+  every finished worktree is kept with a line naming the error; without a `jackstay.json`,
+  `jackstay:legacy@1`'s classes apply. Each line that keeps a worktree names the entry or key that decided, where it came from, and what
+  to change. Without `--fix`, the report says what each removal would delete and salvage, with
+  sizes.
 - `--fix` judges each item again right before removing it, runs `git worktree remove` without
   `--force`, and deletes the branch only at the tip it judged. Remote branches are never touched.
 - Inside an agent sandbox `jst tidy` cannot see every process, so it keeps every worktree and says

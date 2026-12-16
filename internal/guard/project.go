@@ -23,26 +23,6 @@ type denyRule struct {
 	instead string
 }
 
-// RegenerableProblem says why a `guard.regenerable` entry cannot be used, or "": it names one
-// folder, and must hold enough of a name to match only what it means (`[a-v]*`, `?*`, `*` match
-// nearly every name).
-func RegenerableProblem(entry string) string {
-	name := strings.TrimRight(strings.TrimSpace(entry), "/")
-	switch {
-	case name == "" || name == "." || name == "..":
-		return "names no folder"
-	case strings.Contains(name, "/"):
-		return "holds a slash, and one folder name never does"
-	}
-	literal := regexp.MustCompile(`\[[^\]]*\]|[*?]`).ReplaceAllString(name, "")
-	letters := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(literal, "")
-	if (strings.HasPrefix(name, "*") && strings.HasSuffix(name, "*")) || len(letters) < 2 ||
-		matchName(name, "jst-guard-any-name") || matchName(name, ".env") || matchName(name, "Sources") || matchName(name, "src") {
-		return "would match nearly every name, and so make everything deletable"
-	}
-	return ""
-}
-
 // loadGuard reads the project's `guard` section: its regenerable names and its deny rules. One
 // entry that cannot be applied is passed over and said; the rest holds.
 func (reader *reader) loadGuard(section map[string]any) {
@@ -56,7 +36,7 @@ func (reader *reader) loadGuard(section map[string]any) {
 			continue
 		}
 		name := strings.TrimRight(strings.TrimSpace(entry), "/")
-		if problem := RegenerableProblem(name); problem != "" {
+		if problem := config.RegenerableProblem(name); problem != "" {
 			reader.warn(warnRegenerable, fmt.Sprintf("jackstay.json: the guard.regenerable entry %q %s, and is not applied", entry, problem))
 			continue
 		}
@@ -289,10 +269,6 @@ func tokenMatches(token, wanted string) bool {
 	}
 	return false
 }
-
-// RegenerableNames are the folders the guard takes as regenerable without a project's word
-// (`.build`, `node_modules`, …): jst tidy removes a worktree whose ignored files are only these.
-func RegenerableNames() []string { return slices.Clone(builtIn) }
 
 // An exception is one of a project's `guard.rules.<id>.paths` (W-053): absolute, with its fixed
 // folder (the part before the first wildcard).

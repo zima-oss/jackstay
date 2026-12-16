@@ -19,6 +19,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/githubapi"
 	"github.com/zima-oss/jackstay/internal/githubapi/githubfake"
 	"github.com/zima-oss/jackstay/internal/testrepo"
+	"github.com/zima-oss/jackstay/internal/trash"
 )
 
 // fixture is a repository: a bare origin, a clone on main with a.txt and a
@@ -524,8 +525,6 @@ func TestWhatWouldBeLostKeepsTheWorktreeAndItsBranch(t *testing.T) {
 	fix := newFixture(t)
 	dirty := fix.add("dirty", nil)
 	write(t, filepath.Join(dirty, "new.txt"), "untracked\n")
-	secret := fix.add("secret", nil)
-	write(t, filepath.Join(secret, ".env"), "TOKEN=local\n")
 	changed := fix.add("changed", nil)
 	write(t, filepath.Join(changed, "a.txt"), "edited\n")
 	locked := fix.add("locked", nil)
@@ -533,14 +532,14 @@ func TestWhatWouldBeLostKeepsTheWorktreeAndItsBranch(t *testing.T) {
 	own := fix.add("own", map[string]string{"b.txt": "b\n"})
 	found := fix.plain(scope{})
 	got := treeVerdicts(found)
-	for name, want := range map[string]string{"wt-dirty": whyUncommitted, "wt-secret": whyIgnoredKept, "wt-changed": whyUncommitted,
+	for name, want := range map[string]string{"wt-dirty": whyUncommitted, "wt-changed": whyUncommitted,
 		"wt-locked": whyLocked, "wt-own": whyOwnWork} {
 		if !slices.ContainsFunc(got[name].Keep, func(one reason) bool { return one.ID == want }) || got[name].Remove {
 			t.Errorf("%s: want %s, got %s", name, want, keepIDs(got[name].Keep))
 		}
 	}
-	if !strings.Contains(keepIDs(got["wt-secret"].Keep), ".env") || !strings.Contains(keepIDs(got["wt-dirty"].Keep), "untracked") {
-		t.Errorf("details: %s / %s", keepIDs(got["wt-secret"].Keep), keepIDs(got["wt-dirty"].Keep))
+	if !strings.Contains(keepIDs(got["wt-dirty"].Keep), "untracked") {
+		t.Errorf("details: %s", keepIDs(got["wt-dirty"].Keep))
 	}
 	for _, item := range found.Branches {
 		if item.Remove {
@@ -550,7 +549,7 @@ func TestWhatWouldBeLostKeepsTheWorktreeAndItsBranch(t *testing.T) {
 	if failures, done := fix.fix(found); failures != 0 {
 		t.Errorf("failures %d: %+v", failures, done)
 	}
-	for _, place := range []string{dirty, secret, changed, locked, own} {
+	for _, place := range []string{dirty, changed, locked, own} {
 		if _, err := os.Stat(place); err != nil {
 			t.Error(err)
 		}
@@ -559,12 +558,13 @@ func TestWhatWouldBeLostKeepsTheWorktreeAndItsBranch(t *testing.T) {
 
 func TestAnIgnoredFileWrittenAfterTheSurveyKeepsTheWorktree(t *testing.T) {
 	fix := newFixture(t)
+	write(t, filepath.Join(fix.root, "jackstay.json"), `{"jackstay_schema": 5, "paths": {"classes": {".omc/vault": "keep"}}}`)
 	place := fix.add("done", nil)
 	found := fix.plain(scope{})
 	if !treeVerdicts(found)["wt-done"].Remove {
 		t.Fatalf("wt-done: %s", keepIDs(treeVerdicts(found)["wt-done"].Keep))
 	}
-	write(t, filepath.Join(place, ".env"), "TOKEN=written later\n")
+	write(t, filepath.Join(place, ".omc", "vault", "key"), "written later\n")
 	failures, done := fix.fix(found)
 	if failures != 1 || !slices.ContainsFunc(done, func(one action) bool { return one.ID == didKeepTree }) {
 		t.Errorf("failures %d: %+v", failures, done)
@@ -595,39 +595,147 @@ func TestEditsGitWasToldNotToSeeKeepTheWorktree(t *testing.T) {
 	}
 }
 
-func TestAPatternForEveryNameDoesNotMakeAnEnvFileRegenerable(t *testing.T) {
+// A finished worktree's salvage and unclassified ignored files go into one kept trash entry, with
+// their layout, before the worktree is removed; its disposable ones go with it. The entry puts them
+// back where they were, whatever trash.keep says.
+func TestTidySalvagesIntoTheTrashAndRemovesTheWorktree(t *testing.T) {
 	fix := newFixture(t)
-	write(t, filepath.Join(fix.root, "jackstay.json"), `{"jackstay_schema": 1, "guard": {"regenerable": ["?*", ".e*", "dir/x", "cache"]}}`)
-	place := fix.add("secret", nil)
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	place := fix.add("done", nil)
 	write(t, filepath.Join(place, ".env"), "TOKEN=local\n")
-	got := treeVerdicts(fix.plain(scope{}))["wt-secret"]
-	if got.Remove || !strings.Contains(keepIDs(got.Keep), ".env") {
-		t.Errorf("wt-secret: %s", keepIDs(got.Keep))
+	write(t, filepath.Join(place, ".omc", "plans", "next.md"), "a plan\n")
+	write(t, filepath.Join(place, ".omc", "state", "s.json"), "{}\n")
+	write(t, filepath.Join(place, "Pkg", ".build", "out"), "x\n")
+	found := fix.plain(scope{})
+	got := treeVerdicts(found)["wt-done"]
+	if !got.Remove {
+		t.Fatalf("wt-done: %s", keepIDs(got.Keep))
 	}
-	patterns := regenerablePatterns(fix.root)
-	if !slices.Contains(patterns, "cache") {
-		t.Errorf("cache not applied: %v", patterns)
+	var salvage []string
+	for _, one := range got.Salvage {
+		salvage = append(salvage, one.Path+" "+one.Class)
 	}
-	for _, refused := range []string{"?*", ".e*", "dir/x"} {
-		if slices.Contains(patterns, refused) {
-			t.Errorf("%s applied: %v", refused, patterns)
+	slices.Sort(salvage)
+	if !slices.Equal(salvage, []string{".env unclassified", ".omc/plans/next.md salvage"}) {
+		t.Errorf("salvage %v", salvage)
+	}
+	if !slices.Contains(got.Disposable, "Pkg/.build") || !slices.Contains(got.Disposable, ".omc/state") {
+		t.Errorf("disposable %v", got.Disposable)
+	}
+	var shown bytes.Buffer
+	show(found, &shown)
+	if !strings.Contains(shown.String(), "salvages 2 into jst trash first") || !strings.Contains(shown.String(), ".env (unclassified, 1 KB)") ||
+		!strings.Contains(shown.String(), "removes 2 disposable") {
+		t.Errorf("shown:\n%s", shown.String())
+	}
+	failures, done := fix.fix(found)
+	if failures != 0 || !slices.ContainsFunc(done, func(one action) bool { return one.ID == didSalvage }) {
+		t.Fatalf("failures %d: %+v", failures, done)
+	}
+	if _, err := os.Stat(place); !os.IsNotExist(err) {
+		t.Fatalf("the worktree is still there: %v", err)
+	}
+	folder, err := trash.Folder()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := trash.Entries(folder)
+	if len(entries) != 1 || entries[0].Via != "tidy" || entries[0].Path != place {
+		t.Fatalf("entries %+v (done %+v)", entries, done)
+	}
+	var out, errs bytes.Buffer
+	if code := trash.Command([]string{"restore", entries[0].ID}, nil, &out, &errs); code != 0 {
+		t.Fatalf("restore: %d %s", code, errs.String())
+	}
+	for name, want := range map[string]string{".env": "TOKEN=local\n", ".omc/plans/next.md": "a plan\n"} {
+		if data, err := os.ReadFile(filepath.Join(place, filepath.FromSlash(name))); err != nil || string(data) != want {
+			t.Errorf("%s: %q, %v", name, data, err)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(place, ".omc", "state")); !os.IsNotExist(err) {
+		t.Errorf("disposable state came back: %v", err)
 	}
 }
 
-func TestTheWorktreesOwnJackstayJSONNamesRegenerableFolders(t *testing.T) {
-	// The rule reached the remote's main through the branch, but this checkout's main has not been
-	// brought up to date: the worktree's own jackstay.json says `.build-*` may go.
+// More to salvage than paths.salvage_limit_mb keeps the worktree, and the line says which key decided.
+func TestSalvageOverTheLimitKeepsTheWorktree(t *testing.T) {
 	fix := newFixture(t)
-	place := fix.add("cfg", map[string]string{"jackstay.json": `{"jackstay_schema": 1, "guard": {"regenerable": [".build-*"]}}`,
+	write(t, filepath.Join(fix.root, "jackstay.json"), `{"jackstay_schema": 5, "paths": {"salvage_limit_mb": 1}}`)
+	place := fix.add("big", nil)
+	write(t, filepath.Join(place, ".omc", "dump.bin"), strings.Repeat("x", 2<<20))
+	got := treeVerdicts(fix.plain(scope{}))["wt-big"]
+	if got.Remove || !strings.Contains(keepIDs(got.Keep), whySalvageLimit) ||
+		!strings.Contains(details(got.Keep), "2 MB to salvage over paths.salvage_limit_mb 1 (.omc 2 MB)") {
+		t.Errorf("wt-big: %s / %s", keepIDs(got.Keep), details(got.Keep))
+	}
+}
+
+// A keep class keeps the worktree, naming the entry and where it came from.
+func TestAKeepClassKeepsTheWorktree(t *testing.T) {
+	fix := newFixture(t)
+	write(t, filepath.Join(fix.root, "base.json"), `{"paths": {"classes": {".omc/vault": "keep"}}}`)
+	write(t, filepath.Join(fix.root, "jackstay.json"), `{"jackstay_schema": 5, "extends": ["./base.json"]}`)
+	place := fix.add("vault", nil)
+	write(t, filepath.Join(place, ".omc", "vault", "key"), "k\n")
+	got := treeVerdicts(fix.plain(scope{}))["wt-vault"]
+	if got.Remove || !strings.Contains(details(got.Keep), `.omc/vault is keep (paths.classes.".omc/vault" from base.json)`) {
+		t.Errorf("wt-vault: %s", details(got.Keep))
+	}
+}
+
+// When the move into the trash fails, the worktree stays and nothing is lost.
+func TestATrashFailureKeepsTheWorktree(t *testing.T) {
+	fix := newFixture(t)
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	place := fix.add("done", nil)
+	write(t, filepath.Join(place, ".env"), "TOKEN=local\n")
+	saved := salvageInto
+	salvageInto = func(string, string, []string, string, string, string, int, time.Time) (trash.Entry, error) {
+		return trash.Entry{}, errors.New("disk full")
+	}
+	t.Cleanup(func() { salvageInto = saved })
+	failures, done := fix.fix(fix.plain(scope{}))
+	if failures != 1 || !slices.ContainsFunc(done, func(one action) bool {
+		return one.ID == didKeepTree && strings.Contains(one.Detail, "disk full")
+	}) {
+		t.Errorf("failures %d: %+v", failures, done)
+	}
+	if data, err := os.ReadFile(filepath.Join(place, ".env")); err != nil || string(data) != "TOKEN=local\n" {
+		t.Errorf(".env: %q, %v", data, err)
+	}
+	if !slices.Contains(heads(fix), "done") {
+		t.Error("the branch was deleted")
+	}
+}
+
+// A jackstay.json whose classes cannot be established keeps every finished worktree, naming the
+// error: nothing is removed or salvaged by a guess.
+func TestUnknownClassesKeepEveryWorktree(t *testing.T) {
+	fix := newFixture(t)
+	write(t, filepath.Join(fix.root, "jackstay.json"), `{"jackstay_schema": 5, "extends": ["missing.json"]}`)
+	place := fix.add("done", nil)
+	write(t, filepath.Join(place, ".build", "out"), "x\n")
+	found := fix.plain(scope{})
+	got := treeVerdicts(found)["wt-done"]
+	if got.Remove || !strings.Contains(keepIDs(got.Keep), whyClassesUnknown) || !strings.Contains(details(got.Keep), "missing.json") {
+		t.Fatalf("wt-done: %s / %s", keepIDs(got.Keep), details(got.Keep))
+	}
+	fix.fix(found)
+	if _, err := os.Stat(filepath.Join(place, ".build", "out")); err != nil {
+		t.Errorf("the worktree's files went: %v", err)
+	}
+}
+
+// The main checkout's classes decide, not a worktree's own jackstay.json.
+func TestAWorktreesOwnJackstayJSONDoesNotClassItsFiles(t *testing.T) {
+	fix := newFixture(t)
+	place := fix.add("cfg", map[string]string{"jackstay.json": `{"jackstay_schema": 5, "paths": {"classes": {".build-*": "disposable"}}}`,
 		".gitignore": ".build-*/\n"})
 	fix.repo.Git("push", "-q", "origin", "cfg:main")
 	write(t, filepath.Join(place, "Packages", "Core", ".build-graph-check", "x"), "x\n")
-	if _, err := os.Stat(filepath.Join(fix.root, "jackstay.json")); !os.IsNotExist(err) {
-		t.Fatal("the main checkout has a jackstay.json")
-	}
-	if got := treeVerdicts(fix.plain(scope{}))["wt-cfg"]; !got.Remove {
-		t.Errorf("wt-cfg: %s", keepIDs(got.Keep))
+	got := treeVerdicts(fix.plain(scope{}))["wt-cfg"]
+	if len(got.Salvage) != 1 || got.Salvage[0].Path != "Packages/Core/.build-graph-check/x" || got.Salvage[0].Class != "unclassified" {
+		t.Errorf("wt-cfg: %+v", got)
 	}
 }
 
@@ -721,7 +829,8 @@ func TestTidyRunFromInsideAWorktreeKeepsThatOne(t *testing.T) {
 	}
 }
 
-func TestReviewA9AgentsPlansAndHandoffsKeepTheWorktree(t *testing.T) {
+// An agent's plans are not lost: they are salvaged into the trash before the worktree goes.
+func TestReviewA9AgentsPlansAndHandoffsAreSalvaged(t *testing.T) {
 	fix := newFixture(t)
 	place := fix.add("planned", nil)
 	if err := os.MkdirAll(filepath.Join(place, ".omc", "state"), 0o750); err != nil {
@@ -729,8 +838,8 @@ func TestReviewA9AgentsPlansAndHandoffsKeepTheWorktree(t *testing.T) {
 	}
 	write(t, filepath.Join(place, ".omc", "plans", "next.md"), "the plan\n")
 	got := treeVerdicts(fix.plain(scope{}))["wt-planned"]
-	if got.Remove || !strings.Contains(keepIDs(got.Keep), ".omc") {
-		t.Errorf("wt-planned: %s", keepIDs(got.Keep))
+	if !got.Remove || len(got.Salvage) != 1 || got.Salvage[0].Path != ".omc/plans/next.md" {
+		t.Errorf("wt-planned: %+v", got)
 	}
 }
 

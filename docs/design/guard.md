@@ -116,12 +116,18 @@ again", not "ask the owner".
   to: a `mktemp` clone, a repository in the scratch folder; never the session's own folder) is
   exempt from the `reset`, `checkout`, `switch`, `restore`, `clean`, `rm`, `read-tree` and
   `checkout-index` rules. Its branches, stash and pushes are not.
-- **Regenerable names**: `.build`, `DerivedData`, `node_modules`, `__pycache__`, `.pytest_cache`,
-  `.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`, `venv`, `htmlcov`, `*.egg-info`, and the
-  project's `guard.regenerable` (one folder name each, counted only inside its checkout; `.swiftpm`
-  is not built in). The plain spellings of "everything" make `jackstay.json` unusable
-  (`implementation.md` section 3.2); another entry that matches every name, or holds a slash, is
-  passed over and said (`regenerable-ignored`).
+- **Regenerable names**: the names (entries without `/`) the project's `paths.classes` call
+  `disposable`, its `extends` applied (`config.ClassesAt`). Inside the checkout a name counts only
+  strictly below its root, and a path at or above the root never counts by name; entries with `/` are read only by
+  `jst tidy` and the test cache, never by the guard. A file of schema 4 or below, and a repository
+  without a `jackstay.json`, has `jackstay:legacy@1`'s (`.build`, `DerivedData`, `node_modules`,
+  `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`, `venv`, `htmlcov`,
+  `[!.]*.egg-info`, `target`, `.gradle`, `.cc-writes`, `.DS_Store`) and the project's
+  `guard.regenerable` (one folder name each, counted only inside its checkout). A `jackstay.json`
+  whose classes cannot be established gives none. No list of names is held in the guard's code.
+  The plain spellings of "everything" make `jackstay.json` unusable (`implementation.md` section
+  3.2); another `guard.regenerable` entry that matches nearly every name, holds a slash or could
+  match an `.env` file is passed over and said (`regenerable-ignored`).
 - **`find … -name <regenerable> -exec rm -rf {} +`** (or `-delete`) is allowed when every `-name`
   is a regenerable name and the expression has no `-o`, `!` or parentheses. Any other recursive
   `rm` that `find -exec` or `xargs` runs is refused: its path cannot be named.

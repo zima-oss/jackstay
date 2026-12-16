@@ -4,6 +4,7 @@ package testcache
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/testrepo"
 )
 
@@ -140,7 +142,7 @@ func TestTwoCopiesShareTheHash(t *testing.T) {
 		copied := filepath.Join(t.TempDir(), name)
 		repo.GitIn(repo.Root, "clone", "-q", repo.Root, copied)
 		hashes = append(hashes, hashIn(t, copied, materialIn(t, copied, "swift", "test", "--xunit-output", "{report}")))
-		if why, err := Clean(context.Background(), copied); err != nil || why != "" {
+		if why, err := Clean(context.Background(), copied, config.Config{}.PathClasses()); err != nil || why != "" {
 			t.Fatalf("a fresh copy is not cache-clean: %q, %v", why, err)
 		}
 	}
@@ -158,22 +160,26 @@ func TestTwoCopiesShareTheHash(t *testing.T) {
 }
 
 func TestClean(t *testing.T) {
+	legacy := config.Config{"jackstay_schema": json.Number("4")}
+	ownClasses := config.Config{"jackstay_schema": json.Number("5"), "paths": map[string]any{"classes": map[string]any{
+		"dist": "disposable", ".claude/**": "salvage", ".claude/secret": "keep", "vendor/cache": "keep"}}}
 	cases := []struct {
 		name    string
+		classes config.Config
 		prepare func(repo *testrepo.Repo)
 		want    string
 	}{
-		{"fresh", func(*testrepo.Repo) {}, ""},
-		{"ignored by a committed rule", func(repo *testrepo.Repo) { repo.Write(map[string]string{"ignored.log": "x"}) }, ""},
-		{"modified", func(repo *testrepo.Repo) { repo.Write(map[string]string{"Sources/a.swift": "changed"}) }, "changed or untracked"},
-		{"untracked", func(repo *testrepo.Repo) { repo.Write(map[string]string{"new.swift": "x"}) }, "changed or untracked"},
-		{"skip-worktree", func(repo *testrepo.Repo) { repo.Git("update-index", "--skip-worktree", "Sources/a.swift") }, "skip-worktree"},
-		{"assume-unchanged", func(repo *testrepo.Repo) { repo.Git("update-index", "--assume-unchanged", "Sources/a.swift") }, "assume-unchanged"},
-		{"hidden by info/exclude", func(repo *testrepo.Repo) {
+		{"fresh", nil, func(*testrepo.Repo) {}, ""},
+		{"ignored by a committed rule", nil, func(repo *testrepo.Repo) { repo.Write(map[string]string{"ignored.log": "x"}) }, ""},
+		{"modified", nil, func(repo *testrepo.Repo) { repo.Write(map[string]string{"Sources/a.swift": "changed"}) }, "changed or untracked"},
+		{"untracked", nil, func(repo *testrepo.Repo) { repo.Write(map[string]string{"new.swift": "x"}) }, "changed or untracked"},
+		{"skip-worktree", nil, func(repo *testrepo.Repo) { repo.Git("update-index", "--skip-worktree", "Sources/a.swift") }, "skip-worktree"},
+		{"assume-unchanged", nil, func(repo *testrepo.Repo) { repo.Git("update-index", "--assume-unchanged", "Sources/a.swift") }, "assume-unchanged"},
+		{"hidden by info/exclude", nil, func(repo *testrepo.Repo) {
 			exclude(t, repo, "secret.swift")
 			repo.Write(map[string]string{"Sources/secret.swift": "x"})
 		}, "hidden only by an ignore rule"},
-		{"agent and regenerable folders", func(repo *testrepo.Repo) {
+		{"agent and regenerable folders", legacy, func(repo *testrepo.Repo) {
 			exclude(t, repo, ".claude/", ".omc/", ".build/", "node_modules/", "DerivedData/", ".DS_Store")
 			repo.Write(map[string]string{
 				".claude/worktrees/x/file": "x", ".omc/state.json": "{}", ".build/debug/a.o": "x",
@@ -181,12 +187,28 @@ func TestClean(t *testing.T) {
 				"DerivedData/log": "x", "Sources/.DS_Store": "x",
 			})
 		}, ""},
+		{"disposable and salvage classes are allowed", ownClasses, func(repo *testrepo.Repo) {
+			exclude(t, repo, "dist/", ".claude/")
+			repo.Write(map[string]string{"dist/app.js": "x", "web/dist/x": "x", ".claude/settings.local.json": "{}"})
+		}, ""},
+		{"a keep class is not", ownClasses, func(repo *testrepo.Repo) {
+			exclude(t, repo, ".claude/")
+			repo.Write(map[string]string{".claude/settings.local.json": "{}", ".claude/secret": "x"})
+		}, ".claude/secret is hidden"},
+		{"a keep folder is not", ownClasses, func(repo *testrepo.Repo) {
+			exclude(t, repo, "vendor/")
+			repo.Write(map[string]string{"vendor/cache/x": "x"})
+		}, "vendor/"},
+		{"nor an unclassified path", ownClasses, func(repo *testrepo.Repo) {
+			exclude(t, repo, ".build/")
+			repo.Write(map[string]string{".build/out": "x"})
+		}, ".build/out is hidden"},
 	}
 	for _, each := range cases {
 		t.Run(each.name, func(t *testing.T) {
 			repo := testrepo.New(t, fixture)
 			each.prepare(repo)
-			why, err := Clean(context.Background(), repo.Root)
+			why, err := Clean(context.Background(), repo.Root, each.classes.PathClasses())
 			if err != nil {
 				t.Fatal(err)
 			}

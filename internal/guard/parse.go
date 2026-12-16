@@ -51,6 +51,7 @@ type Settings struct {
 	Home        string                                     // the account's home folder
 	ProjectRoot string                                     // the folder of the project's jackstay.json ("" when none)
 	Guard       map[string]any                             // jackstay.json's `guard` section (nil when none or unusable)
+	Classes     *config.PathClasses                        // the project's folder classes; nil: jackstay:legacy@1's
 	Cards       map[string]any                             // jackstay.json's `cards` section (nil when none); Broken when it cannot be read
 	CardsBroken bool                                       // the project declares `cards` and the section cannot be used
 	CardsAt     func(folder string) (map[string]any, bool) // the `cards` section of the project a folder is in
@@ -187,8 +188,6 @@ type reader struct {
 var (
 	temporaryRoots = []string{"/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"}
 	deepRoots      = []string{"/var/folders", "/private/var/folders"}
-	builtIn        = []string{".build", "DerivedData", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache",
-		".ruff_cache", ".tox", ".venv", "venv", "htmlcov", "*.egg-info"}
 )
 
 // unknownTmpdir stands for $TMPDIR where the hook is not told it: still a temporary path.
@@ -240,10 +239,30 @@ func newReader(line string, settings Settings) *reader {
 		}
 	}
 	reader.goCaches = reader.goCacheFolders()
-	reader.regenerable = slices.Clone(builtIn)
+	reader.regenerable = regenerableNames(settings)
 	reader.loadGuard(settings.Guard)
 	reader.alone = len(reader.exceptions) > 0 && aloneCommand(line)
 	return reader
+}
+
+// regenerableNames are the names the guard takes as regenerable at any depth: the names (entries
+// without `/`) the project's folder classes call `disposable`. For a file of schema 4 or below, or
+// no jackstay.json, they are those of `jackstay:legacy@1`; its `guard.regenerable` names count too,
+// strictly inside the checkout (loadGuard). A jackstay.json whose classes cannot be established
+// gives none. Entries with `/` are not read by the guard: jst tidy and the test cache read them.
+func regenerableNames(settings Settings) []string {
+	classes := config.Config{}.PathClasses() // jackstay:legacy@1's
+	if settings.Classes != nil && !settings.Classes.Legacy {
+		classes = *settings.Classes
+	}
+	var names []string
+	for entry, class := range classes.Classes {
+		if class == config.PathDisposable && !strings.Contains(entry, "/") {
+			names = append(names, entry)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // goCacheFolders are Go's build and module caches, as the hook's environment sets them or by

@@ -510,9 +510,10 @@ unnoticed until the next run.
 **Only a cache-clean checkout reads or writes the cache.** Cache-clean means: `git status
 --porcelain --untracked-files=all` is empty; no entry is marked skip-worktree or assume-unchanged;
 and no untracked file is hidden only by a rule outside the committed `.gitignore` files
-(`.git/info/exclude`, a global excludes file), except under an agent's top folder (`.claude`,
-`.omc`, `.omx`, `.codex`, `.cursor`), under a regenerable folder (`.build`, `DerivedData`,
-`node_modules`, `__pycache__`, …) or a `.DS_Store`. It is checked before each node and again after
+(`.git/info/exclude`, a global excludes file), except a path the checkout's `paths.classes`
+calls `disposable` or `salvage` (implementation.md section 3.2; `jackstay:legacy@1` for schema 4
+and below: agents' folders, build folders, `.DS_Store`); a keep or unclassified path makes the
+checkout unclean. It is checked before each node and again after
 it. A copy made by `--commit` is clean. This is stricter than the run log's `clean` and
 `clean_at_end` (`git status --porcelain` empty), which `land.changed_pass` reads; the two are kept
 apart. Hashing the working

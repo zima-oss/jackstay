@@ -443,6 +443,51 @@ func Keep(folder, path string, data []byte, executable, link bool, project, sess
 	return entry, nil
 }
 
+// Salvage moves paths inside a folder (written from it with `/`) into one kept entry, whatever
+// `trash.keep` says: the entry's item is a folder of root's name holding them with their layout
+// below root, so `jst trash restore` puts them back where they were once the folder is gone (`jst
+// tidy` keeps what it cannot class before it removes a worktree). When a move fails, what was moved
+// is moved back and no entry is left.
+func Salvage(folder, root string, relatives []string, project, session, via string, keepDays int, now time.Time) (Entry, error) {
+	entry := Entry{Path: root, MovedAt: now.Format(time.RFC3339), Project: project, Session: session, Kind: "folder",
+		Via: via, KeepDays: &keepDays, Held: true}
+	place, locked, err := newEntry(folder, &entry, now)
+	if err != nil {
+		return Entry{}, err
+	}
+	defer func() { _ = locked.Close() }()
+	item := filepath.Join(place, "item", filepath.Base(root))
+	var moved []string
+	for _, relative := range relatives {
+		source := filepath.Join(root, filepath.FromSlash(relative))
+		target := filepath.Join(item, filepath.FromSlash(relative))
+		err := moveItem(source, target)
+		if err == nil {
+			moved = append(moved, relative)
+			continue
+		}
+		var left *originalLeftError
+		if errors.As(err, &left) {
+			// The checked copy may be the only whole one now: the entry stays held, nothing is undone.
+			return entry, fmt.Errorf("%s: copied into the trash as %s, but the original was not removed in full: %w",
+				source, entry.ID, left.cause)
+		}
+		for _, back := range moved {
+			if undo := moveItem(filepath.Join(item, filepath.FromSlash(back)), filepath.Join(root, filepath.FromSlash(back))); undo != nil {
+				return entry, fmt.Errorf("%s: %w; moving back what was moved failed too (%v): what was moved is kept as %s",
+					source, err, undo, entry.ID)
+			}
+		}
+		_ = os.RemoveAll(place)
+		return Entry{}, fmt.Errorf("%s: %w", source, err)
+	}
+	entry.Held = false
+	if err := writeRecord(place, entry); err != nil {
+		entry.Held = true // the record on disk still holds it: kept until restored, never lost
+	}
+	return entry, nil
+}
+
 // Mark records on an entry what replaced its item and the command that kept it.
 func Mark(folder, id, via string, replaced Replaced) error {
 	place := filepath.Join(folder, id)

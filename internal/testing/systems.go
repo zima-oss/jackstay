@@ -232,7 +232,14 @@ func committedConfig(git func(args ...string) ([]byte, error), commit string) (c
 	if err != nil {
 		return nil, fmt.Errorf("%s of %s cannot be read: %w", config.Name, commit, err)
 	}
-	loaded, err := config.Parse(data)
+	loaded, _, err := config.ResolveData(data, func(relative string) ([]byte, bool, error) {
+		listed, err := git("ls-tree", "--name-only", commit, "--", relative)
+		if err != nil || strings.TrimSpace(string(listed)) == "" {
+			return nil, false, err
+		}
+		data, err := git("show", commit+":./"+relative)
+		return data, err == nil, err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("%s of %s cannot be used: %w", config.Name, commit, err)
 	}

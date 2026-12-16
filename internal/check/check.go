@@ -41,14 +41,38 @@ func init() {
 	cli.Register(cli.Command{Name: "check", Summary: "is this project's jackstay.json usable?", Usage: help, Run: run})
 }
 
+const usage = "usage: jst check [--effective [--origins]] [DIR] | jst check --preset NAME|list"
+
 func run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
-	if len(args) > 1 {
-		fmt.Fprintln(stderr, "usage: jst check [DIR]")
+	if len(args) > 0 && args[0] == "--preset" {
+		if len(args) != 2 {
+			fmt.Fprintln(stderr, usage)
+			return 2
+		}
+		return preset(args[len(args)-1], stdout, stderr)
+	}
+	effective, origins := false, false
+	var rest []string
+	for _, arg := range args {
+		switch {
+		case arg == "--effective":
+			effective = true
+		case arg == "--origins":
+			origins = true
+		case strings.HasPrefix(arg, "-"):
+			fmt.Fprintln(stderr, usage)
+			return 2
+		default:
+			rest = append(rest, arg)
+		}
+	}
+	if len(rest) > 1 || origins && !effective {
+		fmt.Fprintln(stderr, usage)
 		return 2
 	}
 	start := ""
-	if len(args) == 1 {
-		start = args[0]
+	if len(rest) == 1 {
+		start = rest[0]
 	}
 	if start == "" {
 		start = "."
@@ -74,6 +98,9 @@ func run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
+	if effective {
+		return printEffective(path, origins, stdout, stderr)
+	}
 	if loaded.Section("changes") != nil {
 		// The release rules installed by internal/release also validate the tree's entries.
 		if code := releaseRules(start, stderr); code != 0 {
@@ -94,6 +121,53 @@ func run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "jst check: warning: %s\n", warning)
 		}
 	}
+	return 0
+}
+
+// printEffective is `jst check --effective`: the usable file at path with its `extends` applied, as
+// JSON; with origins, each value's path and where it came from instead, one per line.
+func printEffective(path string, origins bool, stdout, stderr io.Writer) int {
+	merged, from, err := config.ReadResolved(path)
+	if err != nil {
+		fmt.Fprintf(stderr, "jst check: %s: %v\n", path, err)
+		return 2
+	}
+	if origins {
+		keys := make([]string, 0, len(from))
+		width := 0
+		for key := range from {
+			keys = append(keys, key)
+			width = max(width, len(key))
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			fmt.Fprintf(stdout, "%-*s  %s\n", width, key, from[key])
+		}
+		return 0
+	}
+	data, err := json.MarshalIndent(merged, "", "  ")
+	if err != nil {
+		fmt.Fprintf(stderr, "jst check: %v\n", err)
+		return 2
+	}
+	fmt.Fprintf(stdout, "%s\n", data)
+	return 0
+}
+
+// preset is `jst check --preset NAME`: the text of a preset jackstay ships; `list` names them.
+func preset(name string, stdout, stderr io.Writer) int {
+	if name == "list" {
+		for _, known := range config.PresetNames() {
+			fmt.Fprintln(stdout, config.PresetPrefix+known)
+		}
+		return 0
+	}
+	data, err := config.Preset(name)
+	if err != nil {
+		fmt.Fprintf(stderr, "jst check: %v\n", err)
+		return 2
+	}
+	_, _ = stdout.Write(data)
 	return 0
 }
 

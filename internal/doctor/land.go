@@ -50,11 +50,7 @@ func realLandProject() (LandProject, bool) {
 	if root == "" {
 		return LandProject{}, false
 	}
-	data, err := os.ReadFile(filepath.Join(root, config.Name)) // #nosec G304 -- the project's jackstay.json
-	if err != nil {
-		return LandProject{}, false
-	}
-	parsed, err := config.Parse(data)
+	parsed, _, err := config.ReadResolved(filepath.Join(root, config.Name))
 	if err != nil {
 		return LandProject{}, false
 	}

@@ -166,7 +166,7 @@ func readFile(path string, given bool) (whole config.Config, section map[string]
 	if err != nil {
 		return nil, nil, definitionError("%s: %v", path, err)
 	}
-	whole, err = config.Parse(data)
+	whole, _, err = config.ResolveData(data, config.DiskReader(filepath.Dir(path)))
 	if err != nil {
 		return nil, nil, definitionError("%s: %v", path, err)
 	}
@@ -272,6 +272,13 @@ func Define(project, repo, configFile string, flags Flags) (Definition, error) {
 	}
 	if len(chosen.Transcripts) == 0 {
 		chosen.Transcripts = []string{FolderName(repo), FolderName(repo) + "--claude-worktrees-*"}
+		// Worktrees `jst start` put in worktrees.dir have transcripts of their own folder's name.
+		if dir, _ := whole.Section("worktrees")["dir"].(string); dir != "" {
+			absolute, err := filepath.Abs(repo)
+			if err == nil {
+				chosen.Transcripts = append(chosen.Transcripts, FolderName(filepath.Join(absolute, dir))+"-*")
+			}
+		}
 	}
 	where := source
 	if len(flags.Kinds) > 0 || len(flags.Transcripts) > 0 {

@@ -81,7 +81,7 @@ func (cache *nodeCache) runRefusal() string {
 
 // clean is why the checkout is not cache-clean, or "".
 func (cache *nodeCache) clean() string {
-	why, err := testcache.Clean(cache.proj.ctx, cache.proj.root)
+	why, err := testcache.Clean(cache.proj.ctx, cache.proj.root, cache.proj.loaded.PathClasses())
 	switch {
 	case err != nil:
 		return "git failed: " + err.Error()

@@ -38,27 +38,43 @@ func (work *session) basePolicyAtTip() (config.Land, bool, error) {
 	return work.policyAt("refs/remotes/" + work.remoteName + "/" + work.base)
 }
 
-// fileAt is jackstay.json at a revision (nil when there is none).
+// fileAt is jackstay.json at a revision with its `extends` applied, as JSON (nil when there is none,
+// or it cannot be read: policyAt refuses that).
 func (work *session) fileAt(revision string) []byte {
-	if _, err := work.git.Run(work.ctx, "cat-file", "-e", revision+":"+projectFile); err != nil {
-		return nil
-	}
-	data, err := work.git.Run(work.ctx, "show", revision+":"+projectFile)
+	data, _, err := work.resolvedAt(revision)
 	if err != nil {
 		return nil
 	}
 	return data
 }
 
-// policyAt is the `land` section of jackstay.json at a revision: (zero, false) when the file or
-// the section is not there.
-func (work *session) policyAt(revision string) (config.Land, bool, error) {
-	if _, err := work.git.Run(work.ctx, "cat-file", "-e", revision+":"+projectFile); err != nil {
-		return config.Land{}, false, nil
+// resolvedAt is jackstay.json at a revision with its `extends` applied from the same revision, as
+// JSON: (nil, false, nil) when the revision has none.
+func (work *session) resolvedAt(revision string) ([]byte, bool, error) {
+	read := func(relative string) ([]byte, bool, error) {
+		if _, err := work.git.Run(work.ctx, "cat-file", "-e", revision+":"+relative); err != nil {
+			return nil, false, nil
+		}
+		data, err := work.git.Run(work.ctx, "show", revision+":"+relative)
+		return data, err == nil, err
 	}
-	data, err := work.git.Run(work.ctx, "show", revision+":"+projectFile)
+	data, exists, err := read(projectFile)
+	if err != nil || !exists {
+		return nil, false, err
+	}
+	resolved, err := config.ResolvedJSON(data, read)
+	return resolved, true, err
+}
+
+// policyAt is the `land` section of jackstay.json at a revision, its `extends` applied: (zero,
+// false) when the file or the section is not there.
+func (work *session) policyAt(revision string) (config.Land, bool, error) {
+	data, exists, err := work.resolvedAt(revision)
 	if err != nil {
 		return config.Land{}, false, failf(exitRefused, "%s at %s cannot be read: %v", projectFile, short(revision, 10), err)
+	}
+	if !exists {
+		return config.Land{}, false, nil
 	}
 	land, found, err := config.LandOf(data)
 	if err != nil {

@@ -167,12 +167,13 @@ or above its folder; anything of that name stops the search (a folder, a broken 
 above never stands in for one whose file cannot be read.
 
 The file is read strictly: one JSON object, no key twice in one object, every number finite.
-`"jackstay_schema"` is required, 1 to 4. The sections `cards`, `ids`, `records`, `changes`,
+`"jackstay_schema"` is required, 1 to 5. The sections `cards`, `ids`, `records`, `changes`,
 `procs`, `release`, `github`, `review` and `adopt` need 2. The sections and keys a jackstay before
 0.6.0 does not know (`config.Stage3Sections`, `config.Schema3Keys`) need 3, and the keys and values
 a jackstay before 0.7.0 refuses (`config.Schema4Keys`: new keys of `lock`, of a test scope or step,
 `"kind": "setup"`, `{files}` in a scope's `run` and the newer guard rule ids in `guard.rules`)
-need 4. A file for a later jackstay is refused with the advice to upgrade, never half-read.
+need 4. `extends`, `paths` and `worktrees` (`config.Stage5Sections`) need 5, which also refuses
+`guard.regenerable` (its names go in `paths.classes` as `"disposable"`). A file for a later jackstay is refused with the advice to upgrade, never half-read.
 `project`, a non-empty string, names the project. Without it the name is the main checkout's
 folder name, else the folder's own. Inside a clean copy that `--commit` made, the copy's marker
 names the project ([discard-and-clean-gate.md](discard-and-clean-gate.md) section 3).
@@ -180,9 +181,36 @@ names the project ([discard-and-clean-gate.md](discard-and-clean-gate.md) sectio
 Every section is optional. Keys, types and defaults are one table, `config.Table` in
 `internal/config`; a new key goes into it with the command that reads it.
 
+**`extends` (schema 5).** The file may be laid over presets jackstay ships
+(`jackstay:GROUP/NAME@N`, JSON files embedded from `internal/config/presets/`) and local files
+(paths relative to the file that names them, inside the folder of `jackstay.json`, which may
+extend in turn). `config.Resolve` applies them in order, then the file itself, as tsconfig does:
+objects merge key by key (an empty one keeps what it lays over), lists and scalars replace.
+`$schema`, `jackstay_schema`, `project` and `extends` are never taken from an extended
+file. An unknown preset, a missing or malformed file, an unknown key in one, or a cycle makes the
+whole file unusable. Extended files are read through a `config.FileReader`: the disk
+(`config.Load`, `config.ReadResolved`), or the same commit (`jst land`'s policy and base file,
+`jst lint`'s judged tree, `jst test --commit`'s committed configuration, `jst release`'s
+`ConfigAt`), so no command reads a layer alone. The origin of each leaf (`config.Origins`) is what `jst check --effective --origins` prints. A numbered
+preset never changes once released: a change ships as `@N+1`. Presets hold only `paths`.
+
+**Folder classes (`paths.classes`, schema 5).** An object from path entry to class, so that
+presets merge entry by entry: `disposable` is deleted without a word; `salvage` is moved to the
+trash before a worktree is removed; `keep` keeps the worktree and names the entry. Where several
+entries cover a path, the one with more parts (`**` counting for none) wins, then the safer class
+(keep, salvage, disposable). An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's
+root (`*`, `?` within a part, `**` for whole parts) and covers what is below what it matches
+(`config.MatchPath`; `config.PathClasses.Class`). The check refuses a malformed glob, one that
+would cover nearly everything, and a disposable one that can match an `.env` file at any depth. A file of schema 4 or below
+has the classes of `jackstay:legacy@1`, the lists held in code before schema 5 (the guard's
+regenerable names, the test cache's regenerable and agent folders, tidy's runtime names and
+paths), plus its `guard.regenerable`. No consumer holds a list of its own: the guard (guard.md
+section 0), `jst tidy` (section 8.4) and the test cache's clean check (land.md section 7.3) read
+`config.Config.PathClasses`.
+
 | section | read by | specified in |
 |---|---|---|
-| `guard` | the guard; `jst tidy` (`regenerable`) | guard.md; `rules`: discard-and-clean-gate.md section 9 |
+| `guard` | the guard; `regenerable` (schema 4 and below) through `config.Config.PathClasses` | guard.md; `rules`: discard-and-clean-gate.md section 9 |
 | `lock` | `jst lock`, `jst test` | section 5.4 |
 | `receipts` | `jst test`, `jst receipts` | section 9 |
 | `test` | `jst test <scope>`, `list`, `plan` | testing.md |
@@ -196,6 +224,8 @@ Every section is optional. Keys, types and defaults are one table, `config.Table
 | `review` | `jst review` | review.md |
 | `adopt` | `jst adopt` | adopt.md |
 | `telemetry` | the journal | observability.md section 10 |
+| `extends` | every command, through `config.Load` | this section |
+| `paths`, `worktrees` | not read yet: the guard, `jst tidy`, the test cache and `jst start` move to them | this section |
 
 **Checked in two passes.** First every key against the table: an unknown key (the allowed keys
 named), a wrong type, a pattern that does not compile. Then each section's meaning, as its spec
@@ -215,7 +245,7 @@ it; the file's own keys (`jackstay_schema`, `project`, an unknown section) stop 
 `jst test -- …` reads `lock` and `receipts`, so a broken `test` section stops `jst test <scope>`
 and not it. On a broken section the guard applies its built-in rules and says so; `jst lock` and
 `jst test` exit 2 and run nothing (`not-started`); `jst tidy` notes it and skips GitHub or
-`guard.regenerable`.
+classes with `jackstay:legacy@1`'s.
 
 Without a `jackstay.json` the guard applies its built-in rules, `jst lock` and `jst test` name the
 project after the main checkout's folder, and `jst test -- COMMAND` only records: no lock, no key,
@@ -1027,9 +1057,17 @@ held by a ref) and:
 
 - `git status` shows nothing modified, staged or untracked, and no file is skip-worktree or
   assume-unchanged;
-- every ignored path is regenerable (the guard's names and `guard.regenerable`, except an entry that
-  matches nearly anything, an `.env`, or one with a slash) or agents' state (`.cc-writes`,
-  `.DS_Store`, `.omc/` and `.omx/`'s `state`, `logs`, `sessions`);
+- no ignored path is classed `keep` by the main checkout's `paths.classes` (section 3.2; a folder
+  git names whole is looked into when an entry of another class could cover something inside it),
+  and the salvage and unclassified ones total at most `paths.salvage_limit_mb`. Classes that cannot
+  be established (`config.ClassesAt`: a `jackstay.json` whose `extends` or `paths` is unusable) keep
+  every finished worktree (`classes-unknown`); no `jackstay.json` at all means `jackstay:legacy@1`. Disposable ones go
+  with the worktree; salvage and unclassified ones are moved first into one kept `jst trash` entry
+  (`trash.Salvage`: a folder of the worktree's name holding them with their layout, kept
+  `trash.keep_days` whatever `trash.keep` says, put back by `jst trash restore`). A move that fails
+  moves back what it moved and keeps the worktree. The main checkout's classes decide, not the
+  worktree's own `jackstay.json`: the branch is finished, and its file cannot make its own files
+  disposable;
 - it is not locked and not the main checkout;
 - no process works in it, `jst tidy` included, and the view of processes is complete (section 5.2).
 
@@ -1038,7 +1076,9 @@ and `git update-ref -d refs/heads/<name> <tip>` at the tip judged; an item calle
 Records of named worktrees whose folder is gone are pruned; a sweep leaves them and exits 1.
 Remote branches are not touched. Whatever cannot be shown keeps its item, reported: no GitHub (no
 `pr-merged`), a failed fetch (old refs), an unreadable or partial process view (every worktree,
-always inside the sandbox), an unusable `jackstay.json` (no `guard.regenerable`). Exit 0 nothing
+always inside the sandbox), an unusable `jackstay.json` (`jackstay:legacy@1`'s classes). A line
+that keeps a worktree for its files names the entry, its origin (`jst check --effective --origins`)
+and what to change. Exit 0 nothing
 finished is left; 1 something finished stays or a removal failed; 2 a wrong request. Not seen:
 stashes, other hosts, a process holding a file from elsewhere.
 

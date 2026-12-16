@@ -82,9 +82,26 @@ depth unless it is the session's own throwaway, and not the folder the
 command runs in or the project when they are there, except in the session's scratch folder or a
 folder `mktemp` made in the same command), `rm -r` of a named folder in a per-user cache
 (`~/.cache/<name>`, `~/Library/Caches/<name>`, Go's `GOCACHE` and `GOMODCACHE`), and `rm -r` of
-regenerable folders: `.build`, `DerivedData`, `node_modules`, `__pycache__`, `.pytest_cache`,
-`.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`, `venv`, `htmlcov`, `*.egg-info`, plus your project's
-`guard.regenerable`.
+regenerable folders (below).
+
+### Disposable classes
+
+The guard's regenerable names are the names your project's `paths.classes` call `disposable`
+([configuration](configuration.md#folder-classes-paths)): the entries without `/`, such as
+`node_modules` from the preset `jackstay:build/node@1` or `[!.]*.egg-info` from
+`jackstay:build/python@1`. A path with such a name in it may be deleted with `rm -r` (inside
+the checkout, a name strictly below its root: a checkout kept under a folder called `build` is not
+deletable for that, nor is that folder), and
+`find . -name <name> -exec rm -rf {} +` (or `-delete`) goes when every `-name` is one. Entries with
+`/` (`web/cache`, `.omc/state`) are not read by the guard: only `jst tidy` and the test cache read
+them.
+
+A file of schema 4 or below, and a repository without a `jackstay.json`, has the names of
+`jackstay:legacy@1`: `.build`, `DerivedData`, `node_modules`, `__pycache__`, `.pytest_cache`,
+`.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`, `venv`, `htmlcov`, `[!.]*.egg-info`, `target`,
+`.gradle`, `.cc-writes` and `.DS_Store`, plus its `guard.regenerable` (counted only inside its
+checkout). A `jackstay.json` whose classes cannot be established (an `extends` that cannot be
+applied, an unusable `paths`) gives no names until `jst check` passes.
 
 When `git branch -D` or `git worktree remove --force` would be refused, the guard asks GitHub once,
 as the project's `github.account`, whether a pull request from that branch was merged with the
@@ -107,7 +124,6 @@ stash stays reachable to `git fsck` for weeks), and the four hints above, which 
 
 ```json
 "guard": {
-  "regenerable": ["build-cache"],
   "rules": {
     "zsh-glob":       {"level": "refuse"},
     "git-push-force": {"level": "warn"},
@@ -124,7 +140,8 @@ stash stays reachable to `git fsck` for weeks), and the four hints above, which 
 - `paths` (only `rm-recursive` and `find-delete`): folders below the project's top or below `~/`
   where a recursive delete is allowed. They apply only when the line is that one `rm` or `find`
   command and the path is written as its real path.
-- `regenerable`: extra folder names that may always be deleted.
+- `regenerable` (schema 4 and below): extra folder names that may always be deleted. Schema 5
+  does not read it: give those names `"disposable"` in `paths.classes`.
 - `deny`: your own rules, with RE2 patterns (`command`, an optional `env` and `unless`), shown as
   `project:<id>`.
 - `git-config-alias`, `git-config-worktree`, `env-split-string` and `card-push-unreadable-config`

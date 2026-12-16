@@ -681,3 +681,42 @@ func TestDeleteFollowsALinkedParentAsTheSystemDoes(t *testing.T) {
 		t.Fatal("the link is still there")
 	}
 }
+
+// Salvage keeps paths of a folder in one entry with their layout, and a restore puts them back;
+// a move that fails moves back what was moved and leaves no entry.
+func TestSalvageKeepsALayoutAndUndoesAFailure(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tree")
+	folder := filepath.Join(t.TempDir(), ".trash")
+	for name, text := range map[string]string{".env": "secret\n", ".omc/plans/next.md": "plan\n"} {
+		place := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(place), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(place, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	if _, err := Salvage(folder, root, []string{".env", "missing"}, "p", "s", "tidy", 3, now); err == nil {
+		t.Fatal("a missing path was salvaged")
+	}
+	if data, err := os.ReadFile(filepath.Join(root, ".env")); err != nil || string(data) != "secret\n" {
+		t.Fatalf("not moved back: %q, %v", data, err)
+	}
+	if entries := Entries(folder); len(entries) != 0 {
+		t.Fatalf("entries left: %+v", entries)
+	}
+	entry, err := Salvage(folder, root, []string{".env", ".omc/plans/next.md"}, "p", "s", "tidy", 3, now)
+	if err != nil || entry.Held || *entry.KeepDays != 3 || entry.Via != "tidy" || entry.Kind != "folder" {
+		t.Fatalf("entry %+v, %v", entry, err)
+	}
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	if code := restore(folder, []string{entry.ID}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("restore %d", code)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, ".omc", "plans", "next.md")); err != nil || string(data) != "plan\n" {
+		t.Fatalf("restored: %q, %v", data, err)
+	}
+}

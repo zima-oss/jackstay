@@ -5,6 +5,93 @@ What changed in each jackstay release, newest first. The form follows
 [Semantic Versioning](https://semver.org/). Releases before 0.6.0 are on the
 [releases page](https://github.com/zima-oss/jackstay/releases).
 
+## Unreleased
+
+### Added
+
+- `jackstay.json` has schema 5. `extends` lays the file over presets that jackstay ships
+  (`jackstay:GROUP/NAME@N`) and over local files inside the project's folder, in order, then the
+  file itself, as tsconfig does: objects merge key by key, lists and values replace. `$schema`,
+  `jackstay_schema` and `project` are never taken from an extended file. A preset never changes
+  once released; a change ships as the next number. Every command reads the merged file; one that
+  reads a commit's `jackstay.json` (`jst land`, `jst lint`, `jst test --commit`, `jst release`)
+  reads its extended files from that commit, and a missing or unusable layer refuses.
+- A disposable entry is refused when its last part, as a glob, can match any name of the family
+  `.env`, `.env.<anything>` (an exact check, not a sample of names). The presets write
+  `[!.]*.egg-info`, since `*.egg-info` matches `.env.egg-info`.
+- `paths.classes` gives each path entry a class: `disposable` (deleted without a word), `salvage`
+  (kept in the trash) or `keep` (the worktree is kept), with `paths.salvage_limit_mb`. An entry is
+  a name matched at any depth or a glob anchored at the project's root; the most specific entry
+  wins, then the safer class. `jst check` refuses malformed globs, ones that would cover nearly
+  everything, a disposable entry that can match an `.env` file, and a `keep` or `salvage` entry
+  that can match a path at or below a `disposable` one (`dist` disposable with `dist/keep-me` or
+  `*/notes` kept, or any kept name beside a disposable name), so a disposable path is disposable
+  throughout; a disposable entry inside a salvage or keep one (`.omc/state` in
+  `.omc/**`) is fine. Schema 5 no longer reads `guard.regenerable`.
+- `worktrees.dir`: where `jst start` puts a worktree when not given `--path`, relative to the main
+  checkout (`../trees` leaves it). `jst baseline` also reads the transcripts of worktrees there.
+- `jst adopt` with a jackstay of 0.7.2 or later writes a new `jackstay.json` at schema 5, and
+  `jst adopt --apply --pin` moves a file whose pin then reads 5. Moving, it writes an `extends` of
+  the presets it detects (a build tool's file, an agent's folder, a Mac) and turns
+  `guard.regenerable` into disposable `paths.classes` entries; `--plan` on a file that stays below 5
+  says what it would write. `docs/guide/upgrading.md` has a section for 0.7.2. The first step of
+  the two-step upgrade from 0.5.x (the pin and the workflows) keeps the file's schema, whatever
+  would change it; the move to 5 comes in a later apply.
+- `jst adopt` reads only the effective configuration, its `extends` applied, and writes only a
+  minimal local overlay: a value inherited from a layer is never replaced by a default (an
+  inherited `land.checks` or `land.human_paths` survives a local `land.autonomy`, and a layer a
+  profile adds keeps its land protections), an inherited `adopt.pin` stays inherited unless
+  `--pin` asks, an inherited `adopt.profile` is loaded and an inherited `adopt.profile_sha256`
+  checked, defaults go only where the merged file lacks a key, and a layer that cannot be applied
+  refuses the plan. A file the plan moves to schema 5 has its new layers in effect before anything
+  is judged; `--chat off` turns off every chat integration enabled in effect; an answer or
+  `--autonomy` that gives back what the layers give drops the local override.
+- `jst check --effective` prints the merged file, and `--effective --origins` where each value came
+  from; `jst check --preset NAME` prints a preset and `jst check --preset list` names them.
+
+### Changed
+
+- A file of schema 4 or below gets the folder classes of the preset `jackstay:legacy@1`, the union
+  of the lists that were in code, so for such a file:
+  - the guard lets `rm -r` delete `target`, `.gradle`, `.cc-writes` and `.DS_Store` beside its
+    earlier regenerable names, and matches `[!.]*.egg-info` where it matched `*.egg-info` (a name
+    starting with a dot no longer counts);
+  - `jst tidy` removes a landed worktree whose ignored files are only `target` or `.gradle`, as it
+    did for the guard's names;
+  - the test cache's clean check also passes over `.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`,
+    `venv`, `htmlcov`, `*.egg-info` and `.cc-writes` at any depth, as it did for its own list;
+  - the agents' folders (`.claude`, `.omc`, `.omx`, `.codex`, `.cursor`) are salvage: `jst tidy`
+    moves what is in them, apart from the runtime state above, to the trash before removing a
+    landed worktree, where it kept the worktree.
+- The guard, `jst tidy` and the test cache's clean check read the folder classes and hold no list
+  of names of their own:
+  - the guard's regenerable names come from the disposable names of `paths.classes`: the
+    entries without `/`, matched at any depth as before, `extends` applied; inside the checkout
+    only below its root, so a checkout under a folder of such a name is not deletable by it. Entries with `/` are
+    read only by `jst tidy` and the test cache. A file of schema 4 or below, and a repository
+    without a `jackstay.json`, has `jackstay:legacy@1`'s names and its `guard.regenerable`; a
+    `jackstay.json` whose classes cannot be established gives none until `jst check` passes. The
+    guard's rules are otherwise as before;
+  - `jst tidy` removes a landed worktree's disposable ignored files with it, and moves its salvage
+    and unclassified ignored files (an `.env`, say) into one kept `jst trash` entry first, a folder
+    of the worktree's name that `jst trash restore` puts back, kept for `trash.keep_days` whatever
+    `trash.keep` says. Before, an unclassified ignored file kept the worktree. When the main
+    checkout's `jackstay.json` gives no classes (an `extends` that cannot be applied, say), every
+    finished worktree is kept with the error named; without a `jackstay.json`, legacy@1 applies. A `keep` file, more
+    than `paths.salvage_limit_mb` to salvage, or a move into the trash that fails keeps it. Without
+    `--fix` the report says what would be removed and salvaged, with sizes. The main checkout's
+    classes decide, not a worktree's own `jackstay.json`;
+  - the clean check allows a path hidden by an ignore rule outside the committed `.gitignore` files
+    when its class is `disposable` or `salvage`; a keep or unclassified one makes the checkout
+    unclean.
+
+### Fixed
+
+- `jst tidy` said only "ignored and not regenerable" when it kept a worktree for its ignored files.
+  Each line that keeps one now names the entry or key that decided, where it came from, and what
+  to change: `X is keep (paths.classes."E" from ORIGIN)`, or `N MB to salvage over
+  paths.salvage_limit_mb L (the largest paths): classify them in paths.classes`.
+
 ## 0.7.1 — 2026-12-16
 
 ### Fixed

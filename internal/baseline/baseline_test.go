@@ -122,6 +122,13 @@ func TestDefinitionFromJackstayJSONFlagsAndConfig(t *testing.T) {
 		plain.Transcripts[1] != plain.Transcripts[0]+"--claude-worktrees-*" || !strings.HasSuffix(plain.Transcripts[0], "-new-thing") {
 		t.Fatalf("no jackstay.json: %+v %v", plain, err)
 	}
+	// worktrees.dir adds the transcripts of worktrees there.
+	placed := filepath.Join(top, "placed")
+	write(t, filepath.Join(placed, "jackstay.json"), `{"jackstay_schema": 5, "worktrees": {"dir": "../trees"}}`)
+	if spec, err := Define("", placed, "", Flags{}); err != nil || len(spec.Transcripts) != 3 ||
+		spec.Transcripts[2] != FolderName(filepath.Join(top, "trees"))+"-*" {
+		t.Fatalf("worktrees.dir: %+v %v", spec, err)
+	}
 	// A file that is the section itself.
 	bare := filepath.Join(top, "section.json")
 	write(t, bare, section)

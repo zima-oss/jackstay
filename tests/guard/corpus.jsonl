@@ -571,7 +571,7 @@
 {"source": "StateIsCertainOrUnknown.find-exec-rm", "line": "find . -name '__pycache__' -type d -exec rm -rf {} +", "expect": {"rules": []}, "id": "0570"}
 {"source": "StateIsCertainOrUnknown.find-exec-rm", "line": "find . -name .pytest_cache -exec rm -rf {} \\;", "expect": {"rules": []}, "id": "0571"}
 {"source": "StateIsCertainOrUnknown.find-exec-rm", "line": "find . -type d -name node_modules -prune -exec rm -r {} +", "expect": {"rules": []}, "id": "0572"}
-{"source": "StateIsCertainOrUnknown.find-exec-rm", "line": "find . -name '*.egg-info' -exec rm -rf {} +", "expect": {"rules": []}, "id": "0573"}
+{"source": "StateIsCertainOrUnknown.find-exec-rm", "line": "find . -name '[!.]*.egg-info' -exec rm -rf {} +", "expect": {"rules": []}, "id": "0573"}
 {"source": "StateIsCertainOrUnknown.cache-and-build-folders", "line": "rm -rf .venv venv __pycache__ .mypy_cache .ruff_cache .pytest_cache .tox htmlcov jackstay.egg-info node_modules", "expect": {"rules": []}, "id": "0574"}
 {"source": "StateIsCertainOrUnknown.find-exec-rm", "line": "find . -name __pycache__ -o -type d -exec rm -rf {} +", "expect": {"has": "rm-recursive"}, "id": "0575"}
 {"source": "StateIsCertainOrUnknown.find-exec-rm", "line": "find . -name src -exec rm -rf {} +", "expect": {"has": "rm-recursive"}, "id": "0576"}

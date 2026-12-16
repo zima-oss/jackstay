@@ -145,12 +145,12 @@ func TestNewerKeysNeedSchema3AndAnOlderSchemaSaysSo(t *testing.T) {
 			t.Errorf("%s with schema 3: %v", document, problems)
 		}
 	}
-	parsed, err := Parse([]byte(`{"jackstay_schema":5}`))
+	parsed, err := Parse([]byte(`{"jackstay_schema":6}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if problems := SectionProblems(parsed).Of(""); len(problems) != 1 || !strings.Contains(problems[0], "upgrade jackstay") ||
-		!strings.Contains(problems[0], "reads 1 to 4") {
+		!strings.Contains(problems[0], "reads 1 to 5") {
 		t.Fatalf("a newer schema: %v", problems)
 	}
 }
@@ -210,7 +210,7 @@ func TestNewerKeysNeedSchema4AndAnOlderSchemaSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if problems := strings.Join(SectionProblems(parsed).Of(""), "; "); !strings.Contains(problems, "`\"jackstay_schema\": 4` is missing") {
+	if problems := strings.Join(SectionProblems(parsed).Of(""), "; "); !strings.Contains(problems, "`\"jackstay_schema\": 5` is missing") {
 		t.Errorf("a file without a schema: %q", problems)
 	}
 }

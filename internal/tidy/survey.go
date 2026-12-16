@@ -25,6 +25,10 @@ type treeItem struct {
 	Remove   bool     `json:"remove"`
 	Keep     []reason `json:"keep"`
 	Holders  []holder `json:"holders,omitempty"`
+	// Disposable are the ignored paths removed with the worktree; Salvage those moved into `jst
+	// trash` first (one kept entry for the worktree).
+	Disposable []string   `json:"disposable,omitempty"`
+	Salvage    []salvaged `json:"salvage,omitempty"`
 }
 
 // branchItem is the report on one local branch.
@@ -206,7 +210,7 @@ func (tidy *tidier) survey(ctx context.Context, wanted scope) (*report, error) {
 		return nil, project.Fail("no such local branch: %s", strings.Join(missing, ", "))
 	}
 
-	patterns := regenerablePatterns(main)
+	how := classingOf(main)
 	var chosen []tree
 	for _, each := range trees {
 		named := namedTrees[realPath(each.path)]
@@ -227,7 +231,7 @@ func (tidy *tidier) survey(ctx context.Context, wanted scope) (*report, error) {
 		case each.prunable:
 			found.Prunable = append(found.Prunable, each.path)
 		case !each.main:
-			found.Worktrees = append(found.Worktrees, tidy.judgeTree(ctx, judge, here, each, patterns))
+			found.Worktrees = append(found.Worktrees, tidy.judgeTree(ctx, judge, here, each, how))
 		}
 	}
 
@@ -279,7 +283,7 @@ func checkedOutItem(name, place string, items []treeItem) branchItem {
 }
 
 // judgeTree is the report on a worktree that is neither the main checkout nor gone.
-func (tidy *tidier) judgeTree(ctx context.Context, judge *judge, here repo, each tree, patterns []string) treeItem {
+func (tidy *tidier) judgeTree(ctx context.Context, judge *judge, here repo, each tree, how classing) treeItem {
 	var decided verdict
 	if each.branch != "" {
 		decided = judge.branch(ctx, each.branch, here.tipOf(ctx, each.branch))
@@ -294,9 +298,16 @@ func (tidy *tidier) judgeTree(ctx context.Context, judge *judge, here repo, each
 		item.Keep = append(item.Keep, reason{ID: whyLocked, Detail: "locked (`git worktree lock`)"})
 	}
 	if decided.finished {
-		// The worktree's own jackstay.json counts too, as it does for the guard there.
-		own := slices.Concat(patterns, regenerablePatterns(each.path))
-		item.Keep = append(item.Keep, treeReasons(ctx, each.path, own)...)
+		// The main checkout's classes decide: the branch is finished, so its work is on the default
+		// branch, and a file the branch changed cannot make its own ignored files disposable.
+		if how.problem != "" {
+			// Without the classes nothing can be told disposable or worth salvaging: nothing goes.
+			item.Keep = append(item.Keep, reason{ID: whyClassesUnknown, Detail: "the folder classes cannot be established (" +
+				how.problem + "): nothing is removed or salvaged until jackstay.json is usable (jst check)"})
+		}
+		reasons, ignored := treeReasons(ctx, each.path, how)
+		item.Keep = append(item.Keep, reasons...)
+		item.Disposable, item.Salvage = ignored.disposable, ignored.salvage
 		found, err := tidy.processes(ctx, each.path)
 		if err == nil && inside(tidy.workDir, realPath(each.path)) &&
 			!slices.ContainsFunc(found.holders, func(one holder) bool { return one.PID == tidy.pid }) {
@@ -335,7 +346,7 @@ func (tidy *tidier) settings(main string, found *report) (config.Config, string)
 	githubProblem := err.Error()
 	_, loaded, err = config.Load(main, []string{})
 	if err != nil {
-		found.Notes = append(found.Notes, note{ID: noteConfig, Detail: err.Error() + ": its guard.regenerable is not applied"})
+		found.Notes = append(found.Notes, note{ID: noteConfig, Detail: err.Error() + ": no worktree is removed while its folder classes cannot be established"})
 		return config.Config{}, githubProblem
 	}
 	return loaded, githubProblem
