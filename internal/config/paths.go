@@ -49,7 +49,8 @@ func (config Config) PathClasses() PathClasses {
 		section = objectOf(legacy["paths"])
 		classes := objectOf(section["classes"])
 		for _, raw := range items(objectOf(config["guard"])["regenerable"]) {
-			if name, ok := raw.(string); ok && !strings.Contains(name, "/") && !has(classes, name) {
+			name, _ := raw.(string)
+			if name = strings.TrimRight(strings.TrimSpace(name), "/"); RegenerableProblem(name) == "" && !has(classes, name) {
 				classes[name] = PathDisposable
 			}
 		}
@@ -76,8 +77,10 @@ func (classes PathClasses) Class(relative string) (string, string) {
 	}
 	slices.Sort(entries)
 	bestClass, bestEntry, bestParts := "", "", -1
+	relative = strings.Trim(relative, "/")
 	for _, entry := range entries {
-		if !MatchPath(entry, relative) {
+		// PathClasses left out the entries that cannot be used: no need to judge each again.
+		if relative == "" || !matchPathUnchecked(entry, relative) {
 			continue
 		}
 		class, parts := classes.Classes[entry], entryParts(entry)
@@ -126,8 +129,7 @@ func matchParts(pattern, parts []string) bool {
 	if len(parts) == 0 {
 		return false
 	}
-	matched, _ := path.Match(pattern[0], parts[0])
-	return matched && matchParts(pattern[1:], parts[1:])
+	return matchPart(pattern[0], parts[0]) && matchParts(pattern[1:], parts[1:])
 }
 
 var (
@@ -191,7 +193,7 @@ func CoversSecret(entry string) bool {
 		return true
 	}
 	for _, name := range secretNames {
-		if matched, _ := path.Match(last, name); matched {
+		if matchPart(last, name) {
 			return true
 		}
 	}
@@ -212,11 +214,17 @@ func namePatternProblem(name string) string {
 		return "would match nearly every name"
 	}
 	for _, probe := range []string{"jst-any-name", "src", "Sources"} {
-		if matched, _ := path.Match(name, probe); matched {
+		if matchPart(name, probe) {
 			return "would match nearly every name"
 		}
 	}
 	return ""
+}
+
+// matchPart matches one part against one part of a pattern, fnmatch's `[!x]` read as `[^x]`.
+func matchPart(pattern, part string) bool {
+	matched, err := path.Match(strings.ReplaceAll(pattern, "[!", "[^"), part)
+	return err == nil && matched
 }
 
 // matchPathUnchecked is MatchPath without judging the entry first.
@@ -224,7 +232,7 @@ func matchPathUnchecked(entry, relative string) bool {
 	parts := strings.Split(relative, "/")
 	if !strings.Contains(entry, "/") {
 		for _, part := range parts {
-			if matched, _ := path.Match(entry, part); matched {
+			if matchPart(entry, part) {
 				return true
 			}
 		}
@@ -237,4 +245,62 @@ func matchPathUnchecked(entry, relative string) bool {
 		}
 	}
 	return false
+}
+
+// RegenerableProblem says why a `guard.regenerable` name (schema 4 and below; trimmed of space and a
+// trailing `/`) is not applied, or "": it must name one folder, and as a disposable entry it must
+// pass PathClassProblem.
+func RegenerableProblem(name string) string {
+	if strings.Contains(name, "/") {
+		return "holds a slash, and one folder name never does"
+	}
+	return PathClassProblem(name, PathDisposable)
+}
+
+// Uniform says whether everything below a folder (written from the project's root with `/`) has the
+// folder's own class: no entry of another class could cover a path inside it more specifically. A
+// caller that walks a folder's files needs to look inside only a folder that is not uniform.
+func (classes PathClasses) Uniform(folder string) bool {
+	folder = strings.Trim(folder, "/")
+	own, _ := classes.Class(folder)
+	parts := strings.Split(folder, "/")
+	for entry, class := range classes.Classes {
+		if class == own {
+			continue
+		}
+		if !strings.Contains(entry, "/") || extendsBelow(strings.Split(entry, "/"), parts) {
+			return false
+		}
+	}
+	return true
+}
+
+// extendsBelow says whether a glob's parts could match a path strictly below the path of parts.
+func extendsBelow(pattern, parts []string) bool {
+	switch {
+	case len(pattern) == 0:
+		return false // it covers the folder itself, as it covers what is below it
+	case pattern[0] == "**":
+		return true
+	case len(parts) == 0:
+		return true
+	}
+	return matchPart(pattern[0], parts[0]) && extendsBelow(pattern[1:], parts[1:])
+}
+
+// ClassOrigin says where a `paths.classes` entry of the configuration came from, for a message: the
+// origin of `paths.classes.ENTRY` in a file of schema 5 (`jackstay:NAME`, a local file, or
+// `jackstay.json`); in a file of schema 4 or below, `jackstay:legacy@1` or `guard.regenerable`.
+func (config Config) ClassOrigin(entry string, origins Origins) string {
+	if schema, _ := numberOf(config["jackstay_schema"]); schema < 5 {
+		legacy, _ := presetConfig(LegacyPreset)
+		if has(objectOf(objectOf(legacy["paths"])["classes"]), entry) {
+			return PresetPrefix + LegacyPreset
+		}
+		return "guard.regenerable"
+	}
+	if origin := origins["paths.classes."+entry]; origin != "" {
+		return origin
+	}
+	return Name
 }

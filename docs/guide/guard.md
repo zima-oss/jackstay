@@ -47,7 +47,7 @@ The built-in rules, by id:
 | `git-config-alias`, `git-config-worktree` | git configuration on the line the guard cannot read (aliases, includes, config files), moving the work tree | the git command written out |
 | `cards-push`, `card-push-unreadable-config` | a push to the cards branch without valid `Card:` lines ([records](records.md)) | `jst lint range` |
 | `gh-pr-merge`, `glab-mr-merge` | `gh pr merge`, `glab mr merge`: a merge on the host outside `jst land`, past the project's landing policy | `jst land` |
-| `rm-recursive` | `rm -r` of anything but temporary, cache and regenerable folders | `jst trash <path>` |
+| `rm-recursive` | `rm -r` of anything but temporary, cache and disposable folders | `jst trash <path>` |
 | `find-delete` | `find … -delete` | `find … -print`, then `jst trash` |
 | `env-split-string` | `env -S STRING` it cannot split | the command without `env -S` |
 | `zsh-glob` | in zsh, an unquoted pattern that matches no file (`--include=*.go`): zsh would stop the command | the same command with the word quoted |
@@ -82,9 +82,21 @@ depth unless it is the session's own throwaway, and not the folder the
 command runs in or the project when they are there, except in the session's scratch folder or a
 folder `mktemp` made in the same command), `rm -r` of a named folder in a per-user cache
 (`~/.cache/<name>`, `~/Library/Caches/<name>`, Go's `GOCACHE` and `GOMODCACHE`), and `rm -r` of
-regenerable folders: `.build`, `DerivedData`, `node_modules`, `__pycache__`, `.pytest_cache`,
-`.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`, `venv`, `htmlcov`, `*.egg-info`, plus your project's
-`guard.regenerable`.
+disposable folders.
+
+### Disposable classes
+
+Inside the project's checkout, `rm -r` of a path goes ahead when the project's `paths.classes`
+(see [configuration](configuration.md)) calls it `disposable`: `"node_modules": "disposable"`, or a
+preset such as `jackstay:build/node@1` in `extends`. A `salvage` or `keep` path, or one no entry
+classes, is refused. The same holds for `find … -name NAME -delete` and for a path whose start is
+known only when the command runs (`rm -rf "$ROOT/node_modules"`): its last name must be a
+disposable name. Outside the checkout only jackstay's own disposable names count (those of
+`jackstay:legacy@1`), never a project's.
+
+A file of schema 4 or below has the classes of `jackstay:legacy@1` (the build folders `.build`,
+`DerivedData`, `node_modules`, `__pycache__`, `target` and the rest, and agents' runtime state),
+with its `guard.regenerable` names disposable too. Schema 5 does not read `guard.regenerable`.
 
 When `git branch -D` or `git worktree remove --force` would be refused, the guard asks GitHub once,
 as the project's `github.account`, whether a pull request from that branch was merged with the
@@ -107,7 +119,6 @@ stash stays reachable to `git fsck` for weeks), and the four hints above, which 
 
 ```json
 "guard": {
-  "regenerable": ["build-cache"],
   "rules": {
     "zsh-glob":       {"level": "refuse"},
     "git-push-force": {"level": "warn"},
@@ -124,7 +135,6 @@ stash stays reachable to `git fsck` for weeks), and the four hints above, which 
 - `paths` (only `rm-recursive` and `find-delete`): folders below the project's top or below `~/`
   where a recursive delete is allowed. They apply only when the line is that one `rm` or `find`
   command and the path is written as its real path.
-- `regenerable`: extra folder names that may always be deleted.
 - `deny`: your own rules, with RE2 patterns (`command`, an optional `env` and `unless`), shown as
   `project:<id>`.
 - `git-config-alias`, `git-config-worktree`, `env-split-string` and `card-push-unreadable-config`

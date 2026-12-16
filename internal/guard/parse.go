@@ -51,6 +51,7 @@ type Settings struct {
 	Home        string                                     // the account's home folder
 	ProjectRoot string                                     // the folder of the project's jackstay.json ("" when none)
 	Guard       map[string]any                             // jackstay.json's `guard` section (nil when none or unusable)
+	Classes     *config.PathClasses                        // the project's folder classes; nil: those of a file of schema 4 with Guard
 	Cards       map[string]any                             // jackstay.json's `cards` section (nil when none); Broken when it cannot be read
 	CardsBroken bool                                       // the project declares `cards` and the section cannot be used
 	CardsAt     func(folder string) (map[string]any, bool) // the `cards` section of the project a folder is in
@@ -171,8 +172,8 @@ type reader struct {
 	caches      []string // per-user cache folders: a named folder inside one is regenerable
 	goCaches    []string // Go's build and module caches: regenerable whole
 	projectRoot string
-	regenerable []string
-	declared    []string
+	classes     config.PathClasses // the project's folder classes: its disposable paths may go
+	outside     config.PathClasses // jackstay's own (legacy@1): its disposable names may go outside the project
 	deny        []denyRule
 	exceptions  map[string][]exception // guard.rules' path exceptions, by rule
 	alone       bool                   // the line is one plain rm or find call: path exceptions may apply
@@ -187,8 +188,6 @@ type reader struct {
 var (
 	temporaryRoots = []string{"/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"}
 	deepRoots      = []string{"/var/folders", "/private/var/folders"}
-	builtIn        = []string{".build", "DerivedData", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache",
-		".ruff_cache", ".tox", ".venv", "venv", "htmlcov", "*.egg-info"}
 )
 
 // unknownTmpdir stands for $TMPDIR where the hook is not told it: still a temporary path.
@@ -240,7 +239,12 @@ func newReader(line string, settings Settings) *reader {
 		}
 	}
 	reader.goCaches = reader.goCacheFolders()
-	reader.regenerable = slices.Clone(builtIn)
+	reader.outside = config.Config{}.PathClasses()
+	if settings.Classes != nil {
+		reader.classes = *settings.Classes
+	} else {
+		reader.classes = config.Config{"guard": settings.Guard}.PathClasses()
+	}
 	reader.loadGuard(settings.Guard)
 	reader.alone = len(reader.exceptions) > 0 && aloneCommand(line)
 	return reader

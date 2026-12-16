@@ -6,6 +6,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/zima-oss/jackstay/internal/config"
 )
 
 // A Rule is one row of the table (guard.md section 4): what it refuses, the destructive form
@@ -131,7 +133,7 @@ var table = []Rule{
 		Why:     "the project declares `cards` in jackstay.json and the section cannot be used, so a push that may move a remote branch cannot be judged",
 		Instead: "mend jackstay.json's `cards` section first (`jst check`)"},
 	{ID: "rm-recursive", Program: "rm", Words: [][]string{{"rm", "-r|-R|--recursive"}},
-		Why: "a recursive rm outside temporary, cache and regenerable folders cannot be undone", Instead: trashAdvice},
+		Why: "a recursive rm outside temporary, cache and disposable folders cannot be undone", Instead: trashAdvice},
 	{ID: "find-delete", Program: "find", Words: [][]string{{"find", "-delete"}},
 		Why: "it deletes every file it finds, which nothing brings back", Instead: "`find … -print` first to see what it finds; then `jst trash` what you mean"},
 	{ID: "gh-pr-merge", Program: "gh pr", Words: [][]string{{"gh", "pr", "merge"}}, Unless: []string{"--help", "-h", "help"},
@@ -229,10 +231,10 @@ func (reader *reader) rm(inv *invocation) {
 		}
 	}
 	if len(bad) > 0 {
-		reader.refuse("rm-recursive", inv.shown(), "a recursive rm outside temporary, cache and regenerable folders cannot be undone: "+
+		reader.refuse("rm-recursive", inv.shown(), "a recursive rm outside temporary, cache and disposable folders cannot be undone: "+
 			truncate(strings.Join(bad, ", "), 300), trashAdvice+"; or delete the named files without -r. Free to delete: what is under "+
 			"a named folder in a temporary folder (/tmp, $TMPDIR; a git checkout there only when it is the session's own throwaway), "+
-			"a named folder in ~/.cache or ~/Library/Caches, Go's build and module caches, and regenerable folders ("+strings.Join(reader.regenerable, ", ")+"; where the folder is not known, write the name last and "+
+			"a named folder in ~/.cache or ~/Library/Caches, Go's build and module caches, and the project's disposable folders (paths.classes: "+strings.Join(reader.disposableNames(), ", ")+"; where the folder is not known, write the name last and "+
 			"without a trailing slash)")
 	}
 }
@@ -291,7 +293,7 @@ func (reader *reader) find(inv *invocation) {
 	}
 	regenerable := len(names) > 0 && plain
 	for _, name := range names {
-		if !reader.regenerableName(name, "") || (strings.ContainsAny(name, "*?[") && !slices.Contains(reader.regenerable, name)) {
+		if !reader.regenerableName(name) || (strings.ContainsAny(name, "*?[") && reader.classes.Classes[name] != config.PathDisposable) {
 			regenerable = false
 		}
 	}
@@ -560,10 +562,4 @@ func (reader *reader) bracedEmpty(one arg, here *state) string {
 		}
 	}
 	return ""
-}
-
-// matchName matches one name against a jackstay.json pattern (fnmatch's `[!x]` is `[^x]`).
-func matchName(pattern, name string) bool {
-	matched, err := path.Match(strings.ReplaceAll(pattern, "[!", "[^"), name)
-	return err == nil && matched
 }

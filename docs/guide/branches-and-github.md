@@ -52,8 +52,20 @@ kept.
 - A branch is finished when its commits are on the default branch, when merging it would change
   nothing, or when GitHub lists a merged pull request at its tip. It is kept when a pull request
   from it is open, or when nothing shows it finished.
-- A worktree is removed only with nothing modified, staged or untracked, nothing ignored but
-  regenerable folders, not locked, and no process working in it.
+- A worktree is removed only with nothing modified, staged or untracked, not locked, and no
+  process working in it. Its ignored files go by their class in `paths.classes` (the main
+  checkout's `jackstay.json`; see [configuration](configuration.md)):
+  - `disposable` files are removed with the worktree;
+  - `salvage` files, and ignored files no entry classes, are moved first into one `jst trash` entry
+    for the worktree, a folder of the worktree's name holding them with their layout. The entry is
+    kept for `trash.keep_days` whatever `trash.keep` says; `jst trash restore ENTRY` puts them back
+    where they were;
+  - a `keep` file keeps the worktree, and so do more salvage bytes than `paths.salvage_limit_mb`
+    (200 by default) or a move into the trash that fails.
+
+  Each line that keeps a worktree names the entry or key that decided, where it came from, and what
+  to change. Without `--fix`, the report says what each removal would delete and salvage, with
+  sizes.
 - `--fix` judges each item again right before removing it, runs `git worktree remove` without
   `--force`, and deletes the branch only at the tip it judged. Remote branches are never touched.
 - Inside an agent sandbox `jst tidy` cannot see every process, so it keeps every worktree and says

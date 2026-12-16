@@ -13,19 +13,8 @@ import (
 	"unicode"
 
 	"github.com/zima-oss/jackstay/internal/config"
-	"github.com/zima-oss/jackstay/internal/guard"
 	"github.com/zima-oss/jackstay/internal/procs"
 	"github.com/zima-oss/jackstay/internal/proctree"
-)
-
-// regenerableNames are the guard's built-in regenerable folders (docs/design/guard.md section 0).
-var regenerableNames = guard.RegenerableNames()
-
-// sessionStateNames are what agents' tools write anywhere and nobody keeps; sessionStatePaths the
-// same by path from the worktree's root (`.omc/plans` and `.omc/handoffs` are work: review A9).
-var (
-	sessionStateNames = []string{".cc-writes", ".DS_Store"}
-	sessionStatePaths = []string{".omc/state", ".omc/logs", ".omc/sessions", ".omx/state", ".omx/logs", ".omx/sessions"}
 )
 
 // tree is one record of `git worktree list --porcelain -z`.
@@ -64,83 +53,148 @@ func parseWorktrees(listed []byte) []tree {
 	return found
 }
 
-// regenerablePatterns are the built-in names, the agents' runtime state and the project's
-// `guard.regenerable` read from the jackstay.json at or above folder; an entry that would match nearly
-// any name (`?*`) or an `.env`, or holds a slash, is not applied, as in the guard.
-func regenerablePatterns(folder string) []string {
-	patterns := slices.Concat(regenerableNames, sessionStateNames)
-	_, loaded, err := config.Load(folder, []string{})
+// classing is how tidy classes a worktree's ignored files: the folder classes of the project's
+// jackstay.json in the main checkout (a file of schema 4 or below has `jackstay:legacy@1`'s, with its
+// `guard.regenerable` names disposable), and where each entry came from.
+type classing struct {
+	classes config.PathClasses
+	origin  func(entry string) string
+}
+
+// classingOf reads the classes from the jackstay.json at or above folder; one that cannot be used
+// gives `jackstay:legacy@1`'s.
+func classingOf(folder string) classing {
+	root, loaded, err := config.Load(folder, []string{})
 	if err != nil {
-		return patterns
+		root, loaded = "", config.Config{}
 	}
-	entries, _ := loaded.Section("guard")["regenerable"].([]any)
-	for _, entry := range entries {
-		text, _ := entry.(string)
-		name := strings.TrimRight(strings.TrimSpace(text), "/")
-		if guard.RegenerableProblem(name) != "" || slices.Contains(patterns, name) {
-			continue
-		}
-		patterns = append(patterns, name)
+	var origins config.Origins
+	if root != "" {
+		_, origins, _ = config.ReadResolved(filepath.Join(root, config.Name))
 	}
-	return patterns
+	return classing{classes: loaded.PathClasses(), origin: func(entry string) string { return loaded.ClassOrigin(entry, origins) }}
 }
 
-// regenerable says whether an ignored path (from the worktree's root) is made again or runtime
-// state: one of its names matches a pattern, or it lies under a session-state path.
-func regenerable(relative string, patterns []string) bool {
-	relative = strings.TrimSuffix(relative, "/")
-	for _, statePath := range sessionStatePaths {
-		if relative == statePath || strings.HasPrefix(relative, statePath+"/") {
-			return true
-		}
+// A salvaged path is an ignored file or folder a worktree's removal moves into `jst trash` first:
+// one classed salvage, or one no entry classes.
+type salvaged struct {
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+	Class string `json:"class"` // "salvage" or "unclassified"
+}
+
+// A keptPath is an ignored file or folder classed keep, with the entry that classed it.
+type keptPath struct {
+	path, entry string
+}
+
+// ignoredFiles are a worktree's ignored files and folders by what its removal does with them.
+type ignoredFiles struct {
+	disposable []string
+	salvage    []salvaged
+	keep       []keptPath
+}
+
+// sort classes the ignored paths git named (a folder git names whole ends in `/`) of the worktree
+// at root. A folder whose class could differ below it is looked into, name by name.
+func (how classing) sort(root string, names []string) ignoredFiles {
+	var found ignoredFiles
+	for _, name := range names {
+		how.place(root, strings.TrimSuffix(name, "/"), &found)
 	}
-	for _, part := range strings.Split(relative, "/") {
-		for _, pattern := range patterns {
-			if matchName(pattern, part) {
-				return true
+	return found
+}
+
+func (how classing) place(root, relative string, found *ignoredFiles) {
+	place := filepath.Join(root, filepath.FromSlash(relative))
+	info, err := os.Lstat(place)
+	if err != nil {
+		return // gone since git looked: nothing of it to lose
+	}
+	if info.IsDir() && !how.classes.Uniform(relative) {
+		entries, err := os.ReadDir(place)
+		if err == nil {
+			for _, entry := range entries {
+				how.place(root, relative+"/"+entry.Name(), found)
 			}
+			return
 		}
 	}
-	return false
+	switch class, entry := how.classes.Class(relative); class {
+	case config.PathDisposable:
+		found.disposable = append(found.disposable, relative)
+	case config.PathKeep:
+		found.keep = append(found.keep, keptPath{path: relative, entry: entry})
+	default:
+		if class == "" {
+			class = "unclassified"
+		}
+		found.salvage = append(found.salvage, salvaged{Path: relative, Bytes: sizeOf(place), Class: class})
+	}
 }
 
-// sessionStateOnly says whether an ignored folder git reports whole (`.omc/`) holds only runtime
-// state and regenerable folders: each file in it is looked at, so `.omc/plans` keeps the worktree.
-func sessionStateOnly(root, name string, patterns []string) bool {
-	folder := strings.TrimSuffix(name, "/")
-	holdsState := false
-	for _, statePath := range sessionStatePaths {
-		if strings.HasPrefix(statePath, folder+"/") {
-			holdsState = true
-		}
-	}
-	if !holdsState {
-		return false
-	}
-	clean := true
-	err := filepath.WalkDir(filepath.Join(root, folder), func(place string, entry fs.DirEntry, err error) error {
+// sizeOf is the bytes of the files under place, links not followed.
+func sizeOf(place string) int64 {
+	var total int64
+	_ = filepath.WalkDir(place, func(_ string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			return nil //nolint:nilerr // what cannot be read is counted as nothing
 		}
-		if entry.IsDir() {
-			return nil
-		}
-		relative, err := filepath.Rel(root, place)
-		if err != nil {
-			return err
-		}
-		if !regenerable(filepath.ToSlash(relative), patterns) {
-			clean = false
-			return fs.SkipAll
+		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() {
+			total += info.Size()
 		}
 		return nil
 	})
-	return err == nil && clean
+	return total
+}
+
+// megabytes is bytes in whole megabytes (MiB), rounded up.
+func megabytes(bytes int64) int64 {
+	return (bytes + 1<<20 - 1) >> 20
+}
+
+// sizeText is bytes for a person: kilobytes below a megabyte, else megabytes, rounded up.
+func sizeText(bytes int64) string {
+	if bytes < 1<<20 {
+		return fmt.Sprintf("%d KB", (bytes+1023)>>10)
+	}
+	return fmt.Sprintf("%d MB", megabytes(bytes))
+}
+
+// reasons are why the ignored files keep the worktree: a path classed keep, or more to salvage than
+// `paths.salvage_limit_mb`. Each names the entry or key that decided and how to change it.
+func (how classing) reasons(found ignoredFiles) []reason {
+	var reasons []reason
+	if len(found.keep) > 0 {
+		var said []string
+		for _, one := range found.keep {
+			said = append(said, fmt.Sprintf("%s is keep (paths.classes.%q from %s)", one.path, one.entry, how.origin(one.entry)))
+		}
+		reasons = append(reasons, reason{ID: whyClassKeep, Detail: some(said) +
+			": give it another class in paths.classes to let tidy remove the worktree"})
+	}
+	var total int64
+	for _, one := range found.salvage {
+		total += one.Bytes
+	}
+	if limit := how.classes.SalvageLimitMB; total > int64(limit)<<20 {
+		biggest := slices.Clone(found.salvage)
+		sort.SliceStable(biggest, func(first, second int) bool { return biggest[first].Bytes > biggest[second].Bytes })
+		var said []string
+		for _, one := range biggest {
+			said = append(said, one.Path+" "+sizeText(one.Bytes))
+		}
+		reasons = append(reasons, reason{ID: whySalvageLimit, Detail: fmt.Sprintf(
+			"%d MB to salvage over paths.salvage_limit_mb %d (%s): classify them in paths.classes, or raise the limit "+
+				"(jst check --effective --origins shows the classes)", megabytes(total), limit, some(said))})
+	}
+	return reasons
 }
 
 // statusReasons are what `git status --porcelain=v1 -z --ignored=matching --untracked-files=all`
-// and `git ls-files -v -z` of a worktree say would be lost; ignoredKept judges an ignored path.
-func statusReasons(status, listed []byte, ignoredKept func(name string) bool) []reason {
+// and `git ls-files -v -z` of a worktree say would be lost, and the ignored paths it names (their
+// class decides what becomes of them).
+func statusReasons(status, listed []byte) ([]reason, []string) {
 	var changed, ignored, hidden []string
 	entries := strings.Split(string(status), "\x00")
 	for index := 0; index < len(entries); index++ {
@@ -150,9 +204,7 @@ func statusReasons(status, listed []byte, ignoredKept func(name string) bool) []
 		}
 		code, name := entry[:2], entry[3:]
 		if code == "!!" {
-			if ignoredKept(name) {
-				ignored = append(ignored, name)
-			}
+			ignored = append(ignored, name)
 			continue
 		}
 		changed = append(changed, name)
@@ -173,10 +225,7 @@ func statusReasons(status, listed []byte, ignoredKept func(name string) bool) []
 	if len(changed) > 0 {
 		reasons = append(reasons, reason{ID: whyUncommitted, Detail: fmt.Sprintf("%d uncommitted or untracked: %s", len(changed), some(changed))})
 	}
-	if len(ignored) > 0 {
-		reasons = append(reasons, reason{ID: whyIgnoredKept, Detail: fmt.Sprintf("%d ignored and not regenerable: %s", len(ignored), some(ignored))})
-	}
-	return reasons
+	return reasons, ignored
 }
 
 func some(names []string) string {
@@ -186,20 +235,21 @@ func some(names []string) string {
 	return strings.Join(names, ", ")
 }
 
-// treeReasons are what in the worktree at folder would be lost (none: nothing).
-func treeReasons(ctx context.Context, folder string, patterns []string) []reason {
+// treeReasons are what in the worktree at folder would be lost (none: nothing), and its ignored
+// files by class.
+func treeReasons(ctx context.Context, folder string, how classing) ([]reason, ignoredFiles) {
 	here := repo{dir: folder}
 	status, err := here.run(ctx, "status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all")
 	if err != nil {
-		return []reason{{ID: whyStatusFailed, Detail: "git status failed: " + gitSaid(err, 200)}}
+		return []reason{{ID: whyStatusFailed, Detail: "git status failed: " + gitSaid(err, 200)}}, ignoredFiles{}
 	}
 	listed, err := here.run(ctx, "ls-files", "-v", "-z")
 	if err != nil {
-		return []reason{{ID: whyStatusFailed, Detail: "git ls-files failed: " + gitSaid(err, 200)}}
+		return []reason{{ID: whyStatusFailed, Detail: "git ls-files failed: " + gitSaid(err, 200)}}, ignoredFiles{}
 	}
-	return statusReasons(status, listed, func(name string) bool {
-		return !regenerable(name, patterns) && !sessionStateOnly(folder, name, patterns)
-	})
+	reasons, ignored := statusReasons(status, listed)
+	found := how.sort(folder, ignored)
+	return append(reasons, how.reasons(found)...), found
 }
 
 // A holder is a process whose working folder is in a worktree.

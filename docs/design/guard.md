@@ -70,8 +70,8 @@ column is the gist of its `Instead`.
 | `cards-push` | a `git push` that adds commits to `cards.branch` without valid `Card:` lines (`implementation.md` section 4.1) | commits that carry them | reword them; `jst lint range origin/<branch>..HEAD` |
 | `gh-pr-merge`, `glab-mr-merge` | `gh pr merge`, `glab mr merge`: it merges the change on the host outside `jst land`, past the project's landing policy (its required checks and the paths only a person lands; [land.md](land.md) section 3.3) | `--help`, `-h`, `help` | `jst land`; a change for a person stops at `jst land: ready for a person` |
 | `card-push-unreadable-config` | a `git push` that may move a remote branch while the project declares `cards` and the section cannot be used | | mend the `cards` section (`jst check`) |
-| `rm-recursive` | `rm -r` / `-R` / `--recursive` of anything outside temporary, cache and regenerable folders | a named folder in a temporary folder (`/tmp`, `/var/tmp`, `$TMPDIR`, `/var/folders/*/*/T`), whoever made it; a named folder in `~/.cache` or `~/Library/Caches`; Go's `GOCACHE` and `GOMODCACHE` (their tools make them again); a path with a regenerable component. Never a pattern entered with a trailing slash (`/tmp/x/*/`: one match may be a link out). In a temporary folder, not a pattern right inside it (`/tmp/*`), not a folder holding a git checkout at any depth (at most 20,000 folders read; more counts as holding one) unless it is a throwaway of the session's own (also the session's scratch, when its work tree is elsewhere), and not the folder the call runs in or the project when they are there, except under the session's own scratch folder or a folder `mktemp` made in the same command | `jst trash <path>` (section 10) |
-| `find-delete` | `find … -delete` | when it starts in a folder that could be removed whole, without `-L`/`-H`/`-follow`; `find -name <regenerable> -delete` (below) | `find … -print` first, then `jst trash` |
+| `rm-recursive` | `rm -r` / `-R` / `--recursive` of anything outside temporary, cache and disposable folders | a named folder in a temporary folder (`/tmp`, `/var/tmp`, `$TMPDIR`, `/var/folders/*/*/T`), whoever made it; a named folder in `~/.cache` or `~/Library/Caches`; Go's `GOCACHE` and `GOMODCACHE` (their tools make them again); a path with a regenerable component. Never a pattern entered with a trailing slash (`/tmp/x/*/`: one match may be a link out). In a temporary folder, not a pattern right inside it (`/tmp/*`), not a folder holding a git checkout at any depth (at most 20,000 folders read; more counts as holding one) unless it is a throwaway of the session's own (also the session's scratch, when its work tree is elsewhere), and not the folder the call runs in or the project when they are there, except under the session's own scratch folder or a folder `mktemp` made in the same command | `jst trash <path>` (section 10) |
+| `find-delete` | `find … -delete` | when it starts in a folder that could be removed whole, without `-L`/`-H`/`-follow`; `find -name <disposable name> -delete` (below) | `find … -print` first, then `jst trash` |
 | `env-split-string` | `env -S STRING` it cannot split, or with `${VAR}` not known (section 2a) | a STRING it splits | the command itself, without `env -S` |
 | `zsh-glob` | in zsh (the account's shell, or `zsh -c`), an unquoted `*`, `?` or `[` in an option (`--include=*.swift`), in the pattern a program is given (`find`'s `-name`/`-path`…, `grep`'s `--include`/`--exclude`/`--exclude-dir`, `rg`'s `-g`/`--glob`), or in a word that matches no file where the command runs | quoted or escaped; behind `noglob`; inside `[[ ]]`; in `bash -c`/`sh -c`; glob qualifiers (`*(N)`); brace expansion (`{a,b}/*.x`) unless one of the patterns it makes matches no file; anything after `setopt`/`unsetopt`/`emulate`/`set` in the line; a word with a variable in it; a `**` pattern; where the folder is not known | the same command with the word quoted, given in the refusal |
 | `sleep-wait` | `sleep N` (warns by default) | inside a `while`/`until` loop (the loop's row); a `sleep` handed to jst (`jst bg … -- sleep`) | `jst wait … --timeout S` (`--pid`, `--file`, `--line RE --in FILE`, `--quiet`) |
@@ -116,21 +116,23 @@ again", not "ask the owner".
   to: a `mktemp` clone, a repository in the scratch folder; never the session's own folder) is
   exempt from the `reset`, `checkout`, `switch`, `restore`, `clean`, `rm`, `read-tree` and
   `checkout-index` rules. Its branches, stash and pushes are not.
-- **Regenerable names**: `.build`, `DerivedData`, `node_modules`, `__pycache__`, `.pytest_cache`,
-  `.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`, `venv`, `htmlcov`, `*.egg-info`, and the
-  project's `guard.regenerable` (one folder name each, counted only inside its checkout; `.swiftpm`
-  is not built in). The plain spellings of "everything" make `jackstay.json` unusable
-  (`implementation.md` section 3.2); another entry that matches every name, or holds a slash, is
-  passed over and said (`regenerable-ignored`).
-- **`find … -name <regenerable> -exec rm -rf {} +`** (or `-delete`) is allowed when every `-name`
-  is a regenerable name and the expression has no `-o`, `!` or parentheses. Any other recursive
+- **Disposable classes**: strictly inside the project's checkout, a path its `paths.classes` calls
+  `disposable` (`implementation.md` section 3.2: the most specific entry wins; salvage, keep and
+  unclassified paths are refused). Outside the checkout only the disposable names of
+  `jackstay:legacy@1` count, never a project's entries. A file of schema 4 or below has
+  `jackstay:legacy@1`'s classes and its `guard.regenerable` names as disposable names; the plain
+  spellings of "everything" make `jackstay.json` unusable, and another name that matches nearly
+  every name, holds a slash or could match an `.env` is passed over and said (`regenerable-ignored`).
+  No list of names is held in the guard's code.
+- **`find … -name <disposable name> -exec rm -rf {} +`** (or `-delete`) is allowed when every `-name`
+  is a disposable name and the expression has no `-o`, `!` or parentheses. Any other recursive
   `rm` that `find -exec` or `xargs` runs is refused: its path cannot be named.
 - **Where a path really leads** decides: links on disk are followed, and so are links the command
   itself made with `ln -s`. A temporary folder itself, or anything above one, is never disposable.
 
 A path known only when the command runs (`rm -rf "$DIR"` with `DIR` read from a file, a relative
 path after `cd "$X"`, a brace list, an unquoted word a shell would split) is refused, not guessed.
-One form passes where the place is unknown: a regenerable name written as the **last** name of a
+One form passes where the place is unknown: a disposable name written as the **last** name of a
 quoted path that is not entered (`"$ROOT/.build"`), which `rm` removes without going through a
 link; `.build/`, `.build/.` and `.build/*` need a known place. Git's abbreviated long options
 (`--har`) count as the option (section 5). Every refusal but `zsh-glob` ends by saying the owner can
@@ -154,7 +156,7 @@ script piped from a producer the guard cannot model (section 2, warning `produce
 Input the guard cannot read is refused; evidence it cannot get (git does not answer) makes the
 rule that needed it refuse; only a fault of its own code fails open, because a guard that blocked
 on its own bug would stop every session at once. Every outcome is the table of section 7; beside
-it, an unusable `jackstay.json` turns off the project's `deny` rules, regenerable names and levels
+it, an unusable `jackstay.json` turns off the project's `deny` rules, its classes (`jackstay:legacy@1`'s hold) and levels
 (`config-unusable`: a short line naming `jst check`, which gives the reason, said to a session
 at most every 10 minutes and again when the file changes; the span carries the reason on every call), one bad entry is passed over and said (`regenerable-ignored`,
 `project-rule-unreadable`, `guard-exception-not-applied`), and a binary that cannot start ends 126
@@ -383,7 +385,7 @@ alone.
 ## 6. Paths and the questions to git
 
 - `paths.go` decides what may be deleted, by the rules of section 0: strictly inside a
-  temporary folder (the `rm-recursive` row), a per-user cache or a regenerable folder, links
+  temporary folder (the `rm-recursive` row), a per-user cache or a disposable path, links
   followed, a temporary folder itself or above it never.
 - `gitq.go` asks the questions the rows need (another ref holds a branch; it exists; a conflicted
   merge is under way; what is uncommitted under paths; a branch adds nothing; what a push adds to

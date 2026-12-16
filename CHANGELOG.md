@@ -39,6 +39,28 @@ What changed in each jackstay release, newest first. The form follows
   - the agents' folders (`.claude`, `.omc`, `.omx`, `.codex`, `.cursor`) are salvage: `jst tidy`
     moves what is in them, apart from the runtime state above, to the trash before removing a
     landed worktree, where it kept the worktree.
+- The guard, `jst tidy` and the test cache's clean check read the folder classes and hold no list
+  of names of their own:
+  - inside the checkout, `rm -r` (and `find -name NAME -delete`) goes ahead only for a path the
+    project's classes call `disposable`; outside it only the disposable names of
+    `jackstay:legacy@1` count, never a project's;
+  - `jst tidy` removes a landed worktree's disposable ignored files with it, and moves its salvage
+    and unclassified ignored files (an `.env`, say) into one kept `jst trash` entry first, a folder
+    of the worktree's name that `jst trash restore` puts back, kept for `trash.keep_days` whatever
+    `trash.keep` says. Before, an unclassified ignored file kept the worktree. A `keep` file, more
+    than `paths.salvage_limit_mb` to salvage, or a move into the trash that fails keeps it. Without
+    `--fix` the report says what would be removed and salvaged, with sizes. The main checkout's
+    classes decide, not a worktree's own `jackstay.json`;
+  - the clean check allows a path hidden by an ignore rule outside the committed `.gitignore` files
+    when its class is `disposable` or `salvage`; a keep or unclassified one makes the checkout
+    unclean.
+
+### Fixed
+
+- `jst tidy` said only "ignored and not regenerable" when it kept a worktree for its ignored files.
+  Each line that keeps one now names the entry or key that decided, where it came from, and what
+  to change: `X is keep (paths.classes."E" from ORIGIN)`, or `N MB to salvage over
+  paths.salvage_limit_mb L (the largest paths): classify them in paths.classes`.
 
 ## 0.7.1 — 2026-12-16
 

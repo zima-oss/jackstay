@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -183,53 +186,118 @@ func TestParseWorktrees(t *testing.T) {
 
 func TestStatusReasons(t *testing.T) {
 	tests := []struct {
-		name   string
-		status string
-		listed string
-		want   []string
+		name    string
+		status  string
+		listed  string
+		want    []string
+		ignored []string
 	}{
-		{"clean", "", "H a.txt\x00", nil},
-		{"regenerable ignored only", "!! .build/\x00", "H a.txt\x00", nil},
-		{"untracked and modified", "?? new.txt\x00 M a.txt\x00", "H a.txt\x00", []string{whyUncommitted}},
-		{"a rename's source is not a path of its own", "R  b.txt\x00a.txt\x00", "", []string{whyUncommitted}},
-		{"an ignored .env", "!! .env\x00", "", []string{whyIgnoredKept}},
-		{"skip-worktree", "", "S a.txt\x00H b.txt\x00", []string{whyHiddenEdits}},
-		{"assume-unchanged", "", "h a.txt\x00", []string{whyHiddenEdits}},
-		{"everything", "?? n\x00!! .env\x00", "s a.txt\x00", []string{whyHiddenEdits, whyUncommitted, whyIgnoredKept}},
+		{"clean", "", "H a.txt\x00", nil, nil},
+		{"ignored only", "!! .build/\x00!! .env\x00", "H a.txt\x00", nil, []string{".build/", ".env"}},
+		{"untracked and modified", "?? new.txt\x00 M a.txt\x00", "H a.txt\x00", []string{whyUncommitted}, nil},
+		{"a rename's source is not a path of its own", "R  b.txt\x00a.txt\x00", "", []string{whyUncommitted}, nil},
+		{"skip-worktree", "", "S a.txt\x00H b.txt\x00", []string{whyHiddenEdits}, nil},
+		{"assume-unchanged", "", "h a.txt\x00", []string{whyHiddenEdits}, nil},
+		{"everything", "?? n\x00!! .env\x00", "s a.txt\x00", []string{whyHiddenEdits, whyUncommitted}, []string{".env"}},
 	}
-	patterns := slices.Concat(regenerableNames, sessionStateNames)
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := statusReasons([]byte(test.status), []byte(test.listed), func(name string) bool { return !regenerable(name, patterns) })
+			got, ignored := statusReasons([]byte(test.status), []byte(test.listed))
 			var ids []string
 			for _, one := range got {
 				ids = append(ids, one.ID)
 			}
-			if !slices.Equal(ids, test.want) {
-				t.Errorf("got %v, want %v", got, test.want)
+			if !slices.Equal(ids, test.want) || !slices.Equal(ignored, test.ignored) {
+				t.Errorf("got %v %v, want %v %v", got, ignored, test.want, test.ignored)
 			}
 		})
 	}
 }
 
-func TestRegenerable(t *testing.T) {
-	patterns := slices.Concat(regenerableNames, sessionStateNames, []string{".build-*"})
-	for path, want := range map[string]bool{
-		".build/":                    true,
-		"Packages/Core/.build/x":     true,
-		"pkg/thing.egg-info/":        true,
-		"Pkg/.build-graph-check/x":   true,
-		".claude/.cc-writes/x":       true,
-		".omc/state/s.json":          true,
-		".omc/logs":                  true,
-		".omc/plans/next.md":         false,
-		".omc/":                      false,
-		".env":                       false,
-		"config/settings.local.json": false,
+// The ignored files of a worktree go by their class: disposable ones are removed with it, salvage
+// and unclassified ones are moved into the trash first, and a keep one keeps the worktree, its line
+// naming the entry, where it came from and what to change. A folder whose class could differ
+// inside is looked into.
+func TestIgnoredFilesGoByTheirClass(t *testing.T) {
+	root := t.TempDir()
+	for name, size := range map[string]int{
+		".build/debug/a.o": 10, "web/node_modules/x/index.js": 10, ".omc/state/s.json": 10, ".omc/plans/next.md": 2000,
+		".env": 20, "vault/key": 5, ".DS_Store": 1,
 	} {
-		if got := regenerable(path, patterns); got != want {
-			t.Errorf("%s: %v, want %v", path, got, want)
+		place := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(place), 0o750); err != nil {
+			t.Fatal(err)
 		}
+		if err := os.WriteFile(place, make([]byte, size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loaded := config.Config{"jackstay_schema": json.Number("5"), "paths": map[string]any{"classes": map[string]any{
+		".build": "disposable", "node_modules": "disposable", ".omc/state": "disposable", ".omc/**": "salvage", "vault": "keep",
+	}}}
+	origins := config.Origins{"paths.classes.vault": "base.json"}
+	how := classing{classes: loaded.PathClasses(), origin: func(entry string) string { return loaded.ClassOrigin(entry, origins) }}
+	found := how.sort(root, []string{".build/", "web/", ".omc/", ".env", "vault/", ".DS_Store"})
+	slices.Sort(found.disposable)
+	// A keep name could match inside any folder, so each is looked into.
+	if !slices.Equal(found.disposable, []string{".build/debug/a.o", ".omc/state/s.json", "web/node_modules/x/index.js"}) {
+		t.Errorf("disposable %v", found.disposable)
+	}
+	var salvage []string
+	for _, one := range found.salvage {
+		salvage = append(salvage, fmt.Sprintf("%s %s %d", one.Path, one.Class, one.Bytes))
+	}
+	slices.Sort(salvage)
+	if !slices.Equal(salvage, []string{".DS_Store unclassified 1", ".env unclassified 20", ".omc/plans/next.md salvage 2000"}) {
+		t.Errorf("salvage %v", salvage)
+	}
+	reasons := how.reasons(found)
+	if len(reasons) != 1 || reasons[0].ID != whyClassKeep ||
+		!strings.Contains(reasons[0].Detail, `vault/key is keep (paths.classes."vault" from base.json)`) ||
+		!strings.Contains(reasons[0].Detail, "give it another class in paths.classes") {
+		t.Errorf("reasons %+v", reasons)
+	}
+	how.classes.SalvageLimitMB = 1
+	found.salvage = append(found.salvage, salvaged{Path: "apps/cli/lib", Bytes: 3 << 20, Class: "unclassified"})
+	reasons = how.reasons(found)
+	if len(reasons) != 2 || reasons[1].ID != whySalvageLimit ||
+		!strings.Contains(reasons[1].Detail, "4 MB to salvage over paths.salvage_limit_mb 1 (apps/cli/lib 3 MB, .omc/plans/next.md 2 KB") ||
+		!strings.Contains(reasons[1].Detail, "jst check --effective --origins") {
+		t.Errorf("reasons %+v", reasons)
+	}
+}
+
+// Without a keep or salvage name, a disposable folder is taken whole.
+func TestADisposableFolderIsTakenWhole(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "web", "node_modules", "x"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	how := classingOf(root) // no jackstay.json: jackstay:legacy@1
+	found := how.sort(root, []string{"web/"})
+	if !slices.Equal(found.disposable, []string{"web/node_modules"}) || len(found.salvage) != 0 {
+		t.Errorf("found %+v", found)
+	}
+}
+
+// A file of schema 4 or below classes by jackstay:legacy@1 and its guard.regenerable names.
+func TestSchema4ClassesAreLegacy(t *testing.T) {
+	loaded := config.Config{"jackstay_schema": json.Number("1"), "guard": map[string]any{"regenerable": []any{"cache", ".e*", "?*", "dir/x"}}}
+	how := classing{classes: loaded.PathClasses(), origin: func(entry string) string { return loaded.ClassOrigin(entry, nil) }}
+	for path, want := range map[string]string{
+		".build": config.PathDisposable, "Pkg/.build/x": config.PathDisposable, ".claude/.cc-writes/x": config.PathDisposable,
+		".omc/state/s.json": config.PathDisposable, ".omc/plans/next.md": config.PathSalvage, "cache": config.PathDisposable,
+		".env": "", "dir/x": "", "src": "",
+	} {
+		if got, _ := how.classes.Class(path); got != want {
+			t.Errorf("%s: %q, want %q", path, got, want)
+		}
+	}
+	if got := how.origin("cache"); got != "guard.regenerable" {
+		t.Errorf("origin of cache %q", got)
+	}
+	if got := how.origin(".omc/**"); got != "jackstay:legacy@1" {
+		t.Errorf("origin of .omc/** %q", got)
 	}
 }
 

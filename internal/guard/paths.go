@@ -5,7 +5,10 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/zima-oss/jackstay/internal/config"
 )
 
 // under says whether `inner` is strictly inside `folder`.
@@ -156,31 +159,48 @@ func realPathOfExisting(target string) string {
 	return flat(path.Join(realPathOfExisting(parent), path.Base(target)))
 }
 
-// regenerableName says whether one name of a path is a folder that is made again. A name the
-// project declared counts only strictly inside the project's checkout (A13); `where` "" is a
-// place that cannot be named.
-func (reader *reader) regenerableName(name, where string) bool {
+// regenerableName says whether a path that ends in this name and whose place cannot be named is
+// disposable: the project's folder classes give the name alone `disposable`.
+func (reader *reader) regenerableName(name string) bool {
 	if name == "" || name == "." || name == ".." {
 		return false
 	}
-	for _, pattern := range reader.regenerable {
-		if matchName(pattern, name) {
+	class, _ := reader.classes.Class(name)
+	return class == config.PathDisposable
+}
+
+// disposableClass says whether an absolute path is disposable by the folder classes. Strictly
+// inside the project's checkout the project's classes decide, from the path relative to it; outside
+// it only jackstay's own disposable names count (`jackstay:legacy@1`'s), so that a project's file
+// never makes a folder elsewhere deletable (A13).
+func (reader *reader) disposableClass(target string) bool {
+	if reader.projectRoot != "" && under(target, reader.projectRoot) && target != reader.projectRoot {
+		relative := strings.TrimPrefix(strings.TrimPrefix(target, reader.projectRoot), "/")
+		class, _ := reader.classes.Class(relative)
+		return class == config.PathDisposable
+	}
+	for _, part := range strings.Split(target, "/") {
+		if part == "" {
+			continue
+		}
+		if class, entry := reader.outside.Class(part); class == config.PathDisposable && !strings.Contains(entry, "/") {
 			return true
 		}
 	}
-	declared := false
-	for _, pattern := range reader.declared {
-		if matchName(pattern, name) {
-			declared = true
+	return false
+}
+
+// disposableNames are the names the guard's refusal lists as free to delete: the project's
+// disposable entries without `/`.
+func (reader *reader) disposableNames() []string {
+	var names []string
+	for entry, class := range reader.classes.Classes {
+		if class == config.PathDisposable && !strings.Contains(entry, "/") {
+			names = append(names, entry)
 		}
 	}
-	if !declared {
-		return false
-	}
-	if where == "" {
-		return true
-	}
-	return reader.projectRoot != "" && under(where, reader.projectRoot)
+	slices.Sort(names)
+	return names
 }
 
 // disposableAt says whether removing an absolute path loses nothing.
@@ -215,13 +235,7 @@ func (reader *reader) disposableAt(target string, into bool, here *state) bool {
 	if reader.inCache(lexical) && reader.inCache(real) {
 		return true
 	}
-	parts := strings.Split(real, "/")
-	for index, part := range parts {
-		if reader.regenerableName(part, strings.Join(parts[:index+1], "/")) {
-			return true
-		}
-	}
-	return false
+	return reader.disposableClass(real)
 }
 
 // checkoutAround is the git checkout a path is in (a `.git` at it or above it inside the temporary
@@ -343,7 +357,7 @@ func (reader *reader) disposable(target string, here *state) bool {
 				return false
 			}
 		}
-		return !into && reader.regenerableName(parts[len(parts)-1], "")
+		return !into && reader.regenerableName(parts[len(parts)-1])
 	}
 	for _, folder := range here.places {
 		if !reader.disposableAt(path.Join(folder, target)+map[bool]string{true: "/", false: ""}[into], into, here) {
@@ -381,5 +395,5 @@ func (reader *reader) regenerableTail(one arg) bool {
 	if cut < 0 || last < 0 {
 		return false
 	}
-	return reader.regenerableName(text[cut+1:], "")
+	return reader.regenerableName(text[cut+1:])
 }

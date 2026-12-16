@@ -173,7 +173,7 @@ The file is read strictly: one JSON object, no key twice in one object, every nu
 a jackstay before 0.7.0 refuses (`config.Schema4Keys`: new keys of `lock`, of a test scope or step,
 `"kind": "setup"`, `{files}` in a scope's `run` and the newer guard rule ids in `guard.rules`)
 need 4. `extends`, `paths` and `worktrees` (`config.Stage5Sections`) need 5, which also refuses
-`guard.regenerable` (its names go in `paths.disposable`). A file for a later jackstay is refused with the advice to upgrade, never half-read.
+`guard.regenerable` (its names go in `paths.classes` as `"disposable"`). A file for a later jackstay is refused with the advice to upgrade, never half-read.
 `project`, a non-empty string, names the project. Without it the name is the main checkout's
 folder name, else the folder's own. Inside a clean copy that `--commit` made, the copy's marker
 names the project ([discard-and-clean-gate.md](discard-and-clean-gate.md) section 3).
@@ -204,11 +204,13 @@ root (`*`, `?` within a part, `**` for whole parts) and covers what is below wha
 would cover nearly everything, and a disposable one that can match an `.env` file at any depth. A file of schema 4 or below
 has the classes of `jackstay:legacy@1`, the lists held in code before schema 5 (the guard's
 regenerable names, the test cache's regenerable and agent folders, tidy's runtime names and
-paths), plus its `guard.regenerable`.
+paths), plus its `guard.regenerable`. No consumer holds a list of its own: the guard (guard.md
+section 0), `jst tidy` (section 8.4) and the test cache's clean check (land.md section 7.3) read
+`config.Config.PathClasses`.
 
 | section | read by | specified in |
 |---|---|---|
-| `guard` | the guard; `jst tidy` (`regenerable`) | guard.md; `rules`: discard-and-clean-gate.md section 9 |
+| `guard` | the guard; `regenerable` (schema 4 and below) through `config.Config.PathClasses` | guard.md; `rules`: discard-and-clean-gate.md section 9 |
 | `lock` | `jst lock`, `jst test` | section 5.4 |
 | `receipts` | `jst test`, `jst receipts` | section 9 |
 | `test` | `jst test <scope>`, `list`, `plan` | testing.md |
@@ -243,7 +245,7 @@ it; the file's own keys (`jackstay_schema`, `project`, an unknown section) stop 
 `jst test -- …` reads `lock` and `receipts`, so a broken `test` section stops `jst test <scope>`
 and not it. On a broken section the guard applies its built-in rules and says so; `jst lock` and
 `jst test` exit 2 and run nothing (`not-started`); `jst tidy` notes it and skips GitHub or
-`guard.regenerable`.
+classes with `jackstay:legacy@1`'s.
 
 Without a `jackstay.json` the guard applies its built-in rules, `jst lock` and `jst test` name the
 project after the main checkout's folder, and `jst test -- COMMAND` only records: no lock, no key,
@@ -1055,9 +1057,15 @@ held by a ref) and:
 
 - `git status` shows nothing modified, staged or untracked, and no file is skip-worktree or
   assume-unchanged;
-- every ignored path is regenerable (the guard's names and `guard.regenerable`, except an entry that
-  matches nearly anything, an `.env`, or one with a slash) or agents' state (`.cc-writes`,
-  `.DS_Store`, `.omc/` and `.omx/`'s `state`, `logs`, `sessions`);
+- no ignored path is classed `keep` by the main checkout's `paths.classes` (section 3.2; a folder
+  git names whole is looked into when an entry of another class could cover something inside it),
+  and the salvage and unclassified ones total at most `paths.salvage_limit_mb`. Disposable ones go
+  with the worktree; salvage and unclassified ones are moved first into one kept `jst trash` entry
+  (`trash.Salvage`: a folder of the worktree's name holding them with their layout, kept
+  `trash.keep_days` whatever `trash.keep` says, put back by `jst trash restore`). A move that fails
+  moves back what it moved and keeps the worktree. The main checkout's classes decide, not the
+  worktree's own `jackstay.json`: the branch is finished, and its file cannot make its own files
+  disposable;
 - it is not locked and not the main checkout;
 - no process works in it, `jst tidy` included, and the view of processes is complete (section 5.2).
 
@@ -1066,7 +1074,9 @@ and `git update-ref -d refs/heads/<name> <tip>` at the tip judged; an item calle
 Records of named worktrees whose folder is gone are pruned; a sweep leaves them and exits 1.
 Remote branches are not touched. Whatever cannot be shown keeps its item, reported: no GitHub (no
 `pr-merged`), a failed fetch (old refs), an unreadable or partial process view (every worktree,
-always inside the sandbox), an unusable `jackstay.json` (no `guard.regenerable`). Exit 0 nothing
+always inside the sandbox), an unusable `jackstay.json` (`jackstay:legacy@1`'s classes). A line
+that keeps a worktree for its files names the entry, its origin (`jst check --effective --origins`)
+and what to change. Exit 0 nothing
 finished is left; 1 something finished stays or a removal failed; 2 a wrong request. Not seen:
 stashes, other hosts, a process holding a file from elsewhere.
 

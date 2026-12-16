@@ -4,30 +4,22 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"golang.org/x/sys/unix"
 
+	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 )
-
-// AgentFolders are top folders that agents keep in a checkout; a file hidden there by an ignore
-// rule outside the committed .gitignore files does not make the checkout unclean.
-var AgentFolders = []string{".claude", ".omc", ".omx", ".codex", ".cursor"}
-
-// RegenerableFolders are folders of build products and caches that a tool remakes; a file hidden
-// under one by an ignore rule outside the committed .gitignore files does not make the checkout
-// unclean, nor does a hidden `.DS_Store`.
-var RegenerableFolders = []string{".build", "DerivedData", "node_modules", "__pycache__", "target", ".pytest_cache", ".gradle"}
 
 // Clean says why the checkout at root is not cache-clean ("" when it is), the stricter check that
 // gates the cache (land.md section 7.3), kept apart from the run log's `clean`. Cache-clean is:
 // `git status --porcelain --untracked-files=all` empty; no entry marked skip-worktree or
 // assume-unchanged; no untracked file hidden only by an ignore rule outside the committed
-// .gitignore files (.git/info/exclude, a global excludes file), except under an agent's or a
-// regenerable folder, or a `.DS_Store`. An error when git cannot answer.
-func Clean(ctx context.Context, root string) (string, error) {
+// .gitignore files (.git/info/exclude, a global excludes file), except a path the checkout's folder
+// classes call disposable or salvage (made again by a tool, or an agent's own files; classes from
+// the checkout's merged jackstay.json, config.Config.PathClasses). An error when git cannot answer.
+func Clean(ctx context.Context, root string, classes config.PathClasses) (string, error) {
 	git := gitcli.Git{Dir: root}
 	status, err := git.Run(ctx, "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "--untracked-files=all",
 		"--ignore-submodules=none", "-z")
@@ -53,41 +45,29 @@ func Clean(ctx context.Context, root string) (string, error) {
 		}
 	}
 	// Only the committed ignore rules apply here: what this lists is untracked and hidden by a
-	// person's own rules, which no clone has.
-	// The allowed folders are left out by patterns, so git neither descends into them nor shows a
-	// folder that holds nothing else.
-	arguments := []string{"ls-files", "-z", "--others", "--directory", "--no-empty-directory", "--exclude-per-directory=.gitignore",
-		"--exclude=.DS_Store"}
-	for _, folder := range AgentFolders {
-		arguments = append(arguments, "--exclude=/"+folder+"/")
-	}
-	for _, folder := range RegenerableFolders {
-		arguments = append(arguments, "--exclude="+folder+"/")
-	}
-	hidden, err := git.Run(ctx, arguments...)
+	// person's own rules, which no clone has. A folder that holds nothing else is listed whole, and
+	// looked into only when a path inside it could have another class.
+	hidden, err := git.Run(ctx, "ls-files", "-z", "--others", "--directory", "--no-empty-directory", "--exclude-per-directory=.gitignore")
 	if err != nil {
 		return "", fmt.Errorf("git ls-files --others: %w", err)
 	}
 	for _, name := range zeroSeparated(hidden) {
-		if !exempt(name) {
-			return fmt.Sprintf("%s is hidden only by an ignore rule outside the committed .gitignore files", name), nil
+		names := []string{name}
+		if folder := strings.TrimSuffix(name, "/"); folder != name && !classes.Uniform(folder) {
+			files, err := git.Run(ctx, "ls-files", "-z", "--others", "--exclude-per-directory=.gitignore", "--", name)
+			if err != nil {
+				return "", fmt.Errorf("git ls-files --others: %w", err)
+			}
+			names = zeroSeparated(files)
+		}
+		for _, one := range names {
+			if class, _ := classes.Class(strings.TrimSuffix(one, "/")); class != config.PathDisposable && class != config.PathSalvage {
+				return fmt.Sprintf("%s is hidden only by an ignore rule outside the committed .gitignore files "+
+					"(a tool's or an agent's files are allowed when paths.classes calls them disposable or salvage)", one), nil
+			}
 		}
 	}
 	return "", nil
-}
-
-// exempt says whether a hidden untracked path is one cache-clean allows.
-func exempt(name string) bool {
-	parts := strings.Split(strings.TrimSuffix(name, "/"), "/")
-	if slices.Contains(AgentFolders, parts[0]) || parts[len(parts)-1] == ".DS_Store" {
-		return true
-	}
-	for _, part := range parts {
-		if slices.Contains(RegenerableFolders, part) {
-			return true
-		}
-	}
-	return false
 }
 
 func zeroSeparated(out []byte) []string {
