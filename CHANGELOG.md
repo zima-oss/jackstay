@@ -56,9 +56,16 @@ What changed in each jackstay release, newest first. The form follows
     landed worktree, where it kept the worktree.
 - The guard, `jst tidy` and the test cache's clean check read the folder classes and hold no list
   of names of their own:
-  - inside the checkout, `rm -r` (and `find -name NAME -delete`) goes ahead only for a path the
+  - inside the checkout, `rm -r` (and `find … -delete`) goes ahead only for a fixed path the
     project's classes call `disposable` and inside which no more specific entry of another class
-    could apply; a project whose classes cannot be established has nothing deleted by class. Outside the checkout a project's entries never count; for
+    could apply; a project whose classes cannot be established has nothing deleted by class.
+    This holds for every schema, legacy@1's classes included, and narrows what the guard allowed
+    before: a path built from a variable or a command's output (`rm -rf "$ROOT/.build"`), one
+    where the command's folder is unknown (`cd "$X" && rm -rf .build`), and a find judged by the
+    names it matches (`find . -name node_modules -exec rm -rf {} +`, `find . -name
+    __pycache__ -delete`) are now refused. Write the paths out (`rm -rf node_modules
+    web/node_modules`), start find at a disposable folder, or move them with `jst trash PATH…`.
+    A wildcard is judged by the folder before it: `rm -rf dist/*` goes only when `dist` would. Outside the checkout a project's entries never count; for
     a schema-5 project no name does (only temporary and cache folders go), and for one of schema 4
     or below, or outside any project, the disposable names of `jackstay:legacy@1` do;
   - `jst tidy` removes a landed worktree's disposable ignored files with it, and moves its salvage

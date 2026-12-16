@@ -159,34 +159,39 @@ func realPathOfExisting(target string) string {
 	return flat(path.Join(realPathOfExisting(parent), path.Base(target)))
 }
 
-// regenerableName says whether a path that ends in this name and whose place cannot be named is
-// disposable: the project's folder classes give the name alone `disposable`.
-func (reader *reader) regenerableName(name string) bool {
-	if name == "" || name == "." || name == ".." {
-		return false
-	}
-	class, _ := reader.classes.Class(name)
-	return class == config.PathDisposable && reader.classes.UniformName(name)
-}
-
-// disposableClass says whether an absolute path is disposable by the folder classes. Strictly
-// inside the project's checkout the project's classes decide, from the path relative to it. Outside
-// it a project's entries never count (A13): for a project of schema 4 or below, or outside any
-// project, the disposable names of `jackstay:legacy@1` do; for one of schema 5, none.
+// disposableClass says whether an absolute path is disposable by the folder classes. Deletion by
+// class is judged on a fixed path inside the checkout: strictly inside it, the path's class must be
+// `disposable` and no entry of another class may apply below it (PathClasses.Uniform: the hook
+// never walks the disk to settle a mixed folder). A path with a wildcard is judged by the fixed
+// folder before its first wildcard, which must pass the same test: what the shell expands it to is
+// under that folder. Outside the checkout a project's entries never count (A13): for a project of
+// schema 4 or below, or outside any project, the disposable names of `jackstay:legacy@1` do; for
+// one of schema 5, none.
 func (reader *reader) disposableClass(target string) bool {
 	if reader.projectRoot != "" && under(target, reader.projectRoot) && target != reader.projectRoot {
 		relative := strings.TrimPrefix(strings.TrimPrefix(target, reader.projectRoot), "/")
-		class, _ := reader.classes.Class(relative)
-		// A more specific entry of another class inside it keeps the whole: the hook does not walk
-		// the disk to see whether such a path is there.
-		return class == config.PathDisposable && reader.classes.Uniform(relative)
+		var fixed []string
+		for _, part := range strings.Split(relative, "/") {
+			if strings.ContainsAny(part, "*?[") {
+				break
+			}
+			fixed = append(fixed, part)
+		}
+		if len(fixed) == 0 {
+			return false // a wildcard right in the checkout's root
+		}
+		folder := strings.Join(fixed, "/")
+		class, _ := reader.classes.Class(folder)
+		return class == config.PathDisposable && reader.classes.Uniform(folder)
+	}
+	if reader.projectRoot != "" && atOrUnder(target, reader.projectRoot) {
+		return false
 	}
 	for _, part := range strings.Split(target, "/") {
 		if part == "" {
 			continue
 		}
-		if class, entry := reader.outside.Class(part); class == config.PathDisposable && !strings.Contains(entry, "/") &&
-			reader.outside.UniformName(part) {
+		if class, entry := reader.outside.Class(part); class == config.PathDisposable && !strings.Contains(entry, "/") {
 			return true
 		}
 	}
@@ -343,8 +348,8 @@ func (reader *reader) throwaway(folder string, here *state) bool {
 }
 
 // disposable says whether deleting a path and what is under it loses nothing, wherever the
-// command may be running. Where the place is not known, only a path whose last name is
-// regenerable and that is not entered passes: `rm -r x/.build` on a link removes the link.
+// command may be running. Where the place is not known, nothing passes: deletion by class needs a
+// path fixed inside the checkout.
 func (reader *reader) disposable(target string, here *state) bool {
 	into := strings.HasSuffix(target, "/") || strings.HasSuffix(target, "/.")
 	if target == "" {
@@ -354,13 +359,7 @@ func (reader *reader) disposable(target string, here *state) bool {
 		return reader.disposableAt(target, into, here)
 	}
 	if here.places == nil {
-		parts := strings.Split(path.Clean(target), "/")
-		for _, part := range parts {
-			if part == ".." {
-				return false
-			}
-		}
-		return !into && reader.regenerableName(parts[len(parts)-1])
+		return false
 	}
 	for _, folder := range here.places {
 		if !reader.disposableAt(path.Join(folder, target)+map[bool]string{true: "/", false: ""}[into], into, here) {
@@ -368,35 +367,4 @@ func (reader *reader) disposable(target string, here *state) bool {
 		}
 	}
 	return true
-}
-
-// regenerableTail says whether a word whose start cannot be named (`"$ROOT/.build"`) still ends
-// in a regenerable name written out and not entered: every unknown part in quotes, and the text
-// after the last one `/NAME`.
-func (reader *reader) regenerableTail(one arg) bool {
-	if one.opaque || one.braced || one.spreads || len(one.parts) == 0 {
-		return false
-	}
-	last := -1
-	for index, part := range one.parts {
-		if !part.known {
-			if !part.quoted {
-				return false
-			}
-			last = index
-		}
-	}
-	var tail strings.Builder
-	for _, part := range one.parts[last+1:] {
-		if part.glob && !part.quoted {
-			return false
-		}
-		tail.WriteString(part.text)
-	}
-	text := tail.String()
-	cut := strings.LastIndexByte(text, '/')
-	if cut < 0 || last < 0 {
-		return false
-	}
-	return reader.regenerableName(text[cut+1:])
 }

@@ -475,33 +475,6 @@ func (classes PathClasses) Uniform(folder string) bool {
 	return true
 }
 
-// UniformName says whether everything below any folder of this name, at any depth, has the
-// folder's own class: no entry of another class could cover a path inside one more specifically (a
-// name that is not this one, or a glob with a part this name could stand at, itself or a `**`,
-// followed by a part that is not `**`). It answers for `find -name NAME` and for a path whose place
-// cannot be named.
-func (classes PathClasses) UniformName(name string) bool {
-	own, _ := classes.Class(name)
-	for entry, class := range classes.Classes {
-		if class == own {
-			continue
-		}
-		if !strings.Contains(entry, "/") {
-			if !matchPart(entry, name) {
-				return false
-			}
-			continue
-		}
-		pattern := strings.Split(entry, "/")
-		for index, part := range pattern {
-			if (part == "**" || matchPart(part, name)) && slices.ContainsFunc(pattern[index+1:], func(later string) bool { return later != "**" }) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 // extendsBelow says whether a glob's parts could match a path strictly below the path of parts.
 func extendsBelow(pattern, parts []string) bool {
 	switch {

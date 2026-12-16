@@ -420,7 +420,7 @@ func TestPresetsAreValid(t *testing.T) {
 	}
 }
 
-// Uniform and UniformName say whether an entry of another class could apply inside a folder.
+// Uniform says whether an entry of another class could apply inside a folder.
 func TestUniform(t *testing.T) {
 	classes := PathClasses{Classes: map[string]string{
 		"dist": PathDisposable, "dist/keep-me": PathKeep, ".claude/**": PathSalvage, ".claude/.cc-writes": PathDisposable,
@@ -438,11 +438,6 @@ func TestUniform(t *testing.T) {
 	for folder, want := range map[string]bool{"dist": false, "web/dist": true, ".claude/.cc-writes": true, ".claude": false, "out": true} {
 		if got := classes.Uniform(folder); got != want {
 			t.Errorf("without **/secret, Uniform(%q) = %v, want %v", folder, got, want)
-		}
-	}
-	for name, want := range map[string]bool{"dist": false, "out": true, ".cc-writes": false} {
-		if got := classes.UniformName(name); got != want {
-			t.Errorf("UniformName(%q) = %v, want %v", name, got, want)
 		}
 	}
 }

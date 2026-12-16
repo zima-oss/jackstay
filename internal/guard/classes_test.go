@@ -9,15 +9,16 @@ import (
 	"github.com/zima-oss/jackstay/internal/config"
 )
 
-// A recursive rm inside the project goes ahead only for a path its folder classes call disposable
-// and inside which no more specific entry of another class could apply: salvage, keep and
-// unclassified paths are refused, and so is a disposable folder that may hold a kept one. Outside the checkout of a schema-5 project no
-// name counts: only temporary and cache folders go.
+// Deletion by class is judged on a fixed path inside the checkout: a recursive rm, or a find that
+// deletes, goes ahead only for a literal path whose class is disposable and below which no entry
+// of another class could apply. A wildcard is judged by the fixed folder before it; find by where
+// it starts, never by the names it matches; a variable is refused. Outside the checkout of a
+// schema-5 project no name counts: only temporary and cache folders go.
 func TestTheGuardAllowsOnlyDisposableClasses(t *testing.T) {
 	root := "/Users/someone/project"
 	classes := config.Config{"jackstay_schema": json.Number("5"), "paths": map[string]any{"classes": map[string]any{
 		"dist": "disposable", "out": "disposable", "web/.cache": "disposable", ".claude/**": "salvage", "vault/**": "keep",
-		"dist/keep-me": "keep",
+		"dist/keep-me": "keep", "report.log": "disposable", "archive/report.log": "keep", "logs": "disposable",
 	}}}.PathClasses()
 	decide := func(command, folder string) bool {
 		decision := Decide(command, Settings{Folder: folder, Environ: map[string]string{"TMPDIR": "/var/folders/ab/cdef/T/"},
@@ -38,12 +39,32 @@ func TestTheGuardAllowsOnlyDisposableClasses(t *testing.T) {
 		"rm -rf /Users/someone/other/out":      false, // the project's names stop at its checkout
 		"rm -rf /Users/someone/other/.build":   false, // schema 5: no names outside the checkout
 		"rm -rf /var/folders/ab/cdef/T/x/dist": true,  // a temporary folder still goes
-		`rm -rf "$UNKNOWN/out"`:                true,  // place unknown: the last name decides
-		`rm -rf "$UNKNOWN/dist"`:               false, // a folder named dist may hold keep-me
-		`rm -rf "$UNKNOWN/vault"`:              false,
-		"find . -name out -type d -delete":     true,
-		"find . -name dist -type d -delete":    false,
-		"find . -name vault -type d -delete":   false,
+		// A wildcard: the fixed folder before it decides.
+		"rm -rf dist/*":    false, // the shell may expand it to dist/keep-me
+		"rm -rf out/*":     true,
+		"rm -rf out/*/x":   true,
+		"rm -rf *":         false, // the checkout's root
+		"rm -rf o*":        false,
+		"rm -rf logs/*.gz": true,
+		// A variable or a command's output: the path is not fixed.
+		`rm -rf "$UNKNOWN/out"`:  false,
+		`rm -rf "$UNKNOWN/dist"`: false,
+		"rm -rf \"$(pwd)/out\"":  false,
+		// find: where it starts decides, never the names it matches.
+		"find . -name out -type d -delete":              false, // `.` is the checkout
+		"find . -name dist -type d -delete":             false,
+		"find . -name report.log -delete":               false, // archive/report.log is keep
+		"find out -name '*.o' -delete":                  true,
+		"find out logs -type f -delete":                 true,
+		"find out dist -delete":                         false,
+		"find dist -name '*.js' -delete":                false, // dist may hold keep-me
+		"find out -name x -exec rm -rf {} +":            true,
+		"find . -name out -exec rm -rf {} +":            false,
+		"find \"$UNKNOWN\" -name out -delete":           false,
+		"find /Users/someone/other/out -delete":         false,
+		"find /var/folders/ab/cdef/T/x -name y -delete": true,
+		"rm -rf report.log":                             true,
+		"rm -rf archive/report.log":                     false,
 	} {
 		if got := decide(command, root); got != allowed {
 			t.Errorf("%q: allowed %v, want %v", command, got, allowed)

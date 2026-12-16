@@ -93,9 +93,15 @@ classes, is refused, and so is a disposable folder inside which a more specific 
 class could apply (`dist` with `dist/keep-me` kept): the guard does not look at the disk to see
 whether such a path is there. A project whose `jackstay.json` gives no classes (its `extends`
 cannot be applied, or `paths` is unusable) has nothing deleted by class until `jst check` passes;
-a repository without a `jackstay.json` gets `jackstay:legacy@1`'s classes. The same holds for `find … -name NAME -delete` and for a path whose start is
-known only when the command runs (`rm -rf "$ROOT/node_modules"`): its last name must be a
-disposable name. A project's entries never count outside its checkout. Outside the checkout of a
+a repository without a `jackstay.json` gets `jackstay:legacy@1`'s classes.
+
+The path must be written out: a variable or a command's output (`rm -rf "$ROOT/node_modules"`) is
+refused, and so is a path where the folder the command runs in is not known. A wildcard is judged
+by the folder before it: `rm -rf dist/*` goes when `dist` itself would, `rm -rf *` never. `find`
+is judged by where it starts, not by the names it matches: `find build -name '*.o' -delete` goes
+when `build` would, `find . -name node_modules -exec rm -rf {} +` is refused (`.` is the
+checkout). For those, name the folders (`rm -rf node_modules web/node_modules`) or move them with
+`jst trash PATH…`. A project's entries never count outside its checkout. Outside the checkout of a
 schema-5 project no name counts at all: only temporary and cache folders may go.
 
 A file of schema 4 or below has the classes of `jackstay:legacy@1` (the build folders `.build`,
