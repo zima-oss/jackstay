@@ -420,6 +420,53 @@ func TestPresetsAreValid(t *testing.T) {
 	}
 }
 
+// A keep or salvage entry inside a disposable one is refused; the reverse nesting is fine, and so is
+// every preset together.
+func TestNestedClassesAreRefused(t *testing.T) {
+	for _, pair := range []struct {
+		disposable, other string
+		refused           bool
+	}{
+		{"dist", "dist/keep-me", true},
+		{"node_modules", "**/node_modules/x", true},
+		{"[!.]*.egg-info", "pkg.egg-info", true},
+		{"[!.]*.egg-info", "lib/[!.]*.egg-info/notes", true},
+		{"out/**", "out/keep", true},
+		{"web/cache", "web/cache/x", true},
+		{".omc/state", ".omc/**", false},
+		{"dist", "distribution", false},
+		{"web/cache", "web/other", false},
+		{"web/cache", "cache", false},
+	} {
+		for _, class := range []string{PathKeep, PathSalvage} {
+			classes := map[string]any{pair.disposable: PathDisposable, pair.other: class}
+			if got := len(nestedClassProblems(classes)) > 0; got != pair.refused {
+				t.Errorf("%s disposable, %s %s: refused %v, want %v", pair.disposable, pair.other, class, got, pair.refused)
+			}
+		}
+	}
+	parsed, err := Parse([]byte(`{"jackstay_schema":5,"paths":{"classes":{"dist":"disposable","dist/keep-me":"keep"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found := SectionProblems(parsed).Of("paths"); len(found) != 1 || !strings.Contains(found[0], "lies inside the disposable entry") {
+		t.Errorf("jst check on a keep entry inside a disposable one: %v", found)
+	}
+	all := map[string]any{}
+	for _, name := range PresetNames() {
+		parsed, err := presetConfig(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for entry, class := range objectOf(objectOf(parsed["paths"])["classes"]) {
+			all[entry] = class
+		}
+	}
+	if found := nestedClassProblems(all); len(found) > 0 {
+		t.Errorf("the presets together: %v", found)
+	}
+}
+
 // Uniform says whether an entry of another class could apply inside a folder.
 func TestUniform(t *testing.T) {
 	classes := PathClasses{Classes: map[string]string{

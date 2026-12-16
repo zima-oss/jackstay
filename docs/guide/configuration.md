@@ -155,12 +155,20 @@ is exact, not a sample of names). So not `.env*`, `web/.env.preview`, `.e*`, `*.
 matches nothing is fine: build outputs are often absent. Schema 5 no longer reads
 `guard.regenerable`: give those names `"disposable"` in `paths.classes`.
 
-Who reads the classes: the guard lets `rm -r` delete a disposable path inside the checkout
-([guard](guard.md#disposable-classes)); `jst tidy` removes a landed worktree's disposable files with
+`jst check` also refuses a `keep` or `salvage` entry that lies inside a `disposable` one, so a
+disposable path is disposable throughout. A disposable name (no `/`) covers an entry with a part it
+matches or is written as (`node_modules` covers `**/node_modules/x` and `web/node_modules`); a
+disposable glob with `/` covers an entry whose leading parts it matches (`out/**` covers
+`out/keep`). The reverse is fine: a disposable entry inside a salvage or keep one (`.omc/state`
+inside `.omc/**`). To keep one folder of a build output, name the disposable folders beside it
+instead.
+
+Who reads the classes: the guard reads only the disposable names, the entries without `/`, and
+lets `rm -r` delete a path with such a name in it ([guard](guard.md#disposable-classes)); `jst tidy` removes a landed worktree's disposable files with
 it, salvages its salvage and unclassified ones into the trash first, and keeps it for a keep one
 ([branches](branches-and-github.md#remove-what-is-finished-jst-tidy)); and the test cache's clean
 check allows a disposable or salvage path hidden by an ignore rule outside the committed
-`.gitignore` files. A path no entry classes is refused by the guard, salvaged by `jst tidy`, and
+`.gitignore` files. A path no entry classes is refused by the guard (unless a temporary or cache folder), salvaged by `jst tidy`, and
 unclean for the test cache.
 
 `worktrees.dir` (schema 5) names the folder, relative to the main checkout, where `jst start`

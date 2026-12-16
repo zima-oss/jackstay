@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"slices"
@@ -453,6 +454,38 @@ func RegenerableProblem(name string) string {
 		return "holds a slash, and one folder name never does"
 	}
 	return PathClassProblem(name, PathDisposable)
+}
+
+// nestedClassProblems refuse a `keep` or `salvage` entry that lies inside a `disposable` one, so
+// that a disposable path's subtree is disposable throughout. A disposable name (no `/`) covers an
+// entry with a part it matches or is written as; a disposable glob with `/` covers an entry whose
+// leading parts it matches (what it matches and what is below). The reverse, a disposable entry
+// inside a salvage or keep one (`.omc/state` in `.omc/**`), is fine.
+func nestedClassProblems(classes map[string]any) []string {
+	var found []string
+	for _, inner := range sortedKeys(classes) {
+		if class, _ := classes[inner].(string); class != PathSalvage && class != PathKeep {
+			continue
+		}
+		for _, outer := range sortedKeys(classes) {
+			if class, _ := classes[outer].(string); class != PathDisposable || outer == inner || PathEntryProblem(outer) != "" {
+				continue
+			}
+			if coversEntry(outer, inner) {
+				found = append(found, fmt.Sprintf("`paths.classes` entry %q (%q) lies inside the disposable entry %q: a disposable path is disposable throughout; drop one of them, or name the disposable folders beside it",
+					inner, classes[inner], outer))
+			}
+		}
+	}
+	return found
+}
+
+// coversEntry says whether a disposable entry covers what another entry names.
+func coversEntry(outer, inner string) bool {
+	if !strings.Contains(outer, "/") && slices.Contains(strings.Split(inner, "/"), outer) {
+		return true
+	}
+	return matchPathUnchecked(outer, inner)
 }
 
 // Uniform says whether everything below a folder (written from the project's root with `/`) has the

@@ -955,6 +955,7 @@ func sectionCheck(section string, config Config) []string {
 				found = append(found, fmt.Sprintf("`paths.classes` entry %q (%q): %s", entry, class, problem))
 			}
 		}
+		found = append(found, nestedClassProblems(classes)...)
 	case "worktrees":
 		if folder, ok := objectOf(config["worktrees"])["dir"].(string); ok {
 			if filepath.IsAbs(folder) || strings.HasPrefix(folder, "~") || filepath.Clean(folder) == "." {

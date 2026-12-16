@@ -23,8 +23,10 @@ What changed in each jackstay release, newest first. The form follows
   (kept in the trash) or `keep` (the worktree is kept), with `paths.salvage_limit_mb`. An entry is
   a name matched at any depth or a glob anchored at the project's root; the most specific entry
   wins, then the safer class. `jst check` refuses malformed globs, ones that would cover nearly
-  everything, and a disposable entry that can match an `.env` file. Schema 5 no longer reads
-  `guard.regenerable`.
+  everything, a disposable entry that can match an `.env` file, and a `keep` or `salvage` entry
+  that lies inside a `disposable` one (`dist` disposable with `dist/keep-me` kept), so a disposable
+  path is disposable throughout; a disposable entry inside a salvage or keep one (`.omc/state` in
+  `.omc/**`) is fine. Schema 5 no longer reads `guard.regenerable`.
 - `worktrees.dir`: where `jst start` puts a worktree when not given `--path`, relative to the main
   checkout (`../trees` leaves it). `jst baseline` also reads the transcripts of worktrees there.
 - `jst adopt` with a jackstay of 0.7.2 or later writes a new `jackstay.json` at schema 5, and
@@ -50,8 +52,9 @@ What changed in each jackstay release, newest first. The form follows
 
 - A file of schema 4 or below gets the folder classes of the preset `jackstay:legacy@1`, the union
   of the lists that were in code, so for such a file:
-  - the guard lets `rm -r` delete `target`, `.gradle`, `.cc-writes`, `.DS_Store`, and `state`,
-    `logs` and `sessions` under `.omc` and `.omx`, beside its built-in regenerable names;
+  - the guard lets `rm -r` delete `target`, `.gradle`, `.cc-writes` and `.DS_Store` beside its
+    earlier regenerable names, and matches `[!.]*.egg-info` where it matched `*.egg-info` (a name
+    starting with a dot no longer counts);
   - `jst tidy` removes a landed worktree whose ignored files are only `target` or `.gradle`, as it
     did for the guard's names;
   - the test cache's clean check also passes over `.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`,
@@ -61,23 +64,12 @@ What changed in each jackstay release, newest first. The form follows
     landed worktree, where it kept the worktree.
 - The guard, `jst tidy` and the test cache's clean check read the folder classes and hold no list
   of names of their own:
-  - inside the checkout, `rm -r` (and `find … -delete`) goes ahead only for a fixed path the
-    project's classes call `disposable` and inside which no more specific entry of another class
-    could apply; a project whose classes cannot be established has nothing deleted by class.
-    This holds for every schema, legacy@1's classes included, and narrows what the guard allowed
-    before: a path built from a variable or a command's output (`rm -rf "$ROOT/.build"`), one
-    where the command's folder is unknown (`cd "$X" && rm -rf .build`), and a find judged by the
-    names it matches (`find . -name node_modules -exec rm -rf {} +`, `find . -name
-    __pycache__ -delete`) are now refused. Write the paths out (`rm -rf node_modules
-    web/node_modules`), start find at a disposable folder, or move them with `jst trash PATH…`.
-    A wildcard may stand only in the last name and is judged by the folder before it: `rm -rf
-    dist/*` goes only when `dist` would. A path that enters a link inside the checkout, and a find
-    with `-L`, `-H` or `-follow` (in a temporary folder too), are refused. For every allowance,
-    temporary and cache folders included, a target with `..`, a wildcard in a folder it enters, or
-    an entered link is refused first; a `cd` to such a place leaves the folder unknown (so
-    `cd .. && rm -rf build` is refused too). Outside the checkout a project's entries never count; for
-    a schema-5 project no name does (only temporary and cache folders go), and for one of schema 4
-    or below, or outside any project, the disposable names of `jackstay:legacy@1` do;
+  - the guard's regenerable names come from the disposable names of `paths.classes`: the
+    entries without `/`, matched at any depth as before, `extends` applied. Entries with `/` are
+    read only by `jst tidy` and the test cache. A file of schema 4 or below, and a repository
+    without a `jackstay.json`, has `jackstay:legacy@1`'s names and its `guard.regenerable`; a
+    `jackstay.json` whose classes cannot be established gives none until `jst check` passes. The
+    guard's rules are otherwise as before;
   - `jst tidy` removes a landed worktree's disposable ignored files with it, and moves its salvage
     and unclassified ignored files (an `.env`, say) into one kept `jst trash` entry first, a folder
     of the worktree's name that `jst trash restore` puts back, kept for `trash.keep_days` whatever

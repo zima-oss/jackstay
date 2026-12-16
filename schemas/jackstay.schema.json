@@ -392,7 +392,7 @@
           "type": "array"
         },
         "regenerable": {
-          "description": "Adds folder names that may always be deleted inside the project, beside the built-in ones (`.build`, `node_modules`, …); `jst tidy` reads them too. Schema 4 and below only: schema 5 lists them in `paths.disposable`.",
+          "description": "Adds folder names that may always be deleted inside the project, beside the built-in ones (`.build`, `node_modules`, …); `jst tidy` reads them too. Schema 4 and below only: schema 5 lists them as `disposable` in `paths.classes`.",
           "items": {
             "pattern": "\\S",
             "type": "string"
@@ -581,7 +581,7 @@
             "pattern": "\\S",
             "type": "string"
           },
-          "description": "Gives each path entry its class: `disposable` (deleted without a word), `salvage` (moved to `jst trash` before a worktree is removed) or `keep` (the worktree is kept and the entry named). An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's root (`*`, `?`, `**`) and covers what is below it. Where several cover a path, the one with more parts wins, then the safer class.",
+          "description": "Gives each path entry its class: `disposable` (deleted without a word), `salvage` (moved to `jst trash` before a worktree is removed) or `keep` (the worktree is kept and the entry named). An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's root (`*`, `?`, `**`) and covers what is below it. Where several cover a path, the one with more parts wins, then the safer class. A `keep` or `salvage` entry inside a `disposable` one is refused. The guard reads only the disposable names (entries without `/`).",
           "type": "object"
         },
         "salvage_limit_mb": {
