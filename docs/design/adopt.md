@@ -114,7 +114,9 @@ those it adds and changes. A layer that cannot be applied refuses the plan.
   likewise, for a key that needs 5 (`config.Schema5Keys`), refused while the pin is before 0.7.2.
 - **`jackstay_schema` moved to 5 with its classes** (`toSchema5`, jackstay 0.7.2 or later): a new
   file, a file the apply moves to 5 for its keys, or one whose pin `--pin` moves while the pin reads
-  5. The file gets `extends` of the presets detected at the project's top (when it has none:
+  5. The file gets `extends` of the presets detected at the project's top and, in a linked
+  worktree, at the same folder of the main checkout, whose git-ignored folders tidy classifies
+  (when it has none:
   `package.json`/`node_modules` → `build/node@1`, `Package.swift` → `build/swift@1`,
   `pyproject.toml`/`requirements.txt`/`setup.py` → `build/python@1`, `build.gradle`/`pom.xml` →
   `build/jvm@1`, `Cargo.toml` → `build/rust@1`, a Mac → `os/macos@1`, `.claude` or the hook the
@@ -194,8 +196,10 @@ Where it goes:
   neither `AGENTS.md` nor the block, a note says so; it is not changed. `CLAUDE.md` is only read,
   so a symbolic link there is followed: one to `AGENTS.md` is that file (no change, no note), one
   to another file of the repository is read through, and one leaving the repository or dangling is
-  a note. Files adopt writes keep refusing a link on their path; `AGENTS.md` as a link is the
-  conflict `agents:link`, settled by hand. An extended file of `jackstay.json`, also only read, is
+  a note. Files adopt writes are read through a link inside the repository, so the plan says what
+  would change, but never written through one: `AGENTS.md` as a link is the conflict
+  `agents:link`, and a change to another file with a link on its path is the conflict
+  `link:<path>`, both settled by hand. An extended file of `jackstay.json`, also only read, is
   read through a link inside the repository.
 - In place of the markers when they are there; else appended at the end, after one blank line.
   A block fitted by hand, without the markers, is not recognised; remove it when adopting.
@@ -289,6 +293,7 @@ and in `adopt.exceptions`:
 | `agents:edited` | the marked block's hash fails | moving the edit out (to the project's text or the profile), then `--accept` |
 | `agents:markers` | the markers are malformed | the file fixed by hand |
 | `agents:link` | `AGENTS.md` is a symbolic link | a file in place of the link, by hand |
+| `link:<path>` | a file the plan would write (`jackstay.json`, `.claude/settings.json`, a workflow) has a symbolic link on its path; the rest of the plan is still shown | a real folder (or file) in place of the link, by hand; cannot be accepted or excepted |
 | `workflow:<name>:unmarked` | `.github/workflows/<name>.yml` exists and is not jackstay's | `--accept` (jackstay's template replaces it), or an exception (the project keeps its own; the template is not written) |
 | `workflow:<name>:edited` | a marked workflow's hash fails | `--accept`, or an exception |
 | `file:<path>:missing` | the profile requires the path | creating it, or an exception |

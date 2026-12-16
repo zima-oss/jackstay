@@ -117,6 +117,7 @@ nothing at all. Each conflict has a stable ID:
 | `agents:edited` | the text between the markers was edited by hand | move your lines outside the markers, then `--accept agents:edited` |
 | `agents:markers` | the markers are malformed | fixing the file by hand |
 | `agents:link` | `AGENTS.md` is a symbolic link (jackstay writes only the repository's own files) | making it a file; a `CLAUDE.md` linking to `AGENTS.md` is fine |
+| `link:<path>` | a file adopt would write has a symbolic link on its path (for example `.claude` linked elsewhere, for `.claude/settings.json`) | making the linked folder a real one, then running adopt again |
 | `workflow:<name>:unmarked` | a workflow of that name exists and is not jackstay's | `--accept`, or an exception |
 | `workflow:<name>:edited` | a jackstay workflow was edited | `--accept`, or an exception |
 | `file:<path>:missing`, `file:<path>:present` | the profile requires or forbids a path | the change the profile names, or an exception |
@@ -211,7 +212,7 @@ while the pin is older than 0.7.0**; `jst adopt` refuses to, and moves the file 
 adds one, so a file without them keeps its number. Schema 5 is the same with 0.7.2, and more: with
 a jackstay of 0.7.2 or later a new file is written at 5, and `jst adopt --apply --pin` moves a file
 whose pin then reads 5. Moving, adopt writes an `extends` of the presets it detects (build tools'
-files, agents' folders, a Mac) and turns `guard.regenerable` into disposable `paths.classes`
+files, agents' folders, a Mac; in a linked worktree, also those in the main checkout) and turns `guard.regenerable` into disposable `paths.classes`
 entries; `--plan` on a file that stays below 5 says what it would write
 ([Upgrading to 0.7.2](upgrading.md#upgrading-to-072)). When you move the pin, land the workflows that
 download it before a change that adds keys of the newer schema: until then, CI still runs the older

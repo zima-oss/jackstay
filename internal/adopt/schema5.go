@@ -40,16 +40,20 @@ var presetSigns = []struct {
 	{"agents/cursor@1", []string{".cursor"}},
 }
 
-// detectedPresets are the presets a project at root needs by what is there: a build tool's file, an
-// agent's folder, and `os/macos@1` on a Mac. writesHook says this plan writes the Claude Code hook
-// into .claude/settings.json, so `agents/claude@1` belongs even before `.claude` is there.
-func detectedPresets(root string, writesHook bool) []string {
+// detectedPresets are the presets a project needs by what is in any of its folders: a build tool's
+// file, an agent's folder, and `os/macos@1` on a Mac. The folders are the project's own and, in a
+// linked worktree, the same folder in the main checkout, whose git-ignored folders tidy classifies.
+// writesHook says this plan writes the Claude Code hook into .claude/settings.json, so
+// `agents/claude@1` belongs even before `.claude` is there.
+func detectedPresets(folders []string, writesHook bool) []string {
 	var found []string
 	for _, each := range presetSigns {
 		present := each.signs == nil && hostOS == "darwin" || each.preset == "agents/claude@1" && writesHook
-		for _, sign := range each.signs {
-			if _, err := os.Lstat(filepath.Join(root, sign)); err == nil {
-				present = true
+		for _, folder := range folders {
+			for _, sign := range each.signs {
+				if _, err := os.Lstat(filepath.Join(folder, sign)); err == nil {
+					present = true
+				}
 			}
 		}
 		if present {
@@ -78,7 +82,7 @@ func (planner *planner) toSchema5(original *jsondoc.Object) {
 	}
 	// hook writes .claude/settings.json with the guard whenever the file is not there.
 	_, settingsErr := os.Lstat(filepath.Join(planner.root, filepath.FromSlash(settingsFile)))
-	presets := detectedPresets(planner.root, errors.Is(settingsErr, fs.ErrNotExist))
+	presets := detectedPresets([]string{planner.root, planner.base}, errors.Is(settingsErr, fs.ErrNotExist))
 	if schemaBelow(document, 5) {
 		if planner.existed && pinReads {
 			planner.noteOnce(fmt.Sprintf("jackstay.json is schema %s: schema 5 reads its folder classes from presets; "+
