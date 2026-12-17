@@ -131,3 +131,62 @@ func TestCardIDCannotMatchEmptyText(t *testing.T) {
 		}
 	}
 }
+
+// `ID (closes)` says the change finishes the card: an ID, its path, backquotes or a full stop
+// around it, alone or among bare items; `none` with it, or another bracket word, is refused.
+func TestTheClosesForm(t *testing.T) {
+	r := rules(t)
+	known := r.Known([]string{"docs/work/tasks/APP-140-empty-state.md", "docs/work/tasks/APP-141-x.md"})
+	for _, tc := range []struct {
+		name    string
+		message string
+		rules   []string
+		closing []string
+	}{
+		{"an ID", "x\nCard: APP-140 (closes)", nil, []string{"APP-140"}},
+		{"backquotes", "x\nCard: `APP-140` (closes)", nil, []string{"APP-140"}},
+		{"a path", "x\nCard: docs/work/tasks/APP-140-empty-state.md (closes)", nil, []string{"APP-140"}},
+		{"a backquoted path and a full stop", "x\nCard: `docs/work/tasks/APP-140-empty-state.md` (closes).", nil, []string{"APP-140"}},
+		{"among bare items", "x\nCard: APP-140, APP-141 (closes)", nil, []string{"APP-141"}},
+		{"bare and closes in one message", "x\nCard: APP-140\nCard: APP-140 (closes)", nil, []string{"APP-140"}},
+		{"closes twice", "x\nCard: APP-140 (closes), APP-140 (closes)", nil, []string{"APP-140"}},
+		{"bare only", "x\nCard: APP-140", nil, nil},
+		{"another bracket word", "x\nCard: APP-140 (wip)", []string{Unreadable}, nil},
+		{"no space before the bracket", "x\nCard: APP-140(closes)", []string{Unreadable}, nil},
+		{"closes alone", "x\nCard: (closes)", []string{Unreadable}, nil},
+		{"none closes", "x\nCard: none (closes)", []string{NoReason}, nil},
+		{"none with a closing card", "x\nCard: none (a), APP-140 (closes)", []string{NoReason}, []string{"APP-140"}},
+		{"an unknown card", "x\nCard: APP-999 (closes)", []string{Unknown}, []string{"APP-999"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for _, f := range r.Check(tc.message, known) {
+				got = append(got, f.Rule)
+			}
+			if !slices.Equal(got, tc.rules) {
+				t.Errorf("%q: got %v, want %v", tc.message, got, tc.rules)
+			}
+			if closing := r.Closing(tc.message); !slices.Equal(closing, tc.closing) {
+				t.Errorf("%q closes %v, want %v", tc.message, closing, tc.closing)
+			}
+		})
+	}
+}
+
+func TestReverted(t *testing.T) {
+	message := "Revert \"feature\"\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567.\r\n" +
+		"  This reverts commit abcdef1.\nReverts owner/repo#42\nThis reverts commit xyz.\nReverts #7\nprose: This reverts commit 1234567"
+	commits, pulls := Reverted(message)
+	if !slices.Equal(commits, []string{"0123456789abcdef0123456789abcdef01234567", "abcdef1"}) || !slices.Equal(pulls, []int{42}) {
+		t.Errorf("commits %v, pulls %v", commits, pulls)
+	}
+	if lines := RevertLines(message); len(lines) != 3 || lines[1] != "This reverts commit abcdef1." {
+		t.Errorf("lines %q", lines)
+	}
+	if commits, _ := Reverted("This reverts commit abc1234"); len(commits) != 1 {
+		t.Error("a prefix of 7")
+	}
+	if commits, _ := Reverted("This reverts commit abc123"); len(commits) != 0 {
+		t.Error("a prefix of 6 is too short")
+	}
+}

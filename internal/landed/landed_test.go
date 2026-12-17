@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -216,5 +217,119 @@ func TestRangeSkipsMergesFromTheDefaultBranch(t *testing.T) {
 	out.Reset()
 	if code := runRangeInto(t, &out, "main..topic"); code != 1 || !strings.Contains(out.String(), "Merge other into topic") {
 		t.Errorf("a merge of another branch is still judged, got %d: %s", code, out.String())
+	}
+}
+
+// cardKinds are the card-level disagreements of `jst cards --check --json`, as "kind CARD".
+func cardKinds(t *testing.T) []string {
+	t.Helper()
+	out, errs, code := cardsRun(t, "--check", "--json")
+	if code == 2 {
+		t.Fatal(errs)
+	}
+	var found []Disagreement
+	if err := json.Unmarshal([]byte(out), &found); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	var kinds []string
+	for _, item := range found {
+		if item.Card != "" {
+			kinds = append(kinds, item.Kind+" "+item.Card)
+		}
+	}
+	return kinds
+}
+
+// Each row of the state matrix (written state × what landed), and the two revert shapes that
+// cancel a closing landing.
+func TestTheStateMatrixAndReverts(t *testing.T) {
+	files := map[string]string{"jackstay.json": config("pr")}
+	written := map[string]string{
+		"150": "ready", "151": "ready", "152": "ready",
+		"153": "active", "154": "active", "155": "active",
+		"156": "blocked", "157": "blocked", "158": "dropped", "159": "dropped",
+		"160": "done", "161": "done", "164": "done", "162": "verified", "163": "verified",
+		"165": "active", "166": "active", "167": "active", "168": "active", "169": "active",
+	}
+	for number, state := range written {
+		files["docs/tasks/APP-"+number+"-x.md"] = card(state, "[]")
+	}
+	repo := testrepo.New(t, files)
+	t.Setenv("GIT_AUTHOR_DATE", "2026-03-02T00:00:00Z")
+	t.Setenv("GIT_COMMITTER_DATE", "2026-03-02T00:00:00Z")
+	step := 0
+	land := func(message string) string {
+		step++
+		return repo.Commit(message, map[string]string{"work": strings.Repeat("x", step)})
+	}
+	land("closing (#1)\n\nCard: APP-150 (closes)")
+	land("bare (#2)\n\nCard: APP-151, APP-154, APP-157, APP-159, APP-163, APP-164")
+	land("closing (#3)\n\nCard: APP-153 (closes), APP-156 (closes), APP-158 (closes), APP-161 (closes)")
+	// Shape a: git's revert of the closing commit, by a 7-character prefix.
+	reverted := land("closing (#4)\n\nCard: APP-165 (closes)")
+	land("Revert \"closing\" (#5)\n\nThis reverts commit " + reverted[:7] + ".\n\nCard: APP-165")
+	// Shape b: GitHub's revert button names the pull request.
+	land("closing (#21)\n\nCard: APP-166 (closes)")
+	land("Revert \"closing\" (#22)\n\nReverts owner/repo#21\n\nCard: APP-166")
+	// A revert pull request of two commits: its description keeps both lines.
+	first := land("closing a (#31)\n\nCard: APP-167 (closes)")
+	second := land("closing b (#32)\n\nCard: APP-168 (closes)")
+	land("Revert two (#33)\n\n- Revert a\n- Revert b\n\nThis reverts commit " + first + ".\nThis reverts commit " + second + ".\n\nCard: none (revert)")
+	// Moved back without a revert: a revert of another commit does not cancel it.
+	land("closing (#41)\n\nCard: APP-169 (closes)")
+	land("Revert \"other\" (#42)\n\nThis reverts commit " + first + ".\nReverts owner/repo#4\n\nCard: none (revert)")
+
+	got := cardKinds(t)
+	slices.Sort(got)
+	want := []string{
+		"closed-with-nothing-landed APP-160",
+		"closed-with-nothing-landed APP-162",
+		"open-after-closing-landing APP-153",
+		"open-after-closing-landing APP-156",
+		"open-after-closing-landing APP-158",
+		"open-after-closing-landing APP-169",
+		"ready-with-work-landed APP-150",
+		"ready-with-work-landed APP-151",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	out, _, _ := cardsRun(t, "APP-165")
+	if !strings.Contains(out, "(closes, reverted)") {
+		t.Errorf("a reverted closing landing is shown so: %s", out)
+	}
+	out, _, _ = cardsRun(t, "--json", "APP-153")
+	if !strings.Contains(out, `"closes": true`) && !strings.Contains(out, `"closes":true`) {
+		t.Errorf("the entry says it closes: %s", out)
+	}
+}
+
+// With `cards.unit` commit, `jst lint range` refuses a commit that closes a card its own tree
+// does not finish.
+func TestRangeRefusesAClosingCommitWhoseCardIsOpen(t *testing.T) {
+	repo := testrepo.New(t, map[string]string{"jackstay.json": config("commit"), "docs/tasks/APP-150-a.md": card("active", "[]")})
+	t.Setenv("GIT_AUTHOR_DATE", "2026-03-02T00:00:00Z")
+	t.Setenv("GIT_COMMITTER_DATE", "2026-03-02T00:00:00Z")
+	repo.Git("checkout", "-q", "-b", "topic")
+	repo.Commit("closes too early\n\nCard: APP-150 (closes)", map[string]string{"t": "1"})
+	var out bytes.Buffer
+	if code := runRangeInto(t, &out, "main..topic"); code != 1 || !strings.Contains(out.String(), "[card-closes-open]") ||
+		!strings.Contains(out.String(), "docs/tasks/APP-150-a.md") {
+		t.Errorf("an open card closed: %d %s", code, out.String())
+	}
+	repo.Commit("finish it\n\nCard: APP-150 (closes)", map[string]string{"docs/tasks/APP-150-a.md": card("done", "[]")})
+	out.Reset()
+	if code := runRangeInto(t, &out, "main..topic~1"); code != 1 {
+		t.Errorf("the first commit's own tree is judged: %d %s", code, out.String())
+	}
+	out.Reset()
+	if code := runRangeInto(t, &out, "topic~1..topic"); code != 0 {
+		t.Errorf("the card is done in the closing commit's tree: %d %s", code, out.String())
+	}
+	repo.Write(map[string]string{"jackstay.json": config("pr")})
+	repo.Git("commit", "-qam", "pr\n\nCard: APP-150")
+	out.Reset()
+	if code := runRangeInto(t, &out, "main..topic"); code != 0 {
+		t.Errorf("a pr project's range reads lines only: %d %s", code, out.String())
 	}
 }

@@ -114,7 +114,7 @@ jst checks run-wait release --ref main
 ## `jst land`
 
 ```text
-jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--reason TEXT]
+jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes] [--reason TEXT]
          [--prepare | --confirm] [--plan] [--timeout S] [--interval S] [--lines N]
 jst land status [--change N|URL]
 jst land find (--head BRANCH | --search TEXT) [--repo URL] [--state STATE] [--wait S]
@@ -166,7 +166,9 @@ rerun jst test changed", naming what it looked for: fetch, run `jst test changed
 Where the base asks for a `Card:` line, `jst land` without `--card` or `--body-file` takes it from
 the branch's commits: the description is one commit's body, or the commits' subjects followed by
 the newest `Changes:` and `Card:` lines their bodies hold. It refuses only when neither gives one. `jst land --card
-ID` on a change request that is open already replaces the `Card:` line of its description.
+ID` on a change request that is open already replaces the `Card:` line of its description. `jst land
+--card ID --closes` writes `Card: ID (closes)`: the change finishes the card, whose file must then
+say `done` or `verified` in the merge.
 
 The human paths are the globs in `human_paths`; `jst adopt` proposes `.claude/settings.json`, and
 `jackstay.json` and workflows are ordinary paths unless you list them. `jst adopt --plan` and

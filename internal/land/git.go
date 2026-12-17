@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/hosting"
 	"github.com/zima-oss/jackstay/internal/remote"
 )
@@ -203,8 +204,9 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 }
 
 // filled is a description from the branch's commits: one commit's body, or a list of the
-// commits' subjects with the newest `Changes:` and Card lines their bodies hold, of the commits
-// the base lacks.
+// commits' subjects with the newest `Changes:` and Card lines their bodies hold and every line
+// that says what a commit reverts (`This reverts commit H`, `Reverts OWNER/REPO#N`, so that
+// `jst cards --check` sees the revert), of the commits the base lacks.
 func (work *session) filled() string {
 	remoteName, err := work.pushRemote()
 	if err != nil {
@@ -229,14 +231,19 @@ func (work *session) filled() string {
 	}
 	var list []string
 	changes, card := "", ""
+	var reverts []string
 	for index, subject := range subjects {
 		list = append(list, "- "+subject)
+		reverts = append(reverts, cards.RevertLines(bodies[index])...)
 		if line := lastLineWith(bodies[index], "Changes:"); line != "" {
 			changes = line
 		}
 		if line := lastCardLine(bodies[index]); line != "" {
 			card = line
 		}
+	}
+	if len(reverts) > 0 {
+		list = append(list, "", strings.Join(reverts, "\n"))
 	}
 	return withLine(strings.Join(list, "\n"), strings.TrimSpace(changes+"\n"+card))
 }

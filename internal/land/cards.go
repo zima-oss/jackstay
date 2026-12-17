@@ -123,7 +123,7 @@ func (work *session) judgeDescription(cards map[string]any, base, head, body str
 	}
 	problems := make([]string, 0, len(found))
 	for _, finding := range found {
-		problems = append(problems, finding.Text)
+		problems = append(problems, fmt.Sprintf("[%s] %s", finding.Rule, finding.Text))
 	}
 	return failf(exitRefused, "the description fails the Card line's rules:\n- %s\n"+
 		"(--card ID adds the line; --card none --reason TEXT for a change that is no card's work)", strings.Join(problems, "\n- "))

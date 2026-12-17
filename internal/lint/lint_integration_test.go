@@ -616,3 +616,35 @@ func TestChangelogLineNeedsNoReleaseHistory(t *testing.T) {
 		}
 	}
 }
+
+// A card the description writes `(closes)` must be done or verified in the merge.
+func TestAClosingCardMustBeFinishedInTheMerge(t *testing.T) {
+	r := newRepo(t, treeJSON, map[string]string{"docs/cards/P-001-a.md": "---\n{\"state\": \"active\"}\n---\n", "docs/ledger.md": "| x |\n"})
+	base := r.git("rev-parse", "HEAD")
+	r.git("checkout", "-q", "-b", "early")
+	early := r.commit("work", map[string]string{"x.txt": "x"})
+	r.git("checkout", "-q", "-b", "finished")
+	finished := r.commit("finish", map[string]string{"docs/cards/P-001-a.md": "---\n{\"state\": \"verified\"}\n---\n"})
+	r.git("checkout", "-q", "main")
+	loaded, _ := config.Parse([]byte(treeJSON))
+	space := workspace{root: r.dir, config: loaded, git: gitcli.Git{Dir: r.dir}}
+	for _, tc := range []struct {
+		head, body, want string
+	}{
+		{early, "Card: P-001 (closes)", "card-closes-open"},
+		{early, "Card: P-001", ""},
+		{finished, "Card: `P-001` (closes).", ""},
+		{early, "Card: P-002 (closes)", "card-unknown"},
+	} {
+		found, _, err := space.judgePullRequest(inputs{body: tc.body, headBranch: "x", base: base, head: tc.head, mergeOf: true}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ruleIDs(found); got != tc.want {
+			t.Errorf("%q: got %s, want %s (%+v)", tc.body, got, tc.want, found)
+		}
+		if tc.want == "card-closes-open" && !strings.Contains(found[0].Text, "docs/cards/P-001-a.md") {
+			t.Errorf("the finding names the file: %s", found[0].Text)
+		}
+	}
+}

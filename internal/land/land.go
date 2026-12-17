@@ -14,6 +14,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -175,6 +176,7 @@ type options struct {
 	change, title, bodyFile, reason string
 	cards                           []string
 	prepare, confirm, plan          bool
+	closes                          bool // the --card IDs are written `ID (closes)`
 	timeout, interval               time.Duration
 	lines                           int
 }
@@ -198,6 +200,7 @@ func parseOptions(args []string, settings config.GitHub, stderr io.Writer) (opti
 	var cardIDs listFlag
 	flags.Var(&cardIDs, "card", "the card this is work for (repeatable), or `none` with --reason")
 	reason := flags.String("reason", "", "why a change is no card's work (with --card none)")
+	closes := flags.Bool("closes", false, "this change finishes the --card cards: written `ID (closes)`")
 	prepare := flags.Bool("prepare", false, "stop before the merge: a person merges")
 	confirm := flags.Bool("confirm", false, "a person at a terminal confirms the merge by typing the change's number")
 	plan := flags.Bool("plan", false, "print the plan and stop")
@@ -214,7 +217,10 @@ func parseOptions(args []string, settings config.GitHub, stderr io.Writer) (opti
 		return options{}, failf(exitInvalid, "jst land takes no words besides its flags: %s", strings.Join(flags.Args(), " "))
 	}
 	chosen := options{change: *change, title: *title, bodyFile: *bodyFile, reason: *reason, cards: cardIDs,
-		prepare: *prepare, confirm: *confirm, plan: *plan, lines: *lines}
+		prepare: *prepare, confirm: *confirm, plan: *plan, lines: *lines, closes: *closes}
+	if chosen.closes && (len(chosen.cards) == 0 || slices.Contains(chosen.cards, "none")) {
+		return options{}, failf(exitInvalid, "--closes marks the --card cards finished: give --card ID")
+	}
 	var err error
 	if chosen.timeout, err = seconds("timeout", *timeout, false); err != nil {
 		return options{}, err
@@ -316,7 +322,14 @@ func (work *session) connect() error {
 // run is steps 1 to 7 of docs/design/land.md section 3.1. The plan is printed first; --plan
 // stops there.
 func (work *session) run() (int, error) {
-	line, err := cardLine(work.options.cards, work.options.reason)
+	ids := work.options.cards
+	if work.options.closes {
+		ids = make([]string, 0, len(work.options.cards))
+		for _, id := range work.options.cards {
+			ids = append(ids, id+" (closes)")
+		}
+	}
+	line, err := cardLine(ids, work.options.reason)
 	if err != nil {
 		return 0, err
 	}

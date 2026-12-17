@@ -2,6 +2,7 @@ package landed
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,8 +16,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/gitcli"
+	"github.com/zima-oss/jackstay/internal/lint"
 	"github.com/zima-oss/jackstay/internal/project"
 	"github.com/zima-oss/jackstay/internal/series"
 	"github.com/zima-oss/jackstay/internal/strictjson"
@@ -256,8 +259,9 @@ func check(section Section, read map[string]cardState, entries []Entry, disagree
 	}
 	for _, card := range sortedKeys(read) {
 		state := read[card]
-		closed := state.state == "done" || state.state == "verified"
+		closed := cards.Closed(state.state)
 		_, hasLanded := landedFor[card]
+		closedBy := slices.IndexFunc(landedFor[card], func(entry Entry) bool { return entry.Closes && !entry.cancelled })
 		if section.IsNew(card) && closed && !hasLanded {
 			found = append(found, Disagreement{Kind: "closed-with-nothing-landed", Card: card, State: state.state,
 				ReadAs: "closed without a change, or the change carries another card's line"})
@@ -265,6 +269,11 @@ func check(section Section, read map[string]cardState, entries []Entry, disagree
 		if state.state == "ready" && hasLanded {
 			found = append(found, Disagreement{Kind: "ready-with-work-landed", Card: card,
 				ReadAs: "work on a card nobody opened; or the state was not moved"})
+		}
+		if closedBy >= 0 && (state.state == "active" || state.state == "blocked" || state.state == "dropped") {
+			found = append(found, Disagreement{Kind: "open-after-closing-landing", Card: card, State: state.state,
+				Hash: landedFor[card][closedBy].Hash, Path: state.path,
+				ReadAs: "a change that finished the card landed and was not reverted, and its state was moved back by hand"})
 		}
 		if section.IsNew(card) && truthy(state.commits) {
 			found = append(found, Disagreement{Kind: "hashes-in-a-new-card", Card: card, Path: state.path, ReadAs: "the old habit"})
@@ -385,7 +394,14 @@ func entryText(entry Entry) string {
 	if len(date) > 10 {
 		date = date[:10]
 	}
-	return fmt.Sprintf("  %-6s %s %s  %s%s", entry.Kind, date, where, entry.Subject, pullRequest)
+	closes := ""
+	switch {
+	case entry.cancelled:
+		closes = " (closes, reverted)"
+	case entry.Closes:
+		closes = " (closes)"
+	}
+	return fmt.Sprintf("  %-6s %s %s  %s%s%s", entry.Kind, date, where, entry.Subject, pullRequest, closes)
 }
 
 // staleCommand is `--stale`: each card's `commits` entries that are not on the branch, with the
@@ -648,7 +664,9 @@ func runRange(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 // on or after `cards.since` (all without one) has valid `Card:` lines, judged against the card
 // files of B's tree. The committer date, so an old author date does not exempt a commit pushed now.
 // A merge commit whose second parent is on the default branch (what `jst sync` makes) is not judged:
-// it carries no work of its own, and what it brings in is the default branch's.
+// it carries no work of its own, and what it brings in is the default branch's. Where `cards.unit`
+// is `commit`, a card a commit writes `ID (closes)` must be `done` or `verified` in that commit's
+// own tree (card-closes-open).
 func rangeCommand(args []string, stdout io.Writer) error {
 	if len(args) != 1 || !strings.Contains(args[0], "..") || strings.HasPrefix(args[0], "-") {
 		return project.Fail(rangeUsage)
@@ -689,6 +707,22 @@ func rangeCommand(args []string, stdout io.Writer) error {
 			continue
 		}
 		problems := section.Rules.Check(commit.Message, known)
+		if section.Unit == "commit" && len(section.Rules.Closing(commit.Message)) > 0 {
+			// Each commit lands whole: a card it closes must be finished in its own tree.
+			names, err := here.treePaths(commit.Hash)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+			closesOpen, err := lint.ClosingCards(section.Rules, lint.RevisionFiles(ctx, commit.Hash, here.git), names, commit.Message)
+			cancel()
+			if err != nil {
+				return project.Fail("%v", err)
+			}
+			for _, finding := range closesOpen {
+				problems = append(problems, cards.Finding{Rule: finding.Rule, Text: finding.Text})
+			}
+		}
 		if len(problems) == 0 {
 			continue
 		}

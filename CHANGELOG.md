@@ -5,6 +5,18 @@ What changed in each jackstay release, newest first. The form follows
 [Semantic Versioning](https://semver.org/). Releases before 0.6.0 are on the
 [releases page](https://github.com/zima-oss/jackstay/releases).
 
+## Unreleased
+
+### Added
+
+- A `Card:` item can say the change finishes the card: `Card: T-140 (closes)`. `jst land`,
+  `jst lint pr` and, for `cards.unit` `commit`, `jst lint range` refuse it while the card's file in
+  the tree judged does not say `done` or `verified` (`card-closes-open`); `jst land --closes` writes
+  the `--card` cards so. `jst cards` marks closing landings (`"closes": true`), a revert
+  (`This reverts commit H` or `Reverts OWNER/REPO#N`) cancels one, and `jst cards --check` adds
+  `open-after-closing-landing`: a card moved back to `active`, `blocked` or `dropped` without a
+  revert. A description `jst land` builds from several commits keeps their revert lines.
+
 ## 0.7.3 — 2026-12-16
 
 ### Fixed

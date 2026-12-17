@@ -220,9 +220,11 @@ func (here repo) syncMerges(branch, selection string) map[string]bool {
 }
 
 // Entry is one thing that landed for a card (kind "landed") or a subject that names it ("named").
+// Closes says its line wrote the card `ID (closes)`: the change finished it.
 type Entry struct {
 	Card     string  `json:"card"`
 	Kind     string  `json:"kind"`
+	Closes   bool    `json:"closes"`
 	Date     string  `json:"date"`
 	Author   string  `json:"author"`
 	Subject  string  `json:"subject"`
@@ -230,6 +232,8 @@ type Entry struct {
 	Hash     string  `json:"hash,omitempty"`
 	HashThen *string `json:"hash_then,omitempty"`
 	Source   string  `json:"source"`
+	// cancelled: a later commit of the history reverts this closing landing.
+	cancelled bool
 }
 
 // Disagreement is one finding of `jst cards --check`.
@@ -260,7 +264,11 @@ func prOf(subject string) *int {
 }
 
 // history is (entries, disagreements) from the history of ref: a project that lands pull requests
-// is read along the first parent, one that lands commits whole with merge commits left out.
+// is read along the first parent, one that lands commits whole with merge commits left out. A
+// closing entry is cancelled when a commit of the history reverts it: its message says `This
+// reverts commit H` (H the entry's commit, full or a prefix of at least 7 characters) or `Reverts
+// OWNER/REPO#N` (N the pull request its subject ends with). It matches by hash or number, not by
+// position, so the order git lists the commits in does not matter.
 func (here repo) history(section Section, ref string) ([]Entry, []Disagreement, error) {
 	shape := "--first-parent"
 	if section.Unit == "commit" {
@@ -272,10 +280,18 @@ func (here repo) history(section Section, ref string) ([]Entry, []Disagreement, 
 	}
 	var entries []Entry
 	var found []Disagreement
+	var revertedCommits []string
+	revertedPulls := map[int]bool{}
 	for _, commit := range commits {
 		base := Entry{Date: commit.Date, Author: commit.Author, Subject: commit.Subject, PR: prOf(commit.Subject),
 			Hash: commit.Hash, Source: "history"}
 		lines := cards.Lines(commit.Message)
+		closing := section.Rules.Closing(commit.Message)
+		reverted, pulls := cards.Reverted(commit.Message)
+		revertedCommits = append(revertedCommits, reverted...)
+		for _, number := range pulls {
+			revertedPulls[number] = true
+		}
 		switch {
 		case section.commitIsNew(commit.Date):
 			if len(lines) == 0 {
@@ -296,7 +312,7 @@ func (here repo) history(section Section, ref string) ([]Entry, []Disagreement, 
 				for _, id := range read.IDs {
 					named = append(named, id)
 					entry := base
-					entry.Card, entry.Kind = id, "landed"
+					entry.Card, entry.Kind, entry.Closes = id, "landed", slices.Contains(closing, id)
 					entries = append(entries, entry)
 				}
 			}
@@ -309,7 +325,7 @@ func (here repo) history(section Section, ref string) ([]Entry, []Disagreement, 
 			for _, line := range lines {
 				for _, id := range section.Rules.Anywhere(strings.TrimPrefix(line.Text, "Card: ")) {
 					entry := base
-					entry.Card, entry.Kind = id, "landed"
+					entry.Card, entry.Kind, entry.Closes = id, "landed", slices.Contains(closing, id)
 					entries = append(entries, entry)
 				}
 			}
@@ -328,6 +344,8 @@ func (here repo) history(section Section, ref string) ([]Entry, []Disagreement, 
 		key := [3]string{entry.Card, entry.Kind, entry.Hash}
 		if !seen[key] {
 			seen[key] = true
+			entry.cancelled = entry.Closes && (entry.PR != nil && revertedPulls[*entry.PR] ||
+				slices.ContainsFunc(revertedCommits, func(prefix string) bool { return strings.HasPrefix(entry.Hash, prefix) }))
 			unique = append(unique, entry)
 		}
 	}
@@ -346,8 +364,10 @@ func problemText(finding cards.Finding) string {
 		return fmt.Sprintf("`%s`: `none` needs a reason in brackets, and stands alone: `Card: none (why)`", finding.Text)
 	case cards.Unknown:
 		return fmt.Sprintf("`%s` has no card file", finding.ID)
+	case cards.ClosesOpen:
+		return finding.Text
 	}
-	return fmt.Sprintf("`%s` does not keep the form `Card: ID[, ID…]` (an ID or its card's path in the cards folder)", finding.Text)
+	return fmt.Sprintf("`%s` does not keep the form `Card: ID[ (closes)][, ID…]` (an ID or its card's path in the cards folder)", finding.Text)
 }
 
 // sameEntry says whether later (from history) stands for earlier (from a snapshot): the card and

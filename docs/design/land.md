@@ -94,7 +94,7 @@ GitHub ships in 0.6.0; the GitLab and Bitbucket columns show the interface fits,
 ## 3. `jst land`
 
 ```
-jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--reason TEXT]
+jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes] [--reason TEXT]
          [--prepare | --confirm] [--plan] [--timeout S] [--interval S] [--lines N]
 jst land status [--change N|URL]
 jst land find (--head BRANCH | --search TEXT) [--repo URL] [--state STATE] [--wait S]
@@ -139,8 +139,10 @@ lands no description.
    no other open change on it, push destinations verified). `jst tidy` removes the local branch.
 
 Without `--card` and `--body-file`, a new change's description comes from the branch's commits:
-one commit's body, or the commits' subjects followed by the newest `Changes:` and `Card:` lines
-their bodies hold.
+one commit's body, or the commits' subjects followed by every line that says what a commit reverts
+(`This reverts commit H`, `Reverts OWNER/REPO#N`) and the newest `Changes:` and `Card:` lines
+their bodies hold. `--closes` writes the `--card` cards `ID (closes)`; each card's file in the
+merge must then say `done` or `verified` (`card-closes-open`).
 Where the base asks for a Card line, it is judged like one given by a flag, and the change is
 refused only when neither the flags nor the commits give one.
 
