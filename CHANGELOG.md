@@ -9,6 +9,11 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
+- Release candidates: a tag `vX.Y.Z-rc.N` publishes a GitHub prerelease, signed, notarised and
+  attested as a release, never the latest release and without the documentation site;
+  `install.sh` installs one only when `JACKSTAY_VERSION` names it. A candidate counts as its
+  release wherever a version decides a schema: its binary proposes the release's adopt step, and a
+  pin to it reads the release's schema.
 - A `Card:` item can say the change finishes the card: `Card: T-140 (closes)`. `jst land`,
   `jst lint pr` and, for `cards.unit` `commit`, `jst lint range` refuse it while the card's file in
   the tree judged does not say `done` or `verified` (`card-closes-open`); `jst land --closes` writes

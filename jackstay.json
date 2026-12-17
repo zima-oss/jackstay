@@ -98,7 +98,8 @@
           "go.sum",
           ".golangci.yml",
           "justfile",
-          "install.sh"
+          "install.sh",
+          ".github/scripts"
         ],
         "toolchain": [
           [

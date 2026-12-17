@@ -26,6 +26,14 @@ func TestCheckedInJSONSchemaMatchesRuntimeTable(t *testing.T) {
 	}
 }
 
+// A candidate's editor schema is the one on its own tag, which its release publishes (W-152).
+func TestACandidatesEditorSchemaIsOnItsTag(t *testing.T) {
+	want := "https://raw.githubusercontent.com/zima-oss/jackstay/v0.8.0-rc.1/schemas/jackstay.schema.json"
+	if got := EditorSchemaURL("0.8.0-rc.1"); got != want {
+		t.Errorf("EditorSchemaURL(0.8.0-rc.1) = %s, want %s", got, want)
+	}
+}
+
 func TestJSONSchemaDescribesRuntimeStructure(t *testing.T) {
 	content, err := JSONSchema()
 	if err != nil {

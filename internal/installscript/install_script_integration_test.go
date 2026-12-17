@@ -525,6 +525,25 @@ func TestAVersionAskedForIsTheOneInstalled(t *testing.T) {
 	}
 }
 
+// A release candidate is installed only when asked for by name; the newest release GitHub names
+// never is one (W-152).
+func TestACandidateIsInstalledOnlyWhenAskedFor(t *testing.T) {
+	fake := newRelease(t, "v0.7.3")
+	fake.publish(t, "v0.7.3", "")
+	archive := fake.publish(t, "v0.8.0-rc.1", "")
+	if want := "jackstay_0.8.0-rc.1_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz"; archive != want {
+		t.Fatalf("the fake candidate's archive is %s, not GoReleaser's %s", archive, want)
+	}
+	asked := runScript(t, "sh", fake, os.Getenv("PATH"), "JACKSTAY_VERSION=0.8.0-rc.1")
+	if asked.exit != 0 || !strings.Contains(asked.stderr, "jackstay 0.8.0-rc.1 for") || !strings.HasPrefix(asked.record, "install\n") {
+		t.Fatalf("JACKSTAY_VERSION=0.8.0-rc.1: exit %d, arguments %q: %s", asked.exit, asked.record, asked.stderr)
+	}
+	plain := runScript(t, "sh", fake, os.Getenv("PATH"))
+	if plain.exit != 0 || !strings.Contains(plain.stderr, "jackstay 0.7.3 for") {
+		t.Fatalf("no version asked for: exit %d: %s", plain.exit, plain.stderr)
+	}
+}
+
 func TestAnArchiveThatDoesNotMatchItsChecksumIsNeverRun(t *testing.T) {
 	for _, shell := range shells(t) {
 		t.Run(shell, func(t *testing.T) {

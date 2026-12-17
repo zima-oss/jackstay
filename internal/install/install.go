@@ -529,6 +529,23 @@ func Compare(left, right string) int {
 	return semver.Compare("v"+left, "v"+right)
 }
 
+// CompareCore is Compare of the core versions, MAJOR.MINOR.PATCH with any pre-release dropped: a
+// release candidate counts as its release (W-152), so 0.8.0-rc.1, as a binary or a pin, reads the
+// schema 0.8.0 reads. It is the comparison of every "this version reads schema N" test; Compare
+// keeps ordering installs, where rc.1 comes before rc.2 and both before the release.
+func CompareCore(left, right string) int {
+	return Compare(coreOf(left), coreOf(right))
+}
+
+// coreOf is a version without its pre-release and build; a text that is not a version, as it is.
+func coreOf(text string) string {
+	canonical := semver.Canonical("v" + text)
+	if canonical == "" {
+		return text
+	}
+	return strings.TrimPrefix(strings.TrimSuffix(canonical, semver.Prerelease(canonical)), "v")
+}
+
 func samePath(left, right string) bool {
 	resolve := func(path string) string {
 		if resolved, err := filepath.EvalSymlinks(path); err == nil {
