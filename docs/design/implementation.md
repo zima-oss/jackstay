@@ -520,14 +520,20 @@ and numbers survive whatever leaves the last tree unchanged.
 
 For a collapse, the one loss git cannot prevent, there is a snapshot (W-009). `jst cards snapshot
 --write` writes `<cards.snapshots>/landed-<date>[-n].json`: every landed and `named in the subject`
-entry with the author's date, author, subject, pull-request number and hash **as it was**, and, for
-a closing landing, `"closes": true` and `"reverted": true` once a revert cancelled it (a snapshot
-without them holds no closing landing). It is
+entry with the author's date, author, subject, pull-request number and hash **as it was**, and the
+facts of revert cancellation, never a conclusion: `"closes": true` for a closing landing, and what
+the landing's own message reverts (`reverts`, commit hashes or prefixes; `reverts_pulls`, pull
+request numbers). A snapshot without them holds plain landings. It is
 committed before the rewrite, created exclusively, and never edited (`jst lint tree` refuses a
 change or deletion).
 
 `jst cards` shows the union of history and every snapshot. An entry is the same when card and
-pull-request number match, or, without a number, card, author date, author and subject. Old hashes
+pull-request number match, or, without a number, card, author date, author and subject; copies of
+one entry are one, their facts joined. Revert cancellation (section 4.1) is then decided once over
+that whole list, by the hashes an entry had (now and as kept) and its pull-request number, so a
+revert in a later snapshot, or committed after a collapse, cancels a closing landing only a
+snapshot holds. A revert commit that names no card leaves no entry, so a collapse loses its
+references. Old hashes
 are a record, never resolved. `jst cards compare FILE`, run in the rewritten clone before the push,
 lists every snapshot entry history no longer has and how many commits landed after the snapshot's
 `head_then`; it exits 1 for either. The steps: snapshot and commit; rewrite in a fresh clone (the

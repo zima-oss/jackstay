@@ -232,8 +232,87 @@ type Entry struct {
 	Hash     string  `json:"hash,omitempty"`
 	HashThen *string `json:"hash_then,omitempty"`
 	Source   string  `json:"source"`
-	// cancelled: a later commit of the history reverts this closing landing.
+	// Reverts are what the landing's own message says it reverts: commits (full hashes or
+	// prefixes) and pull requests. Facts, kept in snapshots; cancel judges them.
+	Reverts      []string `json:"reverts,omitempty"`
+	RevertsPulls []int    `json:"reverts_pulls,omitempty"`
+	// cancelled: a landing of the whole list reverts this closing landing (set by cancel).
 	cancelled bool
+}
+
+// Reverts are the revert references of commits that left no entry (a revert with `Card: none`):
+// history's alone, as no snapshot keeps a commit without a card.
+type Reverts struct {
+	Commits []string
+	Pulls   []int
+}
+
+// identities are the hashes an entry's commit has had: now, and as a snapshot kept it.
+func (entry Entry) identities() []string {
+	var found []string
+	if entry.Hash != "" {
+		found = append(found, entry.Hash)
+	}
+	if entry.HashThen != nil && *entry.HashThen != "" {
+		found = append(found, *entry.HashThen)
+	}
+	return found
+}
+
+// merge joins entries from history and every snapshot into one list: an entry that stands for one
+// already in the list (sameEntry) adds its facts to it (closes, what it reverts), never a second
+// entry.
+func merge(entries, more []Entry) []Entry {
+	for _, entry := range more {
+		index := slices.IndexFunc(entries, func(kept Entry) bool { return sameEntry(entry, kept) })
+		if index < 0 {
+			entries = append(entries, entry)
+			continue
+		}
+		kept := &entries[index]
+		kept.Closes = kept.Closes || entry.Closes
+		if kept.HashThen == nil && entry.HashThen != nil && *entry.HashThen != kept.Hash {
+			kept.HashThen = entry.HashThen
+		}
+		for _, commit := range entry.Reverts {
+			if !slices.Contains(kept.Reverts, commit) {
+				kept.Reverts = append(kept.Reverts, commit)
+			}
+		}
+		for _, number := range entry.RevertsPulls {
+			if !slices.Contains(kept.RevertsPulls, number) {
+				kept.RevertsPulls = append(kept.RevertsPulls, number)
+			}
+		}
+	}
+	return entries
+}
+
+// cancel marks each closing entry of the whole list (history and snapshots, merged) that a revert
+// reference names: `This reverts commit H` with H the entry's commit (full or a prefix of at least
+// 7 characters, now or as a snapshot kept it), or `Reverts OWNER/REPO#N` with N the pull request
+// its subject ends with. The references are every entry's own and other's (history's commits
+// without a card). It matches by hash or number, not by position, so order does not matter. The
+// one place that decides, for history and snapshots alike.
+func cancel(entries []Entry, other Reverts) {
+	commits := slices.Clone(other.Commits)
+	pulls := map[int]bool{}
+	for _, number := range other.Pulls {
+		pulls[number] = true
+	}
+	for _, entry := range entries {
+		commits = append(commits, entry.Reverts...)
+		for _, number := range entry.RevertsPulls {
+			pulls[number] = true
+		}
+	}
+	for index := range entries {
+		entry := &entries[index]
+		names := func(prefix string) bool {
+			return slices.ContainsFunc(entry.identities(), func(hash string) bool { return strings.HasPrefix(hash, prefix) })
+		}
+		entry.cancelled = entry.Closes && (entry.PR != nil && pulls[*entry.PR] || slices.ContainsFunc(commits, names))
+	}
 }
 
 // Disagreement is one finding of `jst cards --check`.
@@ -263,35 +342,29 @@ func prOf(subject string) *int {
 	return &number
 }
 
-// history is (entries, disagreements) from the history of ref: a project that lands pull requests
-// is read along the first parent, one that lands commits whole with merge commits left out. A
-// closing entry is cancelled when a commit of the history reverts it: its message says `This
-// reverts commit H` (H the entry's commit, full or a prefix of at least 7 characters) or `Reverts
-// OWNER/REPO#N` (N the pull request its subject ends with). It matches by hash or number, not by
-// position, so the order git lists the commits in does not matter.
-func (here repo) history(section Section, ref string) ([]Entry, []Disagreement, error) {
+// history is (entries, disagreements, the revert references of commits that left no entry) from
+// the history of ref: a project that lands pull requests is read along the first parent, one that
+// lands commits whole with merge commits left out. Each entry keeps what its own message reverts;
+// cancel judges them.
+func (here repo) history(section Section, ref string) ([]Entry, []Disagreement, Reverts, error) {
 	shape := "--first-parent"
 	if section.Unit == "commit" {
 		shape = "--no-merges"
 	}
 	commits, err := here.log("%aI", shape, ref)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, Reverts{}, err
 	}
 	var entries []Entry
 	var found []Disagreement
-	var revertedCommits []string
-	revertedPulls := map[int]bool{}
+	var other Reverts
 	for _, commit := range commits {
+		reverted, pulls := cards.Reverted(commit.Message)
 		base := Entry{Date: commit.Date, Author: commit.Author, Subject: commit.Subject, PR: prOf(commit.Subject),
-			Hash: commit.Hash, Source: "history"}
+			Hash: commit.Hash, Source: "history", Reverts: reverted, RevertsPulls: pulls}
 		lines := cards.Lines(commit.Message)
 		closing := section.Rules.Closing(commit.Message)
-		reverted, pulls := cards.Reverted(commit.Message)
-		revertedCommits = append(revertedCommits, reverted...)
-		for _, number := range pulls {
-			revertedPulls[number] = true
-		}
+		before := len(entries)
 		switch {
 		case section.commitIsNew(commit.Date):
 			if len(lines) == 0 {
@@ -336,6 +409,10 @@ func (here repo) history(section Section, ref string) ([]Entry, []Disagreement, 
 				entries = append(entries, entry)
 			}
 		}
+		if len(entries) == before {
+			other.Commits = append(other.Commits, reverted...)
+			other.Pulls = append(other.Pulls, pulls...)
+		}
 	}
 	// One commit naming a card twice is one entry.
 	seen := map[[3]string]bool{}
@@ -344,12 +421,10 @@ func (here repo) history(section Section, ref string) ([]Entry, []Disagreement, 
 		key := [3]string{entry.Card, entry.Kind, entry.Hash}
 		if !seen[key] {
 			seen[key] = true
-			entry.cancelled = entry.Closes && (entry.PR != nil && revertedPulls[*entry.PR] ||
-				slices.ContainsFunc(revertedCommits, func(prefix string) bool { return strings.HasPrefix(entry.Hash, prefix) }))
 			unique = append(unique, entry)
 		}
 	}
-	return unique, found, nil
+	return unique, found, other, nil
 }
 
 // problemText is a finding of internal/cards as a sentence.

@@ -178,7 +178,7 @@ func cardsCommand(args []string, stdout io.Writer) error {
 	if given.stale {
 		return staleCommand(here, read, ref, given.commitMap, stdout)
 	}
-	entries, disagreements, err := here.history(section, ref)
+	entries, disagreements, other, err := here.history(section, ref)
 	if err != nil {
 		return err
 	}
@@ -194,12 +194,9 @@ func cardsCommand(args []string, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		for _, entry := range earlier {
-			if !slices.ContainsFunc(entries, func(later Entry) bool { return sameEntry(entry, later) }) {
-				entries = append(entries, entry)
-			}
-		}
+		entries = merge(entries, earlier)
 	}
+	cancel(entries, other)
 	if given.check {
 		found := check(section, read, entries, disagreements)
 		if given.json {
@@ -482,11 +479,15 @@ type SnapshotEntry struct {
 	Subject    string `json:"subject"`
 	PR         *int   `json:"pr"`
 	HashThen   string `json:"hash_then"`
-	// Closes: the line wrote the card `(closes)`; Reverted: a commit of the history reverted that
-	// landing. A snapshot without them holds no closing landing.
-	Closes   bool `json:"closes,omitempty"`
-	Reverted bool `json:"reverted,omitempty"`
+	// Facts of the landing, never conclusions: its line wrote the card `(closes)`; its own message
+	// reverts these commits and pull requests. A snapshot without them holds plain landings.
+	Closes       bool     `json:"closes,omitempty"`
+	Reverts      []string `json:"reverts,omitempty"`
+	RevertsPulls []int    `json:"reverts_pulls,omitempty"`
 }
+
+// revertedHash is a reverted commit as a snapshot keeps it: a hash or a prefix of 7 or more.
+var revertedHash = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 
 // readSnapshot reads a snapshot's entries (and the head it was written at), strictly: one JSON
 // document, no member twice, nothing after it; anything else is a Problem.
@@ -527,15 +528,25 @@ func readSnapshot(text, name string) ([]Entry, string, error) {
 			entry.HashThen = &then
 		}
 		entry.Closes, _ = members["closes"].(bool)
-		reverted, _ := members["reverted"].(bool)
-		entry.cancelled = entry.Closes && reverted
+		commits, _ := members["reverts"].([]any)
+		for _, item := range commits {
+			if hash, ok := item.(string); ok && revertedHash.MatchString(hash) {
+				entry.Reverts = append(entry.Reverts, hash)
+			}
+		}
+		pulls, _ := members["reverts_pulls"].([]any)
+		for _, item := range pulls {
+			if number, ok := item.(float64); ok && number == math.Trunc(number) && number > 0 && number < 1e15 {
+				entry.RevertsPulls = append(entry.RevertsPulls, int(number))
+			}
+		}
 		found = append(found, entry)
 	}
 	return found, headThen, nil
 }
 
 func snapshotCommand(proj project.Project, here repo, section Section, ref string, write bool, stdout io.Writer) error {
-	entries, _, err := here.history(section, ref)
+	entries, _, _, err := here.history(section, ref)
 	if err != nil {
 		return err
 	}
@@ -549,7 +560,7 @@ func snapshotCommand(proj project.Project, here repo, section Section, ref strin
 		Entries:  []SnapshotEntry{}}
 	for _, entry := range entries {
 		value.Entries = append(value.Entries, SnapshotEntry{Card: entry.Card, Kind: entry.Kind, AuthorDate: entry.Date,
-			Author: entry.Author, Subject: entry.Subject, PR: entry.PR, HashThen: entry.Hash, Closes: entry.Closes, Reverted: entry.cancelled})
+			Author: entry.Author, Subject: entry.Subject, PR: entry.PR, HashThen: entry.Hash, Closes: entry.Closes, Reverts: entry.Reverts, RevertsPulls: entry.RevertsPulls})
 	}
 	var text bytes.Buffer
 	encoder := json.NewEncoder(&text)
@@ -599,7 +610,7 @@ func compareCommand(here repo, section Section, ref, file string, stdout io.Writ
 	if err != nil {
 		return err
 	}
-	now, _, err := here.history(section, ref)
+	now, _, _, err := here.history(section, ref)
 	if err != nil {
 		return err
 	}

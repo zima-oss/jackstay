@@ -351,9 +351,20 @@ func TestRangeRefusesAClosingCommitBeforeItsCardExists(t *testing.T) {
 	}
 }
 
-// A snapshot keeps closing landings and their reverts: after a collapse, `jst cards --check` still
-// finds a card moved back by hand and still lets a reverted one be; an old snapshot without the
-// fields reads as not closing.
+// snapshotNow writes a snapshot and returns its path (from the root) and text.
+func snapshotNow(t *testing.T, root string) (string, string) {
+	t.Helper()
+	out, errs, code := cardsRun(t, "snapshot", "--write")
+	if code != 0 {
+		t.Fatal(errs)
+	}
+	relative := strings.Fields(out[strings.Index(out, "docs/landed/"):])[0]
+	return relative, mustRead(t, filepath.Join(root, relative))
+}
+
+// A snapshot keeps the facts of each landing (closes, what its message reverts), never a
+// conclusion: after a collapse, `jst cards --check` still finds a card moved back by hand and lets
+// a reverted one be; an old snapshot without the fields holds plain landings.
 func TestSnapshotsKeepClosingLandings(t *testing.T) {
 	repo := testrepo.New(t, map[string]string{"jackstay.json": config("pr"),
 		"docs/tasks/APP-150-a.md": card("active", "[]"), "docs/tasks/APP-151-b.md": card("active", "[]")})
@@ -367,27 +378,79 @@ func TestSnapshotsKeepClosingLandings(t *testing.T) {
 	if got := cardKinds(t); !slices.Equal(got, want) {
 		t.Fatalf("before the collapse: %v", got)
 	}
-	out, errs, code := cardsRun(t, "snapshot", "--write")
-	if code != 0 {
-		t.Fatal(errs)
-	}
-	relative := strings.TrimSpace(out[strings.Index(out, "docs/landed/"):])
-	relative = strings.Fields(relative)[0]
-	kept := mustRead(t, filepath.Join(repo.Root, relative))
-	if !strings.Contains(kept, `"closes": true`) || !strings.Contains(kept, `"reverted": true`) {
-		t.Fatalf("the snapshot keeps the marks: %s", kept)
+	relative, kept := snapshotNow(t, repo.Root)
+	if !strings.Contains(kept, `"closes": true`) || !strings.Contains(kept, `"reverts_pulls"`) || strings.Contains(kept, "reverted") {
+		t.Fatalf("the snapshot keeps facts, not conclusions: %s", kept)
 	}
 	repo.Git("reset", "-q", "--hard", first)
 	repo.Write(map[string]string{relative: kept})
 	if got := cardKinds(t); !slices.Equal(got, want) {
 		t.Errorf("after the collapse: %v, want %v", got, want)
 	}
-	old := regexp.MustCompile(`,\s*"(closes|reverted)": true`).ReplaceAllString(kept, "")
-	if strings.Contains(old, "closes") {
+	old := regexp.MustCompile(`,\s*"(closes": true|reverts_pulls": \[[^]]*\])`).ReplaceAllString(kept, "")
+	if strings.Contains(old, "closes") || strings.Contains(old, "reverts") {
 		t.Fatalf("the old snapshot still marks: %s", old)
 	}
 	repo.Write(map[string]string{relative: old})
 	if got := cardKinds(t); len(got) != 0 {
 		t.Errorf("an old snapshot holds no closing landing: %v", got)
+	}
+}
+
+// Two snapshots, the closing landing in the first and its revert in the second: after a collapse,
+// the revert of the later one cancels the landing of the earlier.
+func TestARevertInALaterSnapshotCancels(t *testing.T) {
+	repo := testrepo.New(t, map[string]string{"jackstay.json": config("pr"), "docs/tasks/APP-150-a.md": card("active", "[]")})
+	first := repo.Git("rev-parse", "HEAD")
+	t.Setenv("GIT_AUTHOR_DATE", "2026-03-02T00:00:00Z")
+	t.Setenv("GIT_COMMITTER_DATE", "2026-03-02T00:00:00Z")
+	closing := repo.Commit("closing (#9)\n\nCard: APP-150 (closes)", map[string]string{"w": "1"})
+	older, olderText := snapshotNow(t, repo.Root)
+	repo.Git("add", "-A")
+	repo.Git("commit", "-qm", "snapshot\n\nCard: none (snapshot)")
+	repo.Commit("Revert \"closing\" (#10)\n\nThis reverts commit "+closing[:9]+".\n\nCard: APP-150", map[string]string{"w": "2"})
+	newer, newerText := snapshotNow(t, repo.Root)
+	if older == newer {
+		t.Fatal("one snapshot")
+	}
+	repo.Git("reset", "-q", "--hard", first)
+	repo.Write(map[string]string{older: olderText, newer: newerText})
+	if got := cardKinds(t); len(got) != 0 {
+		t.Errorf("the later snapshot's revert cancels: %v", got)
+	}
+}
+
+// A revert committed after a collapse cancels a closing landing only a snapshot holds, by its
+// pull request or by the hash the snapshot kept; history and the snapshot overlapping make one
+// landing whose facts join.
+func TestARevertAfterACollapseCancels(t *testing.T) {
+	for _, shape := range []string{"pull", "hash", "overlap"} {
+		t.Run(shape, func(t *testing.T) {
+			repo := testrepo.New(t, map[string]string{"jackstay.json": config("pr"), "docs/tasks/APP-150-a.md": card("active", "[]")})
+			first := repo.Git("rev-parse", "HEAD")
+			t.Setenv("GIT_AUTHOR_DATE", "2026-03-02T00:00:00Z")
+			t.Setenv("GIT_COMMITTER_DATE", "2026-03-02T00:00:00Z")
+			closing := repo.Commit("closing (#9)\n\nCard: APP-150 (closes)", map[string]string{"w": "1"})
+			relative, kept := snapshotNow(t, repo.Root)
+			if shape != "overlap" {
+				repo.Git("reset", "-q", "--hard", first)
+			}
+			repo.Write(map[string]string{relative: kept})
+			if got := cardKinds(t); !slices.Equal(got, []string{"open-after-closing-landing APP-150"}) {
+				t.Fatalf("before the revert: %v", got)
+			}
+			out, _, _ := cardsRun(t, "--json", "APP-150")
+			if got := strings.Count(out, `"subject": "closing (#9)"`) + strings.Count(out, `"subject":"closing (#9)"`); got != 1 {
+				t.Fatalf("one landing, got %d: %s", got, out)
+			}
+			revert := "Reverts owner/repo#9"
+			if shape != "pull" {
+				revert = "This reverts commit " + closing + "."
+			}
+			repo.Commit("Revert \"closing\" (#10)\n\n"+revert+"\n\nCard: none (revert)", map[string]string{"w": "2"})
+			if got := cardKinds(t); len(got) != 0 {
+				t.Errorf("the revert cancels: %v", got)
+			}
+		})
 	}
 }
