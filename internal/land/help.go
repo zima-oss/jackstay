@@ -31,7 +31,8 @@ moved", never re-checked, and the refusal names what it looked for.
                    with the newest Changes: and Card lines their bodies hold, and every
                    line that says what a commit reverts)
   --card ID        the card the change is for (repeatable), or none with --reason; needed only
-                   where neither the commits nor --body-file give a Card line; on an open
+                   where neither the commits nor --body-file give a Card line (without
+                   --body-file, the commits' revert lines are kept beside it); on an open
                    change request it replaces the Card line of the description
   --closes         the change finishes the --card cards: they are written ID (closes), and each
                    card's file in the merge must say state done or verified (card-closes-open)

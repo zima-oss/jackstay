@@ -1231,3 +1231,15 @@ func TestTheFilledDescriptionKeepsTheRevertLines(t *testing.T) {
 		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
 	}
 }
+
+// --card without --body-file keeps the branch's revert lines beside the given Card line.
+func TestCardKeepsTheRevertLines(t *testing.T) {
+	land := newLandRepo(t, cardSettings, firstCard, nil)
+	land.Git("commit", "-q", "--allow-empty", "-m", "Revert \"feature\"", "-m", "This reverts commit 0123456789abcdef0123456789abcdef01234567.")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.expect(0, "landed", "--title", "revert", "--card", "APP-1")
+	want := "This reverts commit 0123456789abcdef0123456789abcdef01234567.\n\nCard: APP-1\n"
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
+		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
+	}
+}

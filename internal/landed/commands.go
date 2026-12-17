@@ -482,6 +482,10 @@ type SnapshotEntry struct {
 	Subject    string `json:"subject"`
 	PR         *int   `json:"pr"`
 	HashThen   string `json:"hash_then"`
+	// Closes: the line wrote the card `(closes)`; Reverted: a commit of the history reverted that
+	// landing. A snapshot without them holds no closing landing.
+	Closes   bool `json:"closes,omitempty"`
+	Reverted bool `json:"reverted,omitempty"`
 }
 
 // readSnapshot reads a snapshot's entries (and the head it was written at), strictly: one JSON
@@ -522,6 +526,9 @@ func readSnapshot(text, name string) ([]Entry, string, error) {
 		if then, ok := members["hash_then"].(string); ok {
 			entry.HashThen = &then
 		}
+		entry.Closes, _ = members["closes"].(bool)
+		reverted, _ := members["reverted"].(bool)
+		entry.cancelled = entry.Closes && reverted
 		found = append(found, entry)
 	}
 	return found, headThen, nil
@@ -542,7 +549,7 @@ func snapshotCommand(proj project.Project, here repo, section Section, ref strin
 		Entries:  []SnapshotEntry{}}
 	for _, entry := range entries {
 		value.Entries = append(value.Entries, SnapshotEntry{Card: entry.Card, Kind: entry.Kind, AuthorDate: entry.Date,
-			Author: entry.Author, Subject: entry.Subject, PR: entry.PR, HashThen: entry.Hash})
+			Author: entry.Author, Subject: entry.Subject, PR: entry.PR, HashThen: entry.Hash, Closes: entry.Closes, Reverted: entry.cancelled})
 	}
 	var text bytes.Buffer
 	encoder := json.NewEncoder(&text)
@@ -707,11 +714,18 @@ func rangeCommand(args []string, stdout io.Writer) error {
 			continue
 		}
 		problems := section.Rules.Check(commit.Message, known)
-		if section.Unit == "commit" && len(section.Rules.Closing(commit.Message)) > 0 {
-			// Each commit lands whole: a card it closes must be finished in its own tree.
+		if closing := section.Rules.Closing(commit.Message); section.Unit == "commit" && len(closing) > 0 {
+			// Each commit lands whole: a card it closes must exist, finished, in its own tree.
 			names, err := here.treePaths(commit.Hash)
 			if err != nil {
 				return err
+			}
+			ownCards := section.Rules.Files(names)
+			for _, id := range closing {
+				if len(ownCards[id]) == 0 {
+					problems = append(problems, cards.Finding{Rule: cards.ClosesOpen, ID: id,
+						Text: id + " is written `(closes)`, and this commit's tree has no card file for it"})
+				}
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 			closesOpen, err := lint.ClosingCards(section.Rules, lint.RevisionFiles(ctx, commit.Hash, here.git), names, commit.Message)

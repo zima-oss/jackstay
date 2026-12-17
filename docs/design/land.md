@@ -141,7 +141,8 @@ lands no description.
 Without `--card` and `--body-file`, a new change's description comes from the branch's commits:
 one commit's body, or the commits' subjects followed by every line that says what a commit reverts
 (`This reverts commit H`, `Reverts OWNER/REPO#N`) and the newest `Changes:` and `Card:` lines
-their bodies hold. `--closes` writes the `--card` cards `ID (closes)`; each card's file in the
+their bodies hold. With `--card` and no `--body-file`, the description is those revert lines and
+the given Card line. `--closes` writes the `--card` cards `ID (closes)`; each card's file in the
 merge must then say `done` or `verified` (`card-closes-open`).
 Where the base asks for a Card line, it is judged like one given by a flag, and the change is
 refused only when neither the flags nor the commits give one.

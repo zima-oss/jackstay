@@ -372,7 +372,7 @@ commit in the range; `jst lint tree` applies the tree's rules only. Flags: `jst 
 **Rules for the lines** (`pr`, `range`): at least one `Card:` line; each parses; every ID has a card
 file in the tree judged; `none` has a reason and stands alone; a `(closes)` card's file in the tree
 judged says `done` or `verified` (`card-closes-open`; `lint range` applies it only where
-`cards.unit` is `commit`, on each commit's own tree). No description is `card-line-missing`.
+`cards.unit` is `commit`, on each commit's own tree, where the card's file must also exist). No description is `card-line-missing`.
 
 **Rules for the tree** (`tree`, and part of `pr`):
 
@@ -520,7 +520,9 @@ and numbers survive whatever leaves the last tree unchanged.
 
 For a collapse, the one loss git cannot prevent, there is a snapshot (W-009). `jst cards snapshot
 --write` writes `<cards.snapshots>/landed-<date>[-n].json`: every landed and `named in the subject`
-entry with the author's date, author, subject, pull-request number and hash **as it was**. It is
+entry with the author's date, author, subject, pull-request number and hash **as it was**, and, for
+a closing landing, `"closes": true` and `"reverted": true` once a revert cancelled it (a snapshot
+without them holds no closing landing). It is
 committed before the rewrite, created exclusively, and never edited (`jst lint tree` refuses a
 change or deletion).
 

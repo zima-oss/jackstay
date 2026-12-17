@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -331,5 +332,62 @@ func TestRangeRefusesAClosingCommitWhoseCardIsOpen(t *testing.T) {
 	out.Reset()
 	if code := runRangeInto(t, &out, "main..topic"); code != 0 {
 		t.Errorf("a pr project's range reads lines only: %d %s", code, out.String())
+	}
+}
+
+// With `cards.unit` commit, a closing commit's card must exist in its own tree: a card file added
+// by a later commit of the range does not make it pass.
+func TestRangeRefusesAClosingCommitBeforeItsCardExists(t *testing.T) {
+	repo := testrepo.New(t, map[string]string{"jackstay.json": config("commit"), "docs/tasks/APP-150-a.md": card("done", "[]")})
+	t.Setenv("GIT_AUTHOR_DATE", "2026-03-02T00:00:00Z")
+	t.Setenv("GIT_COMMITTER_DATE", "2026-03-02T00:00:00Z")
+	repo.Git("checkout", "-q", "-b", "topic")
+	repo.Commit("closes a card not there yet\n\nCard: APP-151 (closes)", map[string]string{"t": "1"})
+	repo.Commit("add the card\n\nCard: APP-151", map[string]string{"docs/tasks/APP-151-b.md": card("done", "[]")})
+	var out bytes.Buffer
+	if code := runRangeInto(t, &out, "main..topic"); code != 1 || !strings.Contains(out.String(), "[card-closes-open]") ||
+		!strings.Contains(out.String(), "closes a card not there yet") || strings.Contains(out.String(), "add the card") {
+		t.Errorf("a closing commit before its card: %d %s", code, out.String())
+	}
+}
+
+// A snapshot keeps closing landings and their reverts: after a collapse, `jst cards --check` still
+// finds a card moved back by hand and still lets a reverted one be; an old snapshot without the
+// fields reads as not closing.
+func TestSnapshotsKeepClosingLandings(t *testing.T) {
+	repo := testrepo.New(t, map[string]string{"jackstay.json": config("pr"),
+		"docs/tasks/APP-150-a.md": card("active", "[]"), "docs/tasks/APP-151-b.md": card("active", "[]")})
+	first := repo.Git("rev-parse", "HEAD")
+	t.Setenv("GIT_AUTHOR_DATE", "2026-03-02T00:00:00Z")
+	t.Setenv("GIT_COMMITTER_DATE", "2026-03-02T00:00:00Z")
+	repo.Commit("closing (#9)\n\nCard: APP-150 (closes)", map[string]string{"w": "1"})
+	repo.Commit("closing (#10)\n\nCard: APP-151 (closes)", map[string]string{"w": "2"})
+	repo.Commit("Revert \"closing\" (#11)\n\nReverts owner/repo#10\n\nCard: APP-151", map[string]string{"w": "1"})
+	want := []string{"open-after-closing-landing APP-150"}
+	if got := cardKinds(t); !slices.Equal(got, want) {
+		t.Fatalf("before the collapse: %v", got)
+	}
+	out, errs, code := cardsRun(t, "snapshot", "--write")
+	if code != 0 {
+		t.Fatal(errs)
+	}
+	relative := strings.TrimSpace(out[strings.Index(out, "docs/landed/"):])
+	relative = strings.Fields(relative)[0]
+	kept := mustRead(t, filepath.Join(repo.Root, relative))
+	if !strings.Contains(kept, `"closes": true`) || !strings.Contains(kept, `"reverted": true`) {
+		t.Fatalf("the snapshot keeps the marks: %s", kept)
+	}
+	repo.Git("reset", "-q", "--hard", first)
+	repo.Write(map[string]string{relative: kept})
+	if got := cardKinds(t); !slices.Equal(got, want) {
+		t.Errorf("after the collapse: %v, want %v", got, want)
+	}
+	old := regexp.MustCompile(`,\s*"(closes|reverted)": true`).ReplaceAllString(kept, "")
+	if strings.Contains(old, "closes") {
+		t.Fatalf("the old snapshot still marks: %s", old)
+	}
+	repo.Write(map[string]string{relative: old})
+	if got := cardKinds(t); len(got) != 0 {
+		t.Errorf("an old snapshot holds no closing landing: %v", got)
 	}
 }

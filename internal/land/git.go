@@ -157,7 +157,7 @@ func (work *session) haveBase(change hosting.Change) error {
 // For an open change, --card gives its description with the Card line replaced ("" without
 // --card: the description stays as it is).
 func (work *session) newDescription(open bool, line string, baseFile []byte, baseTip string, current string) (string, error) {
-	cards := cardsSectionOf(baseFile)
+	cardsSection := cardsSectionOf(baseFile)
 	if open {
 		if line == "" {
 			return "", nil
@@ -167,8 +167,8 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 				"--card alone replaces its Card line")
 		}
 		body := withLine(withoutCardLines(current), line)
-		if cards != nil && !cardExempt(cards, work.branch) {
-			if err := work.judgeDescription(cards, baseTip, "refs/heads/"+work.branch, body); err != nil {
+		if cardsSection != nil && !cardExempt(cardsSection, work.branch) {
+			if err := work.judgeDescription(cardsSection, baseTip, "refs/heads/"+work.branch, body); err != nil {
 				return "", err
 			}
 		}
@@ -183,17 +183,27 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 		body, given = string(data), true
 	}
 	if line != "" {
+		if !given {
+			// The given Card line stands for the commits' lines; what they revert is kept beside it,
+			// so `jst cards --check` sees the revert.
+			_, bodies := work.branchCommits()
+			var reverts []string
+			for _, each := range bodies {
+				reverts = append(reverts, cards.RevertLines(each)...)
+			}
+			body = strings.Join(reverts, "\n")
+		}
 		body, given = withLine(body, line), true
 	}
 	if !given {
 		body = work.filled()
 	}
-	if cards != nil && !cardExempt(cards, work.branch) {
+	if cardsSection != nil && !cardExempt(cardsSection, work.branch) {
 		if !given && lastCardLine(body) == "" {
 			return "", failf(exitRefused, "the base asks for a `Card:` line in the description, and no commit of the branch "+
 				"has one: pass --card ID (or --card none --reason TEXT), or a --body-file that has one")
 		}
-		if err := work.judgeDescription(cards, baseTip, "refs/heads/"+work.branch, body); err != nil {
+		if err := work.judgeDescription(cardsSection, baseTip, "refs/heads/"+work.branch, body); err != nil {
 			return "", err
 		}
 	}
@@ -208,23 +218,9 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 // that says what a commit reverts (`This reverts commit H`, `Reverts OWNER/REPO#N`, so that
 // `jst cards --check` sees the revert), of the commits the base lacks.
 func (work *session) filled() string {
-	remoteName, err := work.pushRemote()
-	if err != nil {
+	subjects, bodies := work.branchCommits()
+	if len(subjects) == 0 {
 		return ""
-	}
-	out, err := work.git.Run(work.ctx, "log", "--reverse", "--format=%s%x1f%b%x1e",
-		"refs/remotes/"+remoteName+"/"+work.base+"..refs/heads/"+work.branch)
-	if err != nil {
-		return ""
-	}
-	var subjects, bodies []string
-	for _, record := range strings.Split(string(out), "\x1e") {
-		record = strings.TrimLeft(record, "\n")
-		if record == "" {
-			continue
-		}
-		subject, commitBody, _ := strings.Cut(record, "\x1f")
-		subjects, bodies = append(subjects, subject), append(bodies, strings.TrimSpace(commitBody))
 	}
 	if len(subjects) == 1 {
 		return bodies[0]
@@ -246,6 +242,29 @@ func (work *session) filled() string {
 		list = append(list, "", strings.Join(reverts, "\n"))
 	}
 	return withLine(strings.Join(list, "\n"), strings.TrimSpace(changes+"\n"+card))
+}
+
+// branchCommits are the subjects and trimmed bodies of the branch's commits the base lacks, oldest
+// first (none when they cannot be read).
+func (work *session) branchCommits() (subjects, bodies []string) {
+	remoteName, err := work.pushRemote()
+	if err != nil {
+		return nil, nil
+	}
+	out, err := work.git.Run(work.ctx, "log", "--reverse", "--format=%s%x1f%b%x1e",
+		"refs/remotes/"+remoteName+"/"+work.base+"..refs/heads/"+work.branch)
+	if err != nil {
+		return nil, nil
+	}
+	for _, record := range strings.Split(string(out), "\x1e") {
+		record = strings.TrimLeft(record, "\n")
+		if record == "" {
+			continue
+		}
+		subject, commitBody, _ := strings.Cut(record, "\x1f")
+		subjects, bodies = append(subjects, subject), append(bodies, strings.TrimSpace(commitBody))
+	}
+	return subjects, bodies
 }
 
 // nothingLeftBehind refuses a merge when this checkout's branch has commits the change's head
