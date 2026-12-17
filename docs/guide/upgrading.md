@@ -48,6 +48,13 @@ of them still downloads an older jackstay.
 [Adopting a project](adopt.md) explains the plan and its conflicts; every new key is in the
 [configuration reference](../reference/configuration.md).
 
+## Upgrading to 0.8.0
+
+0.8.0 reads `"jackstay_schema": 6`, and files at 1 to 5 as before. A schema-5 file moves to 6
+unchanged: schema 6 only adds keys, and each needs 6. `jst adopt --plan` with 0.8.0 says when the
+file can move (its pin, if any, is 0.8.0 or later), and `jst adopt --apply --pin` moves it with the
+pin. A new `jackstay.json` that adopt writes is schema 6.
+
 ## Upgrading to 0.7.2
 
 0.7.2 reads `"jackstay_schema": 5`, and files at 1 to 4 as before. Schema 5 says which ignored

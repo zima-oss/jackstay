@@ -132,11 +132,14 @@ func (planner *planner) toSchema5(original *jsondoc.Object) {
 }
 
 // targetSchema is the schema the prospective file will have, decided once before anything is
-// merged: 5 when this plan moves it there (toSchema5: a new file, or one whose pin `--pin` moves,
+// merged: 6 when this plan moves it there (targetsSchema6); 5 when this plan moves it there (toSchema5: a new file, or one whose pin `--pin` moves,
 // while the pin reads 5; or settle, for a key that needs 5 that the file or the profile's defaults
 // bring), else the file's own number.
 func (planner *planner) targetSchema(original *jsondoc.Object, chosen *profile.Profile) int {
 	own, _ := strconv.Atoi(schemaOf(original))
+	if planner.targetsSchema6(original, chosen) {
+		return 6
+	}
 	if !schemaBelow(original, 5) || install.Compare(planner.options.Version, config.Schema5Release) < 0 || planner.pinStep(original) {
 		return own
 	}

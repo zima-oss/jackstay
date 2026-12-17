@@ -46,7 +46,7 @@ func EditorSchemaURL(release string) string {
 }
 
 // Schema is the newest jackstay.json this jackstay reads.
-const Schema = 5
+const Schema = 6
 
 // Schema3Release is the first jackstay that reads "jackstay_schema": 3.
 const Schema3Release = "0.6.0"
@@ -69,6 +69,39 @@ func Schema5Keys(config Config) []string {
 			found = append(found, key)
 		}
 	}
+	return found
+}
+
+// Schema6Release is the first jackstay that reads "jackstay_schema": 6.
+const Schema6Release = "0.8.0"
+
+// sectionKey is a key inside a section of jackstay.json.
+type sectionKey struct{ section, key string }
+
+// stage6Keys are the keys inside a section that need "jackstay_schema": 6. Schema 6 stays open
+// until 0.8.0 is released: a change that brings keys fills its group's line, so changes made side
+// by side touch different lines.
+var stage6Keys = []sectionKey{
+	// named path sets: paths.sets
+	// paths that land alone: land.alone
+	// CI check names mapped to path sets: test.checks
+	// scopes the pre-PR run skips: test.pre_pr
+	// skills adopt writes: adopt.skills
+	// the scope that verifies a card: cards.verify_scope
+	// cards made from a review: cards.series, cards.template
+	// output shortening: guard.output
+}
+
+// Schema6Keys are the keys of config that need "jackstay_schema": 6, by their path: what a jackstay
+// before 0.8.0 does not know.
+func Schema6Keys(config Config) []string {
+	var found []string
+	for _, each := range stage6Keys {
+		if has(objectOf(config[each.section]), each.key) {
+			found = append(found, each.section+"."+each.key)
+		}
+	}
+	// path sets named inside a list: test.selection.rules[].set, guard.rules.ID.paths
 	return found
 }
 
@@ -759,6 +792,12 @@ func SectionProblems(config Config) Problems {
 			if newer := Schema5Keys(config); len(newer) > 0 {
 				top = append(top, fmt.Sprintf("`%s` need `\"jackstay_schema\": 5` (jackstay %s or later; older ones refuse the file)",
 					strings.Join(newer, "`, `"), Schema5Release))
+			}
+		}
+		if isInt(schema) && schemaNumber < 6 || isOne {
+			if newer := Schema6Keys(config); len(newer) > 0 {
+				top = append(top, fmt.Sprintf("`%s` need `\"jackstay_schema\": 6` (jackstay %s or later; older ones refuse the file)",
+					strings.Join(newer, "`, `"), Schema6Release))
 			}
 		}
 	}

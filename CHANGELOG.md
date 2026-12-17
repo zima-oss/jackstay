@@ -5,6 +5,14 @@ What changed in each jackstay release, newest first. The form follows
 [Semantic Versioning](https://semver.org/). Releases before 0.6.0 are on the
 [releases page](https://github.com/zima-oss/jackstay/releases).
 
+## Unreleased
+
+### Added
+
+- `jackstay.json` has schema 6, read by 0.8.0 and later; files at 1 to 5 are read as before. A
+  schema-5 file moves to 6 unchanged: `jst adopt --plan` says when it can, and
+  `jst adopt --apply --pin` moves it with the pin. A new file that adopt writes is schema 6.
+
 ## 0.7.3 — 2026-12-16
 
 ### Fixed

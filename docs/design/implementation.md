@@ -167,13 +167,14 @@ or above its folder; anything of that name stops the search (a folder, a broken 
 above never stands in for one whose file cannot be read.
 
 The file is read strictly: one JSON object, no key twice in one object, every number finite.
-`"jackstay_schema"` is required, 1 to 5. The sections `cards`, `ids`, `records`, `changes`,
+`"jackstay_schema"` is required, 1 to 6. The sections `cards`, `ids`, `records`, `changes`,
 `procs`, `release`, `github`, `review` and `adopt` need 2. The sections and keys a jackstay before
 0.6.0 does not know (`config.Stage3Sections`, `config.Schema3Keys`) need 3, and the keys and values
 a jackstay before 0.7.0 refuses (`config.Schema4Keys`: new keys of `lock`, of a test scope or step,
 `"kind": "setup"`, `{files}` in a scope's `run` and the newer guard rule ids in `guard.rules`)
 need 4. `extends`, `paths` and `worktrees` (`config.Stage5Sections`) need 5, which also refuses
-`guard.regenerable` (its names go in `paths.classes` as `"disposable"`). A file for a later jackstay is refused with the advice to upgrade, never half-read.
+`guard.regenerable` (its names go in `paths.classes` as `"disposable"`). The keys of 0.8.0
+(`config.Schema6Keys`) need 6. A file for a later jackstay is refused with the advice to upgrade, never half-read.
 `project`, a non-empty string, names the project. Without it the name is the main checkout's
 folder name, else the folder's own. Inside a clean copy that `--commit` made, the copy's marker
 names the project ([discard-and-clean-gate.md](discard-and-clean-gate.md) section 3).
