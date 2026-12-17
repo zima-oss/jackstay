@@ -19,6 +19,10 @@ the same rules hold.
   may use short names).
 - **General, not particular**: jackstay knows no project, runner or organisation. What differs
   between projects is data (`jackstay.json`, a profile), never a code path named after one.
+  A fact about the project that uses jackstay (a path, a tool, a CI check name, an id scheme, what
+  lands alone) is configuration in `jackstay.json`, never code: data only, off by default, added
+  when it differs between projects. Review asks of every change: does the code name a project's
+  path, tool or check?
 - **macOS and Linux**: code that reads the system has a variant for each (`*_darwin.go`,
   `*_linux.go`); CI runs the gate on Linux.
 - **The AGENTS block is code**: a new command, or a change in what an agent should do with one,
