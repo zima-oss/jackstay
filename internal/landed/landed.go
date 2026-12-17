@@ -238,6 +238,8 @@ type Entry struct {
 	RevertsPulls []int    `json:"reverts_pulls,omitempty"`
 	// cancelled: a landing of the whole list reverts this closing landing (set by cancel).
 	cancelled bool
+	// hashes are every other hash a merged copy of this entry had (snapshots of rewritten history).
+	hashes []string
 }
 
 // Reverts are the revert references of commits that left no entry (a revert with `Card: none`):
@@ -247,14 +249,18 @@ type Reverts struct {
 	Pulls   []int
 }
 
-// identities are the hashes an entry's commit has had: now, and as a snapshot kept it.
+// identities are every hash an entry's commit has had: now, as a snapshot kept it, and those of
+// the copies merged into it, once each.
 func (entry Entry) identities() []string {
 	var found []string
-	if entry.Hash != "" {
-		found = append(found, entry.Hash)
+	candidates := append([]string{entry.Hash}, entry.hashes...)
+	if entry.HashThen != nil {
+		candidates = append(candidates, *entry.HashThen)
 	}
-	if entry.HashThen != nil && *entry.HashThen != "" {
-		found = append(found, *entry.HashThen)
+	for _, hash := range candidates {
+		if hash != "" && !slices.Contains(found, hash) {
+			found = append(found, hash)
+		}
 	}
 	return found
 }
@@ -271,8 +277,10 @@ func merge(entries, more []Entry) []Entry {
 		}
 		kept := &entries[index]
 		kept.Closes = kept.Closes || entry.Closes
-		if kept.HashThen == nil && entry.HashThen != nil && *entry.HashThen != kept.Hash {
-			kept.HashThen = entry.HashThen
+		for _, hash := range entry.identities() {
+			if !slices.Contains(kept.identities(), hash) {
+				kept.hashes = append(kept.hashes, hash)
+			}
 		}
 		for _, commit := range entry.Reverts {
 			if !slices.Contains(kept.Reverts, commit) {

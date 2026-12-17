@@ -161,11 +161,11 @@ func TestSnapshotsReadStrictly(t *testing.T) {
 		`{"format": "jackstay-cards-snapshot", "entries": [1]}`,
 		`{"format": "other", "entries": []}`,
 	} {
-		if _, _, err := readSnapshot(bad, "s.json"); err == nil {
+		if _, _, _, err := readSnapshot(bad, "s.json"); err == nil {
 			t.Errorf("%s read", bad)
 		}
 	}
-	found, _, err := readSnapshot(`{"format": "jackstay-cards-snapshot", "extra": 1, "entries": [`+entry+`]}`, "s.json")
+	found, _, _, err := readSnapshot(`{"format": "jackstay-cards-snapshot", "extra": 1, "entries": [`+entry+`]}`, "s.json")
 	if err != nil || len(found) != 1 || found[0].PR == nil || *found[0].PR != 3 {
 		t.Errorf("%v %v", found, err)
 	}
@@ -397,17 +397,46 @@ func TestSnapshotsKeepClosingLandings(t *testing.T) {
 	}
 }
 
-// Two snapshots, the closing landing in the first and its revert in the second: after a collapse,
-// the revert of the later one cancels the landing of the earlier.
-func TestARevertInALaterSnapshotCancels(t *testing.T) {
+// closingRepo is a pr project with APP-150 active and its closing landing (#9) on main; it
+// returns the repository, the commit before the landing and the landing's hash.
+func closingRepo(t *testing.T) (*testrepo.Repo, string, string) {
+	t.Helper()
 	repo := testrepo.New(t, map[string]string{"jackstay.json": config("pr"), "docs/tasks/APP-150-a.md": card("active", "[]")})
 	first := repo.Git("rev-parse", "HEAD")
 	t.Setenv("GIT_AUTHOR_DATE", "2026-03-02T00:00:00Z")
 	t.Setenv("GIT_COMMITTER_DATE", "2026-03-02T00:00:00Z")
 	closing := repo.Commit("closing (#9)\n\nCard: APP-150 (closes)", map[string]string{"w": "1"})
-	older, olderText := snapshotNow(t, repo.Root)
+	return repo, first, closing
+}
+
+func expectOpenAfterClosing(t *testing.T, when string) {
+	t.Helper()
+	if got := cardKinds(t); !slices.Equal(got, []string{"open-after-closing-landing APP-150"}) {
+		t.Fatalf("%s: %v", when, got)
+	}
+}
+
+func expectNoDisagreement(t *testing.T, when string) {
+	t.Helper()
+	if got := cardKinds(t); len(got) != 0 {
+		t.Errorf("%s: %v", when, got)
+	}
+}
+
+// commitSnapshot writes a snapshot and commits it.
+func commitSnapshot(t *testing.T, repo *testrepo.Repo) (string, string) {
+	t.Helper()
+	relative, text := snapshotNow(t, repo.Root)
 	repo.Git("add", "-A")
 	repo.Git("commit", "-qm", "snapshot\n\nCard: none (snapshot)")
+	return relative, text
+}
+
+// r2-F1: the closing landing in an older snapshot, its revert in a later one; after a collapse
+// the later snapshot's revert cancels the earlier snapshot's landing.
+func TestAnOlderClosingSnapshotIsCancelledByALaterRevertSnapshot(t *testing.T) {
+	repo, first, closing := closingRepo(t)
+	older, olderText := commitSnapshot(t, repo)
 	repo.Commit("Revert \"closing\" (#10)\n\nThis reverts commit "+closing[:9]+".\n\nCard: APP-150", map[string]string{"w": "2"})
 	newer, newerText := snapshotNow(t, repo.Root)
 	if older == newer {
@@ -415,42 +444,88 @@ func TestARevertInALaterSnapshotCancels(t *testing.T) {
 	}
 	repo.Git("reset", "-q", "--hard", first)
 	repo.Write(map[string]string{older: olderText, newer: newerText})
-	if got := cardKinds(t); len(got) != 0 {
-		t.Errorf("the later snapshot's revert cancels: %v", got)
-	}
+	expectNoDisagreement(t, "the later snapshot's revert cancels")
 }
 
-// A revert committed after a collapse cancels a closing landing only a snapshot holds, by its
-// pull request or by the hash the snapshot kept; history and the snapshot overlapping make one
-// landing whose facts join.
-func TestARevertAfterACollapseCancels(t *testing.T) {
-	for _, shape := range []string{"pull", "hash", "overlap"} {
-		t.Run(shape, func(t *testing.T) {
-			repo := testrepo.New(t, map[string]string{"jackstay.json": config("pr"), "docs/tasks/APP-150-a.md": card("active", "[]")})
-			first := repo.Git("rev-parse", "HEAD")
-			t.Setenv("GIT_AUTHOR_DATE", "2026-03-02T00:00:00Z")
-			t.Setenv("GIT_COMMITTER_DATE", "2026-03-02T00:00:00Z")
-			closing := repo.Commit("closing (#9)\n\nCard: APP-150 (closes)", map[string]string{"w": "1"})
-			relative, kept := snapshotNow(t, repo.Root)
-			if shape != "overlap" {
-				repo.Git("reset", "-q", "--hard", first)
+// afterACollapse leaves a snapshot of the closing landing and no history of it.
+func afterACollapse(t *testing.T) (*testrepo.Repo, string) {
+	t.Helper()
+	repo, first, closing := closingRepo(t)
+	relative, kept := snapshotNow(t, repo.Root)
+	repo.Git("reset", "-q", "--hard", first)
+	repo.Write(map[string]string{relative: kept})
+	expectOpenAfterClosing(t, "after the collapse")
+	return repo, closing
+}
+
+// r2-F2: a revert committed after a collapse cancels a snapshot-only closing landing by its pull
+// request.
+func TestARevertByPullAfterACollapseCancels(t *testing.T) {
+	repo, _ := afterACollapse(t)
+	repo.Commit("Revert \"closing\" (#10)\n\nReverts owner/repo#9\n\nCard: none (revert)", map[string]string{"w": "2"})
+	expectNoDisagreement(t, "the revert by pull request cancels")
+}
+
+// r2-F2: the same by the hash the snapshot kept.
+func TestARevertByHashAfterACollapseCancels(t *testing.T) {
+	repo, closing := afterACollapse(t)
+	repo.Commit("Revert \"closing\" (#10)\n\nThis reverts commit "+closing+".\n\nCard: none (revert)", map[string]string{"w": "2"})
+	expectNoDisagreement(t, "the revert by hash cancels")
+}
+
+// History and a snapshot holding one landing are one entry, and a later revert cancels it.
+func TestHistoryAndASnapshotOverlapAsOneLanding(t *testing.T) {
+	repo, _, closing := closingRepo(t)
+	snapshotNow(t, repo.Root)
+	expectOpenAfterClosing(t, "history and the snapshot")
+	out, _, _ := cardsRun(t, "--json", "APP-150")
+	if got := strings.Count(out, `"subject": "closing (#9)"`); got != 1 {
+		t.Fatalf("one landing, got %d: %s", got, out)
+	}
+	repo.Commit("Revert \"closing\" (#10)\n\nThis reverts commit "+closing+".\n\nCard: none (revert)", map[string]string{"w": "2"})
+	expectNoDisagreement(t, "the revert cancels the one landing")
+}
+
+// r3-F1: a revert that names no card is kept at the snapshot's level, so it still cancels after a
+// collapse.
+func TestACardlessRevertSurvivesACollapse(t *testing.T) {
+	repo, first, _ := closingRepo(t)
+	repo.Commit("Revert \"closing\" (#10)\n\nReverts owner/repo#9\n\nCard: none (revert)", map[string]string{"w": "2"})
+	expectNoDisagreement(t, "before the collapse")
+	relative, kept := snapshotNow(t, repo.Root)
+	if !strings.Contains(kept, `"reverts_pulls": [`) {
+		t.Fatalf("the snapshot keeps the cardless revert: %s", kept)
+	}
+	repo.Git("reset", "-q", "--hard", first)
+	repo.Write(map[string]string{relative: kept})
+	expectNoDisagreement(t, "after the collapse")
+}
+
+// r3-F2: two snapshots of one landing under different hashes (history rewritten between them); a
+// revert naming the later hash cancels it, whichever snapshot is read first.
+func TestARevertOfARewrittenLandingCancelsInEitherSnapshotOrder(t *testing.T) {
+	for _, laterFirst := range []bool{false, true} {
+		t.Run(map[bool]string{false: "older read first", true: "newer read first"}[laterFirst], func(t *testing.T) {
+			repo, first, earlierHash := closingRepo(t)
+			older, olderText := snapshotNow(t, repo.Root)
+			repo.Git("reset", "-q", "--hard", first)
+			t.Setenv("GIT_COMMITTER_DATE", "2026-03-04T00:00:00Z")
+			laterHash := repo.Commit("closing (#9)\n\nCard: APP-150 (closes)", map[string]string{"w": "1", "rewritten": "1"})
+			if laterHash == earlierHash {
+				t.Fatal("not rewritten")
 			}
-			repo.Write(map[string]string{relative: kept})
-			if got := cardKinds(t); !slices.Equal(got, []string{"open-after-closing-landing APP-150"}) {
-				t.Fatalf("before the revert: %v", got)
+			newer, newerText := snapshotNow(t, repo.Root)
+			if older == newer {
+				t.Fatal("one snapshot")
 			}
-			out, _, _ := cardsRun(t, "--json", "APP-150")
-			if got := strings.Count(out, `"subject": "closing (#9)"`) + strings.Count(out, `"subject":"closing (#9)"`); got != 1 {
-				t.Fatalf("one landing, got %d: %s", got, out)
+			repo.Git("reset", "-q", "--hard", first)
+			if laterFirst {
+				olderText, newerText = newerText, olderText
 			}
-			revert := "Reverts owner/repo#9"
-			if shape != "pull" {
-				revert = "This reverts commit " + closing + "."
-			}
-			repo.Commit("Revert \"closing\" (#10)\n\n"+revert+"\n\nCard: none (revert)", map[string]string{"w": "2"})
-			if got := cardKinds(t); len(got) != 0 {
-				t.Errorf("the revert cancels: %v", got)
-			}
+			repo.Write(map[string]string{older: olderText, newer: newerText})
+			expectOpenAfterClosing(t, "after the collapse")
+			repo.Commit("Revert \"closing\" (#10)\n\nThis reverts commit "+laterHash+".\n\nCard: none (revert)", map[string]string{"w": "2"})
+			expectNoDisagreement(t, "the revert of the later hash cancels")
 		})
 	}
 }

@@ -190,11 +190,13 @@ func cardsCommand(args []string, stdout io.Writer) error {
 		if err != nil {
 			return project.Fail("%s: %v", name, err)
 		}
-		earlier, _, err := readSnapshot(text, name)
+		earlier, _, cardless, err := readSnapshot(text, name)
 		if err != nil {
 			return err
 		}
 		entries = merge(entries, earlier)
+		other.Commits = append(other.Commits, cardless.Commits...)
+		other.Pulls = append(other.Pulls, cardless.Pulls...)
 	}
 	cancel(entries, other)
 	if given.check {
@@ -468,6 +470,10 @@ type Snapshot struct {
 	HeadThen string          `json:"head_then"`
 	Note     string          `json:"note"`
 	Entries  []SnapshotEntry `json:"entries"`
+	// Reverts and RevertsPulls are what commits that left no entry revert (a revert with `Card:
+	// none`): facts, like the entries'. Optional: a reader ignores members it does not know.
+	Reverts      []string `json:"reverts,omitempty"`
+	RevertsPulls []int    `json:"reverts_pulls,omitempty"`
 }
 
 // SnapshotEntry is one entry as a snapshot keeps it, its hash as it was.
@@ -489,23 +495,45 @@ type SnapshotEntry struct {
 // revertedHash is a reverted commit as a snapshot keeps it: a hash or a prefix of 7 or more.
 var revertedHash = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 
-// readSnapshot reads a snapshot's entries (and the head it was written at), strictly: one JSON
-// document, no member twice, nothing after it; anything else is a Problem.
-func readSnapshot(text, name string) ([]Entry, string, error) {
+// revertFacts are the revert references a snapshot keeps in commits and pulls (JSON lists); a
+// member of another shape is left out.
+func revertFacts(commits, pulls any) Reverts {
+	var found Reverts
+	listed, _ := commits.([]any)
+	for _, item := range listed {
+		if hash, ok := item.(string); ok && revertedHash.MatchString(hash) {
+			found.Commits = append(found.Commits, hash)
+		}
+	}
+	listed, _ = pulls.([]any)
+	for _, item := range listed {
+		if number, ok := item.(float64); ok && number == math.Trunc(number) && number > 0 && number < 1e15 {
+			found.Pulls = append(found.Pulls, int(number))
+		}
+	}
+	return found
+}
+
+// readSnapshot reads a snapshot's entries, the head it was written at and the revert references
+// of commits that left no entry, strictly: one JSON document, no member twice, nothing after it;
+// anything else is a Problem.
+func readSnapshot(text, name string) ([]Entry, string, Reverts, error) {
 	var value struct {
-		Format   any              `json:"format"`
-		HeadThen any              `json:"head_then"`
-		Entries  []map[string]any `json:"entries"`
+		Format       any              `json:"format"`
+		HeadThen     any              `json:"head_then"`
+		Entries      []map[string]any `json:"entries"`
+		Reverts      any              `json:"reverts"`
+		RevertsPulls any              `json:"reverts_pulls"`
 	}
 	var shape map[string]any
 	if err := strictjson.UnmarshalOpen([]byte(text), &shape); err != nil {
-		return nil, "", project.Fail("%s is not JSON: %v", name, err)
+		return nil, "", Reverts{}, project.Fail("%s is not JSON: %v", name, err)
 	}
 	if _, isList := shape["entries"].([]any); !isList || shape["format"] != "jackstay-cards-snapshot" {
-		return nil, "", project.Fail("%s is not a snapshot `jst cards snapshot` wrote", name)
+		return nil, "", Reverts{}, project.Fail("%s is not a snapshot `jst cards snapshot` wrote", name)
 	}
 	if err := strictjson.UnmarshalOpen([]byte(text), &value); err != nil {
-		return nil, "", project.Fail("%s holds an entry of another shape: %v", name, err)
+		return nil, "", Reverts{}, project.Fail("%s holds an entry of another shape: %v", name, err)
 	}
 	headThen, _ := value.HeadThen.(string)
 	var found []Entry
@@ -514,7 +542,7 @@ func readSnapshot(text, name string) ([]Entry, string, error) {
 		kind, _ := members["kind"].(string)
 		if !okCard || (kind != "landed" && kind != "named") {
 			shown, _ := json.Marshal(members)
-			return nil, "", project.Fail("%s holds an entry of another shape: %.200s", name, shown)
+			return nil, "", Reverts{}, project.Fail("%s holds an entry of another shape: %.200s", name, shown)
 		}
 		entry := Entry{Card: card, Kind: kind, Source: "snapshot " + name}
 		entry.Date, _ = members["author_date"].(string)
@@ -528,25 +556,15 @@ func readSnapshot(text, name string) ([]Entry, string, error) {
 			entry.HashThen = &then
 		}
 		entry.Closes, _ = members["closes"].(bool)
-		commits, _ := members["reverts"].([]any)
-		for _, item := range commits {
-			if hash, ok := item.(string); ok && revertedHash.MatchString(hash) {
-				entry.Reverts = append(entry.Reverts, hash)
-			}
-		}
-		pulls, _ := members["reverts_pulls"].([]any)
-		for _, item := range pulls {
-			if number, ok := item.(float64); ok && number == math.Trunc(number) && number > 0 && number < 1e15 {
-				entry.RevertsPulls = append(entry.RevertsPulls, int(number))
-			}
-		}
+		facts := revertFacts(members["reverts"], members["reverts_pulls"])
+		entry.Reverts, entry.RevertsPulls = facts.Commits, facts.Pulls
 		found = append(found, entry)
 	}
-	return found, headThen, nil
+	return found, headThen, revertFacts(value.Reverts, value.RevertsPulls), nil
 }
 
 func snapshotCommand(proj project.Project, here repo, section Section, ref string, write bool, stdout io.Writer) error {
-	entries, _, _, err := here.history(section, ref)
+	entries, _, cardless, err := here.history(section, ref)
 	if err != nil {
 		return err
 	}
@@ -557,7 +575,7 @@ func snapshotCommand(proj project.Project, here repo, section Section, ref strin
 	value := Snapshot{Format: "jackstay-cards-snapshot", Version: 1, Written: time.Now().Format("2006-01-02"), Branch: section.Branch,
 		HeadThen: strings.TrimSpace(head),
 		Note:     "Written once by `jst cards snapshot --write` and never edited; hashes are as they were then.",
-		Entries:  []SnapshotEntry{}}
+		Entries:  []SnapshotEntry{}, Reverts: cardless.Commits, RevertsPulls: cardless.Pulls}
 	for _, entry := range entries {
 		value.Entries = append(value.Entries, SnapshotEntry{Card: entry.Card, Kind: entry.Kind, AuthorDate: entry.Date,
 			Author: entry.Author, Subject: entry.Subject, PR: entry.PR, HashThen: entry.Hash, Closes: entry.Closes, Reverts: entry.Reverts, RevertsPulls: entry.RevertsPulls})
@@ -606,7 +624,7 @@ func compareCommand(here repo, section Section, ref, file string, stdout io.Writ
 	if err != nil {
 		return project.Fail("cannot read %s: %v", file, err)
 	}
-	earlier, headThen, err := readSnapshot(string(data), file)
+	earlier, headThen, _, err := readSnapshot(string(data), file)
 	if err != nil {
 		return err
 	}
