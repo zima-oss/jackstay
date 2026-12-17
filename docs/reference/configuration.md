@@ -11,7 +11,7 @@ key's description in `internal/config/describe.go`, not here.
 |---|---|---|
 | `$schema` | string | Points editors at the JSON Schema of one jackstay release, for completion and early diagnostics; `jst check` stays the judge. |
 | `extends` | list of strings | Lays this file over presets (`jackstay:GROUP/NAME@N`, see `jst check --preset list`) and local files (relative to this one, inside its folder), in order: objects merge key by key, lists and values replace; `$schema`, `jackstay_schema` and `project` are never taken from them (schema 5). |
-| `jackstay_schema` | integer | Says which jackstay the file was written for (1 to 5), so an older jackstay refuses keys it does not know instead of half-reading them. One of `1`, `2`, `3`, `4`, `5`. |
+| `jackstay_schema` | integer | Says which jackstay the file was written for (1 to 6), so an older jackstay refuses keys it does not know instead of half-reading them. One of `1`, `2`, `3`, `4`, `5`, `6`. |
 | `project` | string | Names the project; without it the name is the main checkout's folder name. |
 
 ## `adopt`

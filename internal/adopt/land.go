@@ -161,12 +161,12 @@ func (planner *planner) upgradeNotes(due int) {
 	}
 }
 
-// schemaAdded are the keys needing a newer schema (3, 4 or 5) that this plan adds to the project's
+// schemaAdded are the keys needing a newer schema (3 to 6) that this plan adds to the project's
 // file as written.
 func (planner *planner) schemaAdded(original *jsondoc.Object) []string {
 	plainOriginal := config.Config(jsondoc.ToPlain(original).(map[string]any))
 	var added []string
-	for _, keys := range []func(config.Config) []string{config.Schema3Keys, config.Schema4Keys, config.Schema5Keys} {
+	for _, keys := range []func(config.Config) []string{config.Schema3Keys, config.Schema4Keys, config.Schema5Keys, config.Schema6Keys} {
 		before := keys(plainOriginal)
 		for _, key := range keys(planner.own) {
 			if !slices.Contains(before, key) && !slices.Contains(added, key) {

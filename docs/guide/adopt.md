@@ -227,7 +227,7 @@ pin. The schema cannot express rules about paths, other fields or Go regular exp
 
 | Section | What it configures | Guide page |
 |---|---|---|
-| `$schema`, `jackstay_schema` (required), `project` | the editor schema, the file's version (1 to 5, see above) and the project's name | here |
+| `$schema`, `jackstay_schema` (required), `project` | the editor schema, the file's version (1 to 6, see above) and the project's name | here |
 | `guard` | `regenerable` folder names, your own `deny` rules, each rule's level | [guard](guard.md) |
 | `test` | scopes, steps, judges, timeouts, leftovers | [tests](tests.md) |
 | `receipts` | what goes into a tree's key, which commands may reuse a receipt | [tests](tests.md#receipts) |
