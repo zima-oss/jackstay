@@ -68,3 +68,6 @@ is added in a pull request.
 | [W-136](W-136-schema-4.md) | 0.7.0 raises `jackstay.json` to schema 4: the keys added since 0.6.3 need it, so an older release says "upgrade jackstay" instead of "unknown key" |
 | [W-144](W-144-folder-classes-and-extends.md) | 0.7.2: folder policy moves from code into `jackstay.json`: `extends` with numbered presets, `paths.classes` (disposable, salvage, keep), `worktrees.dir` |
 | [W-145](W-145-lists-replace-legacy-union.md) | 0.7.2: lists replace across `extends`, so classes are an object keyed by entry; `legacy@1` is the union of the old lists |
+| [W-150](W-150-project-facts-in-configuration.md) | Facts about a project (paths, tools, CI check names, id schemes, what lands alone) are configuration in `jackstay.json`, data only and off by default, never code; named path sets |
+| [W-151](W-151-cards-are-the-foundation.md) | Cards are the foundation of stage work, a factory may come later as an add-on; storage in three tiers: the repository, the clone (`.git/jackstay/`), the machine (`~/.jackstay`) |
+| [W-152](W-152-one-release-with-candidates.md) | One 0.8.0 with release candidates as GitHub prereleases, proven on jackstay's own repository; a derived card lease, worktree reuse with `jst start --card B --here`, answers in the card, path sets everywhere |
