@@ -5,6 +5,16 @@ What changed in each jackstay release, newest first. The form follows
 [Semantic Versioning](https://semver.org/). Releases before 0.6.0 are on the
 [releases page](https://github.com/zima-oss/jackstay/releases).
 
+## Unreleased
+
+### Added
+
+- Release candidates: a tag `vX.Y.Z-rc.N` publishes a GitHub prerelease, signed, notarised and
+  attested as a release, never the latest release and without the documentation site;
+  `install.sh` installs one only when `JACKSTAY_VERSION` names it. A candidate counts as its
+  release wherever a version decides a schema: its binary proposes the release's adopt step, and a
+  pin to it reads the release's schema.
+
 ## 0.7.3 — 2026-12-16
 
 ### Fixed

@@ -25,12 +25,14 @@ default:
 build:
     go build -trimpath -o .build/jst ./cmd/jst
 
-# gofmt (fails on any file it would change), go vet, golangci-lint, shellcheck on install.sh
+# gofmt (fails on any file it would change), go vet, golangci-lint, shellcheck on install.sh and
+# the release workflow's script
 check:
     test -z "$(gofmt -l cmd internal)" || { gofmt -l cmd internal; echo "FAILED: gofmt"; exit 1; }
     go vet ./...
     go run {{golangci}} run ./...
     shellcheck -s sh install.sh
+    shellcheck .github/scripts/release-request.sh
 
 # Every Go test, with the race detector, and a build (jackstay.json's x-go runs go test itself)
 go:
