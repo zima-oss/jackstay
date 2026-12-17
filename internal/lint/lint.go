@@ -27,6 +27,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/githubapi"
 	"github.com/zima-oss/jackstay/internal/release"
 	"github.com/zima-oss/jackstay/internal/remote"
+	"github.com/zima-oss/jackstay/internal/series"
 )
 
 func init() {
@@ -459,8 +460,9 @@ func (space workspace) judgePullRequest(facts inputs, revision string) ([]Findin
 }
 
 // CardLines is the description rules on body against the card files of files, through
-// internal/cards; section is the project's `cards` section. A section that cannot be read, or a
-// tree with no card files, is an error whose Code() is 2.
+// internal/cards; section is the project's `cards` section. A card the body writes `ID (closes)`
+// must be `done` or `verified` in its file in files (rule card-closes-open). A section that cannot
+// be read, or a tree with no card files, is an error whose Code() is 2.
 func CardLines(section map[string]any, files Files, body string) ([]Finding, error) {
 	rules, err := cards.FromSection(section)
 	if err != nil {
@@ -495,7 +497,50 @@ func CardLines(section map[string]any, files Files, body string) ([]Finding, err
 		}
 		found = append(found, Finding{Rule: finding.Rule, Text: text})
 	}
+	closesOpen, err := ClosingCards(rules, files, names, body)
+	if err != nil {
+		return nil, err
+	}
+	return append(found, closesOpen...), nil
+}
+
+// ClosingCards is rule card-closes-open on a message: each card it writes `ID (closes)` whose file
+// among names (paths in files) does not say `done` or `verified`. A card with no file is
+// card-unknown's, not this rule's.
+func ClosingCards(rules cards.Rules, files Files, names []string, message string) ([]Finding, error) {
+	closing := rules.Closing(message)
+	if len(closing) == 0 {
+		return nil, nil
+	}
+	byID := rules.Files(names)
+	var found []Finding
+	for _, id := range closing {
+		paths := byID[id]
+		if len(paths) == 0 {
+			continue
+		}
+		data, _, err := files.Read(paths[0])
+		if err != nil {
+			return nil, &problem{code: 2, message: paths[0] + ": " + err.Error()}
+		}
+		var state any
+		if matter, err := series.ReadFrontMatter(string(data)); err == nil {
+			state, _ = matter.Get("state")
+		}
+		if !cards.Closed(state) {
+			found = append(found, Finding{Rule: cards.ClosesOpen, Text: fmt.Sprintf("%s is written `(closes)`, and %s says state %s: "+
+				"set its state to done or verified in this change, or write the card bare", id, paths[0], stateText(state))})
+		}
+	}
 	return found, nil
+}
+
+// stateText is a card's state as a reader sees it.
+func stateText(state any) string {
+	if state == nil {
+		return "none"
+	}
+	return fmt.Sprintf("%q", fmt.Sprint(state))
 }
 
 // resolveQueueCopy reads the original a queue copy names (docs/design/release.md,

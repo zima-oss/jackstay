@@ -1193,3 +1193,53 @@ func TestAHumanPathChangeIsHandedOverWithoutAPass(t *testing.T) {
 	contains(t, out, "deploy/app.yaml")
 	land.noMerge()
 }
+
+// --closes writes the --card cards `ID (closes)`; each must be done or verified in the merge.
+func TestClosesNeedsTheCardFinishedInTheMerge(t *testing.T) {
+	land := newLandRepo(t, cardSettings, firstCard, nil)
+	out := land.expect(1, "refused", "--title", "a feature", "--card", "APP-1", "--closes")
+	contains(t, out, "[card-closes-open]")
+	contains(t, out, "cards/APP-1-x.md")
+	if land.remoteBranch("feat") != "" || len(land.host.opens) != 0 {
+		t.Fatal("pushed or opened with a card not finished")
+	}
+	land.Commit("finish APP-1", map[string]string{"cards/APP-1-x.md": "---\n{\"id\": \"APP-1\", \"state\": \"done\"}\n---\n# APP-1\n"})
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.expect(0, "landed", "--title", "a feature", "--card", "APP-1", "--closes")
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != "Card: APP-1 (closes)\n" {
+		t.Fatalf("opens %+v", land.host.opens)
+	}
+}
+
+// --closes goes with --card ID.
+func TestClosesNeedsACard(t *testing.T) {
+	land := newLandRepo(t, cardSettings, firstCard, nil)
+	land.expect(2, "invalid", "--title", "a feature", "--closes")
+	land.expect(2, "invalid", "--title", "a feature", "--card", "none", "--reason", "x", "--closes")
+}
+
+// A description built from the commits keeps every line that says what a commit reverts, so
+// `jst cards --check` sees a revert of more than one commit.
+func TestTheFilledDescriptionKeepsTheRevertLines(t *testing.T) {
+	land := newLandRepo(t, cardSettings, firstCard, nil)
+	land.Git("commit", "-q", "--allow-empty", "-m", "Revert a", "-m", "This reverts commit 0123456789abcdef0123456789abcdef01234567.")
+	land.Git("commit", "-q", "--allow-empty", "-m", "Revert b", "-m", "Reverts owner/checkout#5", "-m", "Card: APP-1")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.expect(0, "landed", "--title", "reverts")
+	want := "- feature\n- Revert a\n- Revert b\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567.\nReverts owner/checkout#5\n\nCard: APP-1\n"
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
+		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
+	}
+}
+
+// --card without --body-file keeps the branch's revert lines beside the given Card line.
+func TestCardKeepsTheRevertLines(t *testing.T) {
+	land := newLandRepo(t, cardSettings, firstCard, nil)
+	land.Git("commit", "-q", "--allow-empty", "-m", "Revert \"feature\"", "-m", "This reverts commit 0123456789abcdef0123456789abcdef01234567.")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.expect(0, "landed", "--title", "revert", "--card", "APP-1")
+	want := "This reverts commit 0123456789abcdef0123456789abcdef01234567.\n\nCard: APP-1\n"
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
+		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
+	}
+}

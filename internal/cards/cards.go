@@ -10,6 +10,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -21,7 +22,13 @@ const (
 	Unreadable = "card-line-unreadable" // a line that does not keep the form
 	NoReason   = "card-none-reason"     // `none` without a reason in brackets, or not alone
 	Unknown    = "card-unknown"         // an ID with no card file
+	// ClosesOpen is a `(closes)` item whose card file, in the tree judged, is not `done` or
+	// `verified`: the change says it finishes the card, and the card says it is not finished.
+	ClosesOpen = "card-closes-open"
 )
+
+// Closed says whether a card's `state` is a finished one: `done` or `verified`.
+func Closed(state any) bool { return state == "done" || state == "verified" }
 
 // Rules are a project's `cards` section as far as the lines need it.
 type Rules struct {
@@ -104,6 +111,7 @@ type Line struct {
 	Number int      // the line's number in the message, from 1
 	Text   string   // the line as written
 	IDs    []string // the cards it names
+	Closes []string // the cards among IDs written `ID (closes)`: the change finishes them
 	None   string   // the reason of `none (…)`, when the line says none
 	IsNone bool     // the line says none
 }
@@ -130,14 +138,21 @@ func Lines(message string) []Line {
 	return out
 }
 
-var noneLine = regexp.MustCompile(`^none\s*\((.*)\)\s*\.?$`)
+var (
+	noneLine = regexp.MustCompile(`^none\s*\((.*)\)\s*\.?$`)
+	// closing is an item written `CARD (closes)`, a full stop after it allowed.
+	closing = regexp.MustCompile(`^(.*\S)\s+\(closes\)\s*\.?$`)
+)
 
 // Parse reads one line's value strictly: one or more cards separated by commas, each an ID or the
-// path of its file in Dir, backquotes around it and a full stop after it allowed; or `none
-// (REASON)` alone. Each problem of the line is a finding.
+// path of its file in Dir, backquotes around it and a full stop after it allowed, and ` (closes)`
+// after it when the change finishes the card; or `none (REASON)` alone. Each problem of the line
+// is a finding.
 func (rules Rules) Parse(line Line) (Line, []Finding) {
 	value := strings.TrimSpace(strings.TrimPrefix(line.Text, "Card: "))
-	if strings.HasPrefix(value, "none") {
+	// A line that ends in `(closes)` names a card, so `none (a), APP-1 (closes)` is not read as
+	// `none` with the reason `a), APP-1 (closes`.
+	if strings.HasPrefix(value, "none") && !closing.MatchString(value) {
 		match := noneLine.FindStringSubmatch(value)
 		if match == nil || strings.TrimSpace(match[1]) == "" {
 			return line, []Finding{{Rule: NoReason, Line: line.Number, Text: line.Text}}
@@ -159,6 +174,10 @@ func (rules Rules) Parse(line Line) (Line, []Finding) {
 			found = append(found, Finding{Rule: rule, Line: line.Number, Text: line.Text})
 			continue
 		}
+		closes := false
+		if match := closing.FindStringSubmatch(trimmed); match != nil {
+			trimmed, closes = match[1], true
+		}
 		id := rules.item(trimmed)
 		if id == "" {
 			found = append(found, Finding{Rule: Unreadable, Line: line.Number, Text: line.Text})
@@ -167,8 +186,60 @@ func (rules Rules) Parse(line Line) (Line, []Finding) {
 		if !slices.Contains(line.IDs, id) {
 			line.IDs = append(line.IDs, id)
 		}
+		if closes && !slices.Contains(line.Closes, id) {
+			line.Closes = append(line.Closes, id)
+		}
 	}
 	return line, found
+}
+
+// Closing are the cards a message finishes: every ID one of its `Card:` lines writes `ID
+// (closes)`, in order and once each. A card written bare on one line and `(closes)` on another is
+// closed. Lines that do not parse close nothing (Check reports them).
+func (rules Rules) Closing(message string) []string {
+	var found []string
+	for _, line := range Lines(message) {
+		read, _ := rules.Parse(line)
+		for _, id := range read.Closes {
+			if !slices.Contains(found, id) {
+				found = append(found, id)
+			}
+		}
+	}
+	return found
+}
+
+var (
+	// revertsCommit is git's line in a revert's message (`git revert`).
+	revertsCommit = regexp.MustCompile(`^[ \t]*This reverts commit ([0-9a-f]{7,64})\b`)
+	// revertsPull is the line GitHub's revert button writes in the revert's description.
+	revertsPull = regexp.MustCompile(`^[ \t]*Reverts [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#([0-9]+)\b`)
+)
+
+// Reverted are what a message says it reverts: commits (`This reverts commit H`, H full or a
+// prefix of at least 7 characters) and pull requests (`Reverts OWNER/REPO#N`).
+func Reverted(message string) (commits []string, pulls []int) {
+	for _, text := range RevertLines(message) {
+		if match := revertsCommit.FindStringSubmatch(text); match != nil {
+			commits = append(commits, match[1])
+		} else if match := revertsPull.FindStringSubmatch(text); match != nil {
+			if number, err := strconv.Atoi(match[1]); err == nil {
+				pulls = append(pulls, number)
+			}
+		}
+	}
+	return commits, pulls
+}
+
+// RevertLines are a message's lines that say what it reverts (Reverted's), trimmed, in order.
+func RevertLines(message string) []string {
+	var found []string
+	for _, text := range strings.Split(strings.ReplaceAll(message, "\r", ""), "\n") {
+		if revertsCommit.MatchString(text) || revertsPull.MatchString(text) {
+			found = append(found, strings.TrimSpace(text))
+		}
+	}
+	return found
 }
 
 // item is the ID one comma-separated item names, or "" when it is not a card of this project.

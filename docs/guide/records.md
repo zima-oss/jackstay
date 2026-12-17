@@ -72,6 +72,7 @@ for, on lines of their own in its message:
 ```text
 Card: T-140
 Card: T-140, T-141
+Card: T-140 (closes)
 Card: none (dependency update)
 ```
 
@@ -87,6 +88,10 @@ Card: none (dependency update)
 - `unit: "pr"`: the lines are in the pull request's description; a squash merge carries them to the
   branch. `unit: "commit"`: in each commit's message.
 - Each ID must have a card file in `cards.dir`. `none` needs a reason in brackets and stands alone.
+- A bare ID says the change is work for the card. `T-140 (closes)` says the change finishes it: set
+  the card's `state` to `done` or `verified` in the same change. `jst land`, `jst lint pr` and (for
+  `unit: "commit"`) `jst lint range` refuse a `(closes)` card whose file is not finished
+  (`card-closes-open`). `jst land --card T-140 --closes` writes the line.
 - `since`: commits before it are read loosely. `first_new`: cards from this number on keep
   `"commits": []`; nothing writes hashes into them.
 
@@ -98,6 +103,12 @@ jst cards --check
 `jst cards` shows each card's state and what landed for it; `--check` lists only disagreements
 between cards and history (exit 1 for one), and `--stale` the hashes in cards' `commits` fields
 that are not on the branch. Every flag: `jst cards --help`.
+
+A card written `active`, `blocked` or `dropped` after a change that closed it landed is
+`open-after-closing-landing`. To reopen a card, revert the closing change: a commit that says
+`This reverts commit H` (what `git revert` writes) or `Reverts OWNER/REPO#N` (what GitHub's revert
+button writes) cancels the closing landing. Moving the state back by hand without a revert is the
+disagreement.
 
 Before a history rewrite that collapses commits, `jst cards snapshot --write` and commit the file;
 after it, `jst cards compare` lists what was lost.

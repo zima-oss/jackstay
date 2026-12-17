@@ -639,7 +639,7 @@ Push and open a change request, wait for its required checks, merge when the pol
 
 ```text
 usage:
-  jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--reason TEXT]
+  jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes] [--reason TEXT]
            [--prepare | --confirm] [--plan] [--timeout S] [--interval S] [--lines N]
   jst land status [--change N|URL]
   jst land find (--head BRANCH | --search TEXT) [--repo URL] [--state STATE] [--wait S]
@@ -665,10 +665,14 @@ moved", never re-checked, and the refusal names what it looked for.
   --change N|URL   an existing open change request from this branch
   --title T        the new change request's title
   --body-file F    its description, from a file (without it, one from the branch's commits,
-                   with the newest Changes: and Card lines their bodies hold)
+                   with the newest Changes: and Card lines their bodies hold, and every
+                   line that says what a commit reverts)
   --card ID        the card the change is for (repeatable), or none with --reason; needed only
-                   where neither the commits nor --body-file give a Card line; on an open
+                   where neither the commits nor --body-file give a Card line (without
+                   --body-file, the commits' revert lines are kept beside it); on an open
                    change request it replaces the Card line of the description
+  --closes         the change finishes the --card cards: they are written ID (closes), and each
+                   card's file in the merge must say state done or verified (card-closes-open)
   --reason TEXT    why the change is no card's work (with --card none)
   --prepare        stop ready for a person, whatever land.autonomy says
   --confirm        a person at a terminal types the change's number to merge it; the policy and
@@ -1649,7 +1653,9 @@ Every commit in A..B has valid Card lines.
 ```text
 usage: jst lint range A..B
 
-A merge commit whose second parent is on cards.branch (what jst sync makes) is not judged.
+A merge commit whose second parent is on cards.branch (what jst sync makes) is not judged. Where
+cards.unit is commit, a card a commit writes ID (closes) must say state done or verified in that
+commit's tree (card-closes-open).
 
 exit: 0 every commit is valid; 1 problems, each named; 2 the request, jackstay.json, the card
 files or git cannot be used; 5 git log gave a record of another shape.

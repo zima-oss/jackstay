@@ -2,6 +2,7 @@ package landed
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,8 +16,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/gitcli"
+	"github.com/zima-oss/jackstay/internal/lint"
 	"github.com/zima-oss/jackstay/internal/project"
 	"github.com/zima-oss/jackstay/internal/series"
 	"github.com/zima-oss/jackstay/internal/strictjson"
@@ -175,7 +178,7 @@ func cardsCommand(args []string, stdout io.Writer) error {
 	if given.stale {
 		return staleCommand(here, read, ref, given.commitMap, stdout)
 	}
-	entries, disagreements, err := here.history(section, ref)
+	entries, disagreements, other, err := here.history(section, ref)
 	if err != nil {
 		return err
 	}
@@ -187,16 +190,15 @@ func cardsCommand(args []string, stdout io.Writer) error {
 		if err != nil {
 			return project.Fail("%s: %v", name, err)
 		}
-		earlier, _, err := readSnapshot(text, name)
+		earlier, _, cardless, err := readSnapshot(text, name)
 		if err != nil {
 			return err
 		}
-		for _, entry := range earlier {
-			if !slices.ContainsFunc(entries, func(later Entry) bool { return sameEntry(entry, later) }) {
-				entries = append(entries, entry)
-			}
-		}
+		entries = merge(entries, earlier)
+		other.Commits = append(other.Commits, cardless.Commits...)
+		other.Pulls = append(other.Pulls, cardless.Pulls...)
 	}
+	cancel(entries, other)
 	if given.check {
 		found := check(section, read, entries, disagreements)
 		if given.json {
@@ -256,8 +258,9 @@ func check(section Section, read map[string]cardState, entries []Entry, disagree
 	}
 	for _, card := range sortedKeys(read) {
 		state := read[card]
-		closed := state.state == "done" || state.state == "verified"
+		closed := cards.Closed(state.state)
 		_, hasLanded := landedFor[card]
+		closedBy := slices.IndexFunc(landedFor[card], func(entry Entry) bool { return entry.Closes && !entry.cancelled })
 		if section.IsNew(card) && closed && !hasLanded {
 			found = append(found, Disagreement{Kind: "closed-with-nothing-landed", Card: card, State: state.state,
 				ReadAs: "closed without a change, or the change carries another card's line"})
@@ -265,6 +268,11 @@ func check(section Section, read map[string]cardState, entries []Entry, disagree
 		if state.state == "ready" && hasLanded {
 			found = append(found, Disagreement{Kind: "ready-with-work-landed", Card: card,
 				ReadAs: "work on a card nobody opened; or the state was not moved"})
+		}
+		if closedBy >= 0 && (state.state == "active" || state.state == "blocked" || state.state == "dropped") {
+			found = append(found, Disagreement{Kind: "open-after-closing-landing", Card: card, State: state.state,
+				Hash: landedFor[card][closedBy].Hash, Path: state.path,
+				ReadAs: "a change that finished the card landed and was not reverted, and its state was moved back by hand"})
 		}
 		if section.IsNew(card) && truthy(state.commits) {
 			found = append(found, Disagreement{Kind: "hashes-in-a-new-card", Card: card, Path: state.path, ReadAs: "the old habit"})
@@ -385,7 +393,14 @@ func entryText(entry Entry) string {
 	if len(date) > 10 {
 		date = date[:10]
 	}
-	return fmt.Sprintf("  %-6s %s %s  %s%s", entry.Kind, date, where, entry.Subject, pullRequest)
+	closes := ""
+	switch {
+	case entry.cancelled:
+		closes = " (closes, reverted)"
+	case entry.Closes:
+		closes = " (closes)"
+	}
+	return fmt.Sprintf("  %-6s %s %s  %s%s%s", entry.Kind, date, where, entry.Subject, pullRequest, closes)
 }
 
 // staleCommand is `--stale`: each card's `commits` entries that are not on the branch, with the
@@ -455,6 +470,10 @@ type Snapshot struct {
 	HeadThen string          `json:"head_then"`
 	Note     string          `json:"note"`
 	Entries  []SnapshotEntry `json:"entries"`
+	// Reverts and RevertsPulls are what commits that left no entry revert (a revert with `Card:
+	// none`): facts, like the entries'. Optional: a reader ignores members it does not know.
+	Reverts      []string `json:"reverts,omitempty"`
+	RevertsPulls []int    `json:"reverts_pulls,omitempty"`
 }
 
 // SnapshotEntry is one entry as a snapshot keeps it, its hash as it was.
@@ -466,25 +485,55 @@ type SnapshotEntry struct {
 	Subject    string `json:"subject"`
 	PR         *int   `json:"pr"`
 	HashThen   string `json:"hash_then"`
+	// Facts of the landing, never conclusions: its line wrote the card `(closes)`; its own message
+	// reverts these commits and pull requests. A snapshot without them holds plain landings.
+	Closes       bool     `json:"closes,omitempty"`
+	Reverts      []string `json:"reverts,omitempty"`
+	RevertsPulls []int    `json:"reverts_pulls,omitempty"`
 }
 
-// readSnapshot reads a snapshot's entries (and the head it was written at), strictly: one JSON
-// document, no member twice, nothing after it; anything else is a Problem.
-func readSnapshot(text, name string) ([]Entry, string, error) {
+// revertedHash is a reverted commit as a snapshot keeps it: a hash or a prefix of 7 or more.
+var revertedHash = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
+// revertFacts are the revert references a snapshot keeps in commits and pulls (JSON lists); a
+// member of another shape is left out.
+func revertFacts(commits, pulls any) Reverts {
+	var found Reverts
+	listed, _ := commits.([]any)
+	for _, item := range listed {
+		if hash, ok := item.(string); ok && revertedHash.MatchString(hash) {
+			found.Commits = append(found.Commits, hash)
+		}
+	}
+	listed, _ = pulls.([]any)
+	for _, item := range listed {
+		if number, ok := item.(float64); ok && number == math.Trunc(number) && number > 0 && number < 1e15 {
+			found.Pulls = append(found.Pulls, int(number))
+		}
+	}
+	return found
+}
+
+// readSnapshot reads a snapshot's entries, the head it was written at and the revert references
+// of commits that left no entry, strictly: one JSON document, no member twice, nothing after it;
+// anything else is a Problem.
+func readSnapshot(text, name string) ([]Entry, string, Reverts, error) {
 	var value struct {
-		Format   any              `json:"format"`
-		HeadThen any              `json:"head_then"`
-		Entries  []map[string]any `json:"entries"`
+		Format       any              `json:"format"`
+		HeadThen     any              `json:"head_then"`
+		Entries      []map[string]any `json:"entries"`
+		Reverts      any              `json:"reverts"`
+		RevertsPulls any              `json:"reverts_pulls"`
 	}
 	var shape map[string]any
 	if err := strictjson.UnmarshalOpen([]byte(text), &shape); err != nil {
-		return nil, "", project.Fail("%s is not JSON: %v", name, err)
+		return nil, "", Reverts{}, project.Fail("%s is not JSON: %v", name, err)
 	}
 	if _, isList := shape["entries"].([]any); !isList || shape["format"] != "jackstay-cards-snapshot" {
-		return nil, "", project.Fail("%s is not a snapshot `jst cards snapshot` wrote", name)
+		return nil, "", Reverts{}, project.Fail("%s is not a snapshot `jst cards snapshot` wrote", name)
 	}
 	if err := strictjson.UnmarshalOpen([]byte(text), &value); err != nil {
-		return nil, "", project.Fail("%s holds an entry of another shape: %v", name, err)
+		return nil, "", Reverts{}, project.Fail("%s holds an entry of another shape: %v", name, err)
 	}
 	headThen, _ := value.HeadThen.(string)
 	var found []Entry
@@ -493,7 +542,7 @@ func readSnapshot(text, name string) ([]Entry, string, error) {
 		kind, _ := members["kind"].(string)
 		if !okCard || (kind != "landed" && kind != "named") {
 			shown, _ := json.Marshal(members)
-			return nil, "", project.Fail("%s holds an entry of another shape: %.200s", name, shown)
+			return nil, "", Reverts{}, project.Fail("%s holds an entry of another shape: %.200s", name, shown)
 		}
 		entry := Entry{Card: card, Kind: kind, Source: "snapshot " + name}
 		entry.Date, _ = members["author_date"].(string)
@@ -506,13 +555,16 @@ func readSnapshot(text, name string) ([]Entry, string, error) {
 		if then, ok := members["hash_then"].(string); ok {
 			entry.HashThen = &then
 		}
+		entry.Closes, _ = members["closes"].(bool)
+		facts := revertFacts(members["reverts"], members["reverts_pulls"])
+		entry.Reverts, entry.RevertsPulls = facts.Commits, facts.Pulls
 		found = append(found, entry)
 	}
-	return found, headThen, nil
+	return found, headThen, revertFacts(value.Reverts, value.RevertsPulls), nil
 }
 
 func snapshotCommand(proj project.Project, here repo, section Section, ref string, write bool, stdout io.Writer) error {
-	entries, _, err := here.history(section, ref)
+	entries, _, cardless, err := here.history(section, ref)
 	if err != nil {
 		return err
 	}
@@ -523,10 +575,10 @@ func snapshotCommand(proj project.Project, here repo, section Section, ref strin
 	value := Snapshot{Format: "jackstay-cards-snapshot", Version: 1, Written: time.Now().Format("2006-01-02"), Branch: section.Branch,
 		HeadThen: strings.TrimSpace(head),
 		Note:     "Written once by `jst cards snapshot --write` and never edited; hashes are as they were then.",
-		Entries:  []SnapshotEntry{}}
+		Entries:  []SnapshotEntry{}, Reverts: cardless.Commits, RevertsPulls: cardless.Pulls}
 	for _, entry := range entries {
 		value.Entries = append(value.Entries, SnapshotEntry{Card: entry.Card, Kind: entry.Kind, AuthorDate: entry.Date,
-			Author: entry.Author, Subject: entry.Subject, PR: entry.PR, HashThen: entry.Hash})
+			Author: entry.Author, Subject: entry.Subject, PR: entry.PR, HashThen: entry.Hash, Closes: entry.Closes, Reverts: entry.Reverts, RevertsPulls: entry.RevertsPulls})
 	}
 	var text bytes.Buffer
 	encoder := json.NewEncoder(&text)
@@ -572,11 +624,11 @@ func compareCommand(here repo, section Section, ref, file string, stdout io.Writ
 	if err != nil {
 		return project.Fail("cannot read %s: %v", file, err)
 	}
-	earlier, headThen, err := readSnapshot(string(data), file)
+	earlier, headThen, _, err := readSnapshot(string(data), file)
 	if err != nil {
 		return err
 	}
-	now, _, err := here.history(section, ref)
+	now, _, _, err := here.history(section, ref)
 	if err != nil {
 		return err
 	}
@@ -648,7 +700,9 @@ func runRange(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 // on or after `cards.since` (all without one) has valid `Card:` lines, judged against the card
 // files of B's tree. The committer date, so an old author date does not exempt a commit pushed now.
 // A merge commit whose second parent is on the default branch (what `jst sync` makes) is not judged:
-// it carries no work of its own, and what it brings in is the default branch's.
+// it carries no work of its own, and what it brings in is the default branch's. Where `cards.unit`
+// is `commit`, a card a commit writes `ID (closes)` must be `done` or `verified` in that commit's
+// own tree (card-closes-open).
 func rangeCommand(args []string, stdout io.Writer) error {
 	if len(args) != 1 || !strings.Contains(args[0], "..") || strings.HasPrefix(args[0], "-") {
 		return project.Fail(rangeUsage)
@@ -689,6 +743,29 @@ func rangeCommand(args []string, stdout io.Writer) error {
 			continue
 		}
 		problems := section.Rules.Check(commit.Message, known)
+		if closing := section.Rules.Closing(commit.Message); section.Unit == "commit" && len(closing) > 0 {
+			// Each commit lands whole: a card it closes must exist, finished, in its own tree.
+			names, err := here.treePaths(commit.Hash)
+			if err != nil {
+				return err
+			}
+			ownCards := section.Rules.Files(names)
+			for _, id := range closing {
+				if len(ownCards[id]) == 0 {
+					problems = append(problems, cards.Finding{Rule: cards.ClosesOpen, ID: id,
+						Text: id + " is written `(closes)`, and this commit's tree has no card file for it"})
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+			closesOpen, err := lint.ClosingCards(section.Rules, lint.RevisionFiles(ctx, commit.Hash, here.git), names, commit.Message)
+			cancel()
+			if err != nil {
+				return project.Fail("%v", err)
+			}
+			for _, finding := range closesOpen {
+				problems = append(problems, cards.Finding{Rule: finding.Rule, Text: finding.Text})
+			}
+		}
 		if len(problems) == 0 {
 			continue
 		}

@@ -294,8 +294,16 @@ A change that reaches `cards.branch` names its cards on lines of their own, from
 
     Card: T-140
     Card: T-140, T-141
+    Card: T-140 (closes)
     Card: docs/work/tasks/T-140-empty-state.md
     Card: none (handoff after the release)
+
+The grammar:
+
+    CardLine := "Card: " ( Items | "none (" REASON ")" ) [ "." ]
+    Items    := Item { "," Item }
+    Item     := Card [ " (closes)" ]
+    Card     := ID | "`" ID "`" | PATH-in-cards.dir | "`" PATH "`"
 
 - With `unit: "pr"` the lines are in the pull request's description (a squash merge carries it);
   with `unit: "commit"`, in each commit's message.
@@ -304,14 +312,19 @@ A change that reaches `cards.branch` names its cards on lines of their own, from
   and a trailing full stop are allowed. Each ID matches `cards.id` and has a file directly in
   `cards.dir` in the tree judged; another project's card is `Card: none (<project> <ID>)`.
 - `none` needs a non-empty reason in brackets and stands alone. Line ends are normalised first.
-- The line says the change is work for the card, not that it is finished: `state` stays in the
-  card, by hand. A new card keeps `"commits": []`.
+- A bare item says the change is work for the card, not that it is finished. `ID (closes)` says the
+  change finishes it; a card written bare on one line and `(closes)` on another is closed. Any
+  other bracket word after a card is `card-line-unreadable`. `state` stays in the card, written by
+  hand: the change that closes a card sets its `state` to `done` or `verified` in the same change.
+  A new card keeps `"commits": []`.
 
 **Every line that starts with `Card: ` is read, not git's trailers**: GitHub appends
 `Co-authored-by:` after the description, and git then no longer reads `Card:` as a trailer. A line
 of prose that starts so is refused unless it parses. The rules are one package, `internal/cards`,
 shared by `jst lint`, `jst cards`, `jst land` and the guard's push rule. Rule ids:
-`card-line-missing`, `card-line-unreadable`, `card-none-reason`, `card-unknown`.
+`card-line-missing`, `card-line-unreadable`, `card-none-reason`, `card-unknown`, and
+`card-closes-open` (a `(closes)` card whose file in the tree judged does not say `done` or
+`verified`; the guard parses the lines only, so it does not apply it).
 
 #### `jst cards`: what landed, read from history
 
@@ -325,7 +338,14 @@ dated by **author date**.
 `cards.snapshots` (section 4.4). An entry gives the date, author, subject, pull-request number (a
 `(#N)` ending the subject) and current hash; the hash is printed, never stored. A commit before
 `since` is read loosely: every ID found on its `Card:` line counts; without a line, an ID in its
-subject is reported apart as `named in the subject`.
+subject is reported apart as `named in the subject`. An entry whose line wrote the card
+`(closes)` is a closing landing (`"closes": true`).
+
+A closing landing is cancelled by any commit of the history whose message has `This reverts commit
+H` (H the closing commit, full or a prefix of at least 7 characters; what `git revert` writes) or
+`Reverts OWNER/REPO#N` (N the pull request the closing commit's subject ends with; what GitHub's
+revert button writes). It is matched by hash or number, not by position. `jst land` keeps these
+lines when it builds a description from more than one commit.
 
 | `--check` kind | Disagreement |
 |---|---|
@@ -335,6 +355,15 @@ subject is reported apart as `named in the subject`.
 | `closed-with-nothing-landed` | a new card `done` or `verified` with nothing landed |
 | `ready-with-work-landed` | a card `ready` with something landed |
 | `hashes-in-a-new-card` | a new card with anything in `commits` |
+| `open-after-closing-landing` | a card `active`, `blocked` or `dropped` with a closing landing not cancelled |
+
+Written state against history ("new" is from `first_new` on):
+
+| written \ history | no landing | landings, none closing | a closing landing (not cancelled) |
+|---|---|---|---|
+| ready | — | `ready-with-work-landed` | `ready-with-work-landed` |
+| active, blocked, dropped | — | — | `open-after-closing-landing` |
+| done, verified | new: `closed-with-nothing-landed` | — | — |
 
 #### `jst lint`: the check
 
@@ -342,8 +371,9 @@ subject is reported apart as `named in the subject`.
 commit in the range; `jst lint tree` applies the tree's rules only. Flags: `jst lint pr --help`.
 
 **Rules for the lines** (`pr`, `range`): at least one `Card:` line; each parses; every ID has a card
-file in the tree judged; `none` has a reason and stands alone. No description is
-`card-line-missing`.
+file in the tree judged; `none` has a reason and stands alone; a `(closes)` card's file in the tree
+judged says `done` or `verified` (`card-closes-open`; `lint range` applies it only where
+`cards.unit` is `commit`, on each commit's own tree, where the card's file must also exist). No description is `card-line-missing`.
 
 **Rules for the tree** (`tree`, and part of `pr`):
 
@@ -359,7 +389,8 @@ An empty `cards.dir` is exit 2. Tree rules follow the judged tree's `jackstay.js
 exemptions follow the base's, so a pull request cannot loosen its check. A head in
 `cards.exempt_branches` gets the tree rules only. The release rules and `jst lint pr`'s inputs are
 [release.md](release.md) section 7. `lint range` judges commits by **committer date** against
-`since`, reads cards at the tip and ignores `unit` (a `pr` project checks descriptions instead).
+`since` and reads which cards exist at the tip; apart from `card-closes-open` it ignores `unit` (a
+`pr` project checks descriptions instead).
 
 Exit: 0 fine; 1 a rule broken, each named with its rule id and line or path (for `pr`, also a head
 that does not merge cleanly with its base); 2 the request or `jackstay.json` is unusable; 5 an event
@@ -380,7 +411,8 @@ file or a `git log` record of an unexpected shape.
   The tree's rules are the `card-line` workflow's, a required check (W-092): no local gate on the
   tree.
 - **When `jst land` opens the pull request**: `--card ID` (repeatable; `--card none --reason TEXT`)
-  adds the line to the description it writes. Where the base asks for the line, it opens no pull
+  adds the line to the description it writes; `--closes` writes those cards `ID (closes)`, and
+  each card's file in the merge must then say `done` or `verified`. Where the base asks for the line, it opens no pull
   request whose description it cannot judge first (no `--card` and no `--body-file`) or whose
   description fails the rules on the merge with the base's tip; it stops before the push. `--card`
   for a pull request that is open already is refused. A base whose Card line is in the
@@ -489,12 +521,22 @@ and numbers survive whatever leaves the last tree unchanged.
 
 For a collapse, the one loss git cannot prevent, there is a snapshot (W-009). `jst cards snapshot
 --write` writes `<cards.snapshots>/landed-<date>[-n].json`: every landed and `named in the subject`
-entry with the author's date, author, subject, pull-request number and hash **as it was**. It is
+entry with the author's date, author, subject, pull-request number and hash **as it was**, and the
+facts of revert cancellation, never a conclusion: `"closes": true` for a closing landing, and what
+the landing's own message reverts (`reverts`, commit hashes or prefixes; `reverts_pulls`, pull
+request numbers); at its top level, the same two lists for commits that left no entry (a revert
+with `Card: none`). A snapshot without them holds plain landings; a reader ignores members it does
+not know. It is
 committed before the rewrite, created exclusively, and never edited (`jst lint tree` refuses a
 change or deletion).
 
 `jst cards` shows the union of history and every snapshot. An entry is the same when card and
-pull-request number match, or, without a number, card, author date, author and subject. Old hashes
+pull-request number match, or, without a number, card, author date, author and subject; copies of
+one entry are one, their facts joined, every hash any copy had kept. Revert cancellation (section
+4.1) is then decided once over that whole list and every snapshot's cardless references, by each
+hash an entry had and its pull-request number, so a revert in a later snapshot, or committed after
+a collapse, cancels a closing landing only a snapshot holds, whatever order the snapshots are read
+in. Old hashes
 are a record, never resolved. `jst cards compare FILE`, run in the rewritten clone before the push,
 lists every snapshot entry history no longer has and how many commits landed after the snapshot's
 `head_then`; it exits 1 for either. The steps: snapshot and commit; rewrite in a fresh clone (the
