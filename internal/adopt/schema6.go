@@ -12,9 +12,9 @@ import (
 
 // readsSchema6 says jackstay `release` (X.Y.Z, a leading v allowed) reads "jackstay_schema": 6. The
 // schema-6 step compares a version with config.Schema6Release only here, for this binary and for
-// the pin alike.
+// the pin alike; a release candidate counts as its release (install.CompareCore).
 func readsSchema6(release string) bool {
-	return install.Compare(strings.TrimPrefix(release, "v"), config.Schema6Release) >= 0
+	return install.CompareCore(strings.TrimPrefix(release, "v"), config.Schema6Release) >= 0
 }
 
 // targetsSchema6 says the prospective file will have schema 6: this jackstay writes it, the file is

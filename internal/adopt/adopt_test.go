@@ -14,6 +14,7 @@ import (
 
 	"github.com/zima-oss/jackstay/internal/adopt/templates"
 	"github.com/zima-oss/jackstay/internal/changes"
+	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/delivery"
 )
 
@@ -890,9 +891,35 @@ func TestMovingToSchema5MigratesGuardRegenerable(t *testing.T) {
 	}
 }
 
+// A release candidate counts as its release (W-152): its binary proposes the step to the schema
+// the release reads, and its pin reads that schema. Shown on the schema-5 step, the one the
+// schema-6 step copies.
+func TestACandidateProposesItsReleasesSchemaStep(t *testing.T) {
+	saved := hostOS
+	t.Cleanup(func() { hostOS = saved })
+	hostOS = "linux"
+	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":4,"project":"p"}`, "pyproject.toml": ""})
+	options := optionsFor(root)
+	options.Version = config.Schema5Release + "-rc.1"
+	made := plan(t, options)
+	if !slices.ContainsFunc(made.Notes, func(note string) bool {
+		return strings.Contains(note, "schema 4") && strings.Contains(note, "--pin")
+	}) {
+		t.Errorf("a candidate of %s did not propose the schema-5 step: notes %v", config.Schema5Release, made.Notes)
+	}
+	options.Pin = true
+	applyTwice(t, options)
+	text := strings.Join(strings.Fields(read(t, root, "jackstay.json")), "")
+	for _, want := range []string{`"jackstay_schema":5`, `"pin":"v` + options.Version + `"`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s not in:\n%s", want, text)
+		}
+	}
+}
+
 // A jackstay of 0.8.0 or later proposes the schema-6 step for a schema-5 file whose pin reads 6 and
 // takes it with --pin; it writes a new file at 6. An older jackstay, or a pin before 0.8.0, leaves
-// the file at 5 and says nothing of 6.
+// the file at 5 and says nothing of 6. A candidate of 0.8.0 counts as 0.8.0.
 func TestTheSchema6Step(t *testing.T) {
 	saved := hostOS
 	t.Cleanup(func() { hostOS = saved })
@@ -903,11 +930,11 @@ func TestTheSchema6Step(t *testing.T) {
 		})
 	}
 	file := `{"jackstay_schema":5,"project":"p","extends":["jackstay:agents/claude@1"],"paths":{"classes":{"out":"disposable"}}}`
-	for _, version := range []string{"0.7.3", "0.8.0"} {
+	for _, version := range []string{"0.7.3", "0.8.0-rc.1", "0.8.0"} {
 		root := project(t, map[string]string{"jackstay.json": file})
 		options := optionsFor(root)
 		options.Version = version
-		if made := plan(t, options); proposes(made) != (version == "0.8.0") {
+		if made := plan(t, options); proposes(made) != (version != "0.7.3") {
 			t.Errorf("version %s notes %v", version, made.Notes)
 		}
 		applyTwice(t, options)
@@ -932,6 +959,12 @@ func TestTheSchema6Step(t *testing.T) {
 	options.Version = "0.8.0"
 	if made := plan(t, options); proposes(made) {
 		t.Errorf("a pin before 0.8.0: notes %v", made.Notes)
+	}
+	root = project(t, map[string]string{"jackstay.json": strings.Replace(pinned, "v0.7.3", "v0.8.0-rc.2", 1)})
+	options = optionsFor(root)
+	options.Version = "0.8.0"
+	if made := plan(t, options); !proposes(made) {
+		t.Errorf("a pin to a candidate of 0.8.0: notes %v", made.Notes)
 	}
 	root = project(t, map[string]string{"package.json": "{}"})
 	if output, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {

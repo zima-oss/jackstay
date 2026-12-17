@@ -43,7 +43,7 @@ var upgradeSteps = []string{
 // only where the prospective configuration, with the layers this plan adds, lacks it: a profile's
 // defaults first, then jackstay's. changed says the pin and the schema must be settled again.
 func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Profile) (changed bool, err error) {
-	if install.Compare(planner.options.Version, config.Schema3Release) < 0 {
+	if install.CompareCore(planner.options.Version, config.Schema3Release) < 0 {
 		return false, nil
 	}
 	if _, present := planner.was("land"); present {
@@ -60,14 +60,14 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 	}
 	if planner.existed {
 		pin := textOf(planner.was("adopt.pin"))
-		if pin != "" && install.Compare(strings.TrimPrefix(pin, "v"), config.Schema3Release) < 0 {
+		if pin != "" && install.CompareCore(strings.TrimPrefix(pin, "v"), config.Schema3Release) < 0 {
 			if err := planner.pinStepKeepsSchema(original); err != nil {
 				return false, err
 			}
 			// The workflows this step writes are those the coming policy needs, once they download
 			// a jackstay that reads it.
 			newPin := textOf(planner.eff("adopt.pin"))
-			planner.landComing = install.Compare(strings.TrimPrefix(newPin, "v"), config.Schema3Release) >= 0
+			planner.landComing = install.CompareCore(strings.TrimPrefix(newPin, "v"), config.Schema3Release) >= 0
 			planner.upgradeNotes(1)
 			return false, nil
 		}
@@ -205,11 +205,11 @@ func (planner *planner) pinStepKeepsSchema(original *jsondoc.Object) error {
 // before 0.6.0, or pinned at all while below schema 3 and before the second step.
 func (planner *planner) pinStep(original *jsondoc.Object) bool {
 	if _, present := planner.effectiveOriginal["land"]; present || !planner.existed ||
-		install.Compare(planner.options.Version, config.Schema3Release) < 0 {
+		install.CompareCore(planner.options.Version, config.Schema3Release) < 0 {
 		return false
 	}
 	pin := textOf(planner.was("adopt.pin"))
-	return pin != "" && (install.Compare(strings.TrimPrefix(pin, "v"), config.Schema3Release) < 0 ||
+	return pin != "" && (install.CompareCore(strings.TrimPrefix(pin, "v"), config.Schema3Release) < 0 ||
 		schemaBelow(original, 3) && !planner.options.landNow)
 }
 

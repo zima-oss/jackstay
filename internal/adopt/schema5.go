@@ -72,11 +72,11 @@ func detectedPresets(folders []string, writesHook bool) []string {
 func (planner *planner) toSchema5(original *jsondoc.Object) {
 	document := planner.document
 	// The upgrade's pin-only step keeps the schema (pinStepKeepsSchema); a later plan moves it.
-	if !schemaBelow(original, 5) || install.Compare(planner.options.Version, config.Schema5Release) < 0 || planner.pinStep(original) {
+	if !schemaBelow(original, 5) || install.CompareCore(planner.options.Version, config.Schema5Release) < 0 || planner.pinStep(original) {
 		return
 	}
 	pin := textOf(planner.eff("adopt.pin"))
-	pinReads := pin == "" || install.Compare(strings.TrimPrefix(pin, "v"), config.Schema5Release) >= 0
+	pinReads := pin == "" || install.CompareCore(strings.TrimPrefix(pin, "v"), config.Schema5Release) >= 0
 	if schemaBelow(document, 5) && planner.target >= 5 {
 		document.Set("jackstay_schema", json.Number("5"))
 	}
@@ -140,7 +140,7 @@ func (planner *planner) targetSchema(original *jsondoc.Object, chosen *profile.P
 	if planner.targetsSchema6(original, chosen) {
 		return 6
 	}
-	if !schemaBelow(original, 5) || install.Compare(planner.options.Version, config.Schema5Release) < 0 || planner.pinStep(original) {
+	if !schemaBelow(original, 5) || install.CompareCore(planner.options.Version, config.Schema5Release) < 0 || planner.pinStep(original) {
 		return own
 	}
 	keys := config.Schema5Keys(config.Config(jsondoc.ToPlain(original).(map[string]any)))
@@ -154,7 +154,7 @@ func (planner *planner) targetSchema(original *jsondoc.Object, chosen *profile.P
 	if planner.options.Pin {
 		pin = "v" + planner.options.Version
 	}
-	pinReads := pin == "" || install.Compare(strings.TrimPrefix(pin, "v"), config.Schema5Release) >= 0
+	pinReads := pin == "" || install.CompareCore(strings.TrimPrefix(pin, "v"), config.Schema5Release) >= 0
 	if pinReads && (!planner.existed || planner.options.Pin) {
 		return 5
 	}

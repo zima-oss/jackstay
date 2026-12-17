@@ -341,11 +341,11 @@ func (planner *planner) readConfig() (*jsondoc.Object, bool, error) {
 	if !exists {
 		fresh := jsondoc.NewObject()
 		switch {
-		case install.Compare(planner.options.Version, config.Schema4Release) >= 0:
+		case install.CompareCore(planner.options.Version, config.Schema4Release) >= 0:
 			// toSchema5 moves a new file to 5, with its `extends`, when the pin reads it.
 			fresh.Set("$schema", config.EditorSchemaURL(planner.options.Version))
 			fresh.Set("jackstay_schema", json.Number("4"))
-		case install.Compare(planner.options.Version, config.Schema3Release) >= 0:
+		case install.CompareCore(planner.options.Version, config.Schema3Release) >= 0:
 			fresh.Set("$schema", config.EditorSchemaURL(planner.options.Version))
 			fresh.Set("jackstay_schema", json.Number("3"))
 		default:
@@ -675,7 +675,7 @@ func (planner *planner) settle(original *jsondoc.Object, chosen *profile.Profile
 		}
 		// W-090: a pinned project is read by its pinned jackstay too (its workflows download it).
 		if pin := textOf(planner.eff("adopt.pin")); len(added) > 0 && pin != "" &&
-			install.Compare(strings.TrimPrefix(pin, "v"), stage.release) < 0 {
+			install.CompareCore(strings.TrimPrefix(pin, "v"), stage.release) < 0 {
 			return &UsageError{fmt.Sprintf("`%s` need jackstay %s or later, and this project is pinned to %s, which would refuse %s: "+
 				"leave them out until the pin is %s or later (`jst adopt --apply --pin` with a newer jackstay)",
 				strings.Join(added, "`, `"), stage.release, pin, config.Name, stage.release)}

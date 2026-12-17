@@ -9,6 +9,11 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
+- Release candidates: a tag `vX.Y.Z-rc.N` publishes a GitHub prerelease, signed, notarised and
+  attested as a release, never the latest release and without the documentation site;
+  `install.sh` installs one only when `JACKSTAY_VERSION` names it. A candidate counts as its
+  release wherever a version decides a schema: its binary proposes the release's adopt step, and a
+  pin to it reads the release's schema.
 - `jackstay.json` has schema 6, read by 0.8.0 and later; files at 1 to 5 are read as before. A
   schema-5 file moves to 6 unchanged: `jst adopt --plan` says when it can, and
   `jst adopt --apply --pin` moves it with the pin. A new file that adopt writes is schema 6.
