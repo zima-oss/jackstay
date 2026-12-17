@@ -917,6 +917,68 @@ func TestACandidateProposesItsReleasesSchemaStep(t *testing.T) {
 	}
 }
 
+// A jackstay of 0.8.0 or later proposes the schema-6 step for a schema-5 file whose pin reads 6 and
+// takes it with --pin; it writes a new file at 6. An older jackstay, or a pin before 0.8.0, leaves
+// the file at 5 and says nothing of 6. A candidate of 0.8.0 counts as 0.8.0.
+func TestTheSchema6Step(t *testing.T) {
+	saved := hostOS
+	t.Cleanup(func() { hostOS = saved })
+	hostOS = "linux"
+	proposes := func(made *Plan) bool {
+		return slices.ContainsFunc(made.Notes, func(note string) bool {
+			return strings.Contains(note, "schema 5") && strings.Contains(note, "schema 6") && strings.Contains(note, "--pin")
+		})
+	}
+	file := `{"jackstay_schema":5,"project":"p","extends":["jackstay:agents/claude@1"],"paths":{"classes":{"out":"disposable"}}}`
+	for _, version := range []string{"0.7.3", "0.8.0-rc.1", "0.8.0"} {
+		root := project(t, map[string]string{"jackstay.json": file})
+		options := optionsFor(root)
+		options.Version = version
+		if made := plan(t, options); proposes(made) != (version != "0.7.3") {
+			t.Errorf("version %s notes %v", version, made.Notes)
+		}
+		applyTwice(t, options)
+		if text := strings.Join(strings.Fields(read(t, root, "jackstay.json")), ""); !strings.Contains(text, `"jackstay_schema":5`) {
+			t.Errorf("version %s without --pin wrote:\n%s", version, text)
+		}
+	}
+	root := project(t, map[string]string{"jackstay.json": file})
+	options := optionsFor(root)
+	options.Version = "0.8.0"
+	options.Pin = true
+	applyTwice(t, options)
+	text := strings.Join(strings.Fields(read(t, root, "jackstay.json")), "")
+	for _, want := range []string{`"jackstay_schema":6`, `"extends":["jackstay:agents/claude@1"]`, `"paths":{"classes":{"out":"disposable"}}`, `"pin":"v0.8.0"`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s not in:\n%s", want, text)
+		}
+	}
+	pinned := strings.Replace(file, `"project":"p"`, `"project":"p","adopt":{"pin":"v0.7.3"}`, 1)
+	root = project(t, map[string]string{"jackstay.json": pinned})
+	options = optionsFor(root)
+	options.Version = "0.8.0"
+	if made := plan(t, options); proposes(made) {
+		t.Errorf("a pin before 0.8.0: notes %v", made.Notes)
+	}
+	root = project(t, map[string]string{"jackstay.json": strings.Replace(pinned, "v0.7.3", "v0.8.0-rc.2", 1)})
+	options = optionsFor(root)
+	options.Version = "0.8.0"
+	if made := plan(t, options); !proposes(made) {
+		t.Errorf("a pin to a candidate of 0.8.0: notes %v", made.Notes)
+	}
+	root = project(t, map[string]string{"package.json": "{}"})
+	if output, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, output)
+	}
+	options = optionsFor(root)
+	options.Version = "0.8.0"
+	applyTwice(t, options)
+	text = strings.Join(strings.Fields(read(t, root, "jackstay.json")), "")
+	if !strings.Contains(text, `"jackstay_schema":6`) || !strings.Contains(text, `"extends":["jackstay:build/node@1","jackstay:agents/claude@1"]`) {
+		t.Errorf("a new file:\n%s", text)
+	}
+}
+
 func link(t *testing.T, root, name, target string) {
 	t.Helper()
 	full := filepath.Join(root, filepath.FromSlash(name))

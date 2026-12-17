@@ -14,6 +14,9 @@ What changed in each jackstay release, newest first. The form follows
   `install.sh` installs one only when `JACKSTAY_VERSION` names it. A candidate counts as its
   release wherever a version decides a schema: its binary proposes the release's adopt step, and a
   pin to it reads the release's schema.
+- `jackstay.json` has schema 6, read by 0.8.0 and later; files at 1 to 5 are read as before. A
+  schema-5 file moves to 6 unchanged: `jst adopt --plan` says when it can, and
+  `jst adopt --apply --pin` moves it with the pin. A new file that adopt writes is schema 6.
 - A `Card:` item can say the change finishes the card: `Card: T-140 (closes)`. `jst land`,
   `jst lint pr` and, for `cards.unit` `commit`, `jst lint range` refuse it while the card's file in
   the tree judged does not say `done` or `verified` (`card-closes-open`); `jst land --closes` writes

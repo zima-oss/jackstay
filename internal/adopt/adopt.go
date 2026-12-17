@@ -661,7 +661,7 @@ func (planner *planner) settle(original *jsondoc.Object, chosen *profile.Profile
 		release string
 		schema  int
 	}{{config.Schema3Keys, config.Schema3Release, 3}, {config.Schema4Keys, config.Schema4Release, 4},
-		{config.Schema5Keys, config.Schema5Release, 5}} {
+		{config.Schema5Keys, config.Schema5Release, 5}, {config.Schema6Keys, config.Schema6Release, 6}} {
 		newer := stage.keys(planner.own)
 		if len(newer) == 0 {
 			continue
@@ -685,6 +685,7 @@ func (planner *planner) settle(original *jsondoc.Object, chosen *profile.Profile
 		}
 	}
 	planner.toSchema5(original)
+	planner.toSchema6(original)
 	return planner.effective()
 }
 
@@ -878,11 +879,11 @@ func (planner *planner) resolved(own config.Config) (config.Config, error) {
 // it would write.
 func (planner *planner) effective() error {
 	planner.own = config.Config(jsondoc.ToPlain(planner.document).(map[string]any))
-	// Resolved at the target schema: a file this plan moves to 5 has its layers from the start.
+	// Resolved at the target schema: a file this plan moves to 5 or 6 has its layers from the start.
 	resolving := planner.own
-	if planner.target >= 5 && schemaBelow(planner.document, 5) {
+	if planner.target >= 5 && schemaBelow(planner.document, planner.target) {
 		resolving = maps.Clone(planner.own)
-		resolving["jackstay_schema"] = json.Number("5")
+		resolving["jackstay_schema"] = json.Number(strconv.Itoa(planner.target))
 	}
 	merged, err := planner.resolved(resolving)
 	if err != nil {

@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -153,13 +154,71 @@ func TestNewerKeysNeedSchema3AndAnOlderSchemaSaysSo(t *testing.T) {
 			t.Errorf("%s with schema 3: %v", document, problems)
 		}
 	}
-	parsed, err := Parse([]byte(`{"jackstay_schema":6}`))
+	parsed, err := Parse([]byte(`{"jackstay_schema":7}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if problems := SectionProblems(parsed).Of(""); len(problems) != 1 || !strings.Contains(problems[0], "upgrade jackstay") ||
-		!strings.Contains(problems[0], "reads 1 to 5") {
+		!strings.Contains(problems[0], "reads 1 to 6") {
 		t.Fatalf("a newer schema: %v", problems)
+	}
+}
+
+// A key in schema 6's table needs schema 6: a schema-5 file with one is refused naming 0.8.0, and the
+// same file at 6 is not refused for it.
+func TestSchema6KeysNeedSchema6(t *testing.T) {
+	saved := stage6Keys
+	t.Cleanup(func() { stage6Keys = saved })
+	stage6Keys = []sectionKey{{"brief", "example"}}
+	parsed, err := Parse([]byte(`{"jackstay_schema":5,"brief":{"example":true}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Schema6Keys(parsed); fmt.Sprint(got) != "[brief.example]" {
+		t.Fatalf("Schema6Keys: %v", got)
+	}
+	if problems := SectionProblems(parsed).Of(""); len(problems) != 1 ||
+		!strings.Contains(problems[0], "`brief.example` need `\"jackstay_schema\": 6` (jackstay 0.8.0 or later") {
+		t.Errorf("at 5: %v", problems)
+	}
+	parsed["jackstay_schema"] = json.Number("6")
+	if problems := SectionProblems(parsed).Of(""); len(problems) != 0 {
+		t.Errorf("at 6: %v", problems)
+	}
+}
+
+// Schema 6 reads what schema 5 does: a schema-5 file and the same file at 6 load clean, and the
+// editor schema offers 1 to 6.
+func TestASchema6FileWithSchema5KeysIsRead(t *testing.T) {
+	directory := t.TempDir()
+	for _, schema := range []string{"5", "6"} {
+		document := `{"jackstay_schema":` + schema + `,"project":"p","extends":["jackstay:os/macos@1"],` +
+			`"paths":{"classes":{"dist":"disposable"}},"worktrees":{"dir":".claude/worktrees"}}`
+		if err := os.WriteFile(filepath.Join(directory, Name), []byte(document), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, loaded, err := Load(directory, nil)
+		if err != nil {
+			t.Fatalf("schema %s: %v", schema, err)
+		}
+		if got := fmt.Sprint(loaded["jackstay_schema"]); got != schema || loaded.Section("paths") == nil || loaded.Section("worktrees") == nil {
+			t.Errorf("schema %s loaded as %v", schema, loaded)
+		}
+	}
+	content, err := JSONSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Enum []int `json:"enum"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(content, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(schema.Properties["jackstay_schema"].Enum); got != "[1 2 3 4 5 6]" || Schema != 6 {
+		t.Errorf("jackstay_schema enum %s, Schema %d", got, Schema)
 	}
 }
 
@@ -218,7 +277,7 @@ func TestNewerKeysNeedSchema4AndAnOlderSchemaSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if problems := strings.Join(SectionProblems(parsed).Of(""), "; "); !strings.Contains(problems, "`\"jackstay_schema\": 5` is missing") {
+	if problems := strings.Join(SectionProblems(parsed).Of(""), "; "); !strings.Contains(problems, "`\"jackstay_schema\": 6` is missing") {
 		t.Errorf("a file without a schema: %q", problems)
 	}
 }
