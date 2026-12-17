@@ -10,7 +10,9 @@ name: release
 # draft and fills, checks and publishes that one release by its id. A last job then calls pages.yml,
 # which builds and publishes the documentation site from the tag: the site is published only with a
 # release (a release made with the repository's token starts no other workflow's `release` event,
-# so the call is made here).
+# so the call is made here). A release candidate's tag, vX.Y.Z-rc.N (W-152), is published the same
+# way, as a prerelease that is never the latest release (.github/scripts/release-request.sh), and the
+# site stays on the last release: the pages job is skipped for it.
 
 on:
   push:
@@ -34,6 +36,9 @@ jobs:
     if: github.repository == 'zima-oss/jackstay'
     runs-on: ubuntu-latest
     environment: release
+    outputs:
+      # "true" for a release candidate's tag, "false" for a release's.
+      prerelease: ${{ steps.publish.outputs.prerelease }}
     # The builds and a notarisation wait of at most 18 minutes.
     timeout-minutes: 60
     defaults:
@@ -113,6 +118,7 @@ jobs:
         with:
           subject-path: dist/jackstay_*.tar.gz
       - name: Publish the release, created by this run and named by its id
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -129,6 +135,11 @@ jobs:
           # The tag on GitHub still names the commit built.
           remote=$(git ls-remote origin "refs/tags/$TAG^{}" | cut -f 1)
           [ "$remote" = "$(git rev-parse HEAD)" ] || fail "$TAG on GitHub names $remote, not the commit built"
+          # The request that creates the draft: a release candidate's makes a prerelease, never latest.
+          request="$RUNNER_TEMP/release-request.json"
+          .github/scripts/release-request.sh "$TAG" > "$request" || fail "no release request for $TAG"
+          prerelease=$(jq -r '.prerelease // false' "$request")
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
           cd dist
           files=(jackstay_*.tar.gz checksums.txt)
           [ "${#files[@]}" -eq 5 ] || fail "dist/ holds ${#files[@]} artifacts, not 4 archives and checksums.txt"
@@ -141,8 +152,7 @@ jobs:
             gh api --method DELETE "repos/$REPOSITORY/releases/$draft" || fail "the draft $draft of $TAG could not be deleted"
             echo "deleted the draft release $draft of $TAG an earlier run left"
           done
-          id=$(gh api --method POST "repos/$REPOSITORY/releases" -f tag_name="$TAG" -f name="$TAG" -f body="" \
-            -F draft=true --jq .id)
+          id=$(gh api --method POST "repos/$REPOSITORY/releases" --input "$request" --jq .id)
           [ -n "$id" ] || fail "GitHub named no release"
           echo "draft release $id of $TAG"
           for file in "${files[@]}"; do
@@ -158,12 +168,14 @@ jobs:
             || fail "the draft $id was not published"
           [ "$(gh api "repos/$REPOSITORY/releases/tags/$TAG" --jq .id)" = "$id" ] \
             || fail "the published release of $TAG is not the one this run made ($id)"
-          echo "published $TAG: release $id"
+          [ "$(gh api "repos/$REPOSITORY/releases/$id" --jq .prerelease)" = "$prerelease" ] \
+            || fail "the release $id of $TAG is not published with prerelease=$prerelease"
+          echo "published $TAG: release $id (prerelease=$prerelease)"
 
   pages:
-    # The site of the release just published, built from its tag by pages.yml.
+    # The site of the release just published, built from its tag by pages.yml; never a candidate's.
     needs: release
-    if: github.repository == 'zima-oss/jackstay'
+    if: github.repository == 'zima-oss/jackstay' && needs.release.outputs.prerelease == 'false'
     permissions:
       contents: read
       pages: write

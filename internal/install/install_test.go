@@ -25,6 +25,26 @@ func TestCompare(t *testing.T) {
 	}
 }
 
+// A release candidate reads the schema of its release, as a binary and as a pin (W-152); the
+// schema-6 release is written here as S0 will name it.
+func TestCompareCore(t *testing.T) {
+	const schema6Release = "0.8.0"
+	for _, tc := range []struct {
+		left, right string
+		want        int
+	}{{"0.8.0-rc.1", schema6Release, 0}, {"0.8.0-rc.2", schema6Release, 0}, {"0.8.0", schema6Release, 0},
+		{"0.7.3", schema6Release, -1}, {"0.8.1-rc.1", schema6Release, 1}, {"0.7.2-dev.4", "0.7.2", 0},
+		{"0.8.0-rc.1+build.5", "0.8.0", 0}, {"not a version", "0.8.0", -1}} {
+		if got := CompareCore(tc.left, tc.right); got != tc.want {
+			t.Errorf("CompareCore(%s, %s) = %d, want %d", tc.left, tc.right, got, tc.want)
+		}
+	}
+	// Installs still order candidates by their identifiers, and before the release.
+	if Compare("0.8.0-rc.1", "0.8.0-rc.2") >= 0 || Compare("0.8.0-rc.2", "0.8.0") >= 0 {
+		t.Error("Compare no longer orders candidates before their release")
+	}
+}
+
 func TestGoingBack(t *testing.T) {
 	live := func(text string) layout.State {
 		return layout.State{Live: &layout.Folder{Version: text}}
@@ -56,6 +76,20 @@ func TestGoingBack(t *testing.T) {
 	}
 	if problem := goingBack(live("0.5.0 (abc)"), "0.5.0 (def)", AccountPrefix(), true, never); problem != "" {
 		t.Errorf("one version from unrelated commits refused with --older: %s", problem)
+	}
+	// Between candidates main carries the last candidate's version (W-152): a build of a later
+	// commit is taken, one of an unrelated commit needs --older, and an older candidate too.
+	if problem := goingBack(live("0.8.0-rc.1 (abc)"), "0.8.0-rc.1 (def)", AccountPrefix(), false, descends); problem != "" {
+		t.Errorf("a descendant build of the live candidate refused: %s", problem)
+	}
+	if problem := goingBack(live("0.8.0-rc.1 (abc)"), "0.8.0-rc.1 (def)", AccountPrefix(), false, never); !strings.Contains(problem, "--older") {
+		t.Errorf("a build of an unrelated commit with the live candidate's version taken: %q", problem)
+	}
+	if problem := goingBack(live("0.8.0-rc.2 (abc)"), "0.8.0-rc.1 (def)", prefix, false, never); !strings.Contains(problem, "--older") {
+		t.Errorf("an older candidate taken without --older: %q", problem)
+	}
+	if problem := goingBack(live("0.8.0-rc.2 (abc)"), "0.8.0 (def)", prefix, false, never); problem != "" {
+		t.Errorf("a release refused over its candidate: %s", problem)
 	}
 	// A `go install …@v0.5.0` build is named by its tag; with no checkout to read, it and a build
 	// named by a hash are two commits of one version, in either order.

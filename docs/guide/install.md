@@ -40,12 +40,19 @@ script=$(curl -q --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.
 
 | Setting | Effect |
 |---|---|
-| `JACKSTAY_VERSION=0.7.3` (or `v0.7.3`) | installs that release instead of the newest |
+| `JACKSTAY_VERSION=0.7.3` (or `v0.7.3`) | installs that release instead of the newest; a release candidate such as `0.8.0-rc.1` too |
 | `JACKSTAY_PREFIX=DIR` | installs under `DIR` instead of `~/.local` |
 | `JACKSTAY_PROVENANCE=attestation` | requires `gh` and verifies the release's signed GitHub build attestation for `zima-oss/jackstay`, `.github/workflows/release.yml` and the selected tag |
 | `JACKSTAY_SHA256=HEX` | requires the archive to match a 64-digit lowercase SHA-256 digest you obtained separately; works for older releases and without `gh` |
 
 With both of the last two, both checks must pass.
+
+Release candidates, `vX.Y.Z-rc.N`, are GitHub prereleases published before a release so it can be
+tried first; each is signed, notarised and attested as a release is. Without `JACKSTAY_VERSION` the
+script installs the newest release, never a candidate: name one to install it. A project may pin a
+candidate (`adopt.pin: "v0.8.0-rc.1"`); a candidate reads the `jackstay.json` schema of its release,
+but the schema may still grow between candidates, so a file written for a later candidate can be
+refused by an earlier one.
 
 The default checksum only guards against a damaged download: the archive and `checksums.txt` come
 from the same place, so it does not prove where the release came from, and the installer prints an

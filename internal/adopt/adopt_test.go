@@ -14,6 +14,7 @@ import (
 
 	"github.com/zima-oss/jackstay/internal/adopt/templates"
 	"github.com/zima-oss/jackstay/internal/changes"
+	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/delivery"
 )
 
@@ -887,6 +888,32 @@ func TestMovingToSchema5MigratesGuardRegenerable(t *testing.T) {
 	}
 	if strings.Contains(text, "regenerable") || strings.Contains(text, `"?*"`) || strings.Contains(text, `"guard"`) {
 		t.Errorf("guard.regenerable left:\n%s", text)
+	}
+}
+
+// A release candidate counts as its release (W-152): its binary proposes the step to the schema
+// the release reads, and its pin reads that schema. Shown on the schema-5 step, the one the
+// schema-6 step copies.
+func TestACandidateProposesItsReleasesSchemaStep(t *testing.T) {
+	saved := hostOS
+	t.Cleanup(func() { hostOS = saved })
+	hostOS = "linux"
+	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":4,"project":"p"}`, "pyproject.toml": ""})
+	options := optionsFor(root)
+	options.Version = config.Schema5Release + "-rc.1"
+	made := plan(t, options)
+	if !slices.ContainsFunc(made.Notes, func(note string) bool {
+		return strings.Contains(note, "schema 4") && strings.Contains(note, "--pin")
+	}) {
+		t.Errorf("a candidate of %s did not propose the schema-5 step: notes %v", config.Schema5Release, made.Notes)
+	}
+	options.Pin = true
+	applyTwice(t, options)
+	text := strings.Join(strings.Fields(read(t, root, "jackstay.json")), "")
+	for _, want := range []string{`"jackstay_schema":5`, `"pin":"v` + options.Version + `"`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s not in:\n%s", want, text)
+		}
 	}
 }
 

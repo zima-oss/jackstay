@@ -732,18 +732,41 @@ Mac on the tagged commit ([W-083](../decisions/W-083-no-macos-job-in-ci.md)). In
    commit; a failure stops the release.
 5. Publish by release id: the tag must still name the commit built, and no published release of it
    may exist (a confirmed 404; W-020: never redone). A draft of the tag an earlier failed run left
-   is deleted (its id is logged); it holds nothing the run does not rebuild. Create a draft, upload
+   is deleted (its id is logged); it holds nothing the run does not rebuild. Create a draft with
+   the request `.github/scripts/release-request.sh` prints for the tag (a candidate's makes a
+   prerelease, below), upload
    the four archives and `checksums.txt`, check the draft holds exactly them by GitHub's sha256
    digests, check again that nothing was published meanwhile, publish the draft, and check the tag's
-   release is that id. A run that failed while publishing may have published, so its assets are
+   release is that id and is a prerelease exactly when the tag is a candidate's. A run that failed while publishing may have published, so its assets are
    checked against `checksums.txt` before anything is repeated.
 
 6. Publish the site: a last job, `pages`, calls `pages.yml` once the release is published, so the
    documentation site is published only with a release and always matches the latest one (below).
+   It is skipped for a candidate's prerelease.
    It is a call, not a `release` event, because a release made with the repository's token starts
    no other workflow.
 
 Nothing is published from a maintainer's machine; `just release-snapshot` builds locally only.
+
+**Release candidates** ([W-152](../decisions/W-152-one-release-with-candidates.md)). Before a
+release, jackstay may publish candidates `vX.Y.Z-rc.N` through the same workflow; every tag, a
+candidate's too, is pushed on the owner's word. A pull request sets `Version = "X.Y.Z-rc.N"` (and
+regenerates `schemas/jackstay.schema.json`, whose `$id` names the tag) and lands; the annotated tag
+`vX.Y.Z-rc.N` on that commit runs `release.yml`, which checks the gate passed on it, builds, signs,
+notarises and attests as for a release, and publishes a GitHub prerelease with
+`make_latest: false`: `releases/latest`, and so `install.sh` without `JACKSTAY_VERSION`, stays on
+the last release, the site is not published, and a candidate is never made into a Homebrew formula.
+The archives carry the whole version, `jackstay_X.Y.Z-rc.N_<os>_<arch>.tar.gz`. The release itself
+is the same flow with `Version = "X.Y.Z"`. `internal/releasescript` tests the request for both kinds
+of tag and that `pages` runs only for a release; `just check` runs shellcheck on the script.
+
+A candidate counts as its release wherever a version decides a schema: `install.CompareCore`
+compares core versions (`-rc.N` dropped), so an `X.Y.Z-rc.N` binary proposes the adopt step to the
+schema `X.Y.Z` reads, and a pin `vX.Y.Z-rc.N` reads it. Installs keep Semantic Versioning order
+(`install.Compare`): rc.1, rc.2, then the release; between candidates `main` carries the last
+candidate's version, and `jst install` takes a build of a descendant commit and refuses an
+unrelated one without `--older` (section 7.2). Adopters' `jst release` makes releases only,
+`MAJOR.MINOR.PATCH` ([W-026](../decisions/W-026-release-scope-now-in-parallel.md)).
 
 **The quick install** ([W-076](../decisions/W-076-quick-install-and-docs-site.md)) is `install.sh`,
 POSIX `sh` with `set -eu`, served from `main` and, as of the latest release, as the site's `/install.sh`; its settings, checks

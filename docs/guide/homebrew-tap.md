@@ -15,7 +15,8 @@ go run ./cmd/jst-homebrew-formula 0.7.3 /path/to/release-assets > /tmp/jackstay.
 ruby -c /tmp/jackstay.rb
 ```
 
-Use the release's version in place of `0.7.3`. The generator checks every archive against
+Use the release's version in place of `0.7.3`. A release candidate (`vX.Y.Z-rc.N`, a GitHub
+prerelease) is never made into a formula: the tap follows releases only. The generator checks every archive against
 `checksums.txt`, requires an executable `jst`, `LICENSE` and the dependency licence files at each
 archive's root, prints the formula and changes nothing remote. The formula declares distinct URLs and
 SHA-256 hashes for Apple silicon, Intel macOS, Linux arm64 and Linux x86-64. The formula installs
