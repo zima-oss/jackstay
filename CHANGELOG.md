@@ -24,6 +24,15 @@ What changed in each jackstay release, newest first. The form follows
   (`This reverts commit H` or `Reverts OWNER/REPO#N`) cancels one, and `jst cards --check` adds
   `open-after-closing-landing`: a card moved back to `active`, `blocked` or `dropped` without a
   revert. A description `jst land` builds from several commits keeps their revert lines.
+- Output shortening, an experiment off by default: `guard.output` (`mode` `hint` or `rewrite`,
+  `limit_kb`, default 8; schema 6) makes the guard judge one plain command likely to print more
+  than the limit (`cat` of a larger file, a recursive `grep` or `rg` over the whole project, `git
+  log`, `show` or `diff` without a count, a summary or a path). In mode `hint` the rule
+  `large-output` warns and names the narrower form; in mode `rewrite` the hook runs the command as
+  `jst out -- COMMAND`, with no permission decision. `jst out` keeps the whole output, prints its
+  head and tail within the limit and ends with the command's status; `jst out last --lines A-B`
+  prints what was cut. The journal records hints, rewrites and re-reads; `jst check` says the key is
+  experimental.
 
 ## 0.7.3 — 2026-12-16
 

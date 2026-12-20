@@ -268,8 +268,9 @@ var throughBg = regexp.MustCompile(`(?:^|[\s;&|(])(?:jst|jackstay)\s+bg\b`)
 // A reply is what the hook writes on standard output, once.
 type reply struct {
 	deny    string
-	message string // shown to the person
-	context string // given to the agent (additionalContext); with a refusal it joins the reason
+	message string         // shown to the person
+	context string         // given to the agent (additionalContext); with a refusal it joins the reason
+	updated map[string]any // the tool input the call runs with instead (updatedInput), nil to keep it
 }
 
 // write writes the answer; it says whether all of it was written (an empty answer is).
@@ -286,10 +287,18 @@ func (given reply) write(stdout io.Writer) bool {
 		}
 		fields["hookSpecificOutput"] = map[string]any{"hookEventName": "PreToolUse", "permissionDecision": "deny",
 			"permissionDecisionReason": reason}
-	case given.context != "":
+	case given.context != "" || given.updated != nil:
 		// No permissionDecision: the call goes through the person's own permission flow unchanged;
-		// additionalContext reaches the agent (code.claude.com/docs/en/hooks, read 2026-11-17).
-		fields["hookSpecificOutput"] = map[string]any{"hookEventName": "PreToolUse", "additionalContext": given.context}
+		// additionalContext reaches the agent, and updatedInput replaces the whole tool input before
+		// the permission rules judge it (code.claude.com/docs/en/hooks, read 2026-11-17 and 2026-12-21).
+		specific := map[string]any{"hookEventName": "PreToolUse"}
+		if given.context != "" {
+			specific["additionalContext"] = given.context
+		}
+		if given.updated != nil {
+			specific["updatedInput"] = given.updated
+		}
+		fields["hookSpecificOutput"] = specific
 	}
 	if len(fields) == 0 {
 		return true
@@ -433,7 +442,8 @@ func decideCall(within budgets, stdin io.Reader, stdout, stderr io.Writer) func(
 	if place := given.text("scratchpad_dir"); place != "" {
 		scratch = []string{place}
 	}
-	decision := Decide(commandText, found.settingsFor(folder, scratch, within))
+	settings := found.settingsFor(folder, scratch, within)
+	decision := Decide(commandText, settings)
 	toldMark, toldConfig := "", found.problem != ""
 	if toldConfig {
 		toldMark, toldConfig = configNews(given.text("session_id"), found, time.Now())
@@ -454,6 +464,18 @@ func decideCall(within budgets, stdin io.Reader, stdout, stderr io.Writer) func(
 		}
 		answered.message += "jst guard warned: " + strings.Join(warnedRules(decision.Warned), ", ")
 	}
+	rewritten := ""
+	if len(decision.Findings) == 0 {
+		rewritten = outputRewrite(commandText, settings)
+	}
+	if rewritten != "" {
+		answered.updated = map[string]any{}
+		for key, value := range fields {
+			answered.updated[key] = value
+		}
+		answered.updated["command"] = rewritten
+		told = append(told, rewroteText(rewritten))
+	}
 	answered.context = strings.Join(told, "\n")
 	if len(decision.Findings) > 0 {
 		answered.deny = Refusal(decision.Findings)
@@ -467,6 +489,7 @@ func decideCall(within budgets, stdin io.Reader, stdout, stderr io.Writer) func(
 			others--
 		}
 		decided := judged{outcome: outcomeAllowed, command: commandText, warnings: warningIDs(decision.Warnings), configError: found.problem,
+			rewritten:  rewritten != "",
 			background: fields["run_in_background"] == true && !throughBg.MatchString(commandText)}
 		switch {
 		case len(decision.Findings) > 0:

@@ -116,6 +116,7 @@ func Decide(command string, settings Settings) (decision Decision) {
 			}
 		}
 	}
+	decision.Findings = append(decision.Findings, outputHint(readings[0], settings)...)
 	return decision
 }
 

@@ -28,6 +28,8 @@ generated from the binary by `just reference`; change a command's help in its pa
 | [`jst procs`](#jst-procs) | what jst bg supervises: this session's, or --all |
 | [`jst procs stop`](#jst-procs-stop) | stop what jst bg supervises, by ID or by this session's NAME |
 | [`jst wait`](#jst-wait) | wait for a process, a file, a line or quiet, with a deadline |
+| [`jst out`](#jst-out) | run a command, print at most the output limit of what it prints, keep it whole |
+| [`jst out last`](#jst-out-last) | what jst out kept last: the whole output, or some of its lines |
 
 ### jst test
 
@@ -519,6 +521,41 @@ exit: 0 it happened; 1 it cannot happen any more, or the log ended the wait in f
 2 the request is wrong; 3 the deadline came first.
 
 example: jst wait --line 'listening on' --in server.log --fail 'error' --timeout 60
+```
+
+### jst out
+
+Run a command, print at most the output limit of what it prints, keep it whole.
+
+```text
+usage: jst out -- COMMAND [ARG ...]
+
+Runs the command (output shortening, experimental): both its streams are kept whole in the
+project's outputs folder, and at most the project's output limit (`guard.output.limit_kb`,
+default 8 KiB) is printed: the first lines and the last, and between them the line
+`jst out: N lines cut (A to B of T); jst out last [--lines A-B]`. The newest 30 outputs are
+kept. With `guard.output` mode rewrite the guard's hook runs a command likely to print
+much this way.
+
+exit: the command's own status (128 and the signal when a signal ended it); 2 the request is
+wrong; 127 the command could not be started.
+
+example: jst out -- git log
+```
+
+### jst out last
+
+What jst out kept last: the whole output, or some of its lines.
+
+```text
+usage: jst out last [--lines A-B]
+
+Prints the output jst out kept last for this project: all of it, or lines A to B (from 1; a B past
+the end stops at the end).
+
+exit: 1 jst out has kept no output for this project; 2 the request is wrong.
+
+example: jst out last --lines 120-180
 ```
 
 ## Branches and landing

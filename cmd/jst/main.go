@@ -24,6 +24,7 @@ import (
 	_ "github.com/zima-oss/jackstay/internal/lint"
 	_ "github.com/zima-oss/jackstay/internal/lock"
 	_ "github.com/zima-oss/jackstay/internal/logs"
+	_ "github.com/zima-oss/jackstay/internal/out"
 	_ "github.com/zima-oss/jackstay/internal/owner"
 	_ "github.com/zima-oss/jackstay/internal/patterns"
 	_ "github.com/zima-oss/jackstay/internal/procs/background"

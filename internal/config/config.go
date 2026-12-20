@@ -90,6 +90,13 @@ var stage6Keys = []sectionKey{
 	// the scope that verifies a card: cards.verify_scope
 	// cards made from a review: cards.series, cards.template
 	// output shortening: guard.output
+	{"guard", "output"},
+}
+
+// stage6GuardRules are the ids of the built-in guard rules added in schema 6: jackstay 0.7.x
+// refuses them in `guard.rules` as no built-in rule's id.
+var stage6GuardRules = []string{
+	LargeOutputRule,
 }
 
 // Schema6Keys are the keys of config that need "jackstay_schema": 6, by their path: what a jackstay
@@ -102,6 +109,12 @@ func Schema6Keys(config Config) []string {
 		}
 	}
 	// path sets named inside a list: test.selection.rules[].set, guard.rules.ID.paths
+	rules := objectOf(objectOf(config["guard"])["rules"])
+	for _, id := range sortedKeys(rules) {
+		if slices.Contains(stage6GuardRules, id) {
+			found = append(found, "guard.rules."+id)
+		}
+	}
 	return found
 }
 
@@ -577,6 +590,8 @@ var Table = object(
 		"deny", list(object("id", str(), "env", mapOf(regex()), "command", regex(), "unless", regex(), "why", str(), "instead", str())),
 		// W-053, docs/design/discard-and-clean-gate.md section 9: a level per built-in rule.
 		"rules", mapOf(object("level", str(), "paths", texts())),
+		// Output shortening (experimental): a hint or a rewrite for a command likely to print much.
+		"output", object("mode", str(), "limit_kb", integer()),
 	),
 	"lock", object("enabled", boolean(), "scope", str(), "also_hold", list(object("path", str(), "held_env", str()))),
 	"receipts", object(
@@ -941,6 +956,7 @@ func sectionCheck(section string, config Config) []string {
 		}
 	case "guard":
 		found = append(found, guardRulesProblems(objectOf(objectOf(config["guard"])["rules"]))...)
+		found = append(found, outputProblems(objectOf(config["guard"]))...)
 		if schema, _ := numberOf(config["jackstay_schema"]); schema >= 5 && has(objectOf(config["guard"]), "regenerable") {
 			found = append(found, "`guard.regenerable` is not read in schema 5: give each name `\"disposable\"` in `paths.classes`")
 		}
@@ -1359,6 +1375,8 @@ type GuardRule struct {
 	Paths bool
 	// Default is the level when the project does not set one.
 	Default string
+	// WarnOnly says the rule never refuses: its level is `warn` or `off`.
+	WarnOnly bool
 }
 
 // Guard levels.
@@ -1384,6 +1402,7 @@ var GuardRules = func() map[string]GuardRule {
 	for _, id := range []string{"zsh-glob", "git-stash-drop", "sleep-wait", "poll-loop", "test-runner", "git-worktree", "gh-watch"} {
 		rules[id] = GuardRule{Configurable: true, Default: LevelWarn}
 	}
+	rules[LargeOutputRule] = GuardRule{Configurable: true, Default: LevelWarn, WarnOnly: true}
 	for _, id := range []string{"git-config-alias", "git-config-worktree", "env-split-string", "card-push-unreadable-config"} {
 		rules[id] = GuardRule{Default: LevelRefuse}
 	}
@@ -1441,6 +1460,8 @@ func guardRulesProblems(rules map[string]any) []string {
 		entry := objectOf(rules[id])
 		if level, ok := entry["level"]; ok && level != LevelRefuse && level != LevelWarn && level != LevelOff {
 			found = append(found, fmt.Sprintf("`%s.level` must be \"refuse\", \"warn\" or \"off\"", here))
+		} else if ok && level == LevelRefuse && rule.WarnOnly {
+			found = append(found, fmt.Sprintf("`%s.level` must be \"warn\" or \"off\": this rule never refuses", here))
 		}
 		if _, ok := entry["paths"]; ok && !rule.Paths {
 			found = append(found, fmt.Sprintf("`%s.paths`: only rm-recursive and find-delete take path exceptions", here))

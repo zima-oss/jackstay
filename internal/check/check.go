@@ -114,6 +114,9 @@ func run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "jst check: note: %s\n", note)
 		}
 	}
+	if note := config.OutputNote(loaded.Section("guard")); note != "" {
+		fmt.Fprintf(stdout, "jst check: note: %s\n", note)
+	}
 	if section := loaded.Section("test"); section != nil {
 		warnings := Warnings(section, config.ProjectName(root, loaded, start))
 		warnings = append(warnings, scopes.DefaultBranchWarnings(section, loaded.Section("receipts"), defaultBranches(root))...)

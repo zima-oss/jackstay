@@ -31,6 +31,7 @@ type judged struct {
 	// configError is why the project's jackstay.json could not be used ("" when it could).
 	configError string
 	why         string
+	rewritten   bool // the hook ran the command through `jst out` (output shortening)
 }
 
 // record puts the decision on the guard's command span, after the answer (section 8): the
@@ -73,6 +74,9 @@ func record(given call, projectName, projectRoot string, decided judged) {
 		telemetry.Annotate(attribute.String(telemetry.AttrGuardConfigError, decided.configError))
 	}
 	telemetry.Note(telemetry.EventGuardDecision, event...)
+	if decided.rewritten {
+		telemetry.Note(telemetry.EventOutRewrite)
+	}
 	if decided.background {
 		telemetry.Note(telemetry.EventBgRequestOutside, attribute.String(telemetry.AttrGuardOutcome, decided.outcome))
 	}
