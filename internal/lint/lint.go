@@ -429,7 +429,9 @@ func (space workspace) judgePullRequest(facts inputs, revision string) ([]Findin
 				notes = append(notes, "the commits' Card and Batch-member lines are not held against the description "+
 					"(card-line-incomplete): give --base and --head")
 			} else {
-				commits, err := CommitsBetween(nil, space.git, facts.base, facts.head)
+				ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+				commits, err := CommitsBetween(ctx, space.git, facts.base, facts.head)
+				cancel()
 				if err != nil {
 					return nil, nil, err
 				}
@@ -558,9 +560,9 @@ func ClosingCards(rules cards.Rules, files Files, names []string, message string
 }
 
 // CommitsBetween are the commits of base..head (what head adds to merge-base(base, head)), oldest
-// first, with their whole messages; git asked within ctx (nil: lint's own timeout).
+// first, with their whole messages; git asked within ctx.
 func CommitsBetween(ctx context.Context, git gitRunner, base, head string) ([]cards.Commit, error) {
-	out, err := runWithin(ctx, git, "log", "--reverse", "--format=%H%x1f%B%x1e", base+".."+head, "--")
+	out, err := git.Run(ctx, "log", "--reverse", "--format=%H%x1f%B%x1e", base+".."+head, "--")
 	if err != nil {
 		return nil, fmt.Errorf("the commits of %s..%s: %w", base, head, err)
 	}
