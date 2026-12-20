@@ -190,7 +190,7 @@ func RealInputs(prefix string) Inputs {
 	now := time.Now()
 	inputs := Inputs{Prefix: prefix, Now: now, Version: cli.Identity(), GuardSpans: guardSpans(now),
 		CheckPath: true,
-		Settings:  filepath.Join(homedir.AccountHome(), ".claude", "settings.json"),
+		Settings:  SettingsPath(),
 		Run: func(argv []string, input []byte) (supervise.Captured, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), prove.Timeout)
 			defer cancel()
@@ -245,6 +245,9 @@ func Diagnose(inputs Inputs) Report {
 	report.Facts["sandbox_projects"] = projects
 	if blocked, fix := SandboxBlocks(inputs.Settings, inputs.Home, projects); blocked != "" {
 		report.problem("sandbox-blocks-state", blocked, fix)
+	}
+	if blocked, fix := CloneStateBlocks(inputs.Settings, inputs.Home, projects); blocked != "" {
+		report.problem("sandbox-blocks-clone-state", blocked, fix)
 	}
 	var cache []string
 	if inputs.CacheTest != "" {

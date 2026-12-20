@@ -993,6 +993,7 @@ the home itself, else narrowing the entry by hand.
 | the guard's spans of the last 7 days in every project's journal | `failed-open`, `config-error` per project; ignored tools as a fact |
 | each project's `guard-seen` mark and the expected list | note `guard-quiet` (quiet over 3 days); `expected-never-called`; `guard-never-called` (no mark, nothing expected); `expected-unreadable` |
 | `~/.claude/settings.json`'s sandbox enabled and a grant (for each adopted project's folder, whose `guard-seen` names a checkout with a jackstay.json, and each expected project) not writable by it | `sandbox-blocks-state` |
+| the sandbox enabled and the clone folder (`<git common dir>/jackstay`) of a known clone of such a project (`<project>/clones`, internal/clonestate) not writable by it | `sandbox-blocks-clone-state` |
 | an `allowWrite` entry covering or reaching into an evidence path no `denyWrite` covers | `sandbox-writes-evidence` |
 | the lock and its queue, or else the lock's folder, can be written | `lock-unwritable` |
 | the project around the working folder is adopted (`adopt.Check`, [adopt.md](adopt.md) section 10) | `adoption` |

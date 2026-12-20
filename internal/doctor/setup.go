@@ -17,6 +17,7 @@ import (
 
 	"github.com/zima-oss/jackstay/internal/adopt"
 	"github.com/zima-oss/jackstay/internal/choices"
+	"github.com/zima-oss/jackstay/internal/clonestate"
 )
 
 const setupUsage = "usage: jst setup [--plan] [--json] [--chat] [--prefix DIR] | jst setup --yes --select path|sandbox [--prefix DIR] | jst setup --autonomy MODE | jst setup --reviewer WHO"
@@ -164,7 +165,7 @@ func planSetup(report Report, home, shell string) SetupPlan {
 				item.Fix = "put the install's bin folder first on PATH in your shell's configuration"
 			}
 		}
-		if finding.Kind == "sandbox-blocks-state" || finding.Kind == "sandbox-writes-evidence" {
+		if finding.Kind == "sandbox-blocks-state" || finding.Kind == "sandbox-blocks-clone-state" || finding.Kind == "sandbox-writes-evidence" {
 			if sandboxPlanned {
 				continue
 			}
@@ -198,7 +199,7 @@ func planSandbox(report Report, finding Finding) SetupItem {
 	default:
 		item.Status = "ready"
 		item.Text = "let Claude Code's sandbox write only the jackstay folders jst writes from it (the journal, the lock, chat, " +
-			"jobs, the brief, ids, the trash); receipts, review rounds and the run log stay read-only there, so " +
+			"jobs, the brief, ids, the known clones, the trash, each known clone's folder); receipts, review rounds and the run log stay read-only there, so " +
 			"`jst test` and `jst review`, which record them, run outside the sandbox"
 		item.Fix = "change sandbox.filesystem.allowWrite in " + item.Path
 		item.Add = strings.Join(change.Added, "\n")
@@ -302,6 +303,12 @@ func RunSetup(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if err != nil {
 			fmt.Fprintf(stderr, "jst setup: prefix: %v\n", err)
 			return 2
+		}
+	}
+	// Run inside a checkout, setup knows its clone from now on, so the plan grants its clone folder.
+	if here, err := os.Getwd(); err == nil {
+		if _, _, err := clonestate.RememberHere(here); err != nil {
+			fmt.Fprintf(stderr, "jst setup: this clone could not be added to the known clones: %v\n", err)
 		}
 	}
 	inputs := RealInputs(prefix)

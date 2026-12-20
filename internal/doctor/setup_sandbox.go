@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/adopt/jsondoc"
+	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/homedir"
 )
 
@@ -171,7 +172,7 @@ func sandboxDiff(path string, change sandboxChange) string {
 // so a sandbox that binds paths finds them in place.
 func makeGrants(grants []string) error {
 	for _, grant := range grants {
-		if strings.HasSuffix(grant, ".lock") || strings.HasSuffix(grant, ".holder") {
+		if strings.HasSuffix(grant, ".lock") || strings.HasSuffix(grant, ".holder") || filepath.Base(grant) == clonestate.ListName {
 			if err := os.MkdirAll(filepath.Dir(grant), 0o700); err != nil {
 				return err
 			}
