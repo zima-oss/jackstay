@@ -87,6 +87,9 @@ type Deps struct {
 	Clock   Clock
 	// Terminal says whether standard input is a terminal a person types at.
 	Terminal func() bool
+	// Approval is the change's number a person approved in an MCP client (`jst mcp`'s land.confirm),
+	// taken with --confirm in place of the number typed at a terminal; "" asks at the terminal.
+	Approval string
 	// Records are the run log's records, where a `jst test changed` pass is looked for (nil: the
 	// run log of this machine).
 	Records func() []receipts.Record
@@ -112,6 +115,19 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		Connect:  connectGitHub,
 		Clock:    realClock{},
 		Terminal: stdinIsTerminal})
+}
+
+// RunApproved is `jst land --confirm` with args, run in dir, where a person approved merging change
+// number in an MCP client instead of typing it at a terminal (docs/design/land.md section 3.3). The
+// policy and checks are judged before and after the approval, as at a terminal; a number that is not
+// the change's is refused.
+func RunApproved(args []string, dir string, number int, stdout, stderr io.Writer) int {
+	return Main(append([]string{"--confirm"}, args...), Deps{Stdin: strings.NewReader(""), Stdout: stdout, Stderr: stderr, Dir: dir,
+		Git:      func(dir string) Git { return gitcli.Git{Dir: dir} },
+		Connect:  connectGitHub,
+		Clock:    realClock{},
+		Terminal: func() bool { return false },
+		Approval: strconv.Itoa(number)})
 }
 
 func connectGitHub(ctx context.Context, settings config.GitHub, repository string) (hosting.Host, string, error) {
@@ -280,7 +296,7 @@ func run(args []string, deps Deps) (int, error) {
 	if land.Host != "" && land.Host != "github" {
 		return 0, failf(exitInvalid, "`land.host` is %q: this jackstay lands on github only", land.Host)
 	}
-	if chosen.confirm && (deps.Terminal == nil || !deps.Terminal()) {
+	if chosen.confirm && deps.Approval == "" && (deps.Terminal == nil || !deps.Terminal()) {
 		return 0, failf(exitInvalid, "--confirm is a person's answer at a terminal, and standard input is not one")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), commandBound)
@@ -510,16 +526,23 @@ func (work *session) awaitPushedHead(before hosting.Change, pushed string) (host
 	}
 }
 
-// askPerson asks the person at the terminal to type the change's number.
+// askPerson asks the person at the terminal to type the change's number, or takes the number a
+// person approved in an MCP client.
 func (work *session) askPerson(number int) error {
-	fmt.Fprintf(work.deps.Stderr, "type the change's number to merge it (#%d): ", number)
-	reader := bufio.NewReader(work.deps.Stdin)
-	answer, err := reader.ReadString('\n')
-	if !strings.HasSuffix(answer, "\n") {
-		fmt.Fprintln(work.deps.Stderr)
-	}
-	if err != nil && answer == "" {
-		return failf(exitRefused, "no answer was typed: not merging")
+	answer := work.deps.Approval + "\n"
+	if work.deps.Approval != "" {
+		fmt.Fprintf(work.deps.Stderr, "a person approved merging #%s in the MCP client\n", work.deps.Approval)
+	} else {
+		fmt.Fprintf(work.deps.Stderr, "type the change's number to merge it (#%d): ", number)
+		reader := bufio.NewReader(work.deps.Stdin)
+		var err error
+		answer, err = reader.ReadString('\n')
+		if !strings.HasSuffix(answer, "\n") {
+			fmt.Fprintln(work.deps.Stderr)
+		}
+		if err != nil && answer == "" {
+			return failf(exitRefused, "no answer was typed: not merging")
+		}
 	}
 	typed, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(answer), "#"))
 	if err != nil || typed != number {
@@ -623,6 +646,8 @@ func (work *session) printPlan(open bool, ahead int, rules hosting.Rules, basePo
 		plan = append(plan, "stop ready for a person: "+work.base+" requires the host's merge queue, which a person uses")
 	case basePolicy.Autonomy != config.AutonomyMergeWhenGreen && !work.options.confirm:
 		plan = append(plan, "stop ready for a person (`land.autonomy` is "+basePolicy.Autonomy+" on "+work.base+")")
+	case work.options.confirm && work.deps.Approval != "":
+		plan = append(plan, "take the number a person approved in the MCP client, judge it again, then "+merge)
 	case work.options.confirm:
 		plan = append(plan, "ask the person at this terminal to type the change's number, judge it again, then "+merge)
 	default:

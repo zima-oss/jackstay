@@ -6,5 +6,7 @@ built from. `jst help` and `jst <command> --help` print the same for the `jst` o
 - [Commands](commands.md "Every command's --help"): every command's `--help`, under the headings of
   `jst help`.
 - [Configuration][configuration]: every key of `jackstay.json`, its type, default and meaning.
+- [MCP operations](mcp.md): every operation of `jst mcp`, its inputs, result, error codes and
+  annotations.
 
 [configuration]: configuration.md

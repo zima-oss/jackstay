@@ -1,8 +1,6 @@
 package sessionchat
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,32 +10,14 @@ import (
 	"time"
 
 	"github.com/zima-oss/jackstay/internal/cli"
+	"github.com/zima-oss/jackstay/internal/mcpstdio"
 	"github.com/zima-oss/jackstay/internal/sessionchat/chatstore"
-	"github.com/zima-oss/jackstay/internal/strictjson"
 )
 
-const maxRequestBytes = 128 << 10
-const maxResponseBytes = 1 << 20
+const maxResponseBytes = mcpstdio.MaxResponseBytes
 
 // bindingWait is how long a tool call waits for the hook's binding (section 3.1).
 const bindingWait = 2 * time.Second
-
-type rpcRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params"`
-}
-type rpcResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Result  any             `json:"result,omitempty"`
-	Error   *rpcError       `json:"error,omitempty"`
-}
-type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
 
 // Server is one MCP stdio connection of `jst chat serve` (section 5).
 type Server struct {
@@ -108,95 +88,15 @@ func Run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 
 // Serve handles newline-delimited JSON-RPC messages on one stdio connection.
 func (server *Server) Serve(input io.Reader, output, diagnostics io.Writer) int {
-	reader := bufio.NewReaderSize(input, maxRequestBytes+1)
-	initialized := false
-	for {
-		line, readErr := reader.ReadSlice('\n')
-		if errors.Is(readErr, bufio.ErrBufferFull) || len(line) > maxRequestBytes {
-			fmt.Fprintln(diagnostics, "chat MCP request exceeds 128 KiB")
-			return 2
-		}
-		if len(line) == 0 && errors.Is(readErr, io.EOF) {
-			return 0
-		}
-		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			return 2
-		}
-		var request rpcRequest
-		if strictjson.UnmarshalOpen(bytes.TrimSpace(line), &request) != nil || request.JSONRPC != "2.0" || request.Method == "" {
-			if !writeResponse(output, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32700, "Invalid JSON-RPC request"}}) {
-				return 2
-			}
-			if errors.Is(readErr, io.EOF) {
-				return 0
-			}
-			continue
-		}
-		if len(request.ID) == 0 {
-			if errors.Is(readErr, io.EOF) {
-				return 0
-			}
-			continue
-		}
-		response := rpcResponse{JSONRPC: "2.0", ID: request.ID}
-		server.afterWrite = nil
-		switch request.Method {
-		case "initialize":
-			var params struct {
-				ProtocolVersion string `json:"protocolVersion"`
-			}
-			if strictjson.UnmarshalOpen(request.Params, &params) != nil || !supportedVersion(params.ProtocolVersion) {
-				response.Error = &rpcError{-32602, "Invalid initialization"}
-			} else {
-				initialized = true
-				response.Result = map[string]any{"protocolVersion": params.ProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "jackstay-chat", "version": "2"}}
-			}
-		case "ping":
-			response.Result = map[string]any{}
-		case "tools/list":
-			if !initialized {
-				response.Error = &rpcError{-32600, "MCP session not initialized"}
-			} else {
-				response.Result = map[string]any{"tools": toolDefinitions()}
-			}
-		case "tools/call":
-			if !initialized {
-				response.Error = &rpcError{-32600, "MCP session not initialized"}
-			} else {
-				response.Result = server.call(request.Params)
-			}
-		default:
-			response.Error = &rpcError{-32601, "Method not found"}
-		}
-		if !writeResponse(output, response) {
-			server.afterWrite = nil // never handed over: nothing it carried is marked
-			return 2
-		}
-		if server.afterWrite != nil {
-			server.afterWrite()
+	return mcpstdio.Serve(input, output, diagnostics, mcpstdio.Handler{Label: "chat MCP", Name: "jackstay-chat", Version: "2",
+		Tools: func() any { return toolDefinitions() },
+		Call: func(params json.RawMessage) (any, func()) {
 			server.afterWrite = nil
-		}
-		if errors.Is(readErr, io.EOF) {
-			return 0
-		}
-	}
-}
-
-func supportedVersion(version string) bool {
-	switch version {
-	case "2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25":
-		return true
-	}
-	return false
-}
-
-func writeResponse(output io.Writer, response rpcResponse) bool {
-	data, err := json.Marshal(response)
-	if err != nil || len(data) > maxResponseBytes {
-		return false
-	}
-	_, err = output.Write(append(data, '\n'))
-	return err == nil
+			result := server.call(params)
+			afterWrite := server.afterWrite
+			server.afterWrite = nil
+			return result, afterWrite
+		}})
 }
 
 // session is the session this call speaks as: registered (or refreshed) in the repository's
@@ -232,21 +132,10 @@ func (server *Server) session(ctx context.Context) (chatstore.Session, error) {
 	return server.chat.store.Register(ctx, registration)
 }
 
-func toolFailure(reason string) map[string]any {
-	return map[string]any{"content": []map[string]string{{"type": "text", "text": reason}}, "isError": true}
-}
+func toolFailure(reason string) map[string]any { return mcpstdio.ToolFailure(reason) }
 
 // toolResult is a tool's answer, its JSON as text and as structured content.
-func toolResult(result any) map[string]any {
-	encoded, err := json.Marshal(result)
-	if err != nil {
-		return toolFailure("the result could not be encoded")
-	}
-	if len(encoded) > maxResponseBytes/2 {
-		return toolFailure("the result exceeds its size limit; ask for fewer")
-	}
-	return map[string]any{"content": []map[string]any{{"type": "text", "text": string(encoded)}}, "structuredContent": result}
-}
+func toolResult(result any) map[string]any { return mcpstdio.ToolResult(result) }
 
 // refusalResult is a refusal of section 5.4 as a tool's answer.
 func refusalResult(err error) map[string]any {

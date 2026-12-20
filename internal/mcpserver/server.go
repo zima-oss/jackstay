@@ -1,0 +1,477 @@
+// Package mcpserver is `jst mcp` (docs/guide/mcp.md): jackstay's commands as MCP tools for an
+// agent, over the stdio transport internal/mcpstdio shares with `jst chat serve`. Each operation
+// runs the `jst` binary itself in the checkout, as a person would at a terminal, so the commands'
+// own rules hold unchanged; the server adds no policy. A long command runs under `jst bg` and is
+// read back by its run id. land.confirm is the one operation run inside the server: a person's
+// approval in the client stands for the number typed at a terminal (internal/land, RunApproved).
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/zima-oss/jackstay/internal/cli"
+	"github.com/zima-oss/jackstay/internal/config"
+	"github.com/zima-oss/jackstay/internal/durable"
+	"github.com/zima-oss/jackstay/internal/gitcli"
+	"github.com/zima-oss/jackstay/internal/homedir"
+	"github.com/zima-oss/jackstay/internal/land"
+	"github.com/zima-oss/jackstay/internal/mcpstdio"
+	"github.com/zima-oss/jackstay/internal/procs"
+	"github.com/zima-oss/jackstay/internal/project"
+	"github.com/zima-oss/jackstay/internal/strictjson"
+	"github.com/zima-oss/jackstay/internal/supervise"
+	"github.com/zima-oss/jackstay/internal/version"
+)
+
+const usage = `usage: jst mcp [--repo PATH]
+
+Serve jackstay's commands to an agent over stdio MCP (docs/guide/mcp.md): tests, checks, review,
+status, doctor and landing, each run as the CLI runs it in the checkout. A long operation returns
+a run id at once and runs.status reads it. land.confirm merges on the host: the client must have a
+person approve each call.
+  --repo PATH   the checkout a call uses when it names none (default: the working folder)
+
+exit: 0 end of input; 2 invalid arguments, a --repo that is not a checkout, or a broken transport.
+
+example: jst mcp --repo /home/you/src/my-service
+`
+
+func init() {
+	cli.Register(cli.Command{Name: "mcp", Summary: "serve jackstay's commands to an agent over MCP", Usage: usage, Run: Run})
+}
+
+// syncBound bounds an operation that answers in the call: under a client's usual 60-second wait.
+const syncBound = 50 * time.Second
+
+// Bounds of what an answer carries.
+const (
+	// streamBytes is the most of a command's standard output or error an answer keeps (its end).
+	streamBytes = 32 << 10
+	// reportBytes is the most a command's JSON report may hold to be given as structured content.
+	reportBytes = 256 << 10
+	// textBytes is the most of the output the text content repeats.
+	textBytes = 8 << 10
+)
+
+// Server is one connection of `jst mcp`.
+type Server struct {
+	// repo is the checkout a call uses when it names none; "" makes repo required.
+	repo string
+	// executable is the jst binary the operations run.
+	executable string
+	// confirm runs `jst land --confirm` with a person's approval (land.RunApproved; tests replace it).
+	confirm func(args []string, dir string, number int, stdout, stderr io.Writer) int
+	// bound is syncBound unless a test gave its own.
+	bound time.Duration
+	now   func() time.Time
+
+	mutex sync.Mutex
+	// started are the runs this server started, for the bound on running ones.
+	started []startedRun
+}
+
+type startedRun struct {
+	store runStore
+	id    string
+}
+
+// Run is `jst mcp`.
+func Run(args []string, input io.Reader, output, diagnostics io.Writer) int {
+	flags := flag.NewFlagSet("jst mcp", flag.ContinueOnError)
+	flags.SetOutput(diagnostics)
+	repo := flags.String("repo", "", "the checkout a call uses when it names none")
+	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
+		fmt.Fprint(diagnostics, usage)
+		return 2
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		fmt.Fprintf(diagnostics, "jst mcp: %v\n", err)
+		return 2
+	}
+	server := NewServer(executable)
+	if *repo != "" {
+		absolute, err := filepath.Abs(*repo)
+		if err != nil {
+			fmt.Fprintf(diagnostics, "jst mcp: %v\n", err)
+			return 2
+		}
+		if _, problem := server.checkout(absolute); problem != nil {
+			fmt.Fprintf(diagnostics, "jst mcp: --repo: %s\n", problem.Message)
+			return 2
+		}
+		server.repo = absolute
+	} else if here, err := os.Getwd(); err == nil {
+		server.repo = here
+	}
+	return server.Serve(input, output, diagnostics)
+}
+
+// NewServer is a server that runs executable, with no default checkout.
+func NewServer(executable string) *Server {
+	return &Server{executable: executable, confirm: land.RunApproved, bound: syncBound, now: time.Now}
+}
+
+// Serve answers one stdio connection.
+func (server *Server) Serve(input io.Reader, output, diagnostics io.Writer) int {
+	return mcpstdio.Serve(input, output, diagnostics, mcpstdio.Handler{Label: "jst mcp", Name: "jackstay", Version: version.Version,
+		Instructions: instructions,
+		Tools:        func() any { return definitions() },
+		Call:         func(params json.RawMessage) (any, func()) { return server.call(params), nil }})
+}
+
+const instructions = "jackstay's commands for this checkout, run as the jst CLI runs them. " +
+	"test.run, checks.wait, review.run, land.run and land.confirm start a run and answer with its id at once: " +
+	"call runs.status with that id until its state is not running; its outcome_line is the line the CLI ends with. " +
+	"land.confirm merges the change on the host: call it only after a person approved that merge."
+
+// opError is an operation's refusal: a stable code and what went wrong.
+type opError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// The error codes (docs/reference/mcp.md).
+const (
+	codeInvalidArgument  = "invalid_argument"
+	codeUnknownOperation = "unknown_operation"
+	codeNotACheckout     = "not_a_checkout"
+	codeUnknownScope     = "unknown_scope"
+	codeRunNotFound      = "run_not_found"
+	codeBusy             = "busy"
+	codeTimeout          = "timeout"
+	codeFailed           = "failed"
+)
+
+var errorCodes = []string{codeInvalidArgument, codeUnknownOperation, codeNotACheckout, codeUnknownScope, codeRunNotFound,
+	codeBusy, codeTimeout, codeFailed}
+
+func refuse(code, format string, values ...any) *opError {
+	return &opError{Code: code, Message: fmt.Sprintf(format, values...)}
+}
+
+// failure is an operation's refusal as a tool's answer.
+func failure(problem *opError) map[string]any {
+	return map[string]any{"content": []map[string]string{{"type": "text", "text": "error " + problem.Code + ": " + problem.Message}},
+		"structuredContent": map[string]any{"error": problem}, "isError": true}
+}
+
+// answer is a result as a tool's answer: structured, with a short text.
+func answer(result any, text string) map[string]any {
+	encoded, err := json.Marshal(result)
+	if err != nil || len(encoded) > mcpstdio.MaxResultBytes {
+		return failure(refuse(codeFailed, "the result exceeds its size limit"))
+	}
+	return map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "structuredContent": result}
+}
+
+func (server *Server) call(params json.RawMessage) any {
+	var asked struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if strictjson.UnmarshalOpen(params, &asked) != nil {
+		return failure(refuse(codeInvalidArgument, "the call's parameters cannot be read"))
+	}
+	operation, found := operationNamed(asked.Name)
+	if !found {
+		return failure(refuse(codeUnknownOperation, "no operation %q; tools/list names them", asked.Name))
+	}
+	input, problem := readArguments(operation, asked.Arguments)
+	if problem != nil {
+		return failure(problem)
+	}
+	result, text, problem := operation.handle(server, input)
+	if problem != nil {
+		return failure(problem)
+	}
+	return answer(result, text)
+}
+
+// readArguments are a call's arguments, refused when one is not the operation's or is missing.
+func readArguments(operation operation, raw json.RawMessage) (arguments, *opError) {
+	var input arguments
+	if len(raw) == 0 || string(raw) == "null" {
+		raw = json.RawMessage("{}")
+	}
+	members, err := strictjson.Members(raw)
+	if err != nil {
+		return input, refuse(codeInvalidArgument, "the arguments are not one JSON object")
+	}
+	given := map[string]bool{}
+	for _, member := range members {
+		if _, known := operation.properties[member.Name]; !known {
+			return input, refuse(codeInvalidArgument, "%s takes no argument %q", operation.name, member.Name)
+		}
+		given[member.Name] = true
+	}
+	for _, name := range operation.required {
+		if !given[name] {
+			return input, refuse(codeInvalidArgument, "%s needs %q", operation.name, name)
+		}
+	}
+	if err := strictjson.Unmarshal(raw, &input); err != nil {
+		return input, refuse(codeInvalidArgument, "an argument has the wrong type: %v", err)
+	}
+	return input, nil
+}
+
+// checkout is the repository a call runs in.
+type checkout struct {
+	// dir is the folder commands run in; top is its git checkout's top.
+	dir, top string
+	name     string
+	config   config.Config
+}
+
+// checkout is the checkout repo names (the server's own when ""): a git checkout or worktree with a
+// jackstay.json inside it.
+func (server *Server) checkout(repo string) (checkout, *opError) {
+	path := repo
+	if path == "" {
+		path = server.repo
+	}
+	if path == "" {
+		return checkout{}, refuse(codeNotACheckout, "no repository: give repo, or start jst mcp in a checkout or with --repo")
+	}
+	if !filepath.IsAbs(path) {
+		return checkout{}, refuse(codeNotACheckout, "%s is not an absolute path", path)
+	}
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return checkout{}, refuse(codeNotACheckout, "%s is not a folder", path)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	top, err := (gitcli.Git{Dir: path}).Line(ctx, "rev-parse", "--show-toplevel")
+	if err != nil || top == "" {
+		return checkout{}, refuse(codeNotACheckout, "%s is not in a git checkout", path)
+	}
+	found, err := project.Open(path, nil)
+	if err != nil {
+		return checkout{}, refuse(codeNotACheckout, "%s is not a project jackstay knows: %v", path, err)
+	}
+	if !inside(top, found.Root) {
+		return checkout{}, refuse(codeNotACheckout, "%s has no %s inside its checkout %s", path, config.Name, top)
+	}
+	return checkout{dir: path, top: top, name: found.Name, config: found.Config}, nil
+}
+
+// inside says whether path is folder or below it, links resolved.
+func inside(folder, path string) bool {
+	if resolved, err := filepath.EvalSymlinks(folder); err == nil {
+		folder = resolved
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	relative, err := filepath.Rel(folder, path)
+	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+}
+
+func (server *Server) store(place checkout) (runStore, *opError) {
+	folder, err := homedir.ProjectPath(place.name, "mcp-runs")
+	if err == nil {
+		err = durable.MakeFolder(folder, 0o700)
+	}
+	if err != nil {
+		return runStore{}, refuse(codeFailed, "the run store cannot be used: %v", err)
+	}
+	return runStore{folder: folder, now: server.now}, nil
+}
+
+// environment is jackstay's own, less the chat session's token, which no operation needs.
+func environment() []string {
+	return slices.DeleteFunc(os.Environ(), func(pair string) bool {
+		return strings.HasPrefix(pair, "JACKSTAY_CHAT_SESSION_TOKEN=")
+	})
+}
+
+// commandResult is what an operation that answers in the call gives.
+type commandResult struct {
+	Command    string          `json:"command"`
+	ExitStatus int             `json:"exit_status"`
+	Outcome    string          `json:"outcome"`
+	Stdout     string          `json:"stdout,omitempty"`
+	Stderr     string          `json:"stderr,omitempty"`
+	Truncated  bool            `json:"truncated,omitempty"`
+	Report     json.RawMessage `json:"report,omitempty"`
+	Scopes     []string        `json:"scopes,omitempty"`
+}
+
+// command runs `jst WORDS` in the checkout within the server's bound. With report, standard
+// output that is one JSON value is given as the report.
+func (server *Server) command(place checkout, operation string, words []string, report bool) (commandResult, string, *opError) {
+	ctx, cancel := context.WithTimeout(context.Background(), server.bound)
+	defer cancel()
+	captured, err := supervise.Capture(ctx, append([]string{server.executable}, words...), place.dir, environment(), nil)
+	if errors.Is(err, supervise.ErrDeadline) {
+		return commandResult{}, "", refuse(codeTimeout, "jst %s did not end within %s", strings.Join(words, " "), server.bound)
+	}
+	if err != nil {
+		return commandResult{}, "", refuse(codeFailed, "jst %s could not run: %v", strings.Join(words, " "), err)
+	}
+	status := captured.Status
+	result := commandResult{Command: "jst " + strings.Join(words, " "), ExitStatus: status}
+	stdout, cutOut := tailText(captured.Stdout, streamBytes)
+	stderr, cutErr := tailText(captured.Stderr, streamBytes)
+	result.Stderr, result.Truncated = stderr, cutOut || cutErr || captured.Incomplete != ""
+	trimmed := strings.TrimSpace(string(captured.Stdout))
+	if report && trimmed != "" && len(trimmed) <= reportBytes && json.Valid([]byte(trimmed)) {
+		result.Report = json.RawMessage(trimmed)
+	} else {
+		result.Stdout = stdout
+	}
+	result.Outcome = outcomeOf(operation, &status, lastLine(stderr))
+	text := fmt.Sprintf("%s: exit %d (%s)", result.Command, status, result.Outcome)
+	shown := result.Stdout
+	if result.Report != nil {
+		shown = trimmed
+	}
+	if shown = strings.TrimSpace(shown + "\n" + stderr); shown != "" {
+		if cut, _ := tailText([]byte(shown), textBytes); cut != "" {
+			text += "\n\n" + cut
+		}
+	}
+	return result, text, nil
+}
+
+// tailText is the end of data as text, at most limit bytes from a line's start, cleaned of
+// escape sequences; cut says some was left out.
+func tailText(data []byte, limit int) (string, bool) {
+	cut := false
+	if len(data) > limit {
+		data, cut = data[len(data)-limit:], true
+		if index := strings.IndexByte(string(data), '\n'); index >= 0 {
+			data = data[index+1:]
+		}
+	}
+	var lines []string
+	for line := range strings.Lines(string(data)) {
+		lines = append(lines, supervise.Clean(line))
+	}
+	return strings.Join(lines, "\n"), cut
+}
+
+func lastLine(text string) string {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	return lines[len(lines)-1]
+}
+
+// start begins `jst WORDS` in the checkout as a run under `jst bg` (minutes its deadline; 0 is
+// jst bg's default) and answers with the run. prepare, when not nil, writes what the words need
+// before they run (a description file), given the run's store and id.
+func (server *Server) start(place checkout, operation, key string, words []string, minutes int,
+	prepare func(store runStore, id string) ([]string, error)) (any, string, *opError) {
+	store, id, problem := server.claim(place, key)
+	if problem != nil {
+		return nil, "", problem
+	}
+	if prepare != nil {
+		more, err := prepare(store, id)
+		if err != nil {
+			return nil, "", refuse(codeFailed, "the run cannot be prepared: %v", err)
+		}
+		words = append(words, more...)
+	}
+	argv := []string{server.executable, "bg"}
+	if minutes > 0 {
+		argv = append(argv, "--for", fmt.Sprint(minutes))
+	}
+	argv = append(append(argv, "--name", "mcp-"+id, "--", server.executable), words...)
+	pid, begun, err := store.launch(id, argv, place.dir, environment())
+	if err != nil {
+		return nil, "", refuse(codeFailed, "the run could not start: %v", err)
+	}
+	return server.record(store, runRecord{ID: id, Operation: operation, Key: key, Worktree: place.top,
+		Command: append([]string{"jst"}, words...), PID: pid, Start: begun})
+}
+
+// claim checks that the run may start, prunes the store, and gives the new run's id: busy while a
+// run of the same key runs in the worktree, or while this server runs runsRunning.
+func (server *Server) claim(place checkout, key string) (runStore, string, *opError) {
+	store, problem := server.store(place)
+	if problem != nil {
+		return runStore{}, "", problem
+	}
+	store.prune()
+	ids, err := store.ids()
+	if err != nil {
+		return runStore{}, "", refuse(codeFailed, "the run store cannot be read: %v", err)
+	}
+	for _, id := range ids {
+		record, found, err := store.read(id)
+		if err == nil && found && record.Worktree == place.top && record.Key == key && store.running(record) {
+			return runStore{}, "", refuse(codeBusy, "run %s (%s) is still running in this worktree; read it with runs.status", id, record.Operation)
+		}
+	}
+	server.mutex.Lock()
+	defer server.mutex.Unlock()
+	running := 0
+	for _, each := range server.started {
+		if record, found, err := each.store.read(each.id); err == nil && found && each.store.running(record) {
+			running++
+		}
+	}
+	if running >= runsRunning {
+		return runStore{}, "", refuse(codeBusy, "this server has %d runs running, the most it starts at once", running)
+	}
+	id, err := store.newID()
+	if err != nil {
+		return runStore{}, "", refuse(codeFailed, "a run id cannot be made: %v", err)
+	}
+	server.started = append(server.started, startedRun{store: store, id: id})
+	return store, id, nil
+}
+
+// record keeps a started run and answers with it.
+func (server *Server) record(store runStore, record runRecord) (any, string, *opError) {
+	record.Started = server.now().UTC().Format(time.RFC3339)
+	if err := store.write(record); err != nil {
+		return nil, "", refuse(codeFailed, "the run started but cannot be recorded: %v", err)
+	}
+	view := store.view(record, 0)
+	text := fmt.Sprintf("run %s started: %s\ncall runs.status with id %q until its state is not running", record.ID, view.Command, record.ID)
+	return map[string]any{"run": view}, text, nil
+}
+
+// startConfirm runs `jst land --confirm` inside the server with the number a person approved, as a
+// run read like any other; it lives as long as the server.
+func (server *Server) startConfirm(place checkout, number int, args []string) (any, string, *opError) {
+	store, id, problem := server.claim(place, keyLand)
+	if problem != nil {
+		return nil, "", problem
+	}
+	log, err := os.OpenFile(store.logPath(id), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) // #nosec G304 -- the run's own log
+	if err != nil {
+		return nil, "", refuse(codeFailed, "the run's log cannot be written: %v", err)
+	}
+	self := os.Getpid()
+	var begun int64
+	if row, found, err := procs.Row(self); err == nil && found {
+		begun = row.StartMicros
+	}
+	record := runRecord{ID: id, Operation: opLandConfirm, Key: keyLand, Worktree: place.top,
+		Command: append([]string{"jst", "land", "--confirm"}, args...), PID: self, Start: begun}
+	result, text, problem := server.record(store, record)
+	if problem != nil {
+		_ = log.Close()
+		return nil, "", problem
+	}
+	go func() {
+		defer func() { _ = log.Close() }()
+		status := server.confirm(args, place.dir, number, log, log)
+		_ = store.writeEnd(id, status)
+	}()
+	return result, text, nil
+}

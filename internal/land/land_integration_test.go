@@ -59,6 +59,8 @@ type landRepo struct {
 	// terminal is what Deps.Terminal answers; stdin is what the person types.
 	terminal bool
 	stdin    string
+	// approval is the number a person approved in an MCP client (Deps.Approval).
+	approval string
 	// records are the run log jst land reads for a `jst test changed` pass.
 	records []receipts.Record
 }
@@ -121,6 +123,7 @@ func (land *landRepo) run(args ...string) (int, string, string) {
 		},
 		Clock:    land.clock,
 		Terminal: func() bool { return land.terminal },
+		Approval: land.approval,
 		Records:  func() []receipts.Record { return land.records }})
 	return code, stdout.String(), stderr.String()
 }
@@ -369,6 +372,26 @@ func TestConfirmWithTheWrongNumberTypedIsRefused(t *testing.T) {
 	land.terminal, land.stdin = true, "8\n"
 	out := land.expect(1, "refused", "--confirm", "--title", "a feature")
 	contains(t, out, "not merging")
+	land.noMerge()
+}
+
+// A person's approval in an MCP client stands for the number typed at a terminal: no terminal is
+// needed, and the change is judged again before the merge.
+func TestConfirmWithTheNumberApprovedInAClientMergesWithoutATerminal(t *testing.T) {
+	land := newLandRepo(t, deploySettings, nil, map[string]string{"deploy/x": "x\n"})
+	land.approval = "7"
+	head := land.Git("rev-parse", "feat")
+	out := land.expect(0, "landed", "--confirm", "--title", "a feature")
+	contains(t, out, "a person approved merging #7 in the MCP client")
+	contains(t, out, "take the number a person approved in the MCP client")
+	land.mergedOnceAt(head)
+}
+
+func TestConfirmWithAnotherNumberApprovedIsRefused(t *testing.T) {
+	land := newLandRepo(t, deploySettings, nil, map[string]string{"deploy/x": "x\n"})
+	land.approval = "8"
+	out := land.expect(1, "refused", "--confirm", "--title", "a feature")
+	contains(t, out, `"8" is not #7: not merging`)
 	land.noMerge()
 }
 

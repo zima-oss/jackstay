@@ -1,0 +1,260 @@
+# MCP operations
+
+Every operation `jst mcp` offers, with its inputs, result, error codes and annotations. This page
+is generated from the code by `just reference`; [The MCP server](../guide/mcp-server.md) says how
+to connect a client and run a long operation.
+
+Each operation runs the `jst` command named in its description, in the checkout `repo` names
+(default: the server's `--repo`, else its working folder). A command that runs and exits
+non-zero is a result, not an error: read its `exit_status` and `outcome`. An error is a
+refusal before anything ran, with `isError` true and a code below.
+
+| Operation | Answers | Read-only | Destructive | Idempotent | Open world |
+|---|---|---|---|---|---|
+| `status.repository` | in the call | yes | no | yes | no |
+| `status.doctor` | in the call | yes | no | yes | yes |
+| `test.list` | in the call | yes | no | yes | no |
+| `test.last` | in the call | yes | no | yes | no |
+| `test.run` | a run id | no | no | no | yes |
+| `checks.status` | in the call | yes | no | yes | yes |
+| `checks.wait` | a run id | no | no | no | yes |
+| `review.run` | a run id | no | no | no | yes |
+| `review.check` | in the call | yes | no | yes | no |
+| `land.status` | in the call | yes | no | yes | yes |
+| `land.plan` | in the call | yes | no | yes | yes |
+| `land.run` | a run id | no | yes | no | yes |
+| `land.confirm` | a run id | no | yes | no | yes |
+| `runs.status` | in the call | yes | no | yes | no |
+| `runs.list` | in the call | yes | no | yes | no |
+
+## status.repository
+
+`jst status --json`: this repository's worktrees, agent sessions, recent events, chat counts, brief, background jobs, last gate and receipt. Reads local state only.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `limit` | integer, 1 to 1000 | no | the newest events kept (default 20) |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `since` | string | no | the window, back from now, as a Go duration (default 24h, at most 720h) |
+
+Result: [a command's result](#a-commands-result).
+
+## status.doctor
+
+`jst doctor --json`: is jackstay alive on this machine and in this project; with a land section it asks the host for the branch rules. Never fixes anything.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+
+Result: [a command's result](#a-commands-result).
+
+## test.list
+
+`jst test list`: the project's test scopes, what each runs and when it is due; scopes holds their names.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+
+Result: [a command's result](#a-commands-result), with `scopes`, the scopes' names.
+
+## test.last
+
+`jst test last --json`: the project's last run (or scope's): its outcome, what went wrong, where its output is. Runs nothing.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `scope` | string | no | only this scope's last run |
+
+Result: [a command's result](#a-commands-result).
+
+## test.run
+
+Start `jst test SCOPE` (or `jst test changed [RANGE]`, `jst test uncovered`) as a run and answer with its id at once; runs.status gives its lines and, at the end, the `jst test: outcome=...` line. Only outcome passed is a pass.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `base` | string | no | the scope's {base}, or the base for automatic selection |
+| `commit` | string | no | run on a clean copy of this commit |
+| `range` | string | no | BASE..REV |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `scope` | string | yes | a scope test.list names, changed, or uncovered |
+
+Result: `run`, [a run](#a-run).
+
+## checks.status
+
+`jst checks status`: a pull request's checks as they are now on the host (default: this branch's); nothing is waited for.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `change` | integer, 1 to 2147483647 | no | the change request's number (default: the one open from this branch) |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+
+Result: [a command's result](#a-commands-result).
+
+## checks.wait
+
+Start `jst checks wait` as a run: wait until a pull request's checks settle (default: this branch's). Answers with the run's id at once; runs.status reads it.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `change` | integer, 1 to 2147483647 | no | the change request's number (default: the one open from this branch) |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `timeout` | integer, 1 to 21600 | no | seconds to wait for the checks (default github.wait.timeout_seconds, else 1800) |
+
+Result: `run`, [a run](#a-run).
+
+## review.run
+
+Start `jst review BASE..REV --task TASK` as a run: a cold review round by the project's reviewers (or those named), recorded. Answers with the run's id at once; runs.status gives the outcome (clear, blocks, ...).
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `focus` | string, at most 500 characters | no | where to look hardest (it never narrows the round) |
+| `range` | string | yes | BASE..REV |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `reviewers` | list of one of codex, claude-code, at most 2 | no | the reviewers (default: review.use) |
+| `task` | string | yes | the task the review rounds belong to |
+
+Result: `run`, [a run](#a-run).
+
+## review.check
+
+`jst review check --task TASK BASE..REV`: is this change reviewed and clear; each reason named when not.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `range` | string | yes | BASE..REV |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `task` | string | yes | the task the review rounds belong to |
+
+Result: [a command's result](#a-commands-result).
+
+## land.status
+
+`jst land status`: where this branch and its change request stand on the host.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `change` | integer, 1 to 2147483647 | no | the change request's number (default: the one open from this branch) |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+
+Result: [a command's result](#a-commands-result).
+
+## land.plan
+
+`jst land --plan`: what land.run would do with these arguments (push, open, wait, merge or stop for a person), printed and stopped before any push.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `body` | string, at most 65536 characters | no | its description (default: one from the branch's commits) |
+| `cards` | list of string, at most 16 | no | the cards the change is for |
+| `change` | integer, 1 to 2147483647 | no | an existing open change request from this branch |
+| `closes` | boolean | no | the change finishes the cards |
+| `prepare` | boolean | no | stop ready for a person, whatever land.autonomy says |
+| `reason` | string, at most 500 characters | no | why the change is no card's work (with cards [none]) |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `timeout` | integer, 1 to 21600 | no | seconds to wait for the checks (default github.wait.timeout_seconds, else 1800) |
+| `title` | string, at most 200 characters | no | the new change request's title |
+
+Result: [a command's result](#a-commands-result).
+
+## land.run
+
+Start `jst land` as a run: push the branch, open the change request, wait for its required checks, and merge only when the project's policy lets the agent (land.autonomy, no land.human_paths touched); otherwise it stops at `jst land: ready for a person`, which is where an agent stops. Answers with the run's id at once; runs.status gives the `jst land: STATE` line.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `body` | string, at most 65536 characters | no | its description (default: one from the branch's commits) |
+| `cards` | list of string, at most 16 | no | the cards the change is for |
+| `change` | integer, 1 to 2147483647 | no | an existing open change request from this branch |
+| `closes` | boolean | no | the change finishes the cards |
+| `prepare` | boolean | no | stop ready for a person, whatever land.autonomy says |
+| `reason` | string, at most 500 characters | no | why the change is no card's work (with cards [none]) |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `timeout` | integer, 1 to 21600 | no | seconds to wait for the checks (default github.wait.timeout_seconds, else 1800) |
+| `title` | string, at most 200 characters | no | the new change request's title |
+
+Result: `run`, [a run](#a-run).
+
+## land.confirm
+
+MERGES THE CHANGE REQUEST ON THE HOST. This is `jst land --confirm`: the merge a person makes for a change that stopped ready for a person (land.human_paths, land.autonomy). Call it only after a person approved merging this change number; the client's approval stands for the number typed at a terminal. jackstay judges the policy and checks again before merging, refuses a number that is not this branch's change, and deletes the remote branch once merged. Answers with a run id at once; runs.status gives the `jst land: STATE` line. It runs inside this server: closing the connection stops it.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `change` | integer, 1 to 2147483647 | yes | the number of the change request the person approved merging |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `timeout` | integer, 1 to 21600 | no | seconds to wait for the checks (default github.wait.timeout_seconds, else 1800) |
+
+Result: `run`, [a run](#a-run).
+
+## runs.status
+
+A run's state (running, ended, lost), its last output lines and, once it ended, its exit status, outcome and the outcome line its command ended with. lost: no end was recorded and its process is gone.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | string, at most 64 characters | yes | the run's id |
+| `lines` | integer, 0 to 200 | no | how many of its last lines (default 40) |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+
+Result: `run`, [a run](#a-run).
+
+## runs.list
+
+The project's recent runs, newest first, without their lines.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `limit` | integer, 1 to 50 | no | how many (default 20) |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+
+Result: `runs`, a list of [runs](#a-run), newest first.
+
+## A command's result
+
+| Field | Meaning |
+|---|---|
+| `command` | the jst command that ran |
+| `exit_status` | its exit status, as the CLI documents it |
+| `outcome` | the exit status as a word |
+| `report` | its --json report |
+| `stderr` | the end of its standard error |
+| `stdout` | the end of its standard output (when it is no report) |
+| `truncated` | some output was left out |
+
+## A run
+
+A long operation answers at once with its run. Read it with `runs.status` until `state` is not
+`running`. A run is kept in `~/.jackstay/PROJECT/mcp-runs/` (under `JACKSTAY_HOME` when set): the
+newest 50 of a project, for 7 days; a running one is never removed.
+
+| Field | Meaning |
+|---|---|
+| `id` | the run's id, for `runs.status` |
+| `operation`, `command` | the operation and the jst command it runs |
+| `worktree` | the checkout it runs in |
+| `state` | `running`; `ended`; `lost`: no end was recorded and its process is gone |
+| `started`, `ended` | when, in UTC |
+| `exit_status` | the command's exit status, once ended |
+| `outcome_line` | the line the command ended with (`jst test: outcome=…`, `jst land: STATE`), once not running |
+| `outcome` | that line's outcome word, or the exit status as a word |
+| `lines` | the last lines of its output (`runs.status`'s `lines`, default 40) |
+| `log` | the file its whole output is in |
+
+## Error codes
+
+| Code | Given when |
+|---|---|
+| `invalid_argument` | an argument is not the operation's, is missing, has the wrong type, or would read as a flag |
+| `unknown_operation` | no operation of that name |
+| `not_a_checkout` | the repository is not an absolute path to a folder in a git checkout with a `jackstay.json` inside it |
+| `unknown_scope` | the scope is not one of the project's (`test.list`), nor `changed` (nor `uncovered`, for `test.run`) |
+| `run_not_found` | no run of that id in the project's runs (removed past the newest 50 or 7 days, or never made) |
+| `busy` | a run of the same kind runs in this worktree (the same scope, task or change; any landing), or the server runs 8 |
+| `timeout` | an operation that answers in the call did not end within 50 seconds; its command was stopped |
+| `failed` | the command could not start, or the run store cannot be written or read |

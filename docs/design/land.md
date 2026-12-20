@@ -177,7 +177,10 @@ the change's number. A person's change still goes through steps 1 to 5 before th
 handed over with its checks passed and its description judged (a failing one is refused, not
 handed over); `--confirm` always asks for the number, repeats steps 2 to 5
 after it is typed, then merges (or queues). `--confirm` is refused without a terminal and with
-`--prepare`.
+`--prepare`. `jst mcp`'s `land.confirm` is the same step run inside the server, with the number a
+person approved in the MCP client in place of the number typed
+([W-153](../decisions/W-153-mcp-server.md)): it is offered to every client, and the client decides
+who may call it.
 
 Three things keep that true for an agent:
 - **`jst lint pr`** judges a pull request by the base's file and checks that a changed

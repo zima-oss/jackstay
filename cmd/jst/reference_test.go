@@ -7,9 +7,10 @@ import (
 
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
+	"github.com/zima-oss/jackstay/internal/mcpserver"
 )
 
-// TestReferencesAreCurrent: the command and configuration references in docs/reference are what the
+// TestReferencesAreCurrent: the command, configuration and MCP references in docs/reference are what the
 // code makes of them (`just reference`, or this test with -update, writes them anew), so the site
 // never says other than the binary.
 func TestReferencesAreCurrent(t *testing.T) {
@@ -20,6 +21,7 @@ func TestReferencesAreCurrent(t *testing.T) {
 	for name, content := range map[string]string{
 		"commands.md":      cli.Reference(),
 		"configuration.md": configuration,
+		"mcp.md":           mcpserver.Reference(),
 	} {
 		path, err := filepath.Abs(filepath.Join("..", "..", "docs", "reference", name))
 		if err != nil {

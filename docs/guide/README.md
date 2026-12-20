@@ -57,6 +57,8 @@ Several sessions in one repository, or several repositories at once.
 - [Compaction briefs](context-brief.md): a task note restored after a compaction.
 - [Session chat](session-chat.md): opt-in; parallel local agents talking through MCP, with
   Claude Code doorbells.
+- [The MCP server](mcp-server.md): `jst mcp`, jackstay's commands as MCP tools for an agent; long
+  runs read back by id, and the person's merge as its own operation.
 - [Claude Code](claude-code.md): the guard hook, the sandbox and the reviewer.
 - [Codex](codex.md): the reviewer and the guard hook.
 
