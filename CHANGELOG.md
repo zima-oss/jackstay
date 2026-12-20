@@ -24,6 +24,13 @@ What changed in each jackstay release, newest first. The form follows
   (`This reverts commit H` or `Reverts OWNER/REPO#N`) cancels one, and `jst cards --check` adds
   `open-after-closing-landing`: a card moved back to `active`, `blocked` or `dropped` without a
   revert. A description `jst land` builds from several commits keeps their revert lines.
+- A card's front matter can say `depends_on`, `blocked_on` (a question to the owner, a card or a
+  link, with `since`), `decides`, `dropped_by` and `stage`. `jst lint tree` checks each where it is
+  written (`card-depends-unknown`, `card-depends-cycle`, `card-blocked-shape`,
+  `card-decides-unknown-series`, `card-dropped-without-decision`), and a new card `blocked` or
+  `dropped` needs the field that says why. `jst cards --stage S`, with or without `--check`, keeps
+  the stage's cards. A suffix id (`T-171a`, split from T-171) counts as its number for `first_new`
+  and is no duplicate of the card it came from.
 
 ## 0.7.3 — 2026-12-16
 

@@ -90,15 +90,38 @@ func Numbers(paths []string, taken *regexp.Regexp) (map[int][]string, error) {
 	return found, nil
 }
 
+// Suffix is the one lower-case letter right after the number a path holds (taken from Taken), when
+// no other letter follows it: "a" of `APP-170a-split.md`, a card split from APP-170, which shares
+// its number without being a duplicate. "" for any other path.
+func Suffix(filePath string, taken *regexp.Regexp) string {
+	match := taken.FindStringSubmatchIndex(filePath)
+	if match == nil {
+		return ""
+	}
+	end := match[3]
+	if end >= len(filePath) || filePath[end] < 'a' || filePath[end] > 'z' {
+		return ""
+	}
+	if next := end + 1; next < len(filePath) && (filePath[next] >= 'a' && filePath[next] <= 'z' || filePath[next] >= 'A' && filePath[next] <= 'Z') {
+		return ""
+	}
+	return filePath[end : end+1]
+}
+
 // Format is an ID: the series, a dash, the number padded with zeros to width digits.
 func Format(name string, width, number int) string {
 	return fmt.Sprintf("%s-%0*d", name, max(width, 1), number)
 }
 
 // NumberOf splits an ID into the text before its trailing number and the number ("APP-" and 170
-// of "APP-170"); ok is false when it does not end in digits.
+// of "APP-170"). A suffix id's one trailing lower-case letter is part of neither ("R2-" and 4 of
+// "R2-04a", a card split from R2-04), so it counts as its number. ok is false when it does not end
+// in digits, or in digits and one such letter.
 func NumberOf(id string) (prefix string, number int, ok bool) {
 	end := len(id)
+	if end > 1 && id[end-1] >= 'a' && id[end-1] <= 'z' {
+		end--
+	}
 	start := end
 	for start > 0 && id[start-1] >= '0' && id[start-1] <= '9' {
 		start--
@@ -106,7 +129,7 @@ func NumberOf(id string) (prefix string, number int, ok bool) {
 	if start == end {
 		return "", 0, false
 	}
-	number, err := strconv.Atoi(id[start:])
+	number, err := strconv.Atoi(id[start:end])
 	if err != nil {
 		return "", 0, false
 	}

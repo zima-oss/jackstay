@@ -1,13 +1,14 @@
 package landed
 
-const cardsHelp = `usage: jst cards [ID...] [--json] [--ref REF]
-       jst cards --check [--json]
+const cardsHelp = `usage: jst cards [ID... | --stage S] [--json] [--ref REF]
+       jst cards --check [--stage S] [--json]
        jst cards --stale [--commit-map FILE]
        jst cards snapshot [--write]
        jst cards compare FILE
 
 Each card's state and its commits, read from the history of cards.branch.
   ID...               only these cards
+  --stage S           only the cards whose file says "stage": "S" (with --check, their disagreements)
   --json              as JSON
   --ref REF           read REF's history instead of cards.branch
   --check             only the disagreements between cards and history
