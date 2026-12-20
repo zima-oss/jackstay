@@ -43,6 +43,22 @@ func Taken(pattern string) (*regexp.Regexp, error) {
 	return regexp.Compile(text.String())
 }
 
+// Exact matches the paths that are files of the pattern as written (`docs/decisions/G-{n}-*.md`):
+// unlike Taken, a backup (`G-9-x.md.orig`) or a name of another shape is not one. Group 1 is the
+// number.
+func Exact(pattern string) (*regexp.Regexp, error) {
+	if _, err := Taken(pattern); err != nil {
+		return nil, err
+	}
+	_, name := path.Split(pattern)
+	prefix, after, _ := strings.Cut(name, "{n}")
+	text := "^"
+	if folder := Folder(pattern); folder != "" {
+		text += regexp.QuoteMeta(folder) + "/"
+	}
+	return regexp.Compile(text + glob(prefix) + `([0-9]+)` + glob(after) + "$")
+}
+
 // glob is a file-name glob's `*` and `?` as RE2, the rest literal.
 func glob(text string) string {
 	var out strings.Builder

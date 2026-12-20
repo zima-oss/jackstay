@@ -30,7 +30,12 @@ func fieldsTree() mapFiles {
 
 func fieldFindings(t *testing.T, files mapFiles) []Finding {
 	t.Helper()
-	loaded, err := config.Parse([]byte(fieldsJSON))
+	return findingsWith(t, fieldsJSON, files)
+}
+
+func findingsWith(t *testing.T, settings string, files mapFiles) []Finding {
+	t.Helper()
+	loaded, err := config.Parse([]byte(settings))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +76,8 @@ func TestEachCardFieldRuleFires(t *testing.T) {
 		{"dropped_by a record with no file", `"state": "dropped", "dropped_by": "G-009"`, RuleDroppedNoRecord},
 		{"dropped_by a series not in ids", `"state": "dropped", "dropped_by": "Q-001"`, RuleDroppedNoRecord},
 		{"a new suffix card with commits", `"commits": ["abc"]`, RuleNewCardCommits},
+		{"stage not a name", `"stage": 2`, RuleStageShape},
+		{"stage empty", `"stage": ""`, RuleStageShape},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -100,5 +107,37 @@ func TestADependencyCycleIsOneFinding(t *testing.T) {
 	found := fieldFindings(t, files)
 	if len(found) != 1 || found[0].Rule != RuleDependsCycle || !strings.HasSuffix(found[0].Text, "P-020, P-021, P-022") {
 		t.Fatalf("%+v", found)
+	}
+}
+
+// A record that only takes the number (a backup) is not the record dropped_by names.
+func TestDroppedByNeedsTheRecordFileItself(t *testing.T) {
+	files := fieldsTree()
+	files["docs/decisions/G-009-drop.md.orig"] = "# backup"
+	files["docs/cards/P-020-x.md"] = "---\n{\"commits\": [], \"state\": \"dropped\", \"dropped_by\": \"G-009\"}\n---\n"
+	found := fieldFindings(t, files)
+	if len(found) != 1 || found[0].Rule != RuleDroppedNoRecord {
+		t.Fatalf("%+v", found)
+	}
+	delete(files, "docs/decisions/G-009-drop.md.orig") // beside the record, it is a duplicate-number
+	files["docs/decisions/G-9-drop.md"] = "# the record, unpadded"
+	if found := fieldFindings(t, files); len(found) != 0 {
+		t.Fatalf("the record exists: %+v", found)
+	}
+}
+
+// The suffix exception holds only for a card the card rules recognise: not where cards.id has no
+// suffix, and not in a series that is not the cards'.
+func TestASuffixIsADuplicateOutsideTheCardRules(t *testing.T) {
+	noSuffix := strings.Replace(fieldsJSON, `"P-[0-9]{3}[a-z]?"`, `"P-[0-9]{3}"`, 1)
+	files := fieldsTree()
+	delete(files, "docs/cards/P-015-f.md") // it depends on P-010a, no card under this cards.id
+	if found := findingsWith(t, noSuffix, files); len(found) != 1 || found[0].Rule != RuleDuplicateNumber || !strings.Contains(found[0].Text, "P-010a-split.md") {
+		t.Fatalf("cards.id without a suffix: %+v", found)
+	}
+	files = fieldsTree()
+	files["docs/decisions/G-001a-other.md"] = "# not a card"
+	if found := fieldFindings(t, files); len(found) != 1 || found[0].Rule != RuleDuplicateNumber || !strings.Contains(found[0].Text, "G-001a-other.md") {
+		t.Fatalf("a series not the cards': %+v", found)
 	}
 }

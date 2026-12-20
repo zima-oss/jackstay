@@ -385,7 +385,8 @@ judged says `done` or `verified` (`card-closes-open`; `lint range` applies it on
 | `card-depends-cycle` | cards whose `depends_on` go round in a cycle (a card on itself included), named once |
 | `card-blocked-shape` | a `blocked_on` of another shape (below), or a new card `blocked` without one |
 | `card-decides-unknown-series` | a `decides` that is not `<S>-<n>` of a series in `ids` |
-| `card-dropped-without-decision` | a `dropped_by` that is not `<S>-<n>` of a series in `ids` with a file in the tree, or a new card `dropped` without one |
+| `card-dropped-without-decision` | a `dropped_by` that is not `<S>-<n>` of a series in `ids` with a record file in the tree (named as `ids.<S>.files` says; a backup is not one), or a new card `dropped` without one |
+| `card-stage-shape` | a `stage` that is not a non-empty string |
 | `snapshot-changed`, `snapshot-deleted` | a snapshot file that differs from, or is gone since, the commit that first added it |
 | `record-out-of-place` | a record file (`<S>-<n>[-…].md`) outside its series' `dir` |
 | `frozen-ledger-row` | a row of a series' `before` file naming a number at or above the lowest record file the series ever had |
@@ -404,7 +405,8 @@ on a new card:
 
 **Suffix ids.** A card split from another takes its id and one lower-case letter (`APP-170a` from
 `APP-170`), when `cards.id` allows it: it counts as its number for `first_new`, and it is no
-duplicate of the card it was split from.
+duplicate of the card it was split from (only a file that `cards.id` reads as such an id; another
+series' file with a letter after its number is still a duplicate).
 
 An empty `cards.dir` is exit 2. Tree rules follow the judged tree's `jackstay.json`; line rules and
 exemptions follow the base's, so a pull request cannot loosen its check. A head in

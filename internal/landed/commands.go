@@ -100,7 +100,7 @@ func parseCards(args []string) (cardsOptions, error) {
 		case "--write":
 			found.write = true
 		case "--ref", "--commit-map", "--stage":
-			if index+1 >= len(args) || args[index+1] == "" {
+			if index+1 >= len(args) || args[index+1] == "" || (arg == "--stage" && strings.HasPrefix(args[index+1], "-")) {
 				return found, project.Fail(cardsUsage)
 			}
 			switch arg {

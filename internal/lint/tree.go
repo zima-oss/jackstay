@@ -103,6 +103,13 @@ func hasFileUnder(paths []string, dir string) bool {
 }
 
 func duplicateNumbers(loaded config.Config, paths []string) []Finding {
+	// A suffix id is no duplicate only when it is a card the configured card rules recognise.
+	var cardRules *cards.Rules
+	if section := loaded.Section("cards"); section != nil {
+		if rules, err := cards.FromSection(section); err == nil {
+			cardRules = &rules
+		}
+	}
 	ids := loaded.Section("ids")
 	names := make([]string, 0, len(ids))
 	for name := range ids {
@@ -138,10 +145,10 @@ func duplicateNumbers(loaded config.Config, paths []string) []Finding {
 		}
 		sort.Ints(numbers)
 		for _, number := range numbers {
-			// A suffix id (APP-170a) shares its number with APP-170 and is a duplicate only of itself.
+			// A suffix card (APP-170a) shares its number with APP-170 and is a duplicate only of itself.
 			bySuffix := map[string][]string{}
 			for _, holder := range holders[number] {
-				suffix := series.Suffix(holder, matcher)
+				suffix := suffixCard(cardRules, holder, matcher)
 				bySuffix[suffix] = append(bySuffix[suffix], holder)
 			}
 			for _, suffix := range slices.Sorted(maps.Keys(bySuffix)) {
@@ -154,6 +161,19 @@ func duplicateNumbers(loaded config.Config, paths []string) []Finding {
 		}
 	}
 	return found
+}
+
+// suffixCard is the suffix letter of a card file whose ID, as the card rules read it, ends in it
+// (`APP-170a-split.md` where `cards.id` allows `APP-170a`); "" for any other file.
+func suffixCard(rules *cards.Rules, filePath string, taken *regexp.Regexp) string {
+	suffix := series.Suffix(filePath, taken)
+	if suffix == "" || rules == nil || path.Dir(filePath) != rules.Dir {
+		return ""
+	}
+	if id := rules.IDOfFile(path.Base(filePath)); strings.HasSuffix(id, suffix) {
+		return suffix
+	}
+	return ""
 }
 
 func newCardsWithCommits(section map[string]any, rules cards.Rules, files Files, paths []string) ([]Finding, error) {

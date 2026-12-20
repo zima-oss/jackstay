@@ -578,7 +578,7 @@ func TestStageFiltersTheListingAndTheCheck(t *testing.T) {
 	if out, _, code := cardsRun(t, "--check", "--stage", "S9"); code != 0 || !strings.Contains(out, "no disagreement") {
 		t.Errorf("a stage with no card: %d %s", code, out)
 	}
-	for _, args := range [][]string{{"--stage", "S1", "APP-151"}, {"--stage"}, {"--stale", "--stage", "S1"}, {"--stage", "S1", "snapshot"}} {
+	for _, args := range [][]string{{"--stage", "S1", "APP-151"}, {"--stage"}, {"--stale", "--stage", "S1"}, {"--stage", "S1", "snapshot"}, {"--check", "--stage", "--json"}} {
 		if _, _, code := cardsRun(t, args...); code != 2 {
 			t.Errorf("%v: exit %d", args, code)
 		}

@@ -24,6 +24,7 @@ const (
 	RuleBlockedShape    = "card-blocked-shape"
 	RuleDecidesSeries   = "card-decides-unknown-series"
 	RuleDroppedNoRecord = "card-dropped-without-decision"
+	RuleStageShape      = "card-stage-shape"
 )
 
 // blockedOnKindsListed are the kinds of `blocked_on`, for a message.
@@ -38,8 +39,8 @@ type cardFile struct {
 	matter map[string]any
 }
 
-// cardFields judges the fields `depends_on`, `blocked_on`, `decides` and `dropped_by` of every card
-// file, and, on a new card (`first_new` on), that state `blocked` carries `blocked_on` and state
+// cardFields judges the fields `depends_on`, `blocked_on`, `decides`, `dropped_by` and `stage` of
+// every card file, and, on a new card (`first_new` on), that state `blocked` carries `blocked_on` and state
 // `dropped` carries `dropped_by`. A card whose front matter is not one JSON object is left to the
 // other rules.
 func cardFields(loaded config.Config, section map[string]any, rules cards.Rules, files Files, paths []string) ([]Finding, error) {
@@ -87,6 +88,11 @@ func cardFields(loaded config.Config, section map[string]any, rules cards.Rules,
 			}
 		}
 		found = append(found, droppedBy(card, records, isNew)...)
+		if value, has := card.matter["stage"]; has {
+			if text, isText := value.(string); !isText || strings.TrimSpace(text) == "" {
+				found = append(found, Finding{Rule: RuleStageShape, Text: fmt.Sprintf("%s: `stage` (%v) is not a name: `jst cards --stage` would not find the card", card.path, value)})
+			}
+		}
 	}
 	return append(found, dependencyCycles(graph)...), nil
 }
@@ -101,20 +107,24 @@ func newCard(firstNew, id string) bool {
 	return ok && firstOK && prefix == firstPrefix && number >= first
 }
 
-// recordNumbers are the numbers each series of `ids` has a file for, by series name.
+// recordNumbers are the numbers each series of `ids` has a record file for, by series name: a file
+// named as `ids.<S>.files` says, not a backup or another name that only takes the number.
 func recordNumbers(loaded config.Config, paths []string) map[string]map[int]bool {
 	found := map[string]map[int]bool{}
 	for name, value := range loaded.Section("ids") {
 		entry, _ := value.(map[string]any)
 		pattern, _ := entry["files"].(string)
 		found[name] = map[int]bool{}
-		matcher, err := series.Taken(pattern)
+		matcher, err := series.Exact(pattern)
 		if err != nil {
 			continue // jackstay.json's own check names a bad pattern
 		}
-		holders, _ := series.Numbers(paths, matcher) // a number too large is duplicate-number's finding
-		for number := range holders {
-			found[name][number] = true
+		for _, filePath := range paths {
+			if match := matcher.FindStringSubmatch(filePath); match != nil {
+				if number, err := strconv.Atoi(match[1]); err == nil {
+					found[name][number] = true
+				}
+			}
 		}
 	}
 	return found
