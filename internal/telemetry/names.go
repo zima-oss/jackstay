@@ -107,7 +107,7 @@ const (
 	AttrGuardConfigError = "jackstay.guard.config_error"
 
 	// Output shortening (experimental): the lines a command printed, those `jst out` cut, those
-	// `jst out last` printed again.
+	// `jst out show` or `jst out last` printed again.
 	AttrOutLines = "jackstay.out.lines"
 	AttrOutCut   = "jackstay.out.cut"
 

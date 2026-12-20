@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -40,14 +41,19 @@ func TestOutRunsKeepsAndCuts(t *testing.T) {
 		!strings.Contains(text, " lines cut (") {
 		t.Fatalf("printed:\n%s", text)
 	}
-	stdout.Reset()
-	if code := last(nil, nil, &stdout, &stderr); code != 0 || !strings.HasPrefix(stdout.String(), "line 1\nline 2\n") ||
-		strings.Count(stdout.String(), "\n") != 500 || !strings.Contains(stdout.String(), "line 250\n") {
-		t.Fatalf("last: %d %q", code, stderr.String())
+	// The cut line names this run; show reads it by its id.
+	match := regexp.MustCompile(`jst out show (\S+) --lines (\d+)-(\d+)`).FindStringSubmatch(text)
+	if match == nil {
+		t.Fatalf("no show line:\n%s", text)
 	}
 	stdout.Reset()
-	if code := last([]string{"--lines", "249-250"}, nil, &stdout, &stderr); code != 0 || stdout.String() != "line 249\nline 250\n" {
-		t.Fatalf("last --lines: %d %q", code, stdout.String())
+	if code := show([]string{match[1], "--lines", match[2] + "-" + match[3]}, nil, &stdout, &stderr); code != 0 ||
+		!strings.HasPrefix(stdout.String(), "line "+match[2]+"\n") || !strings.HasSuffix(stdout.String(), "line "+match[3]+"\n") {
+		t.Fatalf("show: %d %q %q", code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	if code := last(nil, nil, &stdout, &stderr); code != 0 || strings.Count(stdout.String(), "\n") != 500 {
+		t.Fatalf("last: %d %q", code, stderr.String())
 	}
 	telemetry.Finish(0)
 	var names []string

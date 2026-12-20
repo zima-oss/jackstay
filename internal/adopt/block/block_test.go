@@ -176,7 +176,7 @@ func TestTheOutItemFollowsGuardOutput(t *testing.T) {
 	}
 	rewrite := Render(Inputs{Config: map[string]any{"guard": map[string]any{"output": map[string]any{"mode": "rewrite", "limit_kb": float64(16)}}},
 		Has: everyCommand})
-	if !strings.Contains(rewrite, "more than 16 KiB runs as\n  `jst out -- COMMAND`") || !strings.Contains(rewrite, "jst out last --lines A-B") {
+	if !strings.Contains(rewrite, "more than 16 KiB runs as\n  `jst out -- COMMAND`") || !strings.Contains(rewrite, "jst out show ID --lines A-B") {
 		t.Fatalf("rewrite:\n%s", rewrite)
 	}
 }

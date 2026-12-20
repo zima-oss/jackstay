@@ -48,14 +48,16 @@ func outputRewrite(line string, settings Settings) string {
 	if _, _, large := largeOutput(line, settings, limit); !large {
 		return ""
 	}
-	return "jst out -- " + strings.TrimSpace(line)
+	_, start, _ := plainCommand(line)
+	// The prefix goes where the command starts: a comment before it stays where it is.
+	return strings.TrimSpace(line[:start] + "jst out -- " + line[start:])
 }
 
 // largeOutput judges a line: whether it is one plain command likely to print more than limit bytes,
 // the command as shown and the narrower form. A compound line, a pipeline, a redirection, a
 // subshell, an assignment or a word only known when it runs is never judged.
 func largeOutput(line string, settings Settings, limit int) (string, string, bool) {
-	words, ok := plainCommand(line)
+	words, _, ok := plainCommand(line)
 	if !ok {
 		return "", "", false
 	}
@@ -90,29 +92,30 @@ func largeOutput(line string, settings Settings, limit int) (string, string, boo
 	return "", "", false
 }
 
-// plainCommand is the words of a line that is one simple command of literal words, or false.
-func plainCommand(line string) ([]string, bool) {
+// plainCommand is the words of a line that is one simple command of literal words, and the offset
+// in the line where the command starts, or false.
+func plainCommand(line string) ([]string, int, bool) {
 	file, err := syntax.NewParser().Parse(strings.NewReader(line), "")
 	if err != nil || len(file.Stmts) != 1 {
-		return nil, false
+		return nil, 0, false
 	}
 	stmt := file.Stmts[0]
 	call, ok := stmt.Cmd.(*syntax.CallExpr)
 	if !ok || stmt.Background || stmt.Coprocess || stmt.Negated || len(stmt.Redirs) > 0 || len(call.Assigns) > 0 || len(call.Args) == 0 {
-		return nil, false
+		return nil, 0, false
 	}
 	words := make([]string, 0, len(call.Args))
 	for _, word := range call.Args {
 		text, known := literalText(word)
 		if !known {
-			return nil, false
+			return nil, 0, false
 		}
 		words = append(words, text)
 	}
 	if name := path.Base(words[0]); name == "jst" || name == "jackstay" {
-		return nil, false // jst's own words, which the guard does not read into
+		return nil, 0, false // jst's own words, which the guard does not read into
 	}
-	return words, true
+	return words, int(call.Args[0].Pos().Offset()), true
 }
 
 // literalText is a word's text when every part of it is literal: unquoted without an escape or a
@@ -361,5 +364,5 @@ func wideHistory(words []string, folder string) bool {
 // rewroteText tells the agent the hook ran the command through `jst out`.
 func rewroteText(rewritten string) string {
 	return "jst guard ran this command as `" + rewritten + "` (output shortening, experimental): past the project's " +
-		"output limit its output is cut, and `jst out last [--lines A-B]` prints what was kept"
+		"output limit its middle is cut, and the line that says so names `jst out show ID --lines A-B`, which prints it"
 }

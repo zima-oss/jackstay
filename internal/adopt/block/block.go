@@ -81,7 +81,7 @@ var items = []item{
 		return enabled
 	}, text: lockText},
 	{id: "guard", commands: []string{"guard"}, wanted: always, text: guardText},
-	{id: "out", commands: []string{"out", "out last"}, wanted: func(config map[string]any) bool {
+	{id: "out", commands: []string{"out", "out show"}, wanted: func(config map[string]any) bool {
 		return outputMode(config) != ""
 	}, text: outText},
 	{id: "land", commands: []string{"land"}, wanted: hasSection("land"), text: landText},
@@ -291,10 +291,10 @@ func outText(config map[string]any) string {
 	}
 	if outputMode(config) == "rewrite" {
 		return "- **Large outputs** (experimental): a command that may print more than " + limit + " KiB runs as\n" +
-			"  `jst out -- COMMAND`, which prints its head and tail; `jst out last --lines A-B` prints what it cut."
+			"  `jst out -- COMMAND`, which prints its head and tail; the `jst out show ID --lines A-B` it names prints what it cut."
 	}
 	return "- **Large outputs** (experimental): the guard warns of a command that may print more than " + limit + " KiB;\n" +
-		"  run the narrower form it names, or `jst out -- COMMAND` (head and tail; `jst out last --lines A-B`)."
+		"  run the narrower form it names, or `jst out -- COMMAND` (head and tail; `jst out show ID --lines A-B`)."
 }
 
 // landText follows land.autonomy: only merge-when-green lets the agent merge; any other value,

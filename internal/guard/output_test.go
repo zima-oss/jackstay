@@ -118,7 +118,7 @@ func TestLargeOutputRewrite(t *testing.T) {
 	if _, decided := specific["permissionDecision"]; decided || specific["hookEventName"] != "PreToolUse" {
 		t.Fatalf("a permission decision, or no event name: %v", specific)
 	}
-	if context, _ := specific["additionalContext"].(string); !strings.Contains(context, "jst out last [--lines A-B]") {
+	if context, _ := specific["additionalContext"].(string); !strings.Contains(context, "jst out show ID --lines A-B") {
 		t.Errorf("the agent is not told: %q", context)
 	}
 	var noted bool
@@ -136,6 +136,19 @@ func TestLargeOutputRewrite(t *testing.T) {
 		specific, _ := out["hookSpecificOutput"].(map[string]any)
 		if specific["updatedInput"] != nil {
 			t.Errorf("%s rewritten: %v", command, specific)
+		}
+	}
+	// A leading comment stays before the command, so the command is what jst out runs (r1-codex-F5).
+	for command, want := range map[string]string{
+		"# inspect history\ngit log": "# inspect history\njst out -- git log",
+		"git log # all of it":        "jst out -- git log # all of it",
+		"  git log":                  "jst out -- git log",
+	} {
+		out, _ := runHook(t, t.TempDir(), bashCall(command, folder), "")
+		specific, _ := out["hookSpecificOutput"].(map[string]any)
+		updated, _ := specific["updatedInput"].(map[string]any)
+		if updated["command"] != want {
+			t.Errorf("%q rewritten as %v, want %q", command, updated["command"], want)
 		}
 	}
 	// In mode rewrite the hint is not given: the rewrite is the answer.
