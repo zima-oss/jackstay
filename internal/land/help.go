@@ -16,7 +16,7 @@ from the base's jackstay.json; human paths from the base's and the change's. Thi
 never switched, pulled or rebased.
 
 Where land.changed_pass is on (unset: when the base's test section has selection or a changed
-scope), a merge needs a passing ` + "`jst test changed`" + ` (or the gate) on a tree clean at its start
+scope), a merge needs a passing ` + "`jst test changed`" + ` (or the base's top scope: the last of test.selection.order, else gate) on a tree clean at its start
 and its end, for exactly the change's head and its merge base with the base, read from the run log:
 the selection runs from the merge base, so the base's tip moving on needs no rerun. Where a step
 or scope of the head's test section holds {base}, which may read the tip, the pass must also have

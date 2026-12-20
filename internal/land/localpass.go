@@ -13,10 +13,10 @@ import (
 // that pass could land untested. The evidence is the run log jst test already keeps; nothing new
 // is stored and nothing is posted to the host.
 
-// changedAsked is the scope whose pass counts, and gate the stricter one that also does.
+// changedAsked is the scope whose pass counts; the top scope (config.TopScope) is the stricter
+// one that also does.
 const (
 	changedAsked = "changed"
-	gateScope    = "gate"
 	// leftToCI is `jst test changed`'s answer when nothing needs to run here: CI covers it, and
 	// jst land waits for CI.
 	leftToCI = "left-to-ci"
@@ -54,15 +54,27 @@ type wantedPass struct {
 	project, head, baseName, base, mergeBase string
 	// tipRead says the head's test section has a {base}: the pass counts only on base itself.
 	tipRead bool
+	// top is the base's top scope (config.TopScope), whose whole pass counts as well.
+	top string
 }
 
 func (want wantedPass) String() string {
 	if want.tipRead {
 		return fmt.Sprintf("head %s, %s at %s (merge base %s; a scope reads {base}, so the tip counts), a tree clean at start and end, "+
-			"scope `changed` (or `gate`)", short(want.head, 12), want.baseName, short(want.base, 12), short(want.mergeBase, 12))
+			"scope `changed` (or `%s`)", short(want.head, 12), want.baseName, short(want.base, 12), short(want.mergeBase, 12), want.top)
 	}
-	return fmt.Sprintf("head %s, merge base %s with %s, a tree clean at start and end, scope `changed` (or `gate`)",
-		short(want.head, 12), short(want.mergeBase, 12), want.baseName)
+	return fmt.Sprintf("head %s, merge base %s with %s, a tree clean at start and end, scope `changed` (or `%s`)",
+		short(want.head, 12), short(want.mergeBase, 12), want.baseName, want.top)
+}
+
+// topScopeOf is the top scope of a jackstay.json's test section: the last of its
+// `test.selection.order`, else `gate` (also for a file that cannot be read).
+func topScopeOf(file []byte) string {
+	parsed, err := config.Parse(file)
+	if err != nil {
+		return config.GateScope
+	}
+	return config.TopScope(parsed.Section("test"))
 }
 
 // readsBaseTip says whether a jackstay.json's test section has a step or scope whose words hold
@@ -113,7 +125,7 @@ func countsAsChanged(record receipts.Record, want wantedPass) bool {
 	}
 	// `asked` marks a whole `jst test changed`, split or not; the split run's `scope` is `changed`
 	// also when a base or range narrowed it, so the scope alone never counts for it.
-	return record.Text("asked") == changedAsked || record.Text("scope") == gateScope
+	return record.Text("asked") == changedAsked || record.Text("scope") == want.top
 }
 
 // findChangedPass is the newest record that vouches for the wanted pass; failing that, the newest
@@ -145,7 +157,7 @@ func (work *session) requireChangedPass(head, baseName, base string) error {
 		return failf(exitRefused, "not a checkout: %v", err)
 	}
 	want := wantedPass{project: config.ProjectName(root, work.config, work.deps.Dir), head: head, baseName: baseName,
-		base: base, mergeBase: mergeBase, tipRead: readsBaseTip(work.fileAt(head))}
+		base: base, mergeBase: mergeBase, tipRead: readsBaseTip(work.fileAt(head)), top: topScopeOf(work.fileAt(base))}
 	records := work.deps.Records
 	if records == nil {
 		records = func() []receipts.Record { return receipts.ReadRecords(receipts.RunLogPaths()) }

@@ -24,7 +24,8 @@ never ended and does not count Swift Testing. A hung suite stopped through its w
 
 `jst test plan changed --base REF` resolves a scope from a committed range and, in the working tree, its
 uncommitted and untracked paths. The order and path rules
-come from `test.selection`. Empty ranges and paths without rules select `gate`. Rename endpoints
+come from `test.selection`. Empty ranges and paths without rules select the top scope: the last
+entry of `test.selection.order`, whatever its name (`gate` without a selection). Rename endpoints
 and deleted paths participate. With selection configured, `jst test changed` dispatches through
 the chosen scope's execution and receipt policy. An explicit `BASE..REV` runs on a clean copy of
 `REV`. See [path-based selection](../guide/tests.md#choose-a-scope-from-changed-paths).

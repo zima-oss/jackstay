@@ -125,16 +125,42 @@ func (space workspace) mergeOf(base, head string) (Files, History, error) {
 	return revisionFiles{revision: tree, git: space.git}, gitHistory{revisions: []string{base, head}, git: space.git}, nil
 }
 
-// ensureCommits fetches the commits a pull request names when they are not here yet.
+// ensureCommits fetches the commits a pull request names when they are not here yet, from the
+// remote internal/remote picks by the project's rule (`github.remote`, else origin, …).
 func (space workspace) ensureCommits(commits ...string) error {
 	for _, commit := range commits {
 		if _, err := run(space.git, "cat-file", "-e", commit+"^{commit}"); err != nil {
-			if _, fetchErr := run(space.git, "fetch", "--quiet", "--no-tags", "origin", commit); fetchErr != nil {
+			from, nameErr := space.fetchRemote()
+			if nameErr != nil {
+				return &problem{code: 2, message: "the commit " + commit + " is not here, and no remote to fetch it from: " + nameErr.Error()}
+			}
+			if _, fetchErr := run(space.git, "fetch", "--quiet", "--no-tags", from, commit); fetchErr != nil {
 				return &problem{code: 2, message: "the commit " + commit + " is not here and could not be fetched"}
 			}
 		}
 	}
 	return nil
+}
+
+// fetchRemote is the remote a missing commit comes from: `github.remote` of jackstay.json by
+// internal/remote's rule; inside GitHub Actions, where jackstay.json's `github` is not read, the
+// checkout's own remote by the same rule.
+func (space workspace) fetchRemote() (string, error) {
+	env := space.gitHubEnv
+	if env.Getenv == nil {
+		env = githubapi.OSEnvironment()
+	}
+	configured := ""
+	if !githubapi.InActions(env) {
+		_, loaded, err := config.Load(space.root, []string{"github"})
+		if err != nil {
+			return "", err
+		}
+		configured = remote.ConfiguredRemote(loaded.Section("github"))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return remote.Name(ctx, space.git, configured)
 }
 
 // configOf is the jackstay.json of the judged tree, which its tree rules follow; the checkout's when the

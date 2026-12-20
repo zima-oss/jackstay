@@ -338,8 +338,8 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `scopes.*.when` | string | Says when the project runs this scope, one line that `jst test list` prints. |
 | `scopes.*.xcresult_bundles` | list of strings | Names every unit test bundle an `xcresult-json` report must show. |
 | `selection` | object | Lets `jst test changed` choose a scope from the paths changed since a base. |
-| `selection.order` | list of strings | Orders the scopes from least to most strict, ending with `gate`; the strictest scope any rule picks wins. |
-| `selection.rules` | list of objects | Maps changed paths to scopes; a path no rule matches selects `gate`. |
+| `selection.order` | list of strings | Orders the scopes from least to most strict; the last is the top scope. The strictest scope any rule picks wins. |
+| `selection.rules` | list of objects | Maps changed paths to scopes; a path no rule matches selects the top scope. |
 | `selection.rules[].glob` | string | Matches changed paths, written from the repository's root; `**` stands for whole path segments. |
 | `selection.rules[].scope` | string | Names the scope a matching path selects, one of `test.selection.order`. |
 | `steps` | map of objects | Declares the steps a scope's `steps` lists, with the same keys as a scope. |

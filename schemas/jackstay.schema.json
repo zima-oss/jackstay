@@ -1417,7 +1417,7 @@
           "description": "Lets `jst test changed` choose a scope from the paths changed since a base.",
           "properties": {
             "order": {
-              "description": "Orders the scopes from least to most strict, ending with `gate`; the strictest scope any rule picks wins.",
+              "description": "Orders the scopes from least to most strict; the last is the top scope. The strictest scope any rule picks wins.",
               "items": {
                 "pattern": "\\S",
                 "type": "string"
@@ -1425,7 +1425,7 @@
               "type": "array"
             },
             "rules": {
-              "description": "Maps changed paths to scopes; a path no rule matches selects `gate`.",
+              "description": "Maps changed paths to scopes; a path no rule matches selects the top scope.",
               "items": {
                 "additionalProperties": false,
                 "properties": {

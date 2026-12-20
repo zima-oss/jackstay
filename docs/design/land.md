@@ -665,7 +665,7 @@ only on `darwin`), for a path no rule matches, which selects `gate`:
 Where each command is used:
 
 - **Before a pull request**: `jst test changed` matches and ranks scopes by the changed paths as
-  today (`test.selection.order`, `gate` for a path no rule matches).
+  today (`test.selection.order`, its last entry, the top scope, for a path no rule matches).
 - **Before an install or a tag**: `jst test uncovered`, on a clean copy of the commit
   (`--commit REV`, default HEAD). Its `passed` or `left-to-ci` record, for that commit, the project
   named by that commit's `jackstay.json` and this system, is what `jst install` from a checkout

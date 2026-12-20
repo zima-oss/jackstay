@@ -1,6 +1,7 @@
 package land
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/zima-oss/jackstay/internal/config"
@@ -30,7 +31,7 @@ func TestChangedPassDefaultsOnWhereChangedIsHowAChangeIsTested(t *testing.T) {
 }
 
 func TestOnlyAWholePassingChangedRunFromACleanTreeCounts(t *testing.T) {
-	want := wantedPass{project: "demo", head: "h", baseName: "main", base: "b", mergeBase: "m"}
+	want := wantedPass{project: "demo", head: "h", baseName: "main", base: "b", mergeBase: "m", top: "gate"}
 	pass := func(change func(receipts.Record)) receipts.Record {
 		record := receipts.Record{"event": receipts.EventRun, "project": "demo", "asked": "changed", "scope": "quick",
 			"outcome": receipts.OutcomePassed, "head": "h", "clean": true, "clean_at_end": true, "base": "b", "merge_base": "m"}
@@ -80,6 +81,36 @@ func TestOnlyAWholePassingChangedRunFromACleanTreeCounts(t *testing.T) {
 	}
 	if found, _ := findChangedPass([]receipts.Record{onOldTip, pass(func(receipts.Record) {})}, tipRead); found == nil {
 		t.Fatal("where the tip is read, the pass on the wanted tip is not found")
+	}
+}
+
+func TestTheTopScopesPassCountsWhateverItsName(t *testing.T) {
+	file := `{"jackstay_schema": 5, "test": {"selection": {"order": ["x-docs", "x-all"]}}}`
+	want := wantedPass{project: "demo", head: "h", baseName: "main", base: "b", mergeBase: "m", top: topScopeOf([]byte(file))}
+	if want.top != "x-all" {
+		t.Fatalf("top scope %q, want x-all", want.top)
+	}
+	record := func(scope string) receipts.Record {
+		return receipts.Record{"event": receipts.EventGate, "project": "demo", "scope": scope, "outcome": receipts.OutcomePassed,
+			"head": "h", "clean": true, "clean_at_end": true, "base": "b", "merge_base": "m"}
+	}
+	if !countsAsChanged(record("x-all"), want) {
+		t.Error("a pass of the top scope x-all does not count")
+	}
+	if countsAsChanged(record("gate"), want) {
+		t.Error("a pass of `gate`, not the top here, counts")
+	}
+	if countsAsChanged(record("x-docs"), want) {
+		t.Error("a pass of a scope below the top counts")
+	}
+	if !strings.Contains(want.String(), "(or `x-all`)") {
+		t.Errorf("the wanted pass does not name the top: %s", want)
+	}
+	for file, top := range map[string]string{`{"jackstay_schema": 5}`: "gate", `{`: "gate",
+		`{"jackstay_schema": 5, "test": {"selection": {"order": []}}}`: "gate"} {
+		if got := topScopeOf([]byte(file)); got != top {
+			t.Errorf("%s: top %q, want %q", file, got, top)
+		}
 	}
 }
 

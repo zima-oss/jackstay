@@ -10,6 +10,8 @@ import (
 	"github.com/zima-oss/jackstay/internal/cards"
 )
 
+// protectedBranches are git's conventional default branches; a project's configured ones
+// (Settings.Branches) are protected as well.
 var protectedBranches = []string{"main", "master"}
 
 var pushSettings = regexp.MustCompile(`(?i)^(?:remote|push|branch|url|include|includeif)\.`)
@@ -41,6 +43,7 @@ func (job *gitJob) pushDeletesProtected(found report) {
 			refs = append(refs, one.value())
 		}
 	}
+	protected := append(slices.Clone(protectedBranches), job.reader.settings.Branches...)
 	var gone []string
 	for _, ref := range refs {
 		name := ref
@@ -50,7 +53,7 @@ func (job *gitJob) pushDeletesProtected(found report) {
 			}
 			name = ref[1:]
 		}
-		if slices.Contains(protectedBranches, strings.TrimPrefix(name, "refs/heads/")) {
+		if slices.Contains(protected, strings.TrimPrefix(name, "refs/heads/")) {
 			gone = append(gone, name)
 		}
 	}

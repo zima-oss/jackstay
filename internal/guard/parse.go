@@ -55,6 +55,7 @@ type Settings struct {
 	Cards       map[string]any                             // jackstay.json's `cards` section (nil when none); Broken when it cannot be read
 	CardsBroken bool                                       // the project declares `cards` and the section cannot be used
 	CardsAt     func(folder string) (map[string]any, bool) // the `cards` section of the project a folder is in
+	Branches    []string                                   // the project's configured default branches (`cards.branch`, `release.base`)
 	Git         Questions                                  // the questions to git
 	Deadline    time.Duration                              // the reading's budget; zero is readingDeadline
 	TrashKeep   bool                                       // the project keeps what jst trash and jst discard remove (`trash.keep` on)
