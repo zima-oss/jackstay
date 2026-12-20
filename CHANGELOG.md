@@ -34,8 +34,10 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Fixed
 
-- The guard refuses deleting the project's configured default branch on the remote
-  (`cards.branch`, `release.base`), not only `main` and `master`.
+- The guard refuses deleting the configured default branch (`cards.branch`, `release.base`) of the
+  project a push runs in (`git -C`, a `cd` before it) on the remote, not only `main` and `master`.
+- The AGENTS block's advice before a pull request names the top scope (`jst test x-all --commit
+  HEAD`), also in a project with no scope named `gate`.
 - `jst lint` fetches a missing commit of a pull request from the project's remote
   (`github.remote`, as other commands pick it), not from `origin` by name.
 

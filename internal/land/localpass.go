@@ -125,7 +125,13 @@ func countsAsChanged(record receipts.Record, want wantedPass) bool {
 	}
 	// `asked` marks a whole `jst test changed`, split or not; the split run's `scope` is `changed`
 	// also when a base or range narrowed it, so the scope alone never counts for it.
-	return record.Text("asked") == changedAsked || record.Text("scope") == want.top
+	if record.Text("asked") == changedAsked {
+		return true
+	}
+	// The top scope counts only as a whole run: not narrowed (test names, a base, a range, a
+	// selection) and not partial (`--failed`, `--filter`).
+	_, partial := record["partial"]
+	return record.Text("scope") == want.top && record["narrowed"] == false && !partial
 }
 
 // findChangedPass is the newest record that vouches for the wanted pass; failing that, the newest

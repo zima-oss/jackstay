@@ -43,7 +43,7 @@ func (job *gitJob) pushDeletesProtected(found report) {
 			refs = append(refs, one.value())
 		}
 	}
-	protected := append(slices.Clone(protectedBranches), job.reader.settings.Branches...)
+	var protected []string // read only for a push that deletes
 	var gone []string
 	for _, ref := range refs {
 		name := ref
@@ -53,6 +53,9 @@ func (job *gitJob) pushDeletesProtected(found report) {
 			}
 			name = ref[1:]
 		}
+		if protected == nil {
+			protected = job.protectedBranches()
+		}
 		if slices.Contains(protected, strings.TrimPrefix(name, "refs/heads/")) {
 			gone = append(gone, name)
 		}
@@ -60,6 +63,26 @@ func (job *gitJob) pushDeletesProtected(found report) {
 	if len(gone) > 0 {
 		found("it deletes the branch "+strings.Join(gone, ", ")+" on the remote, for everyone", "")
 	}
+}
+
+// protectedBranches are main, master and the configured default branches of the project each
+// folder the push runs in belongs to (`git -C`, a `cd` before it); where that folder cannot be
+// named, or the repository is set elsewhere, the hook's own project's.
+func (job *gitJob) protectedBranches() []string {
+	settings := job.reader.settings
+	protected := slices.Clone(protectedBranches)
+	for _, where := range job.wheres {
+		configured := settings.Branches
+		if where != "" && !job.redirected && settings.BranchesAt != nil {
+			configured = settings.BranchesAt(where)
+		}
+		for _, name := range configured {
+			if !slices.Contains(protected, name) {
+				protected = append(protected, name)
+			}
+		}
+	}
+	return protected
 }
 
 // cardPushRefused and cardPushUnreadable are the two rows of the Card push (docs/design/implementation.md section 4.1): the

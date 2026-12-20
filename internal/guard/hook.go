@@ -101,9 +101,25 @@ func projectOf(folder string) project {
 	// A jackstay.json whose classes cannot be established gives none: nothing is deleted by class.
 	found.classes, _, _, _ = config.ClassesAt(folder)
 	found.cards, found.broken = CardsOf(folder)
-	for _, branch := range []any{found.cards["branch"], loaded.Section("release")["base"]} {
-		if name, _ := branch.(string); name != "" && !slices.Contains(found.branches, name) {
-			found.branches = append(found.branches, name)
+	found.branches = branchesIn(found.cards, loaded.Section("release"))
+	return found
+}
+
+// BranchesOf are the configured default branches of the project around a folder (`cards.branch`,
+// `release.base`); none outside a project, and only those of its sections that can be used.
+func BranchesOf(folder string) []string {
+	_, loaded, err := config.Load(folder, []string{})
+	if err != nil {
+		return nil
+	}
+	return branchesIn(loaded.Section("cards"), loaded.Section("release"))
+}
+
+func branchesIn(cards, release map[string]any) []string {
+	var found []string
+	for _, branch := range []any{cards["branch"], release["base"]} {
+		if name, _ := branch.(string); name != "" && !slices.Contains(found, name) {
+			found = append(found, name)
 		}
 	}
 	return found
@@ -174,7 +190,7 @@ func environment() map[string]string {
 func (found project) settingsFor(folder string, scratch []string, within budgets) Settings {
 	return Settings{Folder: folder, Environ: environment(), Scratch: scratch, Home: homedir.AccountHome(),
 		ProjectRoot: found.root, Guard: found.guard, Classes: &found.classes, Cards: found.cards, CardsBroken: found.broken, CardsAt: CardsOf,
-		Branches: found.branches, Git: NewGitWithBudget(CardRange, within.question, within.call), TrashKeep: trash.Keeps(folder),
+		Branches: found.branches, BranchesAt: BranchesOf, Git: NewGitWithBudget(CardRange, within.question, within.call), TrashKeep: trash.Keeps(folder),
 		Deadline: within.reading, Merged: MergedOnHost}
 }
 
