@@ -175,6 +175,8 @@ var keyDescriptions = map[string]string{
 	"test.judge":                               "Judges every scope and step that sets no judge of its own (default `exit`). A `kind: check` scope ignores it.",
 	"test.leftovers":                           "Lists file globs a test run must not leave behind.",
 	"test.leftovers[]":                         "Defines one glob of leftovers and whether it fails the run.",
+	"test.pre_pr":                              "Shapes `jst test pre-pr`: the scopes CI covers on no system, run before a pull request (schema 6).",
+	"test.pre_pr.skip":                         "Names scopes a pull request does not need, such as benchmarks or builds: `jst test pre-pr` leaves them out.",
 	"test.leftovers[].fail":                    "Fails the run when its leftovers match the glob; false lists them.",
 	"test.leftovers[].glob":                    "Matches leftover files; `~`, `$TMPDIR`, `{run_id}` and `{run_tmp}` are expanded, and a glob holding the run's token is attributed exactly.",
 	"test.scopes":                              "Declares the scopes `jst test <scope>` runs: `focused`, `changed`, `quick`, `full`, `display`, `gate`, or `x-` extras.",

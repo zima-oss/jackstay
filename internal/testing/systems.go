@@ -12,14 +12,15 @@ import (
 	"github.com/zima-oss/jackstay/internal/receipts"
 )
 
-// Where tests run (docs/design/land.md section 7.4): `jst test changed` and `jst test uncovered`
-// split the nodes they reach between here, CI and other systems; `jst test ci` runs what CI covers
-// on this system.
+// Where tests run (docs/design/land.md section 7.4): `jst test changed`, `jst test uncovered` and
+// `jst test pre-pr` split the nodes they reach between here, CI and other systems; `jst test ci`
+// runs what CI covers on this system.
 
 const (
-	// uncoveredCommand and ciCommand are `jst test uncovered` and `jst test ci`; neither can be a
-	// scope's name (the six, or `x-…`).
+	// uncoveredCommand, prePRCommand and ciCommand are `jst test uncovered`, `jst test pre-pr` and
+	// `jst test ci`; none can be a scope's name (the six, or `x-…`).
 	uncoveredCommand = "uncovered"
+	prePRCommand     = "pre-pr"
 	ciCommand        = "ci"
 )
 
@@ -31,10 +32,14 @@ func CIJobName(system string) string { return "jst test ci (" + system + ")" }
 // sense), ci (covered on some system), elsewhere (neither). The same walk on each other system
 // adds to elsewhere, with that system, the nodes with `run` it reaches that are eligible there,
 // covered on no system and not reached by this system's walk (eligible here or not): a selected
-// scope that cannot run here still leaves its tests to another machine.
+// scope that cannot run here still leaves its tests to another machine. For `pre-pr` the walks
+// neither list nor go through the scopes `test.pre_pr.skip` names.
 func (proj *project) partitionOf(command string, selected []string) partition {
 	nodes := newGraph(proj.section, proj.operatingSystem)
-	nodes.withoutBase = command == uncoveredCommand
+	nodes.withoutBase = command == uncoveredCommand || command == prePRCommand
+	if command == prePRCommand {
+		nodes.skipped = textsOf(objectOf(proj.section["pre_pr"])["skip"])
+	}
 	covered := map[string]map[string]bool{}
 	for _, system := range operatingSystems {
 		covered[system] = coveredOn(proj.section, system)
@@ -64,7 +69,7 @@ func (proj *project) partitionOf(command string, selected []string) partition {
 			continue
 		}
 		other := newGraph(proj.section, system)
-		other.withoutBase = nodes.withoutBase
+		other.withoutBase, other.skipped = nodes.withoutBase, nodes.skipped
 		for _, name := range other.walk(selected) {
 			_, entry := find(proj.section, name)
 			if isComposite(entry) || !other.eligible(name) || slices.Contains(reached, name) ||
@@ -183,6 +188,30 @@ func CICommand(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return statusRefused
 	}
 	return base.scope(append([]string{ciCommand}, args...))
+}
+
+// PrePRCommand is `jst test pre-pr [--keep-going]`: before a pull request, what CI covers on no
+// system, from the scopes `jst test uncovered` starts from, less those `test.pre_pr.skip` names.
+func PrePRCommand(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+	base, err := newTester(stdout, stderr)
+	if err != nil {
+		receipts.Say(stderr, "the working folder cannot be read: %v", err)
+		receipts.Say(stderr, "outcome=not-started (nothing was run)")
+		return statusRefused
+	}
+	return base.scope(append([]string{prePRCommand}, args...))
+}
+
+// prePRProblems are what is wrong with `test.pre_pr`: a skipped name that is not a scope.
+func prePRProblems(section map[string]any) []string {
+	scopes := objectOf(section["scopes"])
+	var found []string
+	for _, name := range textsOf(objectOf(section["pre_pr"])["skip"]) {
+		if !has(scopes, name) {
+			found = append(found, fmt.Sprintf("`test.pre_pr.skip` names undeclared scope `%s`", name))
+		}
+	}
+	return found
 }
 
 // UncoveredPassed is nil when `jst test uncovered` ended `passed` or `left-to-ci` on this

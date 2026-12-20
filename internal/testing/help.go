@@ -42,6 +42,21 @@ own status, as ` + "`jst test SCOPE`" + `.
 example: jst test uncovered
 `
 
+const prePRHelp = `usage: jst test pre-pr [--keep-going] [--project NAME] [--lock | --no-lock]
+
+Runs, before a pull request, every scope that needs no test names and that CI covers on no system,
+with its deps; a scope that lists others is replaced by the ones of them CI does not cover. Scopes
+` + "`test.pre_pr.skip`" + ` names (benchmarks, builds) are left out, and so is all they alone reach. The
+last line names three groups, as ` + "`jst test uncovered`" + `: here (what ran), ci (covered by CI on some
+system) and elsewhere (runs only on another system, listed, never holding the run).
+  --keep-going     after a failure, run the nodes that do not depend on it
+
+exit: 0 passed, or left-to-ci (nothing to run here); 2 not started; otherwise the first failure's
+own status, as ` + "`jst test SCOPE`" + `.
+
+example: jst test pre-pr
+`
+
 const ciHelp = `usage: jst test ci [--keep-going] [--project NAME] [--lock | --no-lock]
 
 Runs every scope whose ` + "`ci`" + ` names this system, with its deps, each once in graph order: the one

@@ -24,6 +24,11 @@ What changed in each jackstay release, newest first. The form follows
   (`This reverts commit H` or `Reverts OWNER/REPO#N`) cancels one, and `jst cards --check` adds
   `open-after-closing-landing`: a card moved back to `active`, `blocked` or `dropped` without a
   revert. A description `jst land` builds from several commits keeps their revert lines.
+- `jst test pre-pr` runs before a pull request what CI covers on no system (#234): on a Mac with
+  CI on Linux, the checks no CI runs and the macOS-only tests, never what Linux CI covers. It
+  starts from the scopes `jst test uncovered` starts from, less those `test.pre_pr.skip` names
+  (schema 6; absent, nothing is skipped). `jst test list` names what it would run; `pre-pr`, like
+  `ci` and `uncovered`, is no scope's name. `jst test uncovered` is unchanged.
 
 ## 0.7.3 — 2026-12-16
 

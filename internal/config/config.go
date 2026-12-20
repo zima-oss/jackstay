@@ -86,6 +86,7 @@ var stage6Keys = []sectionKey{
 	// paths that land alone: land.alone
 	// CI check names mapped to path sets: test.checks
 	// scopes the pre-PR run skips: test.pre_pr
+	{"test", "pre_pr"},
 	// skills adopt writes: adopt.skills
 	// the scope that verifies a card: cards.verify_scope
 	// cards made from a review: cards.series, cards.template
@@ -469,6 +470,7 @@ var testSection = object(
 	"judge", str(), "timeout", number(), "expect", texts(),
 	"selection", object("order", texts(), "rules", list(object("glob", str(), "scope", str()))),
 	"leftovers", list(object("glob", str(), "fail", boolean())),
+	"pre_pr", object("skip", texts()),
 	"scopes", mapOf(testScope), "steps", mapOf(testRun),
 )
 
