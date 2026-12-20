@@ -24,6 +24,18 @@ What changed in each jackstay release, newest first. The form follows
   (`This reverts commit H` or `Reverts OWNER/REPO#N`) cancels one, and `jst cards --check` adds
   `open-after-closing-landing`: a card moved back to `active`, `blocked` or `dropped` without a
   revert. A description `jst land` builds from several commits keeps their revert lines.
+- `card-line-incomplete`: where `cards.unit` is `pr`, `jst land` and `jst lint pr` refuse a
+  description that lacks a card, a `(closes)` or a `Batch-member:` line one of the change's commits
+  gives, naming the commit that brought each and the full lines to paste. `jst lint pr` judges it
+  with an event, `--pr`, or `--base` and `--head`; with `--body-file` alone it notes that it
+  does not.
+
+### Fixed
+
+- A description `jst land` builds from several commits names every card their `Card:` lines name
+  (`(closes)` where any closes it) and keeps their `Batch-member:` lines, not only the last
+  commit's Card line. `jst land --card` on an open change replaces only the `Card:` lines at the
+  first column; an indented line is prose and stays.
 
 ## 0.7.3 — 2026-12-16
 

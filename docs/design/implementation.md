@@ -322,9 +322,18 @@ The grammar:
 `Co-authored-by:` after the description, and git then no longer reads `Card:` as a trailer. A line
 of prose that starts so is refused unless it parses. The rules are one package, `internal/cards`,
 shared by `jst lint`, `jst cards`, `jst land` and the guard's push rule. Rule ids:
-`card-line-missing`, `card-line-unreadable`, `card-none-reason`, `card-unknown`, and
+`card-line-missing`, `card-line-unreadable`, `card-none-reason`, `card-unknown`,
 `card-closes-open` (a `(closes)` card whose file in the tree judged does not say `done` or
-`verified`; the guard parses the lines only, so it does not apply it).
+`verified`; the guard parses the lines only, so it does not apply it), and `card-line-incomplete`
+(below).
+
+**The description carries the commits' lines.** Where `cards.unit` is `pr` the description is what
+lands, so it must carry every card any commit of `merge-base(base, head)..head` names on a Card
+line, `ID (closes)` for every card a commit closes, and every `Batch-member: BRANCH@SHA` line a
+commit carries (column one). One that lacks any is `card-line-incomplete`, refused by `jst land`
+and `jst lint pr` with each missing item, the commit that brought it, and the full lines to paste.
+`jst lint pr` judges it only when base and head are the pull request's (an event, `--pr`, or
+`--body-file` with both `--base` and `--head`); `--body-file` alone gives a note instead.
 
 #### `jst cards`: what landed, read from history
 

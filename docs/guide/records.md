@@ -92,6 +92,11 @@ Card: none (dependency update)
   the card's `state` to `done` or `verified` in the same change. `jst land`, `jst lint pr` and (for
   `unit: "commit"`) `jst lint range` refuse a `(closes)` card whose file is not finished
   (`card-closes-open`). `jst land --card T-140 --closes` writes the line.
+- With `unit: "pr"`, the description carries what the commits say: every card a commit's `Card:`
+  line names, `(closes)` where a commit closes it, and every `Batch-member:` line. `jst land`
+  builds such a description from the commits when given neither `--card` nor `--body-file`; a
+  description that lacks one is refused by `jst land` and `jst lint pr` with the lines to paste
+  (`card-line-incomplete`).
 - `since`: commits before it are read loosely. `first_new`: cards from this number on keep
   `"commits": []`; nothing writes hashes into them.
 

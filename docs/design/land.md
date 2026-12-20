@@ -140,9 +140,13 @@ lands no description.
 
 Without `--card` and `--body-file`, a new change's description comes from the branch's commits:
 one commit's body, or the commits' subjects followed by every line that says what a commit reverts
-(`This reverts commit H`, `Reverts OWNER/REPO#N`) and the newest `Changes:` and `Card:` lines
-their bodies hold. With `--card` and no `--body-file`, the description is those revert lines and
-the given Card line. `--closes` writes the `--card` cards `ID (closes)`; each card's file in the
+(`This reverts commit H`, `Reverts OWNER/REPO#N`), the newest `Changes:` line their bodies hold,
+the union of their Card lines (one line naming every card any of them names, `ID (closes)` where
+any closes it; a `Card: none (…)` line only when none names a card) and every `Batch-member:`
+line. With `--card` and no `--body-file`, the description is those revert lines, the given Card
+line and the `Batch-member:` lines. Whatever its source, a description that lacks a card, a
+`(closes)` or a `Batch-member:` line one of the branch's commits gives is refused with the lines
+to paste (`card-line-incomplete`, [implementation.md](implementation.md) section 4.1). `--closes` writes the `--card` cards `ID (closes)`; each card's file in the
 merge must then say `done` or `verified` (`card-closes-open`).
 Where the base asks for a Card line, it is judged like one given by a flag, and the change is
 refused only when neither the flags nor the commits give one.

@@ -25,7 +25,13 @@ const (
 	// ClosesOpen is a `(closes)` item whose card file, in the tree judged, is not `done` or
 	// `verified`: the change says it finishes the card, and the card says it is not finished.
 	ClosesOpen = "card-closes-open"
+	// Incomplete is a description that lacks a card, a `(closes)` or a `Batch-member:` line one of
+	// the change's commits gives: the description is what lands, so the commits' lines must be in it.
+	Incomplete = "card-line-incomplete"
 )
+
+// batchMemberPrefix starts the line a batch's commit carries for each slice it took in.
+const batchMemberPrefix = "Batch-member: "
 
 // Closed says whether a card's `state` is a finished one: `done` or `verified`.
 func Closed(state any) bool { return state == "done" || state == "verified" }
@@ -240,6 +246,162 @@ func RevertLines(message string) []string {
 		}
 	}
 	return found
+}
+
+// BatchMembers are a message's `Batch-member: BRANCH@SHA` lines (at the first column), trimmed, in
+// order and once each.
+func BatchMembers(message string) []string {
+	var found []string
+	for _, text := range strings.Split(strings.ReplaceAll(message, "\r", ""), "\n") {
+		if !strings.HasPrefix(text, batchMemberPrefix) {
+			continue
+		}
+		if text = strings.TrimSpace(text); !slices.Contains(found, text) {
+			found = append(found, text)
+		}
+	}
+	return found
+}
+
+// Union is what the lines of several messages (a branch's commits) add up to.
+type Union struct {
+	// Card is one `Card:` line naming every card any message's Card line names, in the order first
+	// named, each `ID (closes)` when any message closes it; without a card, the last `Card: none (…)`
+	// line; "" without either.
+	Card         string
+	BatchMembers []string // every `Batch-member:` line, once each
+	Reverts      []string // every line that says what a message reverts (RevertLines)
+}
+
+// UnionOf is the union of the messages' lines. With the zero Rules (a project with no `cards`
+// section) an item is kept as written, a full stop and backquotes aside; else a card is its ID,
+// written as such whether a message gives the ID or its file's path, and an item that names no
+// card of the project is left out.
+func (rules Rules) UnionOf(messages []string) Union {
+	var union Union
+	var items []string
+	closes := map[string]bool{}
+	none := ""
+	for _, message := range messages {
+		for _, line := range Lines(message) {
+			value := strings.TrimSpace(strings.TrimPrefix(line.Text, "Card: "))
+			if strings.HasPrefix(value, "none") && !closing.MatchString(value) {
+				none = strings.TrimSpace(line.Text)
+				continue
+			}
+			for _, item := range strings.Split(value, ",") {
+				item = strings.TrimSpace(item)
+				closed := false
+				if match := closing.FindStringSubmatch(item); match != nil {
+					item, closed = match[1], true
+				}
+				if item = rules.key(item); item == "" {
+					continue
+				}
+				if !slices.Contains(items, item) {
+					items = append(items, item)
+				}
+				closes[item] = closes[item] || closed
+			}
+		}
+		for _, member := range BatchMembers(message) {
+			if !slices.Contains(union.BatchMembers, member) {
+				union.BatchMembers = append(union.BatchMembers, member)
+			}
+		}
+		union.Reverts = append(union.Reverts, RevertLines(message)...)
+	}
+	if len(items) == 0 {
+		union.Card = none
+		return union
+	}
+	written := make([]string, 0, len(items))
+	for _, item := range items {
+		if closes[item] {
+			item += " (closes)"
+		}
+		written = append(written, item)
+	}
+	union.Card = "Card: " + strings.Join(written, ", ")
+	return union
+}
+
+// key is how UnionOf tells one item from another: the card's ID, or with the zero Rules the item
+// as written, a full stop and backquotes aside ("" for an item that names nothing).
+func (rules Rules) key(item string) string {
+	if rules.ID != nil {
+		return rules.item(item)
+	}
+	item = strings.TrimSpace(strings.TrimSuffix(item, "."))
+	if len(item) >= 2 && strings.HasPrefix(item, "`") && strings.HasSuffix(item, "`") {
+		item = strings.TrimSpace(item[1 : len(item)-1])
+	}
+	if strings.HasPrefix(item, "none") {
+		return ""
+	}
+	return item
+}
+
+// Commit is one commit of a change: its hash and whole message.
+type Commit struct {
+	Hash    string
+	Message string
+}
+
+// Missing is rule card-line-incomplete on a description: one finding for each card a commit's
+// Card line names that no Card line of the description names, each card a commit closes that the
+// description names but does not write `(closes)`, and each `Batch-member:` line a commit carries
+// that the description lacks, in the commits' order, each once; Finding.Text says which commit
+// brought it. Items that do not parse give nothing here (Check reports them).
+func (rules Rules) Missing(description string, commits []Commit) []Finding {
+	named, closed := map[string]bool{}, map[string]bool{}
+	for _, line := range Lines(description) {
+		read, _ := rules.Parse(line)
+		for _, id := range read.IDs {
+			named[id] = true
+		}
+		for _, id := range read.Closes {
+			closed[id] = true
+		}
+	}
+	members := BatchMembers(description)
+	var found []Finding
+	reported := map[string]bool{}
+	add := func(key, id, text string) {
+		if !reported[key] {
+			reported[key] = true
+			found = append(found, Finding{Rule: Incomplete, ID: id, Text: text})
+		}
+	}
+	for _, commit := range commits {
+		for _, line := range Lines(commit.Message) {
+			read, _ := rules.Parse(line)
+			for _, id := range read.IDs {
+				if !named[id] {
+					add("card "+id, id, fmt.Sprintf("%s, named by commit %s", id, shortHash(commit.Hash)))
+				}
+			}
+			for _, id := range read.Closes {
+				if named[id] && !closed[id] {
+					add("closes "+id, id, fmt.Sprintf("%s (closes), so written by commit %s", id, shortHash(commit.Hash)))
+				}
+			}
+		}
+		for _, member := range BatchMembers(commit.Message) {
+			if !slices.Contains(members, member) {
+				add(member, "", fmt.Sprintf("%q, carried by commit %s", member, shortHash(commit.Hash)))
+			}
+		}
+	}
+	return found
+}
+
+// shortHash is a commit's hash as a reader sees it.
+func shortHash(hash string) string {
+	if len(hash) > 10 {
+		return hash[:10]
+	}
+	return hash
 }
 
 // item is the ID one comma-separated item names, or "" when it is not a card of this project.

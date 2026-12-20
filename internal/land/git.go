@@ -182,24 +182,25 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 		}
 		body, given = string(data), true
 	}
+	// A base with no usable `cards` section reads the commits' items as written.
+	rules, _ := cards.FromSection(cardsSection)
 	if line != "" {
 		if !given {
-			// The given Card line stands for the commits' lines; what they revert is kept beside it,
-			// so `jst cards --check` sees the revert.
+			// The given Card line stands for the commits' Card lines; what they revert and the
+			// batch members they carry are kept beside it, so `jst cards --check` sees the revert
+			// and the description keeps every `Batch-member:` line.
 			_, bodies := work.branchCommits()
-			var reverts []string
-			for _, each := range bodies {
-				reverts = append(reverts, cards.RevertLines(each)...)
-			}
-			body = strings.Join(reverts, "\n")
+			union := rules.UnionOf(bodies)
+			body = strings.Join(union.Reverts, "\n")
+			line = strings.TrimSpace(line + "\n" + strings.Join(union.BatchMembers, "\n"))
 		}
 		body, given = withLine(body, line), true
 	}
 	if !given {
-		body = work.filled()
+		body = work.filled(rules)
 	}
 	if cardsSection != nil && !cardExempt(cardsSection, work.branch) {
-		if !given && lastCardLine(body) == "" {
+		if !given && len(cards.Lines(body)) == 0 {
 			return "", failf(exitRefused, "the base asks for a `Card:` line in the description, and no commit of the branch "+
 				"has one: pass --card ID (or --card none --reason TEXT), or a --body-file that has one")
 		}
@@ -213,11 +214,12 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 	return body, nil
 }
 
-// filled is a description from the branch's commits: one commit's body, or a list of the
-// commits' subjects with the newest `Changes:` and Card lines their bodies hold and every line
-// that says what a commit reverts (`This reverts commit H`, `Reverts OWNER/REPO#N`, so that
-// `jst cards --check` sees the revert), of the commits the base lacks.
-func (work *session) filled() string {
+// filled is a description from the branch's commits the base lacks: one commit's body, or a list
+// of the commits' subjects with the newest `Changes:` line their bodies hold and the union of
+// their lines (rules' UnionOf): one Card line naming every card any of them names, `(closes)`
+// where any closes it, every `Batch-member:` line, and every line that says what a commit reverts
+// (`This reverts commit H`, `Reverts OWNER/REPO#N`, so that `jst cards --check` sees the revert).
+func (work *session) filled(rules cards.Rules) string {
 	subjects, bodies := work.branchCommits()
 	if len(subjects) == 0 {
 		return ""
@@ -226,22 +228,24 @@ func (work *session) filled() string {
 		return bodies[0]
 	}
 	var list []string
-	changes, card := "", ""
-	var reverts []string
+	changes := ""
 	for index, subject := range subjects {
 		list = append(list, "- "+subject)
-		reverts = append(reverts, cards.RevertLines(bodies[index])...)
 		if line := lastLineWith(bodies[index], "Changes:"); line != "" {
 			changes = line
 		}
-		if line := lastCardLine(bodies[index]); line != "" {
-			card = line
+	}
+	union := rules.UnionOf(bodies)
+	if len(union.Reverts) > 0 {
+		list = append(list, "", strings.Join(union.Reverts, "\n"))
+	}
+	var trailer []string
+	for _, line := range append([]string{changes, union.Card}, union.BatchMembers...) {
+		if line != "" {
+			trailer = append(trailer, line)
 		}
 	}
-	if len(reverts) > 0 {
-		list = append(list, "", strings.Join(reverts, "\n"))
-	}
-	return withLine(strings.Join(list, "\n"), strings.TrimSpace(changes+"\n"+card))
+	return withLine(strings.Join(list, "\n"), strings.Join(trailer, "\n"))
 }
 
 // branchCommits are the subjects and trimmed bodies of the branch's commits the base lacks, oldest
