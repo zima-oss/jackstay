@@ -29,9 +29,9 @@ func TestPrePRRunsWhatCICoversOnNoSystemLessTheSkippedScopes(t *testing.T) {
 	if record := mac.lastRecord("gate"); record.Text("scope") != prePRCommand || record.Text("system") != "darwin" {
 		t.Fatalf("the record: %v", record)
 	}
-	// `jst test list` names what it would run.
+	// `jst test list` names what it would run, deps included, in the run's order.
 	mac.expectStatus(mac.jst("list"), 0)
-	if listed := mac.stdout.String(); !strings.Contains(listed, "`jst test pre-pr` runs what CI covers on no system: x-ios, x-lint\n") {
+	if listed := mac.stdout.String(); !strings.Contains(listed, "`jst test pre-pr` runs what CI covers on no system: x-build, x-ios, x-lint\n") {
 		t.Fatalf("the list:\n%s", listed)
 	}
 }
@@ -79,5 +79,28 @@ func TestPrePRNamesAreChecked(t *testing.T) {
 	unknown["pre_pr"] = map[string]any{"skip": argv("x-bench", "x-nope")}
 	if found := joinProblems(Problems(unknown)); found != "`test.pre_pr.skip` names undeclared scope `x-nope`" {
 		t.Fatalf("an undeclared skip: %q", found)
+	}
+}
+
+// A skipped scope that a scope with `run` needs as a dep is refused at load: `pre-pr` would have to
+// run it after all, or run the scope without it. Skipping both is fine, and so is a composite that
+// lists a skipped scope.
+func TestPrePRRefusesASkipThatARunnableScopeNeeds(t *testing.T) {
+	section := prePRSection(false)
+	section["pre_pr"] = map[string]any{"skip": argv("x-build")}
+	want := "`test.pre_pr.skip` names `x-build`, which `x-go` needs to run: skip `x-go` too, or drop `x-build` from the skip; " +
+		"`test.pre_pr.skip` names `x-build`, which `x-ios` needs to run: skip `x-ios` too, or drop `x-build` from the skip"
+	if found := joinProblems(Problems(section)); found != want {
+		t.Fatalf("a skip a runnable scope needs: %q", found)
+	}
+	mac := newWorld(t, section, nil)
+	mac.system = "darwin"
+	mac.expectStatus(mac.jst(prePRCommand), statusRefused)
+	mac.expectSaid("which `x-ios` needs to run")
+	mac.expectCounters("x-build x-ios x-lint", 0, 0, 0)
+
+	section["pre_pr"] = map[string]any{"skip": argv("x-build", "x-go", "x-ios", "x-bench")}
+	if found := Problems(section); len(found) != 0 {
+		t.Fatalf("a closed skip: %q", found)
 	}
 }

@@ -50,7 +50,7 @@ func hasSection(name string) func(map[string]any) bool {
 
 var items = []item{
 	{id: "test", commands: []string{"test", "test list", "test last"}, wanted: always, first: true, text: testText},
-	{id: "test-split", commands: []string{"test", "test uncovered"}, wanted: func(config map[string]any) bool {
+	{id: "test-split", commands: []string{"test", "test uncovered", "test pre-pr"}, wanted: func(config map[string]any) bool {
 		return len(coveredScopes(config)) > 0
 	}, first: true, text: splitText},
 	{id: "checks", commands: []string{"checks"}, wanted: func(config map[string]any) bool {
@@ -191,8 +191,8 @@ func splitsChanges(config map[string]any) bool {
 }
 
 // splitText states where tests run (docs/design/land.md section 7.4): what CI runs, on which
-// systems, and what an agent runs before a pull request (when the project selects by path) and
-// before an install or a tag.
+// systems, what an agent runs before a pull request (when the project selects by path), what
+// `jst test pre-pr` runs, and what before an install or a tag.
 func splitText(config map[string]any) string {
 	covered := coveredScopes(config)
 	var order []string
@@ -222,7 +222,8 @@ func splitText(config map[string]any) string {
 	if splitsChanges(config) {
 		text += "Before a pull request: `jst test changed`. "
 	}
-	return wrap(text + "Before an install or a tag: `jst test uncovered`.")
+	return wrap(text + "`jst test pre-pr` runs only what CI covers on no system. " +
+		"Before an install or a tag: `jst test uncovered`.")
 }
 
 // wrap breaks an item's text at spaces outside code spans into lines of at most 100 characters,

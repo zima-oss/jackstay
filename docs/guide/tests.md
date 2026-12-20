@@ -289,7 +289,8 @@ jst test: outcome=passed (changed, 40 s; here: x-build=passed, x-ios=passed; ci:
   covers it on **any** system, so it runs the checks no CI runs and the tests only this system
   can. A scope that lists others stands for the ones of them CI does not cover. Scopes a pull
   request does not need (benchmarks, builds, cleans) go in `test.pre_pr.skip` (schema 6), and
-  `pre-pr` neither runs them nor what only they reach; without it nothing is skipped.
+  `pre-pr` neither runs them nor what only they reach; without it nothing is skipped. A skipped
+  scope that a scope with `run` needs as a dep is refused at load: skip that scope too.
   `jst test list` names what `pre-pr` would run, and `pre-pr` cannot be a scope's name.
 - `jst test ci` runs every scope covered on this system, each once, in graph order. Name the CI
   job `jst test ci (SYSTEM)` and require it in the base's rules; `jst doctor` reports a system

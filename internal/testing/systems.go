@@ -36,9 +36,9 @@ func CIJobName(system string) string { return "jst test ci (" + system + ")" }
 // neither list nor go through the scopes `test.pre_pr.skip` names.
 func (proj *project) partitionOf(command string, selected []string) partition {
 	nodes := newGraph(proj.section, proj.operatingSystem)
-	nodes.withoutBase = command == uncoveredCommand || command == prePRCommand
+	nodes.withoutBase = command == uncoveredCommand
 	if command == prePRCommand {
-		nodes.skipped = textsOf(objectOf(proj.section["pre_pr"])["skip"])
+		nodes = proj.prePRGraph()
 	}
 	covered := map[string]map[string]bool{}
 	for _, system := range operatingSystems {
@@ -202,16 +202,75 @@ func PrePRCommand(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	return base.scope(append([]string{prePRCommand}, args...))
 }
 
-// prePRProblems are what is wrong with `test.pre_pr`: a skipped name that is not a scope.
+// prePRProblems are what is wrong with `test.pre_pr`: a skipped name that is not a scope, and a
+// skipped scope that a node with `run`, not skipped itself, needs through its deps: `pre-pr` would
+// have to run it, or run that node without it.
 func prePRProblems(section map[string]any) []string {
 	scopes := objectOf(section["scopes"])
+	skipped := textsOf(objectOf(section["pre_pr"])["skip"])
 	var found []string
-	for _, name := range textsOf(objectOf(section["pre_pr"])["skip"]) {
+	for _, name := range skipped {
 		if !has(scopes, name) {
 			found = append(found, fmt.Sprintf("`test.pre_pr.skip` names undeclared scope `%s`", name))
 		}
 	}
+	if len(skipped) == 0 {
+		return found
+	}
+	for _, kind := range []string{"scopes", "steps"} {
+		entries := objectOf(section[kind])
+		for _, name := range sortedKeys(entries) {
+			if isComposite(objectOf(entries[name])) || slices.Contains(skipped, name) {
+				continue
+			}
+			if needed := skippedDep(section, name, skipped, map[string]bool{}); needed != "" {
+				found = append(found, fmt.Sprintf("`test.pre_pr.skip` names `%s`, which `%s` needs to run: skip `%s` too, or drop `%s` from the skip",
+					needed, name, name, needed))
+			}
+		}
+	}
 	return found
+}
+
+// skippedDep is the first skipped name a node's deps reach, through any node, or "".
+func skippedDep(section map[string]any, name string, skipped []string, seen map[string]bool) string {
+	_, entry := find(section, name)
+	for _, dep := range depsOf(entry) {
+		if slices.Contains(skipped, dep) {
+			return dep
+		}
+		if seen[dep] {
+			continue
+		}
+		seen[dep] = true
+		if needed := skippedDep(section, dep, skipped, seen); needed != "" {
+			return needed
+		}
+	}
+	return ""
+}
+
+// prePRRunOrder are the nodes with `run` that `jst test pre-pr` would run here, in its order: the
+// nodes it puts here, with their deps, as its run walks them.
+func (proj *project) prePRRunOrder() []string {
+	split := proj.partitionOf(prePRCommand, proj.uncoveredSelection())
+	nodes := proj.prePRGraph()
+	var order []string
+	for _, name := range nodes.walk(split.here) {
+		if _, entry := find(proj.section, name); entry != nil && !isComposite(entry) && nodes.eligible(name) {
+			order = append(order, name)
+		}
+	}
+	return order
+}
+
+// prePRGraph is this system's graph as `jst test pre-pr` walks it: no node that needs a --base,
+// and none `test.pre_pr.skip` names.
+func (proj *project) prePRGraph() *graph {
+	nodes := newGraph(proj.section, proj.operatingSystem)
+	nodes.withoutBase = true
+	nodes.skipped = textsOf(objectOf(proj.section["pre_pr"])["skip"])
+	return nodes
 }
 
 // UncoveredPassed is nil when `jst test uncovered` ended `passed` or `left-to-ci` on this

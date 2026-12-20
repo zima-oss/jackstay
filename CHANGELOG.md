@@ -27,8 +27,9 @@ What changed in each jackstay release, newest first. The form follows
 - `jst test pre-pr` runs before a pull request what CI covers on no system (#234): on a Mac with
   CI on Linux, the checks no CI runs and the macOS-only tests, never what Linux CI covers. It
   starts from the scopes `jst test uncovered` starts from, less those `test.pre_pr.skip` names
-  (schema 6; absent, nothing is skipped). `jst test list` names what it would run; `pre-pr`, like
-  `ci` and `uncovered`, is no scope's name. `jst test uncovered` is unchanged.
+  (schema 6; absent, nothing is skipped; a skipped scope that a scope with `run` needs is refused).
+  `jst test list` names what it would run; `pre-pr`, like `ci` and `uncovered`, is no scope's name.
+  The agents block names it where CI covers some scope. `jst test uncovered` is unchanged.
 
 ## 0.7.3 — 2026-12-16
 

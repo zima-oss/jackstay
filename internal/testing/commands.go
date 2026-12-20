@@ -66,8 +66,7 @@ func (base *tester) list(args []string) int {
 	if len(missing) > 0 {
 		fmt.Fprintf(base.stdout, "  not declared: %s\n", joinComma(missing))
 	}
-	prePR := proj.partitionOf(prePRCommand, proj.uncoveredSelection())
-	fmt.Fprintf(base.stdout, "  pre-pr     `jst test pre-pr` runs what CI covers on no system: %s\n", orNone(joinComma(prePR.here)))
+	fmt.Fprintf(base.stdout, "  pre-pr     `jst test pre-pr` runs what CI covers on no system: %s\n", orNone(joinComma(proj.prePRRunOrder())))
 	return 0
 }
 
