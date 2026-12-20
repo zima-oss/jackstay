@@ -35,7 +35,9 @@ What changed in each jackstay release, newest first. The form follows
 - A description `jst land` builds from several commits names every card their `Card:` lines name
   (`(closes)` where any closes it) and keeps their `Batch-member:` lines, not only the last
   commit's Card line. `jst land --card` on an open change replaces only the `Card:` lines at the
-  first column; an indented line is prose and stays.
+  first column; an indented line is prose and stays. The commits' lines are read from their whole
+  messages, as `card-line-incomplete` reads them: a `Card:` line right under the subject counts,
+  and an indented body line is never taken for one.
 
 ## 0.7.3 — 2026-12-16
 

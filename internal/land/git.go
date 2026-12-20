@@ -9,6 +9,7 @@ import (
 
 	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/hosting"
+	"github.com/zima-oss/jackstay/internal/lint"
 	"github.com/zima-oss/jackstay/internal/remote"
 )
 
@@ -189,8 +190,8 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 			// The given Card line stands for the commits' Card lines; what they revert and the
 			// batch members they carry are kept beside it, so `jst cards --check` sees the revert
 			// and the description keeps every `Batch-member:` line.
-			_, bodies := work.branchCommits()
-			union := rules.UnionOf(bodies)
+			_, _, messages := work.branchCommits()
+			union := rules.UnionOf(messages)
 			body = strings.Join(union.Reverts, "\n")
 			line = strings.TrimSpace(line + "\n" + strings.Join(union.BatchMembers, "\n"))
 		}
@@ -216,11 +217,11 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 
 // filled is a description from the branch's commits the base lacks: one commit's body, or a list
 // of the commits' subjects with the newest `Changes:` line their bodies hold and the union of
-// their lines (rules' UnionOf): one Card line naming every card any of them names, `(closes)`
+// their messages' lines (rules' UnionOf): one Card line naming every card any of them names, `(closes)`
 // where any closes it, every `Batch-member:` line, and every line that says what a commit reverts
 // (`This reverts commit H`, `Reverts OWNER/REPO#N`, so that `jst cards --check` sees the revert).
 func (work *session) filled(rules cards.Rules) string {
-	subjects, bodies := work.branchCommits()
+	subjects, bodies, messages := work.branchCommits()
 	if len(subjects) == 0 {
 		return ""
 	}
@@ -235,7 +236,7 @@ func (work *session) filled(rules cards.Rules) string {
 			changes = line
 		}
 	}
-	union := rules.UnionOf(bodies)
+	union := rules.UnionOf(messages)
 	if len(union.Reverts) > 0 {
 		list = append(list, "", strings.Join(union.Reverts, "\n"))
 	}
@@ -248,27 +249,27 @@ func (work *session) filled(rules cards.Rules) string {
 	return withLine(strings.Join(list, "\n"), strings.Join(trailer, "\n"))
 }
 
-// branchCommits are the subjects and trimmed bodies of the branch's commits the base lacks, oldest
-// first (none when they cannot be read).
-func (work *session) branchCommits() (subjects, bodies []string) {
+// branchCommits are the branch's commits the base lacks, oldest first, read as CommitsBetween
+// reads them for card-line-incomplete (none when they cannot be read): each commit's subject (its
+// first line), its body (the rest, without the line ends around it; indentation kept, so an
+// indented line stays prose), and its whole message, which the lines a description carries are
+// read from.
+func (work *session) branchCommits() (subjects, bodies, messages []string) {
 	remoteName, err := work.pushRemote()
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	out, err := work.git.Run(work.ctx, "log", "--reverse", "--format=%s%x1f%b%x1e",
-		"refs/remotes/"+remoteName+"/"+work.base+"..refs/heads/"+work.branch)
+	commits, err := lint.CommitsBetween(work.ctx, work.git, "refs/remotes/"+remoteName+"/"+work.base, "refs/heads/"+work.branch)
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	for _, record := range strings.Split(string(out), "\x1e") {
-		record = strings.TrimLeft(record, "\n")
-		if record == "" {
-			continue
-		}
-		subject, commitBody, _ := strings.Cut(record, "\x1f")
-		subjects, bodies = append(subjects, subject), append(bodies, strings.TrimSpace(commitBody))
+	for _, commit := range commits {
+		subject, body, _ := strings.Cut(commit.Message, "\n")
+		subjects = append(subjects, subject)
+		bodies = append(bodies, strings.Trim(body, "\r\n"))
+		messages = append(messages, commit.Message)
 	}
-	return subjects, bodies
+	return subjects, bodies, messages
 }
 
 // nothingLeftBehind refuses a merge when this checkout's branch has commits the change's head

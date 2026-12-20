@@ -1301,3 +1301,35 @@ func TestCardKeepsTheBatchMemberLines(t *testing.T) {
 		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
 	}
 }
+
+// The lines a description carries are read from each commit's whole message, as
+// card-line-incomplete reads them: a Card line right under the subject counts, and an indented
+// line is prose however it stands in the body, never a Card or Batch-member line.
+func TestTheCommitsLinesAreReadAsTheRuleReadsThem(t *testing.T) {
+	land := newLandRepo(t, cardSettings, twoCards, nil)
+	land.Git("commit", "-q", "--allow-empty", "--cleanup=verbatim", "-m",
+		"first\n\n  Card: APP-2 (closes)\n  Batch-member: slice-2@0123456789abcdef0123456789abcdef01234567\n")
+	land.Git("commit", "-q", "--allow-empty", "--cleanup=verbatim", "-m", "second\nCard: APP-1\n")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.expect(0, "landed", "--title", "two steps")
+	want := "- feature\n- first\n- second\n\nCard: APP-1\n"
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
+		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
+	}
+}
+
+// One commit: its body is the description, indentation kept, so an indented Card line is no Card
+// line and the base's demand for one refuses it.
+func TestAnIndentedCardLineInTheOnlyCommitIsNoCardLine(t *testing.T) {
+	land := newLandRepo(t, cardSettings, twoCards, nil)
+	land.Git("commit", "-q", "--amend", "--allow-empty", "--cleanup=verbatim", "-m", "feature\n\n  Card: APP-2 (closes)\n")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	out := land.expect(1, "refused", "--title", "one step")
+	contains(t, out, "no commit of the branch has one")
+	land.Git("commit", "-q", "--amend", "--allow-empty", "--cleanup=verbatim", "-m", "feature\nCard: APP-2 (closes)\n")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.expect(0, "landed", "--title", "one step")
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != "Card: APP-2 (closes)" {
+		t.Fatalf("opens %+v", land.host.opens)
+	}
+}
