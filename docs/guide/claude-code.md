@@ -100,8 +100,9 @@ Each known clone of a project also has a **clone folder**, `.git/jackstay` in it
 (`git rev-parse --git-common-dir` and `/jackstay`): what every worktree of that clone shares and
 what goes with the clone, such as briefs and subagent reports, never evidence. A session started
 in a linked worktree may write only that worktree, so `jst setup` adds each known clone's folder to
-`allowWrite` too. A clone becomes known when `jst start`, `jst adopt` or `jst setup` runs in it;
-a clone that is gone is left out. When `jst start` adds a clone whose folder the sandbox may not
+`allowWrite` too, and the folder of the clone it runs in. A clone becomes known when `jst start`
+or `jst adopt --apply` runs in it, or when `jst setup` applies the sandbox repair there (a plan, or
+another repair, writes nothing); a clone that is gone is left out. When `jst start` adds a clone whose folder the sandbox may not
 write yet, it says to run `jst setup` once outside the sandbox.
 
 `jst doctor` reports `sandbox-blocks-state` when one of them is not writable (a new project, say:

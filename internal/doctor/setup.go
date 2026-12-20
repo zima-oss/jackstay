@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -68,6 +69,10 @@ type SetupItem struct {
 	mode        os.FileMode
 	// grants are the paths a sandbox repair makes before it writes the settings.
 	grants []string
+	// clone is the clone setup runs in, added to the known clones of stateHome once the sandbox
+	// repair that grants its folder is applied; the zero Clone for none.
+	stateHome string
+	clone     clonestate.Clone
 }
 
 // SetupPlan retains doctor's manual findings; setup never guesses repairs for them.
@@ -188,8 +193,11 @@ func planSandbox(report Report, finding Finding) SetupItem {
 	if item.Path == "" || stateHome == "" {
 		return item
 	}
-	grants := SandboxGrants(stateHome, projects)
-	original, replacement, mode, change, err := prepareSandbox(item.Path, stateHome, projects, evidence)
+	cacheTest, _ := report.Facts["cache_test"].(string)
+	current, _ := report.Facts["current_clone"].(clonestate.Clone)
+	scope := cloneScope(stateHome, projects, evidence, cacheTest, current)
+	grants := SandboxGrants(stateHome, projects, scope)
+	original, replacement, mode, change, err := prepareSandbox(item.Path, stateHome, projects, evidence, scope)
 	switch {
 	case errors.Is(err, errNothingToChange):
 		item.Fix = finding.Fix
@@ -205,6 +213,9 @@ func planSandbox(report Report, finding Finding) SetupItem {
 		item.Add = strings.Join(change.Added, "\n")
 		item.Diff = sandboxDiff(item.Path, change)
 		item.original, item.replacement, item.mode, item.grants = original, replacement, mode, grants
+		if slices.Contains(grants, clonestate.Folder(current.Common)) {
+			item.stateHome, item.clone = stateHome, current
+		}
 	}
 	if len(change.Kept) > 0 {
 		quoted := make([]string, len(change.Kept))
@@ -305,13 +316,14 @@ func RunSetup(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	// Run inside a checkout, setup knows its clone from now on, so the plan grants its clone folder.
+	inputs := RealInputs(prefix)
+	// Run inside a checkout, the sandbox repair grants its clone folder too, and only applying that
+	// repair makes the folder and adds the clone to the known ones: a plan writes nothing.
 	if here, err := os.Getwd(); err == nil {
-		if _, _, err := clonestate.RememberHere(here); err != nil {
-			fmt.Fprintf(stderr, "jst setup: this clone could not be added to the known clones: %v\n", err)
+		if inputs.CurrentClone, err = clonestate.Find(here); err != nil {
+			fmt.Fprintf(stderr, "jst setup: this checkout's clone cannot be found: %v\n", err)
 		}
 	}
-	inputs := RealInputs(prefix)
 	// Settings lives under ~/.claude; the profile belongs directly under account home.
 	plan := planSetup(Diagnose(inputs), filepath.Dir(filepath.Dir(inputs.Settings)), os.Getenv("SHELL"))
 	plan.Items = append(plan.Items, autonomyItem(adopt.MachineAutonomy()), reviewerItem(choices.MachineAnswers()))
@@ -483,6 +495,9 @@ func executeSetup(plan SetupPlan, yes bool, selected map[string]bool, stdin io.R
 			if item.ID == "sandbox" {
 				if err = makeGrants(item.grants); err == nil {
 					backup, err = replaceWithBackup(item.Path, item.original, item.replacement, item.mode)
+				}
+				if err == nil && item.clone.Common != "" {
+					_, err = clonestate.Remember(item.stateHome, item.clone.Marker, item.clone.Common)
 				}
 			} else {
 				backup, err = applyProfile(item.Path, item.Add)

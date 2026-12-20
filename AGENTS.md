@@ -37,7 +37,7 @@ the same rules hold.
   identifiers and private pilot repository references out of tracked files and commit metadata.
   The one exception is `github.account` in `jackstay.json`: the login jackstay itself acts as.
 
-<!-- jackstay-adopt: begin agents-block sha256:971b7540e867 — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
+<!-- jackstay-adopt: begin agents-block sha256:f273ab90bd89 — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
 ## jst: the tools for working on this project
 
 `jst` is installed here; use it before a hand-written shell loop. `jst help` lists the commands,
@@ -59,6 +59,7 @@ the same rules hold.
   log line matches.
 - **Instead of `git worktree add` or `remove`**, run `jst start NAME` and, once it is merged,
   `jst tidy --fix --branch NAME`. `jst sync` merges the default branch in; never rebase.
+  When `jst start` says to run `jst setup` once outside the sandbox, ask the owner to run it.
 - **Instead of `&` or `nohup`**, run `jst bg --for MIN --name N -- COMMAND`; `jst procs stop N`
   stops it.
 - **Instead of `git restore` or `git checkout -- PATH`**, run `jst discard PATH…`;

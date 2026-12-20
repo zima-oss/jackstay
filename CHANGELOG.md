@@ -19,8 +19,8 @@ What changed in each jackstay release, newest first. The form follows
   `jst adopt --apply --pin` moves it with the pin. A new file that adopt writes is schema 6.
 - The clone folder: `.git/jackstay` of a clone's main checkout, shared by every worktree of the
   clone, for what an agent keeps per clone (briefs and reports, coming in this release). `jst start`,
-  `jst adopt` and `jst setup` add the clone they run in to the project's known clones
-  (`~/.jackstay/<project>/clones`); `jst setup` lets Claude Code's sandbox write each known clone's
+  `jst adopt --apply` and an applied `jst setup` sandbox repair add the clone they run in to the
+  project's known clones (`~/.jackstay/<project>/clones`); `jst setup` lets Claude Code's sandbox write each known clone's
   folder and the list, `jst doctor` reports `sandbox-blocks-clone-state` while it may not, and
   `jst start` says to run `jst setup` when it adds a clone whose folder is not granted yet.
 - `adopt.skills` (schema 6) names the agent skills jackstay ships that `jst adopt` writes; a name

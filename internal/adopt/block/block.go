@@ -64,7 +64,8 @@ var items = []item{
 			"  log line matches.")},
 	{id: "branches", commands: []string{"start", "sync", "tidy"}, wanted: always, first: true, text: fixed(
 		"- **Instead of `git worktree add` or `remove`**, run `jst start NAME` and, once it is merged,\n" +
-			"  `jst tidy --fix --branch NAME`. `jst sync` merges the default branch in; never rebase.")},
+			"  `jst tidy --fix --branch NAME`. `jst sync` merges the default branch in; never rebase.\n" +
+			"  When `jst start` says to run `jst setup` once outside the sandbox, ask the owner to run it.")},
 	{id: "bg", commands: []string{"bg", "procs", "procs stop"}, wanted: always, first: true, text: fixed(
 		"- **Instead of `&` or `nohup`**, run `jst bg --for MIN --name N -- COMMAND`; `jst procs stop N`\n" +
 			"  stops it.")},

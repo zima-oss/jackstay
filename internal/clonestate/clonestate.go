@@ -121,25 +121,42 @@ func Remember(home, marker, common string) (added bool, err error) {
 	return true, file.Close()
 }
 
-// RememberHere adds the clone around dir to the known clones of its project, when dir is inside a
-// project (a jackstay.json at or above it) in a git repository; common is "" when it is not. A broken jackstay.json
-// still names its project here: what it holds is judged elsewhere.
-func RememberHere(dir string) (common string, added bool, err error) {
+// Clone is one clone of a project: the project's marker name in the jackstay home and the clone's
+// git common dir.
+type Clone struct {
+	Marker string `json:"project"`
+	Common string `json:"common_dir"`
+}
+
+// Find is the clone around dir, writing nothing; the zero Clone when dir is not inside a project
+// (a jackstay.json at or above it) in a git repository. A broken jackstay.json still names its
+// project here: what it holds is judged elsewhere.
+func Find(dir string) (Clone, error) {
 	root, path := config.Find(dir)
 	if path == "" {
-		return "", false, nil
+		return Clone{}, nil
+	}
+	common, err := CommonDir(dir)
+	if errors.Is(err, gitcli.ErrNotRepository) {
+		return Clone{}, nil
+	} else if err != nil {
+		return Clone{}, err
+	}
+	whole, _, _ := config.ReadResolved(path)
+	return Clone{Marker: homedir.MarkerName(config.ProjectName(root, whole, dir)), Common: common}, nil
+}
+
+// RememberHere adds the clone around dir (Find) to the known clones of its project; common is ""
+// when dir is in none.
+func RememberHere(dir string) (common string, added bool, err error) {
+	clone, err := Find(dir)
+	if err != nil || clone.Common == "" {
+		return "", false, err
 	}
 	home, err := homedir.Home()
 	if err != nil {
 		return "", false, err
 	}
-	if common, err = CommonDir(dir); errors.Is(err, gitcli.ErrNotRepository) {
-		return "", false, nil
-	} else if err != nil {
-		return "", false, err
-	}
-	whole, _, _ := config.ReadResolved(path)
-	marker := homedir.MarkerName(config.ProjectName(root, whole, dir))
-	added, err = Remember(home, marker, common)
-	return common, added, err
+	added, err = Remember(home, clone.Marker, clone.Common)
+	return clone.Common, added, err
 }

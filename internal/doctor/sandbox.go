@@ -103,18 +103,41 @@ func adoptedFolder(folder string) bool {
 
 // SandboxGrants are the paths the sandbox may write, in a fixed order: shared, home, each
 // project's, then the clone folders (CloneGrants).
-func SandboxGrants(home string, projects []string) []string {
-	return append(stateGrants(home, projects), CloneGrants(home, projects)...)
+func SandboxGrants(home string, projects []string, scope CloneScope) []string {
+	return append(stateGrants(home, projects), CloneGrants(home, projects, scope)...)
+}
+
+// CloneScope is what the clone folders are chosen with: every path jackstay trusts as evidence
+// (the projects' and the test cache's, as doctor checks them), and the clone setup runs in, which
+// is granted before it is known and joins the known clones only when the sandbox repair is applied.
+type CloneScope struct {
+	Evidence []string
+	Current  clonestate.Clone
+}
+
+// cloneScope is the scope doctor and setup judge with: the evidence of projects and of
+// evidenceProjects, the test cache's `test/` folder (cacheTest, "" for none), and current.
+func cloneScope(home string, projects, evidenceProjects []string, cacheTest string, current clonestate.Clone) CloneScope {
+	var cache []string
+	if cacheTest != "" {
+		cache = append(cache, cacheTest)
+	}
+	return CloneScope{Evidence: sandboxEvidence(home, append(slices.Clone(projects), evidenceProjects...), cache...), Current: current}
 }
 
 // CloneGrants are the clone folders of each project's known clones (internal/clonestate), in the
-// projects' and the list's order. A clone folder that is a link, or that would let the sandbox
-// write jackstay's evidence, is left out: the list is the sandbox's to write.
-func CloneGrants(home string, projects []string) []string {
-	evidence := sandboxEvidence(home, projects)
+// projects' and the list's order, and of scope's current clone when it is not known yet. A clone
+// folder that is a link, or that covers or lies inside an evidence path (the projects' own and
+// scope's), is left out: the list is the sandbox's to write.
+func CloneGrants(home string, projects []string, scope CloneScope) []string {
+	evidence := append(sandboxEvidence(home, projects), scope.Evidence...)
 	var grants []string
 	for _, project := range projects {
-		for _, common := range clonestate.Known(home, project) {
+		commons := clonestate.Known(home, project)
+		if scope.Current.Marker == project && scope.Current.Common != "" && !slices.Contains(commons, scope.Current.Common) {
+			commons = append(commons, scope.Current.Common)
+		}
+		for _, common := range commons {
 			folder := clonestate.Folder(common)
 			if info, err := os.Lstat(folder); err == nil && info.Mode()&os.ModeSymlink != 0 {
 				continue
@@ -229,15 +252,15 @@ func SandboxBlocks(settingsPath, home string, projects []string) (blocked, fix s
 }
 
 // CloneStateBlocks says what to tell the owner when Claude Code's Bash sandbox is on and may not
-// write the clone folder of a known clone (CloneGrants): an agent in a sandboxed session then
-// cannot keep a brief or a report there. "" when it may, or when it cannot be told.
-func CloneStateBlocks(settingsPath, home string, projects []string) (blocked, fix string) {
+// write the clone folder of a known clone, or of the clone setup runs in (CloneGrants): an agent
+// in a sandboxed session then cannot keep a brief or a report there. "" when it may, or when it cannot be told.
+func CloneStateBlocks(settingsPath, home string, projects []string, scope CloneScope) (blocked, fix string) {
 	rules := readSandboxRules(settingsPath)
 	if !rules.enabled {
 		return "", ""
 	}
 	var missing []string
-	for _, grant := range CloneGrants(home, projects) {
+	for _, grant := range CloneGrants(home, projects, scope) {
 		real := realPath(grant)
 		entry := covering(rules.deny, real)
 		if entry == "" {
