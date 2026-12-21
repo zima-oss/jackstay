@@ -275,3 +275,30 @@ func TestTheAdvertisedSchemaAndTheCheckAgree(t *testing.T) {
 		}
 	}
 }
+
+// A run that records its end and lets its lock go between the first look at its end and the look
+// at its lock is ended, never lost.
+func TestARunEndingWhileItIsReadIsEndedNotLost(t *testing.T) {
+	store := runStore{folder: t.TempDir(), now: time.Now}
+	record := runRecord{ID: "20261221T120000-abcdef", Operation: opTestRun, Key: "test x", Worktree: "/w"}
+	if err := os.WriteFile(store.logPath(record.ID), []byte("jst test: outcome=passed scope=x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lock := store.lockFile(record.Worktree, record.Key)
+	if err := os.MkdirAll(filepath.Dir(lock), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lock, []byte(record.ID+"\n"), 0o600); err != nil { // its holder named it
+		t.Fatal(err)
+	}
+	store.held = func(string) bool {
+		if err := store.writeEnd(record.ID, 0); err != nil { // the run ends right now
+			t.Fatal(err)
+		}
+		return false
+	}
+	view := store.view(record, 0)
+	if view.State != stateEnded || view.ExitStatus == nil || *view.ExitStatus != 0 || view.Outcome != "passed" {
+		t.Fatalf("view %+v", view)
+	}
+}

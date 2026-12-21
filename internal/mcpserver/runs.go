@@ -73,6 +73,9 @@ type runEnd struct {
 type runStore struct {
 	folder string
 	now    func() time.Time
+	// held says whether a lock is held (nil: flock.IsHeld); a test's own stands for a run that
+	// ends while it is asked.
+	held func(path string) bool
 }
 
 func (store runStore) recordPath(id string) string { return filepath.Join(store.folder, id+".json") }
@@ -173,13 +176,18 @@ func (store runStore) view(record runRecord, lines int) runView {
 	end, ended := store.readEnd(record.ID)
 	switch {
 	case ended:
-		view.State, view.Ended = stateEnded, end.Ended
-		status := end.ExitStatus
-		view.ExitStatus = &status
 	case store.holds(record):
 		view.State = stateRunning
 	default:
+		// The run may have recorded its end and let its lock go since the first read: lost only
+		// when there is still no end once the lock is seen free.
+		end, ended = store.readEnd(record.ID)
 		view.State = stateLost
+	}
+	if ended {
+		view.State, view.Ended = stateEnded, end.Ended
+		status := end.ExitStatus
+		view.ExitStatus = &status
 	}
 	tail := logTail(store.logPath(record.ID))
 	switch view.State {
@@ -214,10 +222,7 @@ func (store runStore) readEnd(id string) (runEnd, bool) {
 
 // running says whether record's run still runs.
 func (store runStore) running(record runRecord) bool {
-	if _, ended := store.readEnd(record.ID); ended {
-		return false
-	}
-	return store.holds(record)
+	return store.view(record, 0).State == stateRunning
 }
 
 // holds says whether the run still runs: its kind's lock in its worktree is held, and the lock
@@ -227,7 +232,11 @@ func (store runStore) running(record runRecord) bool {
 func (store runStore) holds(record runRecord) bool {
 	path := store.lockFile(record.Worktree, record.Key)
 	data, err := durable.ReadLimited(path, 64)
-	return err == nil && strings.TrimSpace(string(data)) == record.ID && flock.IsHeld(path)
+	held := store.held
+	if held == nil {
+		held = flock.IsHeld
+	}
+	return err == nil && strings.TrimSpace(string(data)) == record.ID && held(path)
 }
 
 // prune removes the runs past runsKept or runsMaxAge, oldest first; a running one stays.
