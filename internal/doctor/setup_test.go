@@ -147,7 +147,7 @@ func TestSandboxRepairReplacesTheWholeHomeKeepingOrderAndBackup(t *testing.T) {
 	if strings.Contains(text, stateHome+"/**") || !strings.Contains(text, filepath.Join(stateHome, ".all", "heavy-suite.lock")) {
 		t.Fatalf("allowWrite not narrowed: %s", text)
 	}
-	for _, grant := range SandboxGrants(stateHome, []string{"app"}) {
+	for _, grant := range SandboxGrants(stateHome, []string{"app"}, CloneScope{}) {
 		if _, err := os.Stat(grant); err != nil {
 			t.Fatalf("grant not made: %v", err)
 		}
@@ -192,7 +192,7 @@ func TestSandboxRepairRefusesUnsafeInputAndConcurrentEdit(t *testing.T) {
 			if err := os.WriteFile(settings, []byte(content), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, _, _, err := prepareSandbox(settings, stateHome, nil, nil); err == nil {
+			if _, _, _, _, err := prepareSandbox(settings, stateHome, nil, nil, CloneScope{}); err == nil {
 				t.Fatal("unsafe settings accepted")
 			}
 		})
@@ -203,7 +203,7 @@ func TestSandboxRepairRefusesUnsafeInputAndConcurrentEdit(t *testing.T) {
 	if err := os.Symlink(filepath.Join(home, "elsewhere"), settings); err != nil {
 		t.Fatal(err)
 	}
-	_, _, _, _, err := prepareSandbox(settings, stateHome, nil, nil)
+	_, _, _, _, err := prepareSandbox(settings, stateHome, nil, nil, CloneScope{})
 	if err == nil || !strings.Contains(err.Error(), settings+" is a symbolic link (to "+filepath.Join(home, "elsewhere")+")") {
 		t.Fatalf("symlink settings: %v", err)
 	}
@@ -213,7 +213,7 @@ func TestSandboxRepairRefusesUnsafeInputAndConcurrentEdit(t *testing.T) {
 	if err := os.WriteFile(settings, []byte(`{"sandbox":{"enabled":true}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	original, replacement, mode, _, err := prepareSandbox(settings, stateHome, nil, nil)
+	original, replacement, mode, _, err := prepareSandbox(settings, stateHome, nil, nil, CloneScope{})
 	if err != nil {
 		t.Fatal(err)
 	}

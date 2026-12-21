@@ -10,7 +10,9 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/config"
+	"github.com/zima-oss/jackstay/internal/doctor"
 )
 
 const startUsage = "usage: jst start NAME [--from REF] [--path DIR] [--no-fetch]"
@@ -114,6 +116,24 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	}
 	short, _ := main.line("rev-parse", "--short", base)
 	fmt.Fprintf(stdout, "branch %s on %s (%s), worktree %s\n", request.name, base, short, path)
+	rememberClone(where.main, stdout)
 	fmt.Fprintf(stdout, "cd %s\n", path)
 	return nil
+}
+
+// accountSettings is the Claude Code settings whose sandbox is read (tests give their own).
+var accountSettings = doctor.SettingsPath
+
+// rememberClone adds the clone whose main checkout is main to its project's known clones; the
+// first time, when the sandbox may not write its clone folder yet, it says that `jst setup` must
+// run once outside it. A worktree is made either way: the list only serves the sandbox grant.
+func rememberClone(main string, stdout io.Writer) {
+	common, added, err := clonestate.RememberHere(main)
+	switch {
+	case err != nil:
+		fmt.Fprintf(stdout, "this clone could not be added to the known clones (%v): `jst setup` adds it, run once outside the sandbox\n", err)
+	case added && !doctor.CloneStateGranted(accountSettings(), common):
+		fmt.Fprintf(stdout, "the sandbox may not write this clone's folder %s yet: run `jst setup` once outside the sandbox\n",
+			clonestate.Folder(common))
+	}
 }

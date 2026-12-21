@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/adopt/jsondoc"
+	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/homedir"
 )
 
@@ -32,10 +33,11 @@ var errNothingToChange = errors.New("nothing to change")
 // entries naming the jackstay home itself and adds each grant not yet covered. Every other key and
 // value stays, in its order (the ordered model adopt edits settings with). A deny entry is an
 // owner decision, never something setup removes or overrides. Grants are for projects; an entry
-// that still exposes the evidence of projects or of evidenceProjects is reported as kept.
-func prepareSandbox(settingsPath, stateHome string, projects, evidenceProjects []string) ([]byte, []byte, os.FileMode, sandboxChange, error) {
+// that still exposes the evidence of projects or of evidenceProjects is reported as kept. scope
+// chooses the clone folders (CloneGrants).
+func prepareSandbox(settingsPath, stateHome string, projects, evidenceProjects []string, scope CloneScope) ([]byte, []byte, os.FileMode, sandboxChange, error) {
 	var change sandboxChange
-	grants := SandboxGrants(stateHome, projects)
+	grants := SandboxGrants(stateHome, projects, scope)
 	original, mode, err := readProfile(settingsPath)
 	if err != nil {
 		return nil, nil, 0, change, err
@@ -171,7 +173,7 @@ func sandboxDiff(path string, change sandboxChange) string {
 // so a sandbox that binds paths finds them in place.
 func makeGrants(grants []string) error {
 	for _, grant := range grants {
-		if strings.HasSuffix(grant, ".lock") || strings.HasSuffix(grant, ".holder") {
+		if strings.HasSuffix(grant, ".lock") || strings.HasSuffix(grant, ".holder") || filepath.Base(grant) == clonestate.ListName {
 			if err := os.MkdirAll(filepath.Dir(grant), 0o700); err != nil {
 				return err
 			}

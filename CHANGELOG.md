@@ -17,6 +17,14 @@ What changed in each jackstay release, newest first. The form follows
 - `jackstay.json` has schema 6, read by 0.8.0 and later; files at 1 to 5 are read as before. A
   schema-5 file moves to 6 unchanged: `jst adopt --plan` says when it can, and
   `jst adopt --apply --pin` moves it with the pin. A new file that adopt writes is schema 6.
+- The clone folder: `.git/jackstay` of a clone's main checkout, shared by every worktree of the
+  clone, for what an agent keeps per clone (briefs and reports, coming in this release). `jst start`,
+  `jst adopt --apply` and an applied `jst setup` sandbox repair add the clone they run in to the
+  project's known clones (`~/.jackstay/<project>/clones`); `jst setup` lets Claude Code's sandbox write each known clone's
+  folder and the list, `jst doctor` reports `sandbox-blocks-clone-state` while it may not, and
+  `jst start` says to run `jst setup` when it adds a clone whose folder is not granted yet.
+- `adopt.skills` (schema 6) names the agent skills jackstay ships that `jst adopt` writes; a name
+  jackstay does not ship is refused, listing the shipped names (none yet).
 - A `Card:` item can say the change finishes the card: `Card: T-140 (closes)`. `jst land`,
   `jst lint pr` and, for `cards.unit` `commit`, `jst lint range` refuse it while the card's file in
   the tree judged does not say `done` or `verified` (`card-closes-open`); `jst land --closes` writes

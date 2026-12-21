@@ -23,6 +23,7 @@ import (
 
 	"github.com/zima-oss/jackstay/internal/adopt"
 	"github.com/zima-oss/jackstay/internal/cli"
+	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/expected"
 	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/homedir"
@@ -116,6 +117,9 @@ type Inputs struct {
 	Adoption func() (inProject bool, problems, notes []string)
 	// CacheTest is the cache root's `test/` folder, evidence the sandbox may only read ("" skips the check).
 	CacheTest string
+	// CurrentClone is the clone `jst setup` runs in (clonestate.Find), granted with the known ones;
+	// the zero Clone for none (doctor itself judges only the known clones).
+	CurrentClone clonestate.Clone
 	// Land is the project around the current folder when it has a `land` section or a scope whose
 	// `ci` names a system (false: none); nil skips the land checks. Its Connect is the only network question doctor asks.
 	Land func() (LandProject, bool)
@@ -190,7 +194,7 @@ func RealInputs(prefix string) Inputs {
 	now := time.Now()
 	inputs := Inputs{Prefix: prefix, Now: now, Version: cli.Identity(), GuardSpans: guardSpans(now),
 		CheckPath: true,
-		Settings:  filepath.Join(homedir.AccountHome(), ".claude", "settings.json"),
+		Settings:  SettingsPath(),
 		Run: func(argv []string, input []byte) (supervise.Captured, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), prove.Timeout)
 			defer cancel()
@@ -252,6 +256,14 @@ func Diagnose(inputs Inputs) Report {
 	}
 	evidence := EvidenceProjects(inputs.Home, inputs.Expected)
 	report.Facts["evidence_projects"] = evidence
+	report.Facts["cache_test"] = inputs.CacheTest
+	if inputs.CurrentClone.Common != "" {
+		report.Facts["current_clone"] = inputs.CurrentClone
+	}
+	scope := cloneScope(inputs.Home, projects, evidence, inputs.CacheTest, inputs.CurrentClone)
+	if blocked, fix := CloneStateBlocks(inputs.Settings, inputs.Home, projects, scope); blocked != "" {
+		report.problem("sandbox-blocks-clone-state", blocked, fix)
+	}
 	if exposed, fix, _ := SandboxWritesEvidence(inputs.Settings, inputs.Home, evidence, cache...); exposed != "" {
 		report.problem("sandbox-writes-evidence", exposed, fix)
 	}
