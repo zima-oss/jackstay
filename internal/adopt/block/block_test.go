@@ -48,6 +48,13 @@ func TestTheBlockGolden(t *testing.T) {
 		"every-section": {Config: everySection, Has: everyCommand},
 		"land-prepare": {Config: map[string]any{"jackstay_schema": 3, "github": map[string]any{"account": "someone"},
 			"land": map[string]any{"autonomy": "prepare"}}, Has: everyCommand},
+		// land.alone names path sets: a refused batch is landed slice by slice, in either mode.
+		"land-alone-green": {Config: map[string]any{"jackstay_schema": 6, "github": map[string]any{"account": "someone"},
+			"paths": map[string]any{"sets": map[string]any{"ci": []any{".github/**"}}},
+			"land":  map[string]any{"autonomy": "merge-when-green", "alone": []any{"ci"}}}, Has: everyCommand},
+		"land-alone-prepare": {Config: map[string]any{"jackstay_schema": 6, "github": map[string]any{"account": "someone"},
+			"paths": map[string]any{"sets": map[string]any{"ci": []any{".github/**"}}},
+			"land":  map[string]any{"autonomy": "prepare", "alone": []any{"ci"}}}, Has: everyCommand},
 		"lock-repository": {Config: map[string]any{"jackstay_schema": 3, "lock": map[string]any{"enabled": true, "scope": "repository"}},
 			Has: everyCommand},
 		"no-section": {Config: map[string]any{"jackstay_schema": 1, "project": "bare"}, Has: everyCommand},

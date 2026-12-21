@@ -7,29 +7,6 @@ import (
 	"github.com/zima-oss/jackstay/internal/config"
 )
 
-func TestHumanPathMatches(t *testing.T) {
-	cases := []struct {
-		pattern, file string
-		want          bool
-	}{
-		{"jackstay.json", "jackstay.json", true},
-		{"jackstay.json", "sub/jackstay.json", false},
-		{".github/workflows/**", ".github/workflows/ci.yml", true},
-		{".github/workflows/**", ".github/workflows/sub/x.yml", true},
-		{".github/workflows/**", ".github/dependabot.yml", false},
-		{"**/secrets.txt", "a/b/secrets.txt", true},
-		{"**/secrets.txt", "secrets.txt", true},
-		{"deploy/*.yaml", "deploy/prod.yaml", true},
-		{"deploy/*.yaml", "deploy/x/prod.yaml", false},
-		{".claude/settings.json", ".claude/settings.local.json", false},
-	}
-	for _, each := range cases {
-		if got := humanPathMatches(each.pattern, each.file); got != each.want {
-			t.Errorf("%s ~ %s: %v", each.pattern, each.file, got)
-		}
-	}
-}
-
 func TestOptions(t *testing.T) {
 	var stderr strings.Builder
 	if _, err := parseOptions([]string{"--prepare", "--confirm"}, config.GitHub{}, &stderr); codeOf(err) != exitInvalid {

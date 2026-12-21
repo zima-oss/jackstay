@@ -30,7 +30,7 @@ const (
 	SalvageLimitMBMaximum = 100000
 )
 
-var pathsSection = object("classes", mapOf(str()),
+var pathsSection = object("classes", mapOf(str()), "sets", mapOf(texts()),
 	"salvage_limit_mb", boundedInteger(SalvageLimitMBMinimum, SalvageLimitMBMaximum, SalvageLimitMB))
 
 // PathClasses are a project's folder classes: `paths.classes` as read, entry by entry.

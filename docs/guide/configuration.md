@@ -51,7 +51,7 @@ jst check
 | `baseline` | what `jst baseline` counts | `jst baseline --help` |
 | `chat` | chat between this repository's agent sessions | [Session chat](session-chat.md) |
 | `status` | the repositories `jst status` reads when none are named | [`jst status`](status.md) |
-| `extends`, `paths`, `worktrees` | the presets and files this one builds on, folder classes, where worktrees go | below |
+| `extends`, `paths`, `worktrees` | the presets and files this one builds on, folder classes and named path sets, where worktrees go | below |
 
 Every section and key, with its type, default and meaning: [Configuration
 reference](../reference/configuration.md).
@@ -91,6 +91,29 @@ jst check --effective --origins  # each value's key and where it came from
 `--origins` prints one line per value, its key then its origin: `jackstay.json` for the file
 itself, a preset's name, or a local file's path from the project's root. A class is a value of its
 own: `paths.classes.node_modules  jackstay:build/node@1`.
+
+### Named path sets: `paths.sets`
+
+From schema 6 (jackstay 0.8.0), `paths.sets` names lists of path globs that other keys refer to by
+name, so a list of paths is written once:
+
+```json
+"paths": {"sets": {"ci": [".github/**"], "docs": ["docs/**", "*.md"]}}
+```
+
+- A name is lowercase letters, digits and `-`, beginning with a letter; each set lists at least one
+  glob.
+- A glob is written from the project's root, without `..` or a leading `/`: `**` stands for zero
+  or more whole path segments, and `*`, `?` and `[...]` stay within one segment, so `docs/*` does
+  not cover `docs/a/b.md`. A glob may instead begin `~/`, anchored at the home folder; a key that
+  judges the repository's paths (`land.alone`) refuses a set holding one.
+- A set may match nothing in the tree yet (a project with no `.github` folder can still name it).
+- Layers of `extends` merge sets by name: a later layer's set of one name replaces the earlier
+  one's.
+- A name no set has is refused where a key uses it, with the known names listed.
+
+`land.alone` reads sets ([Branches and GitHub](branches-and-github.md#the-land-section)). Presets do
+not hold sets.
 
 ### The presets
 

@@ -83,7 +83,9 @@ type sectionKey struct{ section, key string }
 // by side touch different lines.
 var stage6Keys = []sectionKey{
 	// named path sets: paths.sets
+	{"paths", "sets"},
 	// paths that land alone: land.alone
+	{"land", "alone"},
 	// CI check names mapped to path sets: test.checks
 	// scopes the pre-PR run skips: test.pre_pr
 	{"test", "pre_pr"},
@@ -592,7 +594,7 @@ var Table = object(
 	"status", object("repos", texts()),
 	// docs/design/land.md, section 1: how `jst land` lands a change; the meaning checks are landProblems'.
 	"land", object("host", str(), "autonomy", str(), "method", str(), "checks", texts(), "human_paths", texts(),
-		"changed_pass", boolean()),
+		"changed_pass", boolean(), "alone", texts()),
 	"guard", object(
 		"regenerable", texts(),
 		"deny", list(object("id", str(), "env", mapOf(regex()), "command", regex(), "unless", regex(), "why", str(), "instead", str())),
@@ -1019,6 +1021,7 @@ func sectionCheck(section string, config Config) []string {
 		}
 	case "land":
 		found = landProblems(objectOf(config["land"]))
+		found = append(found, setNamesProblems("land.alone", items(objectOf(config["land"])["alone"]), objectOf(config["paths"]))...)
 	case "paths":
 		classes := objectOf(objectOf(config["paths"])["classes"])
 		for _, entry := range sortedKeys(classes) {
@@ -1028,6 +1031,7 @@ func sectionCheck(section string, config Config) []string {
 			}
 		}
 		found = append(found, nestedClassProblems(classes)...)
+		found = append(found, pathSetsProblems(objectOf(config["paths"]))...)
 	case "worktrees":
 		if folder, ok := objectOf(config["worktrees"])["dir"].(string); ok {
 			if filepath.IsAbs(folder) || strings.HasPrefix(folder, "~") || filepath.Clean(folder) == "." {
@@ -1706,6 +1710,9 @@ type Land struct {
 	Method     string // "squash" when not set
 	Checks     []string
 	HumanPaths []string
+	// Alone are the path sets `land.alone` names: a batch whose own diff touches a path of one is
+	// refused.
+	Alone []PathSet
 	// ChangedPass is `land.changed_pass`; nil when not set (then on for a project whose `test` has
 	// `selection` or a `changed` scope).
 	ChangedPass *bool
@@ -1782,6 +1789,12 @@ func (config Config) Land() (Land, bool) {
 		Method: stringAt(section, "method"), Checks: textsAt(section, "checks"), HumanPaths: textsAt(section, "human_paths")}
 	if value, ok := section["changed_pass"].(bool); ok {
 		settings.ChangedPass = &value
+	}
+	sets := config.PathSets()
+	for _, name := range textsAt(section, "alone") {
+		if set, ok := sets[name]; ok {
+			settings.Alone = append(settings.Alone, set)
+		}
 	}
 	if settings.Method == "" {
 		settings.Method = landDefaultMethod
