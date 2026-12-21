@@ -299,3 +299,31 @@ func TestNamedChangedScopeWorksWithoutSelection(t *testing.T) {
 		t.Fatalf("legacy scope %q, want changed", got)
 	}
 }
+
+// In schema 6 a rule names a path set: a path any glob of the set matches selects the rule's scope,
+// and the plan reports the match by the set's name.
+func TestSelectionRulesNamePathSets(t *testing.T) {
+	section := selectionSection()
+	objectOf(section["selection"])["rules"] = []any{
+		map[string]any{"set": "docs", "scope": "quick"},
+		map[string]any{"set": "code", "scope": "full"},
+	}
+	sets := map[string]any{"paths": map[string]any{"sets": map[string]any{"docs": []any{"docs/**", "*.md"}, "code": []any{"Sources/**"}}}}
+	for _, test := range []struct {
+		files                 map[string]string
+		wantScope, wantReason string
+	}{
+		{map[string]string{"README.md": "read me\n"}, "quick", "rule: docs -> quick (README.md)"},
+		{map[string]string{"docs/guide.md": "guide\n", "Sources/a.swift": "let a = 2\n"}, "full", "rule: code -> full (Sources/a.swift)"},
+		{map[string]string{"assets/README.md": "nested\n"}, "gate", "unmatched: assets/README.md -> gate"},
+	} {
+		w := newWorld(t, section, sets)
+		w.repo.Commit("change", test.files)
+		w.expectStatus(w.jst("plan", "auto", "--base", "main"), 0)
+		for _, want := range []string{"selection: scope=" + test.wantScope + " base=main", test.wantReason} {
+			if !strings.Contains(w.stdout.String(), want) {
+				t.Errorf("plan missing %q:\n%s", want, w.stdout.String())
+			}
+		}
+	}
+}

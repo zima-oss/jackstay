@@ -6,6 +6,7 @@
 package cardbinding
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -45,7 +46,7 @@ func Cards(ctx context.Context, git Git, branch string) ([]string, error) {
 	if branch == "" {
 		return nil, nil
 	}
-	out, err := git.Run(ctx, "config", "--get-all", configKey(branch))
+	out, err := git.Run(ctx, "config", "-z", "--get-all", configKey(branch))
 	var exitErr *gitcli.ExitError
 	if errors.As(err, &exitErr) && exitErr.Code == 1 {
 		return nil, nil // the key is not set
@@ -53,7 +54,7 @@ func Cards(ctx context.Context, git Git, branch string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the cards of branch %s cannot be read: %w", branch, err)
 	}
-	values := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	values := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
 	if len(values) != 1 {
 		return nil, fmt.Errorf("git config %s has %d values, not the one list of cards `jst start --card` writes", configKey(branch), len(values))
 	}
@@ -72,26 +73,113 @@ func Cards(ctx context.Context, git Git, branch string) ([]string, error) {
 // its binding, and `jst tidy --fix` while it deletes the branch and unsets the binding, so neither
 // sees the other half done: a binding is only ever written or unset by the one holding the name.
 func Lock(ctx context.Context, git Git, branch string) (*flock.File, error) {
-	out, err := git.Run(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return nil, fmt.Errorf("the lock of branch %s: the clone's git folder cannot be read: %w", branch, err)
-	}
-	sum := sha256.Sum256([]byte(branch))
-	place := filepath.Join(strings.TrimSpace(string(out)), "jackstay", "locks", "branch-"+hex.EncodeToString(sum[:12])+".lock")
-	held, err := flock.TryFile(place)
-	if errors.Is(err, flock.ErrBusy) {
-		LockWaiting(branch)
-		held, err = flock.WaitFile(ctx, place)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("the lock of branch %s (%s) cannot be taken: %w", branch, place, err)
-	}
-	return held, nil
+	held, _, err := LockWaited(ctx, git, branch)
+	return held, err
+}
+
+// LockWaited is Lock, and says whether it had to wait: another start or tidy held the name.
+func LockWaited(ctx context.Context, git Git, branch string) (*flock.File, bool, error) {
+	return lock(ctx, git, "branch "+branch, "branch-", branch, func() { LockWaiting(branch) })
 }
 
 // LockWaiting is called when Lock finds the name's lock held and is about to wait for it: tests
 // of start and tidy learn from it, with no clock, that one is waiting for the other.
 var LockWaiting = func(branch string) {}
+
+// LockCards takes the clone-wide lock of each card in ids (`card-<hash of the ID>.lock` beside the
+// names' locks), in sorted order, waiting until ctx ends, and returns them for the caller to
+// release; when one cannot be taken, those taken are given back. `jst start --card` holds them,
+// after the name's Lock, from its look at the held cards (Held) to its worktree on the new branch,
+// so two starts of one card under different names cannot both find it free. Every holder of more
+// than one of these locks takes the name's first and the cards' in sorted order: none waits for a
+// lock while holding one that a waiter for its own holds.
+func LockCards(ctx context.Context, git Git, ids []string) ([]*flock.File, error) {
+	sorted := slices.Clone(ids)
+	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
+	var taken []*flock.File
+	for _, id := range sorted {
+		held, _, err := lock(ctx, git, "card "+id, "card-", id, func() { CardLockWaiting(id) })
+		if err != nil {
+			for _, one := range taken {
+				one.Release()
+			}
+			return nil, err
+		}
+		taken = append(taken, held)
+	}
+	return taken, nil
+}
+
+// CardLockWaiting is called when LockCards finds a card's lock held and is about to wait for it
+// (a test of start learns from it that one start waits for another).
+var CardLockWaiting = func(id string) {}
+
+// lock takes `<git common dir>/jackstay/locks/<prefix><hash of name>.lock`, calling waiting before
+// it waits for another holder.
+func lock(ctx context.Context, git Git, what, prefix, name string, waiting func()) (*flock.File, bool, error) {
+	out, err := git.Run(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return nil, false, fmt.Errorf("the lock of %s: the clone's git folder cannot be read: %w", what, err)
+	}
+	sum := sha256.Sum256([]byte(name))
+	place := filepath.Join(strings.TrimSpace(string(out)), "jackstay", "locks", prefix+hex.EncodeToString(sum[:12])+".lock")
+	held, err := flock.TryFile(place)
+	waited := errors.Is(err, flock.ErrBusy)
+	if waited {
+		waiting()
+		held, err = flock.WaitFile(ctx, place)
+	}
+	if err != nil {
+		return nil, waited, fmt.Errorf("the lock of %s (%s) cannot be taken: %w", what, place, err)
+	}
+	return held, waited, nil
+}
+
+// Holding is a card held in this clone: a branch bound to it is checked out in a worktree.
+type Holding struct {
+	Card     string `json:"card"`
+	Branch   string `json:"branch"`
+	Worktree string `json:"worktree"`
+}
+
+// Held are the cards held in this clone, by card and then worktree: a card is held while a branch
+// whose binding names it is checked out in a worktree `git worktree list` gives (the main checkout
+// included, and one whose folder is gone until `git worktree prune`, as git itself still counts
+// its branch checked out). Nothing is stored: removing the worktree (`jst tidy --fix`) frees the
+// card. Other clones of the repository have their own worktrees and config, and are not seen. A
+// binding that cannot be read is an error, never read as no card.
+func Held(ctx context.Context, git Git) ([]Holding, error) {
+	listed, err := git.Run(ctx, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, fmt.Errorf("the worktrees of this clone cannot be listed: %w", err)
+	}
+	var found []Holding
+	worktree := ""
+	for _, field := range strings.Split(string(listed), "\x00") {
+		keyword, value, _ := strings.Cut(field, " ")
+		switch keyword {
+		case "worktree":
+			worktree = value
+		case "branch":
+			branch, isBranch := strings.CutPrefix(value, "refs/heads/")
+			if !isBranch || worktree == "" {
+				continue
+			}
+			ids, err := Cards(ctx, git, branch)
+			if err != nil {
+				return nil, err
+			}
+			for _, id := range ids {
+				found = append(found, Holding{Card: id, Branch: branch, Worktree: worktree})
+			}
+		}
+	}
+	slices.SortFunc(found, func(one, other Holding) int {
+		return cmp.Or(strings.Compare(one.Card, other.Card), strings.Compare(one.Worktree, other.Worktree))
+	})
+	return found, nil
+}
 
 // Set makes ids (an ID given twice once) the cards branch is bound to, in one git operation
 // (`git config --replace-all` writes the whole list or nothing); none unbinds it. A branch deleted
@@ -123,9 +211,11 @@ func Set(ctx context.Context, git Git, branch string, ids []string) error {
 }
 
 // Current is the checked-out branch ("" when HEAD is detached) and the cards it is bound to. A
-// detached HEAD is no error; git failing to say is one.
+// detached HEAD is no error; git failing to say is one. The name is the full ref less exactly
+// `refs/heads/`: git's short name of a branch a tag shares its name with is `heads/NAME`, not the
+// name its binding is kept under.
 func Current(ctx context.Context, git Git) (string, []string, error) {
-	out, err := git.Run(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
+	out, err := git.Run(ctx, "symbolic-ref", "--quiet", "HEAD")
 	var exitErr *gitcli.ExitError
 	if errors.As(err, &exitErr) && exitErr.Code == 1 { // --quiet: 1 is a detached HEAD
 		return "", nil, nil
@@ -133,7 +223,10 @@ func Current(ctx context.Context, git Git) (string, []string, error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("the checked-out branch cannot be read: %w", err)
 	}
-	branch := strings.TrimSpace(string(out))
+	branch, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "refs/heads/")
+	if !ok {
+		return "", nil, nil // HEAD names no branch
+	}
 	ids, err := Cards(ctx, git, branch)
 	return branch, ids, err
 }

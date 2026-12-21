@@ -70,7 +70,7 @@ the installed folder (section 7.1).
 | `contextbrief` | `jst brief` | [context-brief.md](context-brief.md) |
 | `choices` | the questions `jst setup` and `jst adopt` both put to a person (reviewer, chat) | [adopt.md](adopt.md) |
 | `durable`, `testreport` | whole-or-nothing writes of small state files under a bounded lock; structured test reports carried from a run | sections 10, 9 |
-| `gh`, `githubapi`, `remote`, `branch`, `tidy`, `owner` | `jst checks` and the GitHub adapter of `jst land`; the one GitHub client (`githubfake` for tests); the remote and default branch; `jst start`, `jst sync`, `jst tidy`, `jst owner` | section 8 |
+| `gh`, `githubapi`, `remote`, `branch`, `tidy`, `owner` | `jst checks` and the GitHub adapter of `jst land`; the one GitHub client (`githubfake` for tests); the remote and default branch; `jst start`, `jst sync`, `jst batch`, `jst tidy`, `jst owner` | section 8 |
 | `gitcli` | the one adapter that runs git: a deadline, a stated environment, typed errors | section 5.2 |
 | `telemetry`, `logs`, `stats` | the journal, `jst log`, `jst stats` | [observability.md](observability.md) |
 | `cli` | the command table, `jst help`, `--help`, `jst version` | section 2 |
@@ -1211,7 +1211,8 @@ for: git config `branch.NAME.jstCard`, one value holding the IDs joined by comma
 the clone's config and nowhere else (no file of jackstay's). The start commit is resolved once:
 the cards are judged by the `cards` section of `jackstay.json` at that commit (its `extends` read
 there too) and its card files, and the branch is made at it. An ID with no card file in
-`cards.dir` there, or no `cards` section there, is exit 2 before anything is made.
+`cards.dir` there, or no `cards` section there, is exit 2 before anything is made; so is an ID with
+a comma or a space, which the binding cannot hold.
 
 **The name's lock.** A branch name has a clone-wide lock: an exclusive `flock` on
 `<git common dir>/jackstay/locks/branch-<hash of the name>.lock` (`cardbinding.Lock`, the shared
@@ -1219,16 +1220,39 @@ there too) and its card files, and the branch is made at it. An ID with no card 
 Only its holder makes or deletes the branch of that name, or writes or unsets its binding, so
 neither `jst start` nor `jst tidy --fix` ever sees the other half done. `jst start`:
 
-1. takes the lock (waiting for a tidy or another start that holds it);
+1. takes the lock (waiting for a tidy or another start that holds it), then, with `--card`, each
+   card's lock (below);
 2. refuses (exit 2) a branch of the name that is already there, writing nothing: of two starts of
-   one name the second finds the first one's branch;
+   one name the second finds the first one's branch; then refuses (exit 1) a card that is held,
+   naming the branch and the worktree that hold it;
 3. unsets a binding the name still has (a tidy stopped between the ref and the binding left it: no
    branch has the name, and this start holds it);
 4. makes the branch alone (`git branch --no-track NAME COMMIT`);
 5. with `--card`, writes the binding, the whole list in one `git config --replace-all`;
-6. adds the worktree (`git worktree add PATH NAME`), then gives the lock back. A failure there, a
+6. adds the worktree (`git worktree add PATH NAME`) and records the clone, then gives the lock
+   back. A failure there, a
    failing `post-checkout` hook included, keeps the branch and its binding: `jst start` names the
-   branch, the worktree that remains, and `jst tidy --fix --branch NAME`, and exits 1.
+   branch, the worktree that remains, and `jst tidy --fix --branch NAME`, and exits 1. A branch
+   deleted by hand since step 4 is said to be gone, and its binding is unset.
+
+**Held cards.** A card is held while a branch whose binding names it is checked out in a worktree
+of this clone, as `git worktree list --porcelain` gives them (the main checkout included, and a
+worktree whose folder is gone until `git worktree prune`, as git still counts its branch checked
+out). Nothing is stored and nothing expires: the lease is derived each time from the binding and
+the worktree list (`cardbinding.Held`), so removing the worktree (`jst tidy --fix`) frees the card,
+and a bound branch with no worktree holds nothing. Other clones have their own config and worktrees
+and are not seen: two clones can each start one card. `jst cards held [--json]` lists what is held.
+A card has a clone-wide lock beside the names' (`card-<hash of the ID>.lock`,
+`cardbinding.LockCards`): `jst start --card` takes its cards' after the name's, in sorted order,
+and holds them from its look at the held cards to its worktree, so of two starts of one card under
+two names the second waits, then finds the card held by the first. Whatever takes more than one of
+these locks takes the name's first and the cards' in sorted order, so none waits while holding a
+lock its waiter holds; `jst tidy --fix` takes no card lock (removing a worktree only frees a card).
+`git worktree add` runs in a process group of its own and inherits the name's and the cards' locks
+(`gitcli.Git.Inherit`, the files as its descriptors 3 and up): a start that ends while git goes on
+leaves them held until git and its hooks have ended, so no other start finds the card free before
+the worktree that holds it is there. A known limit: a process a hook leaves running after a
+successful start inherits the locks too, and holds the name and its cards until it ends.
 
 A start stopped between steps 4 and 5 leaves a branch with no binding: an absent binding, never
 part of one and never an older branch's. Starting it again is refused for the existing branch;
@@ -1239,7 +1263,9 @@ config behind) and unsets the binding, then gives the lock back. So tidy never j
 start has made and not yet checked out: it waits, then finds it checked out and keeps it. Every change
 tidy makes to a branch's name happens in one hold of that name's lock: a worktree on the branch is
 judged again under it (the same branch at the same commit, still finished), removed, and the branch
-judged again and deleted with its binding before the lock is given back. A clone has one
+judged again and deleted with its binding before the lock is given back. A worktree whose
+branch's lock tidy had to wait for is kept for that sweep: its survey, which takes no lock, may
+have seen it while a start was still publishing it. A clone has one
 `jst tidy --fix` at a time, from its survey to its last removal (an exclusive flock on
 `<git common dir>/jackstay/locks/tidy.lock`; a second one says it waits, and waits; a plain
 `jst tidy` takes no lock). So a worktree path a sweep judged is freed only by that sweep, and
@@ -1251,7 +1277,9 @@ Its readers:
 
 - `jst land` without `--card` takes the bound cards for it ([land.md](land.md) section 3);
 - `jst review`, `review last` and `review check` without `--task` take the bound card as the task
-  when there is exactly one, else the branch;
+  when there is exactly one, else the branch; `jst review` refuses to continue that card's chain
+  when its newest reviewed commit is not an ancestor of the commit under review (another branch
+  bound to the card), naming `--fresh` and `--task`;
 - `jst brief show` gives `cards`, one `Card: ID — title (state)` per bound card, first, and
   `jst brief claude-hook` starts its context with those lines (the title is the card's `title`,
   else its first `# ` heading), even without a saved brief.
@@ -1271,6 +1299,60 @@ path with every non-ASCII-alphanumeric character as `-`.
 Exit 0 read (filters matching nothing still 0, said); 1 nothing to read; 2 a bad request; 5 the
 transcript format or place changed (a transcript with no message from the person is a changed
 format); 6 a widget answer in an unknown spelling.
+
+### 8.7 `jst batch`
+
+A batch gathers slices, each as one commit, and lands through one change request
+(`internal/branch/batch.go`). Its state is git's alone: the branch, its first commit `Batch: NAME`,
+and the `Batch-member: SLICE@TIP` lines of its commits (a branch name may hold `@`; the commit
+follows the last one). No file, ref or config key of jackstay's records it.
+
+- **`jst batch new NAME`** is `jst start NAME` (section 8.5, the same flags) with `marker`: the
+  empty commit `Batch: NAME` is made on the start commit with `git commit-tree` before the branch,
+  and the branch is made at it, so the branch is born marked.
+- **The batch** is read over the default branch as it is here (no fetch): the commits of
+  `DEFAULT..NAME`, one of whose subjects is exactly `Batch: NAME` (else exit 2). Each member is at
+  the tip of its last member line.
+- **`jst batch add SLICE`** runs in the batch's checkout holding the batch name's lock
+  (`cardbinding.Lock`, the one `jst start` and `jst tidy --fix` take) from its first look at the
+  batch to its commit or conflict, so two adds never share the checkout's index; then sync's
+  refusals (a merge, rebase, cherry-pick or revert under way; uncommitted, staged or untracked
+  work; hidden files), on the local branch SLICE, HEAD and SLICE's tip each read once:
+  1. the tip the batch holds is SLICE's tip: nothing to add, exit 0;
+  2. `land.alone` (the batch checkout's `jackstay.json`): a path of a named set that the slice's
+     own commits change (`git log --name-only TIP ^HEAD ^DEFAULT`, and `^PREV` on a re-add; merges
+     name none) refuses the slice, exit 1, naming the set and the paths;
+  3. the message: subject (`--subject`; without it, a slice of one own commit, merges aside, takes that commit's
+     subject and a slice of several is exit 2), a blank line, the union (`cards.Rules.UnionOf`) of the bound cards
+     (`cardbinding`, first; each `(closes)` with `--closes`) and the Card lines of the slice's own
+     commits (`TIP ^HEAD ^DEFAULT`, and `^PREV` on a re-add), the slice's revert lines, and
+     `Batch-member: SLICE@TIP`. With `--closes`, `card-closes-open` judged at TIP is a warning;
+  4. **first add**: the merge's tree (`git merge-tree --write-tree`) must write over no untracked
+     file (sync's check), then `git merge --squash --no-overwrite-ignore TIP` and one commit. A
+     conflict is left in place, the message written to `SQUASH_MSG`, exit 1 (when it cannot be
+     written, the error says so and prints the message to commit with). git adds `# Conflicts:`
+     lines when that commit is made, and `--no-edit` keeps them (cleanup `whitespace`), so the
+     advice is `git commit --no-edit --cleanup=strip`;
+  5. **re-add** (a member line names `PREV`): PREV must be an ancestor of TIP (else the slice was
+     rewritten, exit 1); `git merge-tree --write-tree --merge-base FROM HEAD TIP` (git 2.40 or
+     later) gives the tree with only FROM..TIP applied. FROM is PREV, unless the slice has merged
+     the batch since: when `merge-base(HEAD, TIP)` holds the batch commit that recorded PREV, FROM
+     is that merge base, so a conflict the slice resolved in the merge goes in as resolved. A
+     conflict changes nothing, exit 1; else
+     `git read-tree -u -m HEAD TREE` and one commit `Batch: update SLICE`, empty when the delta
+     changes no file, so the new tip is recorded.
+- **`jst batch show [NAME]`**: ahead and behind the default branch, the members with the slice
+  commits past each recorded tip (none when the branch is gone; exit 1 when they cannot be
+  counted), the union of the commits' Card
+  lines, the commits, and the open change request from the branch (`OpenChanges`; any error is a
+  line, exit 0).
+- **After landing**, the default branch's squash commit carries every member and Card line (land's
+  union, section 4.1). A slice then adds nothing to the default branch and `jst tidy` removes it
+  (`adds-nothing`, section 8.4); a slice whose lines a later slice rewrote does not merge cleanly,
+  so tidy keeps it.
+
+Exit: 0 done or nothing to add; 1 refused (`land.alone`, a rewritten slice, nothing of its own), a
+conflict, or git refused; 2 the request; 5 git answered in an unexpected shape.
 
 ## 9. Receipts and the baseline: `jst test -- COMMAND`, `jst receipts`, `jst baseline`
 

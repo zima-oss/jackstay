@@ -225,7 +225,7 @@ func (run *backgroundRun) run() int {
 	var watcher *watcher
 	var control *supervise.Control
 	outcome, err := supervise.Run(signals, supervise.Spec{
-		Argv: run.asked.argv, Mode: supervise.Session, Stdin: os.Stdin, Grace: stopGrace,
+		Argv: run.asked.argv, TraceArgv: namedJst(run.asked.argv), Mode: supervise.Session, Stdin: os.Stdin, Grace: stopGrace,
 		Say: say, Who: "jst bg", Clock: run.host.clock,
 		Control: func(given *supervise.Control) { control = given },
 		Started: func(pid int) {
@@ -317,7 +317,7 @@ func (run *backgroundRun) begin(id string, group int, control stopper, started t
 	_, settings, _ := config.Load(run.here, []string{telemetry.SectionName})
 	_, commandMode := telemetry.SectionOf(settings.Section(telemetry.SectionName))
 	entry := Entry{ID: id, Name: run.asked.name, Supervisor: run.host.pid, Group: group, Started: epoch(started),
-		Keep: run.asked.keep, Cwd: run.here, Repository: repositoryOf(run.here), Command: mask.Argv(run.asked.argv, commandMode),
+		Keep: run.asked.keep, Cwd: run.here, Repository: repositoryOf(run.here), Command: mask.Argv(namedJst(run.asked.argv), commandMode),
 		Status: "running", commandMasked: true}
 	if leader, present, _ := run.host.row(group); present {
 		entry.LeaderStart = &leader.Start
@@ -685,4 +685,28 @@ func (say *teller) close(bound <-chan time.Time) {
 	case <-say.done:
 	case <-bound:
 	}
+}
+
+// namedJst is argv with its program written `jst` when it is this jst's own executable, whatever its
+// file is called (`jst mcp` starts its runs so): the masks know jst's free-text flags by that name.
+func namedJst(argv []string) []string {
+	if len(argv) == 0 {
+		return argv
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return argv
+	}
+	program, err := exec.LookPath(argv[0])
+	if err != nil {
+		return argv
+	}
+	mine, err := os.Stat(self)
+	if err != nil {
+		return argv
+	}
+	if found, err := os.Stat(program); err != nil || !os.SameFile(mine, found) {
+		return argv
+	}
+	return append([]string{"jst"}, argv[1:]...)
 }

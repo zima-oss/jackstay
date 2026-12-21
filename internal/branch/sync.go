@@ -319,26 +319,62 @@ func quoteAll(names []string) []string {
 // branch's new files with it, to paths neither end has. Names are read as bytes from `-z` lists,
 // nothing trimmed; an answer git did not mean stops the sync.
 func (here repo) inTheWay(ends pinnedEnds) ([]string, error) {
+	merged, err := here.mergeTree(ends.head, ends.base, "")
+	if err != nil {
+		return nil, err
+	}
+	return here.obstaclesTo(ends.head, merged.tree)
+}
+
+// treeMerge is a merge made in memory: its tree (written also when the merge has conflicts) and
+// the paths that conflict.
+type treeMerge struct {
+	tree       string
+	conflicted []string
+}
+
+// mergeTree merges other into head in memory (`git merge-tree --write-tree`): from mergeBase when
+// one is given (git 2.40 or later), else from their merge base.
+func (here repo) mergeTree(head, other, mergeBase string) (treeMerge, error) {
+	line := head + " " + other + "\n"
+	if mergeBase != "" {
+		line = mergeBase + " -- " + line
+	}
+	// --stdin answers 0 for a clean and a conflicted merge alike, with
+	// "<clean 1|0>\0<tree>\0<conflicted path>\0…\0".
+	answer, err := here.runInput([]byte(line), "merge-tree", "--write-tree", "--stdin", "-z", "--name-only", "--no-messages")
+	if err != nil {
+		return treeMerge{}, failed("git merge-tree %s %s failed: %s; what the merge would write over cannot be told", head, other, gitSaid(err, 200))
+	}
+	words := strings.Split(string(answer), "\x00")
+	if len(words) < 2 || (words[0] != "0" && words[0] != "1") || !treeID.MatchString(words[1]) {
+		return treeMerge{}, failed("git merge-tree %s %s gave an answer of another shape; what the merge would write over cannot be told", head, other)
+	}
+	merged := treeMerge{tree: words[1]}
+	for _, name := range words[2:] {
+		if name == "" {
+			break
+		}
+		if !slices.Contains(merged.conflicted, name) {
+			merged.conflicted = append(merged.conflicted, name)
+		}
+	}
+	return merged, nil
+}
+
+// obstaclesTo are the files here git does not track that moving from head's tree to tree would
+// write (obstacles).
+func (here repo) obstaclesTo(head, tree string) ([]string, error) {
 	cannotTell := func(what string, err error) error {
 		return failed("git %s failed: %s; what the merge would write over cannot be told", what, gitSaid(err, 200))
 	}
-	// --stdin answers 0 for a clean and a conflicted merge alike, with "<clean 1|0>\0<tree>\0…".
-	answer, err := here.runInput([]byte(ends.head+" "+ends.base+"\n"), "merge-tree", "--write-tree", "--stdin", "-z", "--name-only", "--no-messages")
+	added, err := here.run("diff", "-z", "--name-only", "--no-renames", "--diff-filter=A", head, tree)
 	if err != nil {
-		return nil, cannotTell("merge-tree "+ends.head+" "+ends.base, err)
+		return nil, cannotTell("diff "+head+" "+tree, err)
 	}
-	words := strings.SplitN(string(answer), "\x00", 3)
-	if len(words) < 2 || (words[0] != "0" && words[0] != "1") || !treeID.MatchString(words[1]) {
-		return nil, failed("git merge-tree %s %s gave an answer of another shape; what the merge would write over cannot be told", ends.head, ends.base)
-	}
-	tree := words[1]
-	added, err := here.run("diff", "-z", "--name-only", "--no-renames", "--diff-filter=A", ends.head, tree)
+	headPaths, err := here.run("ls-tree", "-r", "-z", "--name-only", "--full-tree", head)
 	if err != nil {
-		return nil, cannotTell("diff "+ends.head+" "+tree, err)
-	}
-	headPaths, err := here.run("ls-tree", "-r", "-z", "--name-only", "--full-tree", ends.head)
-	if err != nil {
-		return nil, cannotTell("ls-tree "+ends.head, err)
+		return nil, cannotTell("ls-tree "+head, err)
 	}
 	tracked := map[string]bool{}
 	for _, name := range splitNames(headPaths) {

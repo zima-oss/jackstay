@@ -204,19 +204,26 @@ account: evidence for your own tools on this machine, not an attestation.
 
 ### Choose a scope from changed paths
 
-Declare `test.selection` and `jst test changed` picks a scope from the paths changed since a base:
+Declare `test.selection` and `jst test changed` picks a scope from the paths changed since a base.
+Each rule names a path set ([`paths.sets`](configuration.md#named-path-sets-pathssets)); a path any
+glob of the set matches selects the rule's scope, the strictest one wins, and a path no rule
+matches selects the top scope (the last of `order`):
 
 ```json
+"paths": {"sets": {"docs": ["docs/**", "*.md"], "sources": ["Sources/**"]}},
 "test": {
   "selection": {
     "order": ["quick", "full", "gate"],
     "rules": [
-      {"glob": "docs/**", "scope": "quick"},
-      {"glob": "Sources/**", "scope": "full"}
+      {"set": "docs", "scope": "quick"},
+      {"set": "sources", "scope": "full"}
     ]
   }
 }
 ```
+
+A schema-5 file writes a glob in each rule, `{"glob": "docs/**", "scope": "quick"}`; schema 6
+refuses that form, and an unknown set or one with a `~/` glob.
 
 ```sh
 jst test plan auto --base origin/main
@@ -225,7 +232,7 @@ jst test changed origin/main..HEAD
 jst test plan changed origin/main..HEAD
 ```
 
-The `plan` lines print the choice, each matching rule, the scope's `when` and the command, and run
+The `plan` lines print the choice, each matching rule by its set's name, the scope's `when` and the command, and run
 nothing. `auto` runs the chosen scope in the working tree; `changed BASE..REV` runs it on a clean
 copy of REV.
 

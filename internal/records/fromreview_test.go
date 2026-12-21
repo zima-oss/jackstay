@@ -119,6 +119,12 @@ func TestCardsNewFromReviewRefusals(t *testing.T) {
 		!strings.Contains(errs, "the next number of `ids.T` is T-171, which is no card ID") {
 		t.Errorf("an id cards.id does not read: %q %d", errs, code)
 	}
+	// T-171 is an ID, but the card readers find T-17 at the start of T-171-….md and no ID there.
+	repo.Write(map[string]string{"jackstay.json": strings.Replace(fromReviewConfig, `"T-[0-9]{3,}"`, `"T-[0-9]{2}|T-[0-9]{3}"`, 1)})
+	if out, errs, code := call(t, cardsNewCmd, "--from-review", "fix-login", "2", "--finding", "r2-codex-F1"); code != 2 || out != "" ||
+		!strings.Contains(errs, "T-171-retry-loses-the-error.md is no card file the card readers find") {
+		t.Errorf("a file name the readers do not read: %q %q %d", out, errs, code)
+	}
 	repo.Write(map[string]string{"jackstay.json": fromReviewConfig})
 	if out, errs, code := call(t, cardsNewCmd, "--from-review", "fix-login", "2", "--finding", "r2-codex-F1"); code != 0 ||
 		strings.TrimSpace(out) != "docs/tasks/T-171-retry-loses-the-error.md" {

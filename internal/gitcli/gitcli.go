@@ -65,6 +65,10 @@ type Git struct {
 	Dir string
 	Env []string
 	Git string
+	// Inherit are files git gets as its descriptors 3 and up (exec.Cmd.ExtraFiles), nil for none: a
+	// flock given so (flock.File.Inherited) is held until git, and what git starts, has ended too,
+	// however the caller ends.
+	Inherit []*os.File
 }
 
 // Run runs `git ARGS…` and returns its standard output.
@@ -83,6 +87,7 @@ func (git Git) RunInput(ctx context.Context, input []byte, args ...string) ([]by
 	defer func() { telemetry.NoteGit(time.Since(began)) }() // counted, not a span (observability.md, section 2)
 	command := exec.Command(program, args...)               // #nosec G204 -- the arguments are jackstay's own git questions
 	command.Dir = git.Dir
+	command.ExtraFiles = git.Inherit
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.WaitDelay = stopGrace
 	env := git.Env

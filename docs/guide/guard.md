@@ -164,7 +164,7 @@ stash stays reachable to `git fsck` for weeks), and the four hints above, which 
   "rules": {
     "zsh-glob":       {"level": "refuse"},
     "git-push-force": {"level": "warn"},
-    "rm-recursive":   {"paths": ["Generated/**", "~/Library/Caches/myapp/**"]}
+    "rm-recursive":   {"paths": ["regenerated"]}
   },
   "deny": [
     {"id": "no-prod-deploy", "command": "^deploy .*--env prod", "why": "production deploys go through CI",
@@ -174,9 +174,12 @@ stash stays reachable to `git fsck` for weeks), and the four hints above, which 
 ```
 
 - `level`: `refuse`, `warn` (the command runs, and the agent is told what the rule says) or `off`.
-- `paths` (only `rm-recursive` and `find-delete`): folders below the project's top or below `~/`
-  where a recursive delete is allowed. They apply only when the line is that one `rm` or `find`
-  command and the path is written as its real path.
+- `paths` (only `rm-recursive` and `find-delete`): the path sets (`paths.sets`, here
+  `"regenerated": ["Generated/**", "~/Library/Caches/myapp/**"]`) whose globs name folders below
+  the project's top or below `~/` where a recursive delete is allowed; schema 5 writes the globs
+  themselves. Each glob must name a folder there, not the top or `.git`, or the file is refused.
+  They apply only when the line is that one `rm` or `find` command and the path is written as its
+  real path.
 - `regenerable` (schema 4 and below): extra folder names that may always be deleted. Schema 5
   does not read it: give those names `"disposable"` in `paths.classes`.
 - `deny`: your own rules, with RE2 patterns (`command`, an optional `env` and `unless`), shown as

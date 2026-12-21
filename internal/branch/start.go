@@ -9,13 +9,16 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/doctor"
+	"github.com/zima-oss/jackstay/internal/flock"
 )
 
 const startUsage = "usage: jst start NAME [--card ID]... [--from REF] [--path DIR] [--no-fetch]"
@@ -29,6 +32,9 @@ type startRequest struct {
 	noFetch          bool
 	// cards are the cards the new branch is work for: its binding (internal/cardbinding).
 	cards []string
+	// marker, when set, is the message of an empty commit the branch starts with, on the start
+	// commit (`jst batch new` gives `Batch: NAME`).
+	marker string
 }
 
 func runStart(args []string, _ io.Reader, stdout, stderr io.Writer) int {
@@ -102,6 +108,16 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 			return err
 		}
 	}
+	commit := pinned
+	if request.marker != "" {
+		// Made before the branch, so the branch is born holding it: no worktree, nothing checked out.
+		if commit, err = main.line("commit-tree", pinned+"^{tree}", "-p", pinned, "-m", request.marker); err != nil {
+			return failed("the commit %q cannot be made: %s", request.marker, gitSaid(err, 300))
+		}
+		if !treeID.MatchString(commit) {
+			return unexpected("git commit-tree gave %q, not a commit", commit)
+		}
+	}
 	path := request.path
 	if path == "" {
 		_, loaded, err := config.Load(where.main, []string{"worktrees"})
@@ -137,34 +153,71 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 		return failed("%v", err)
 	}
 	defer held.Release()
-	if err := makeBranch(ctx, main, request, pinned); err != nil {
+	// With --card, each card's clone-wide lock too, after the name's and held to the worktree: the
+	// card is judged free and its new holder checked out while no other start of it can look.
+	locks := []*flock.File{held}
+	if len(request.cards) > 0 {
+		cardLocks, err := cardbinding.LockCards(ctx, main.git, request.cards)
+		if err != nil {
+			return failed("%v", err)
+		}
+		defer func() {
+			for _, one := range cardLocks {
+				one.Release()
+			}
+		}()
+		locks = append(locks, cardLocks...)
+	}
+	if err := makeBranch(ctx, main, request, commit); err != nil {
 		return err
 	}
 	short, _ := main.line("rev-parse", "--short", pinned)
 	fmt.Fprintf(stdout, "branch %s on %s (%s)\n", request.name, base, short)
+	if request.marker != "" {
+		marked, _ := main.line("rev-parse", "--short", commit)
+		fmt.Fprintf(stdout, "%s: its first commit %s\n", request.marker, marked)
+	}
 	if len(request.cards) > 0 {
 		fmt.Fprintf(stdout, "branch %s is work for %s (jst land, jst review and jst brief read it)\n", request.name, strings.Join(request.cards, ", "))
 	}
 	bound(request.name)
-	// The worktree on the branch, still holding the lock. A failure (a post-checkout hook's
-	// included) keeps the branch and its binding, and says what is there.
-	if _, err := main.run("worktree", "add", "--quiet", path, request.name); err != nil {
+	// The worktree on the branch, still holding the locks, which git inherits: a start that ends
+	// while git goes on (git runs in a group of its own) leaves them held until git and its hooks
+	// have ended too, so no other start finds the card free, or tidy the name, before the
+	// worktree is there. A failure (a post-checkout hook's included) keeps the branch and its
+	// binding, and says what is there; a branch deleted by hand since `git branch` takes its
+	// binding with it.
+	adding := main
+	for _, one := range locks {
+		adding.git.Inherit = append(adding.git.Inherit, one.Inherited())
+	}
+	if _, err := adding.run("worktree", "add", "--quiet", path, request.name); err != nil {
 		left := "no worktree was made"
 		if _, statErr := os.Lstat(path); statErr == nil {
 			left = "the worktree " + path + " is there"
+		}
+		if !main.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+request.name) {
+			if unsetErr := cardbinding.Set(ctx, main.git, request.name, nil); unsetErr != nil {
+				return failed("git worktree add failed: %s\nbranch %s is gone (deleted since it was made), and its binding "+
+					"cannot be unset (%v); %s", gitSaid(err, 300), request.name, unsetErr, left)
+			}
+			return failed("git worktree add failed: %s\nbranch %s is gone (deleted since it was made); its binding is unset, "+
+				"and %s: start again", gitSaid(err, 300), request.name, left)
 		}
 		return failed("git worktree add failed: %s\nbranch %s is kept with its binding, and %s: finish it there, or "+
 			"`jst tidy --fix --branch %s` removes what is finished", gitSaid(err, 300), request.name, left, request.name)
 	}
 	fmt.Fprintf(stdout, "worktree %s\n", path)
+	checkedOut(request.name)
 	rememberClone(where.main, stdout)
 	fmt.Fprintf(stdout, "cd %s\n", path)
 	return nil
 }
 
 // makeBranch makes the branch at commit and writes its binding; the caller holds the name's lock
-// (cardbinding.Lock):
-//  1. a branch of the name already there (made by another start) is refused, nothing written;
+// (cardbinding.Lock) and the cards' (cardbinding.LockCards):
+//  1. a branch of the name already there (made by another start) is refused, nothing written; so
+//     is a card another branch holds (cardsFree);
 //  2. a binding a deleted branch of the name left (a tidy stopped between the two) is unset: no
 //     branch has the name, and this start holds it;
 //  3. the branch alone (`git branch`);
@@ -174,6 +227,9 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 func makeBranch(ctx context.Context, main repo, request startRequest, commit string) error {
 	if main.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+request.name) {
 		return refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", request.name, request.name)
+	}
+	if err := cardsFree(ctx, main, request.cards); err != nil {
+		return err
 	}
 	if err := cardbinding.Set(ctx, main.git, request.name, nil); err != nil {
 		return failed("%v", err)
@@ -190,8 +246,35 @@ func makeBranch(ctx context.Context, main repo, request startRequest, commit str
 	return nil
 }
 
+// cardsFree refuses (exit 1) a card of ids that a branch checked out in a worktree of this clone is
+// bound to (cardbinding.Held), naming the branch and the worktree; the caller holds the cards'
+// locks, so no other start makes a holder before it is done.
+func cardsFree(ctx context.Context, main repo, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	holdings, err := cardbinding.Held(ctx, main.git)
+	if err != nil {
+		return failed("the held cards cannot be read: %v", err)
+	}
+	var taken []string
+	for _, holding := range holdings {
+		if slices.Contains(ids, holding.Card) {
+			taken = append(taken, fmt.Sprintf("card %s is held by branch %s, checked out in %s", holding.Card, holding.Branch, holding.Worktree))
+		}
+	}
+	if len(taken) > 0 {
+		return failed("%s\na card has one branch at a time in this clone: work there, or once that branch is landed "+
+			"`jst tidy --fix` removes its worktree and frees the card (`jst cards held` lists them)", strings.Join(taken, "\n"))
+	}
+	return nil
+}
+
 // bound runs between the binding and the worktree, under the lock (a test runs a tidy there).
 var bound = func(string) {}
+
+// checkedOut runs after the worktree is made, still under the lock (a test runs a tidy there).
+var checkedOut = func(string) {}
 
 // lockName is cardbinding.Lock (a test runs another start before it).
 var lockName = cardbinding.Lock
@@ -199,10 +282,15 @@ var lockName = cardbinding.Lock
 // bindCards writes the binding (a test makes it stop).
 var bindCards = cardbinding.Set
 
-// knownCards refuses (exit 2) a card that has no card file at commit, by the `cards` section of
+// knownCards refuses (exit 2) an ID a binding cannot hold (a comma or a space), and a card that has no card file at commit, by the `cards` section of
 // jackstay.json at that commit (its `extends` applied): a branch is bound only to cards that exist
 // where it starts, judged by the rules there.
 func knownCards(main repo, commit string, ids []string) error {
+	for _, id := range ids {
+		if strings.ContainsFunc(id, func(char rune) bool { return char == ',' || unicode.IsSpace(char) }) {
+			return refused("card %q has a comma or a space, which a binding cannot hold (branch.NAME.jstCard joins IDs by commas)", id)
+		}
+	}
 	section, err := cardsSectionAt(main, commit)
 	if err != nil {
 		return refused("jackstay.json at %s cannot be read: %v", short(commit), err)

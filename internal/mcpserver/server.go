@@ -403,12 +403,9 @@ type commandResult struct {
 	Truncated  bool            `json:"truncated,omitempty"`
 	Report     json.RawMessage `json:"report,omitempty"`
 	Scopes     []string        `json:"scopes,omitempty"`
-	// Branch, Worktree and Cards are branch.start's; ID and Path cards.new_from_review's.
-	Branch   string   `json:"branch,omitempty"`
-	Worktree string   `json:"worktree,omitempty"`
-	Cards    []string `json:"cards,omitempty"`
-	ID       string   `json:"id,omitempty"`
-	Path     string   `json:"path,omitempty"`
+	// ID and Path are cards.new_from_review's.
+	ID   string `json:"id,omitempty"`
+	Path string `json:"path,omitempty"`
 }
 
 // command runs `jst WORDS` in the checkout within the server's bound. With report, standard
@@ -420,7 +417,10 @@ func (server *Server) command(place checkout, operation string, words []string, 
 	}
 	ctx, cancel := context.WithTimeout(parent, server.bound)
 	defer cancel()
-	captured, err := supervise.Capture(ctx, append([]string{server.executable}, words...), place.dir, environment(), nil)
+	// The exec span keeps the command as `jst WORDS`, whatever the executable's file is called: the
+	// masks know jst's free-text flags by that name.
+	captured, err := supervise.CaptureTraced(ctx, append([]string{server.executable}, words...), append([]string{"jst"}, words...),
+		place.dir, environment(), nil)
 	if errors.Is(err, supervise.ErrDeadline) {
 		return commandResult{}, "", refuse(codeTimeout, "jst %s did not end within %s", strings.Join(words, " "), server.bound)
 	}

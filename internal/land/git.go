@@ -1,24 +1,37 @@
 package land
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/hosting"
 	"github.com/zima-oss/jackstay/internal/lint"
 	"github.com/zima-oss/jackstay/internal/remote"
 )
 
+// withoutReplacements runs every git call of a landing with `git replace` refs ignored: the host
+// merges the real commits, so the policy, the batch and the Card lines are judged on them.
+type withoutReplacements struct{ Git }
+
+func (git withoutReplacements) Run(ctx context.Context, args ...string) ([]byte, error) {
+	return git.Git.Run(ctx, append([]string{"--no-replace-objects"}, args...)...)
+}
+
+// currentBranch is the checked-out branch: the full ref less exactly `refs/heads/` (git's short
+// name of a branch a tag shares its name with is `heads/NAME`).
 func (work *session) currentBranch() (string, error) {
-	branch, err := work.gitLine("rev-parse", "--abbrev-ref", "HEAD")
-	if err != nil {
+	if _, err := work.gitLine("rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
 		return "", failf(exitInvalid, "this is not a checkout with a branch (%v)", err)
 	}
-	if branch == "HEAD" {
+	ref, err := work.gitLine("symbolic-ref", "--quiet", "HEAD")
+	branch, ok := strings.CutPrefix(ref, "refs/heads/")
+	if err != nil || !ok {
 		return "", failf(exitInvalid, "this checkout is on no branch (a detached HEAD)")
 	}
 	return branch, nil
@@ -164,6 +177,9 @@ func (work *session) newDescription(open bool, line, bound string, baseFile []by
 	cardsSection := cardsSectionOf(baseFile)
 	// A base with no usable `cards` section reads the commits' items as written.
 	rules, _ := cards.FromSection(cardsSection)
+	if err := work.boundFits(rules, bound); err != nil {
+		return "", err
+	}
 	if open {
 		if line == "" && bound != "" {
 			_, _, messages := work.branchCommits()
@@ -223,6 +239,22 @@ func (work *session) newDescription(open bool, line, bound string, baseFile []by
 		return "", err
 	}
 	return body, nil
+}
+
+// boundFits refuses a bound Card line naming a card whose ID the base's `cards.id` does not match
+// (the zero rules match any): the union would drop it, and with it a closure --closes asks for.
+func (work *session) boundFits(rules cards.Rules, bound string) error {
+	if bound == "" || rules.ID == nil {
+		return nil
+	}
+	for _, item := range strings.Split(strings.TrimPrefix(bound, "Card: "), ", ") {
+		if id := strings.TrimSuffix(item, " (closes)"); !rules.ID.MatchString(id) {
+			return failf(exitInvalid, "branch %s is bound to %s, which is no card ID by the base's `cards.id` (%s): "+
+				"give --card ID, or bind the branch again (git config branch.%s.%s)",
+				work.branch, id, strings.TrimSuffix(strings.TrimPrefix(rules.ID.String(), "^(?:"), ")$"), work.branch, cardbinding.Key)
+		}
+	}
+	return nil
 }
 
 // filled is a description from the branch's commits the base lacks, one path for one commit or

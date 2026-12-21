@@ -100,7 +100,7 @@ recorded (one machine), `jackstay.project` (the project's name, `config.ProjectN
 | `jackstay.lock.name`, `jackstay.lock.path`, `jackstay.wait.gave_up` | string/bool | wait spans |
 | `jackstay.guard.command` | string | guard: the masked command, at most 1,000 bytes; `jackstay.guard.command_sha256` of the unmasked text so equal commands stay equal |
 | `jackstay.git.calls`, `jackstay.git.seconds` | int/double | phases and command |
-| `jackstay.mcp.operation`, `jackstay.mcp.repo`, `jackstay.mcp.scope`, `jackstay.mcp.change`, `jackstay.mcp.task`, `jackstay.mcp.cards` | string, int, string list | `mcp.call`: the operation and its safe arguments (the checkout's path once it is one, the scope, the change's number, the review task, the card ids of `cards` and `closes`), the caller's strings masked as free text; never `title`, `body`, `reason`, `focus` or other free text, nor do the spans of the commands it runs (below) |
+| `jackstay.mcp.operation`, `jackstay.mcp.repo`, `jackstay.mcp.scope`, `jackstay.mcp.change`, `jackstay.mcp.task`, `jackstay.mcp.cards` | string, int, string list | `mcp.call`: the operation and its safe arguments (the checkout's path once it is one, the scope, the change's number, the review task, the card ids of `cards` and `closes`), the caller's strings masked as free text (the checkout's path part by part, as a path); never `title`, `body`, `reason`, `focus` or other free text, nor do the spans of the commands it runs (below) |
 | `jackstay.mcp.run_id`, `jackstay.mcp.error_code` | string | `mcp.call`: the run it started or read; the stable code of a refusal. `jackstay.outcome` is `ok`, `refused` (status Unset) or `failed` (codes `failed` and `timeout`, status Error); `jackstay.exit_code` the exit status of a command it ran in the call |
 
 The raw Claude and Codex ids are kept under `jackstay.*` beside the adapter's `gen_ai.*` names, so
@@ -231,7 +231,7 @@ pasted into a pull request, a day file attached to a bug report. The guarantees:
    command text, exactly as the transcript already keeps it. `skeleton` mode removes all of it.
 
 **Every attribute name is declared** in `internal/telemetry`'s table as an identity (ids and
-digests, never masked), a command attribute, free text or a plain value; an undeclared name is
+digests, never masked), a command attribute, free text, a path or a plain value; an undeclared name is
 refused at the call, and a test walks every instrumented path.
 
 **Command attributes** (`jackstay.guard.command`, `jackstay.args`, `jackstay.child.argv`, `jackstay.caller.argv`). A command
@@ -271,6 +271,10 @@ Examples (golden fixtures): `curl -u user:pw https://api` → `curl -u *** https
 shapes, URL userinfo, `Authorization`/`Cookie`/`Bearer`/`Basic` values and `NAME=value` rules, and
 cut to 4 KiB. It comes from jackstay's own words, never a child's output or another process's argv
 (the lock's holder note is reduced to its pid).
+
+**Paths** that hold the caller's text (`jackstay.mcp.repo`, `jackstay.review.task`,
+`jackstay.review.store`, whose folder is named by the task) are masked part by part: each
+`/`-separated part as free text, so a token-shaped part is gone and the path stays readable.
 
 **The setting**: `telemetry.commands` in `jackstay.json` (section 10) — `masked` (the default: command
 text kept with secrets masked, W-056) or `skeleton`. `jackstay.guard.command_sha256` of the unreduced

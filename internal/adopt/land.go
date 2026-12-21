@@ -55,7 +55,9 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 			planner.set("land.autonomy", given)
 			planner.note(fmt.Sprintf("land.autonomy changes from %q to %q (--autonomy)", current, given))
 		}
-		planner.fillLand()
+		if err := planner.fillLand(); err != nil {
+			return false, err
+		}
 		return !jsondoc.Equal(before, planner.document), planner.noteHumanPaths()
 	}
 	if planner.existed {
@@ -110,27 +112,41 @@ func (planner *planner) landSection(original *jsondoc.Object, chosen *profile.Pr
 			planner.set("land."+key, planner.profileLand[key])
 		}
 	}
-	planner.fillLand()
+	if err := planner.fillLand(); err != nil {
+		return false, err
+	}
 	return true, planner.noteHumanPaths()
 }
 
-// fillLand sets the keys `land` lacks in effect, with their defaults, so the policy says it all.
-func (planner *planner) fillLand() {
+// fillLand sets the keys `land` lacks in effect, with their defaults, so the policy says it all. In
+// schema 6 the default human_paths names the set `human`, which holds the agent's settings.
+func (planner *planner) fillLand() error {
 	for _, key := range []string{"host", "method", "checks", "human_paths"} {
 		if _, present := planner.eff("land." + key); present {
 			continue
 		}
-		switch key {
-		case "host":
+		switch {
+		case key == "host":
 			planner.set("land."+key, "github")
-		case "method":
+		case key == "method":
 			planner.set("land."+key, "squash")
-		case "human_paths":
+		case key == "human_paths" && config.NamesPathSets(planner.plain):
+			if existing, present := planner.eff("paths.sets." + humanSet); present && !samePlain(existing, []any{config.AgentSettingsPath}) {
+				return &UsageError{fmt.Sprintf("land.human_paths is new and names the path set `%s` (%s), and `paths.sets.%s` holds "+
+					"other globs: write land.human_paths yourself, then run jst adopt again", humanSet, jsonList([]string{config.AgentSettingsPath}), humanSet)}
+			}
+			// Written into the file even when a layer below has it: the file names the set.
+			if !planner.ownsSet(humanSet) {
+				planner.writeSet(humanSet, []string{config.AgentSettingsPath})
+			}
+			planner.set("land."+key, []any{humanSet})
+		case key == "human_paths":
 			planner.set("land."+key, []any{config.AgentSettingsPath})
 		default:
 			planner.set("land."+key, []any{})
 		}
 	}
+	return nil
 }
 
 // noteHumanPaths says when land.human_paths, as in effect after this plan's edits, leaves the
@@ -139,9 +155,8 @@ func (planner *planner) noteHumanPaths() error {
 	if err := planner.effective(); err != nil {
 		return err
 	}
-	value, _ := planner.eff("land.human_paths")
-	list, _ := value.([]any)
-	if !slices.Contains(list, any(config.AgentSettingsPath)) {
+	land, _ := planner.plain.Land()
+	if !slices.Contains(land.HumanPaths, config.AgentSettingsPath) {
 		planner.note(config.HumanPathsNote)
 	}
 	return nil

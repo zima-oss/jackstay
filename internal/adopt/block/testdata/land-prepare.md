@@ -28,6 +28,10 @@
 - **Land a change**: `jst land --title T` pushes, opens the change request and waits for the
   required checks; a person merges. At `jst land: ready for a person`, say so and stop; never merge
   on the host (`gh pr merge` is refused), never run `--confirm`.
+- **Several slices in one change request**: `jst batch new NAME`, then in its worktree
+  `jst batch add SLICE` once per slice, and again after the slice's review fixes (only its new
+  commits go in); `jst batch show` lists the members. Land the batch with `jst land`; never rebase
+  a slice that is in a batch.
 - **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a
   long one answers with a run id: read it with `runs.status` until it is not running.
   `land.confirm` merges on the host: call it only after a person approved that change and its head.

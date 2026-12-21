@@ -948,7 +948,8 @@ func TestTheSchema6Step(t *testing.T) {
 	options.Pin = true
 	applyTwice(t, options)
 	text := strings.Join(strings.Fields(read(t, root, "jackstay.json")), "")
-	for _, want := range []string{`"jackstay_schema":6`, `"extends":["jackstay:agents/claude@1"]`, `"paths":{"classes":{"out":"disposable"}}`, `"pin":"v0.8.0"`} {
+	for _, want := range []string{`"jackstay_schema":6`, `"extends":["jackstay:agents/claude@1"]`, `"pin":"v0.8.0"`,
+		`"paths":{"classes":{"out":"disposable"},"sets":{"human":[".claude/settings.json"]}}`, `"human_paths":["human"]`} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%s not in:\n%s", want, text)
 		}

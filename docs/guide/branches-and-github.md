@@ -1,10 +1,10 @@
 # Branches and GitHub
 
-Five commands replace the fetches, merges, worktree adds, clean-ups, CI polling loops and merges
-that sessions otherwise write by hand: `jst start`, `jst sync`, `jst tidy`, `jst checks` and
-`jst land`.
+Six commands replace the fetches, merges, worktree adds, clean-ups, CI polling loops and merges
+that sessions otherwise write by hand: `jst start`, `jst sync`, `jst batch`, `jst tidy`,
+`jst checks` and `jst land`.
 
-All five use one remote: `github.remote` from `jackstay.json`, else `origin`, else the remote your
+All six use one remote: `github.remote` from `jackstay.json`, else `origin`, else the remote your
 local `main` (then `master`) tracks, else the only remote. The default branch is that remote's as
 fetched (`<remote>/HEAD`, else `main`, `master`).
 
@@ -28,16 +28,25 @@ worktrees through git, wherever they are. `--path` chooses the folder;
 clone's git config as `branch.NAME.jstCard`, one value with the IDs joined by commas (`T-1,T-2`),
 in one write right after the branch is made, and nowhere else; `jst tidy --fix` removes it with the
 branch. A start and a tidy of one name wait for each other (a tidy finds a branch being started
-checked out, and keeps it), and a binding a deleted branch of the name left is cleared, with or
+checked out, and keeps it, with its worktree, for that sweep), and a binding a deleted branch of the name left is cleared, with or
 without `--card`. A start stopped between the branch and its binding leaves the branch with no
 binding, never part of one: run `jst tidy --fix --branch NAME` and start again. When the worktree
 fails after them (a `post-checkout` hook, say), the branch and its binding stay, and `jst start`
 says what is left.
+
+A card has one branch at a time in a clone. It is held while a branch bound to it is checked out in
+a worktree of the clone (the main checkout included): `jst start --card` refuses a held card
+(exit 1), naming the branch and worktree that hold it, and `jst cards held` (`--json`) lists them.
+Nothing is stored: once the branch has landed and `jst tidy --fix` removes its worktree, the card
+is free. Two starts of one card at once take turns, and the second finds it held. Other clones of
+the repository are not seen.
+
 Three commands take the binding as their default:
 
 - `jst land` without `--card` names the bound cards in a new change request's description, beside
   the commits' own `Card:` lines; `--closes` finishes them all, `--closes ID` one of them.
-- `jst review` without `--task` files its rounds under the card when the branch is bound to one.
+- `jst review` without `--task` files its rounds under the card when the branch is bound to one;
+  a chain another branch of the card reviewed is not continued (`--fresh` or `--task`).
 - `jst brief show` and `jst brief claude-hook` give `Card: ID — title (state)` first.
 
 ```sh
@@ -59,6 +68,51 @@ upstream.
 It stops with exit 1 on a conflict, naming the files: resolve or abort the merge yourself. It
 refuses (exit 2) uncommitted work, a detached HEAD, or a merge already under way. Every flag:
 `jst sync --help`.
+
+## Land several slices together: `jst batch`
+
+```sh
+jst batch new r2-int
+cd ../r2-int                       # the folder jst batch new printed
+jst batch add fix-parser
+jst batch add parser-docs --closes
+jst batch show --json
+```
+
+A batch is a branch that gathers slices, each as one commit, and lands through one change request
+with `jst land`. Its state is git's: the branch, its first commit `Batch: NAME`, and the lines of
+its commits; nothing else is stored.
+
+- `jst batch new NAME` is `jst start NAME` (the same flags) whose branch begins with the empty
+  commit `Batch: NAME`.
+- `jst batch add SLICE`, run in the batch's checkout (clean, nothing under way), squashes the
+  slice into one commit (`git merge --squash`, never a rebase). Its message is `--subject` (for a
+  slice of one commit, merges aside, that commit's subject may stand in; a slice of several needs `--subject`,
+  else exit 2), one `Card:` line naming every card the slice's commits name
+  and the cards the slice is bound to (`jst start --card`; `--closes` writes them `(closes)`), the
+  slice's revert lines, and `Batch-member: SLICE@TIP`. `jst land` copies every `Batch-member:`
+  line into the description, so they reach the default branch. `--closes` warns when the card's
+  file at the slice's tip does not say `done` or `verified`: `jst land` would refuse the batch.
+- Adding a slice again, after review fixes, brings only what it gained since the tip the batch
+  holds, as one commit `Batch: update SLICE`. This needs git 2.40 or later
+  (`git merge-tree --merge-base`). A slice rewritten since then (its new tip does not descend from
+  the one the batch holds) is refused: revert its commit on the batch and add the new work under
+  another branch name. A conflict on a re-add changes nothing: merge the batch into the slice,
+  resolve there, and add it again; the re-add then starts from that merge, so your resolution goes
+  in. A conflict on a first add is left in place with the message
+  ready: resolve, `git add`, then `git commit --no-edit --cleanup=strip` (without
+  `--cleanup=strip` the commit keeps the `# Conflicts:` lines git adds).
+- A slice whose own commits touch a path of a set `land.alone` names is refused (exit 1): it
+  lands by itself. Commits it took from the default branch or the batch are not its own.
+- One add of a batch runs at a time; a second waits for the first to finish.
+- `jst batch show [NAME]` lists the members at the tips the batch holds (and how many newer
+  commits each slice has), the cards and whether the batch closes them, its commits, how far it is
+  ahead of and behind the default branch, and its open pull request when the host can be asked.
+
+Once the batch's change request is squashed into the default branch, each slice adds nothing to
+it, so `jst tidy` removes the slice branches. A slice whose lines a later slice of the same batch
+rewrote would not merge cleanly, so tidy keeps it: remove it by hand once you have checked it.
+Every flag and exit status: `jst batch add --help`.
 
 ## Remove what is finished: `jst tidy`
 
@@ -196,10 +250,13 @@ Without `--card`, the cards the branch is bound to (`jst start --card`) stand in
 change request's description they join the commits' lines, first, so a card or a `(closes)` a
 commit gives is kept. An open change request or a `--body-file` keeps its description unless
 `--closes` is given: a second `jst land` after a pending wait does not undo a `(closes)` the first
-one wrote.
+one wrote. A bound card whose ID the base's `cards.id` does not match is refused (exit 2), naming
+it: give `--card`, or bind the branch again.
 
-The human paths are the globs in `human_paths`; `jst adopt` proposes `.claude/settings.json`, and
-`jackstay.json` and workflows are ordinary paths unless you list them. `jst adopt --plan` and
+The human paths are those of the path sets `human_paths` names (schema 6; a schema-5 file lists
+the globs themselves); `jst adopt` proposes the set `human` holding `.claude/settings.json`, and
+`jackstay.json` and workflows are ordinary paths unless you list them. A set with a `~/` glob
+cannot be named here. `jst adopt --plan` and
 `jst doctor` note a list without `.claude/settings.json`: without it the agent can land changes to
 its own permissions and hooks. `method` is `squash`, `merge` or `rebase`; a project whose Card line is in the
 description (`cards.unit` `pr`) cannot use `rebase`, which lands no description. `checks` names
@@ -209,7 +266,8 @@ the change's.
 
 `alone` (schema 6) names path sets from `paths.sets` whose paths land by themselves, never in a
 batch: `jst land` refuses a change with a `Batch-member:` line in its commits whose own diff, from
-the merge base to the head, touches a path of one, naming the set and the paths (exit 1). A batch
+the merge base to the head, touches a path of one, naming the set and the paths (exit 1).
+`alone` sets and `human_paths` match a path in any case (`.GitHub/x` matches `.github/**`). A batch
 that merged the base in is judged on its own diff, so what the base changed does not count. It
 reads the base's file and the change's, as `human_paths` does; a set with a `~/` glob cannot be
 named here. Default: none, so nothing lands alone.

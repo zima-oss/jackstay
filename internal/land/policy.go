@@ -137,7 +137,7 @@ type aloneTouched struct {
 // pathsTouched judges the paths from the merge base of base and head to head against the policy
 // of the base's file and of head's own: those `human_paths` matches, and, set by set, those of the
 // sets `land.alone` names. From the merge base, so a head that merged the base in is judged on its
-// own diff only.
+// own diff only. A moved submodule is a path touched whatever Git's submodule settings ignore.
 func (work *session) pathsTouched(basePolicy config.Land, hasBase bool, base, head string) ([]string, []aloneTouched, error) {
 	changed, hasChanged, err := work.policyAt(head)
 	if err != nil {
@@ -147,7 +147,7 @@ func (work *session) pathsTouched(basePolicy config.Land, hasBase bool, base, he
 	if err != nil {
 		return nil, nil, failf(exitRefused, "the merge base of %s and %s cannot be found: %v", short(base, 10), short(head, 10), err)
 	}
-	out, err := work.git.Run(work.ctx, "diff", "--no-relative", "--name-only", "--no-renames", "-z", mergeBase, head, "--")
+	out, err := work.git.Run(work.ctx, "diff", "--no-relative", "--ignore-submodules=none", "--name-only", "--no-renames", "-z", mergeBase, head, "--")
 	if err != nil {
 		return nil, nil, failf(exitRefused, "the paths %s touches cannot be listed: %v", short(head, 10), err)
 	}
@@ -167,7 +167,7 @@ func (work *session) pathsTouched(basePolicy config.Land, hasBase bool, base, he
 		if file == "" {
 			continue
 		}
-		if slices.ContainsFunc(patterns, func(pattern string) bool { return config.PathMatches(pattern, file) }) {
+		if slices.ContainsFunc(patterns, func(pattern string) bool { return config.PathMatchesAnyCase(pattern, file) }) {
 			touched = append(touched, file)
 		}
 		for _, set := range sets {

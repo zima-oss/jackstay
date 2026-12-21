@@ -231,6 +231,50 @@ func TestMergedAndSquashMergedAreFinishedOwnWorkIsKept(t *testing.T) {
 	}
 }
 
+// The slices of a batch squashed into main add nothing to it, so tidy finds them finished; a slice
+// whose line a later slice of the same batch rewrote does not merge cleanly into main, so it is
+// kept, never lost.
+func TestTheSlicesOfASquashedBatchAreFinished(t *testing.T) {
+	fix := newFixture(t)
+	t.Setenv("HOME", t.TempDir())
+	run := func(dir string, words ...string) {
+		t.Helper()
+		t.Chdir(dir)
+		command, used, found := cli.Find(words)
+		if !found {
+			t.Fatalf("no jst %v", words)
+		}
+		var out bytes.Buffer
+		if code := command.Run(words[used:], nil, &out, &out); code != 0 {
+			t.Fatalf("jst %v: exit %d\n%s", words, code, out.String())
+		}
+	}
+	batch := filepath.Join(fix.base, "int")
+	run(fix.root, "batch", "new", "int", "--no-fetch", "--path", batch)
+	fix.branch("one", map[string]string{"b.txt": "b\n"}, "main")
+	fix.branch("two", map[string]string{"c.txt": "c\n"}, "main")
+	fix.branch("line", map[string]string{"a.txt": "line\n"}, "main")
+	run(batch, "batch", "add", "one")
+	run(batch, "batch", "add", "two")
+	run(batch, "batch", "add", "line")
+	// Cut from the batch's tip, it rewrites the line `line` wrote.
+	fix.branch("later", map[string]string{"a.txt": "later\n"}, "int")
+	run(batch, "batch", "add", "later")
+	t.Chdir(fix.root)
+	fix.repo.Git("merge", "--squash", "int")
+	fix.repo.Git("commit", "-qm", "the batch")
+	fix.repo.Git("push", "-q", "origin", "main")
+	got := branchVerdicts(fix.plain(scope{}))
+	for _, name := range []string{"one", "two", "later"} {
+		if !got[name].Remove || got[name].Why.ID != whyAddsNothing {
+			t.Errorf("%s: %+v", name, got[name])
+		}
+	}
+	if got["line"].Remove || got["line"].Why.ID != whyOwnWork {
+		t.Errorf("line: %+v", got["line"])
+	}
+}
+
 func TestMergedIntoTheLocalMainBeforeThePushIsFinished(t *testing.T) {
 	fix := newFixture(t)
 	fix.branch("landed", map[string]string{"l.txt": "l\n"}, "main")

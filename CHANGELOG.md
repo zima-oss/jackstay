@@ -9,6 +9,11 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
+- A card is held while a branch bound to it (`jst start --card`) is checked out in a worktree of
+  the clone: `jst start --card` refuses a held card (exit 1), naming the branch and worktree that
+  hold it, and `jst cards held` (`--json`) lists them. Nothing is stored: once `jst tidy --fix`
+  removes the worktree, the card is free. Two starts of one card at once take turns on a
+  clone-wide lock of the card, and the second finds it held. Other clones are not seen.
 - Release candidates: a tag `vX.Y.Z-rc.N` publishes a GitHub prerelease, signed, notarised and
   attested as a release, never the latest release and without the documentation site;
   `install.sh` installs one only when `JACKSTAY_VERSION` names it. A candidate counts as its
@@ -70,6 +75,18 @@ What changed in each jackstay release, newest first. The form follows
   batch (a change whose commits carry a `Batch-member:` line) whose own diff, from the merge base,
   touches a path of one, naming the set and the paths. An unknown set name is refused listing the
   known sets, and so is a set with a `~/` glob. Default: none.
+- `jst batch`: slices gathered on one branch, one commit each, landing through one change request.
+  `jst batch new NAME` is `jst start NAME` whose branch begins with the commit `Batch: NAME`.
+  `jst batch add SLICE`, in the batch's checkout, squashes the slice into one commit: its subject
+  is `--subject`, which a slice of several commits needs (one commit's subject, merges aside, stands in for a
+  slice of one), and it carries the slice's Card lines, its bound cards (`--closes` writes them `(closes)`, with a warning when a card's file
+  does not say `done` or `verified`) and `Batch-member: SLICE@TIP`; adding it again after review
+  fixes brings only its new commits, as `Batch: update SLICE` (git 2.40 or later), and a
+  rewritten slice is refused. A slice whose own commits touch a path of a set `land.alone`
+  names is refused. One add of a batch runs at a time.
+  `jst batch show [NAME] [--json]` lists the members, cards, commits and open pull request. Never a
+  rebase; nothing is stored but git's branches and commits. Once the batch lands, `jst tidy` finds
+  its slices finished.
 - `jst cards new --from-review TASK ROUND --finding ID` makes a card of a review's finding (a
   deferred one, say): the number from `jst id next` of `cards.series`, the file a copy of
   `cards.template` with `id` and `from_review` (`task`, `round`, `finding`) set and the finding
@@ -97,7 +114,24 @@ What changed in each jackstay release, newest first. The form follows
   terminal is unchanged. `jst chat serve` now shares its MCP transport with it.
 
 ### Changed
+- In schema 6, `test.selection`'s rules, `land.human_paths` and `guard.rules.<id>.paths` name path
+  sets (`paths.sets`) where schema 5 wrote globs: a rule is `{"set": NAME, "scope": S}`. An
+  unknown set is refused listing the known ones; a set with a `~/` glob is refused for selection
+  and `human_paths`; every glob of a set the guard names must be one it can apply. `jst test plan
+  auto` reports a match by its set's name. A schema-6 file with a `{"glob": …}` rule is refused,
+  naming `set`; schema-5 files load as before. `jst adopt` moving a file to schema 6 rewrites its
+  globs into sets: `scope-S` per selection scope (one rule per scope, in the order of its first
+  rule), `human` for `land.human_paths`, `guard-<id>` per guard rule, so each key judges the same
+  paths; a generated name that a set of other globs has stops the plan (exit 2), one of the same
+  globs is reused. An entry a profile brings that names a set in effect stays a reference. When
+  `paths` cannot be used, `test`, `land` and `guard` sections that name its sets cannot be used
+  either, and say so. A new file's `land.human_paths` is `["human"]`, with
+  `paths.sets.human: [".claude/settings.json"]`.
 
+- `jst mcp`'s `branch.start` is a run, like `land.run`: it answers with the run's id, and once it
+  ended with exit status 0 `runs.status` gives `start` (`branch`, `worktree` and `cards`, an empty
+  list for a branch bound to none). A fetch, a wait for the name's lock or a `post-checkout` hook no
+  longer ends it at the 50 seconds of a call, with the branch made and nothing said.
 - `test.selection`, `land.human_paths` and the guard's `guard.rules.<id>.paths` match paths with one
   shared matcher, the one `test.selection` used: the same meaning as before (`**` whole segments,
   other wildcards within one), and linear in the path's length however many `**` a glob has.
@@ -110,6 +144,44 @@ What changed in each jackstay release, newest first. The form follows
   run's output out. It is still removed once it has had no end for a week.
 ### Fixed
 
+- The journal masks a token-shaped review task and checkout path: `jackstay.review.task`,
+  `jackstay.review.store` and `jackstay.mcp.repo` are masked part by part, as free text, where they
+  were written as given.
+- `jst mcp`'s `review.run`, `review.check` and `cards.new_from_review` take a task named like a
+  branch (`feat/parser`), as `jst review` files an unbound branch's rounds; a name starting with `-`
+  or holding a control character is still refused.
+- The journal masks the free text of a command `jst mcp` runs (`--title`, `--body`, `--reason`,
+  `--focus`) whatever jst's file is called: a call's exec span keeps it as `jst …`, and `jst bg`
+  traces and lists its own executable as `jst`.
+- `land.alone` sets and `land.human_paths` match a path in any case: on a file system that folds
+  case, a change touching `.GitHub/workflows/x.yml` is the same change as `.github/...`, and it
+  escaped both. Test selection matches as before.
+- `jst start` whose branch is deleted by hand before its worktree is made says the branch is gone
+  and unsets the binding it wrote, instead of saying the branch is kept.
+- `jst start --card` refuses an ID with a comma or a space (exit 2) before it makes the branch; it
+  made the branch and then could not bind it.
+- `jst tidy --fix` keeps, for that sweep, a worktree whose branch's lock it had to wait for: a
+  sweep that surveyed a worktree `jst start` had just checked out, while the start still held the
+  name, removed it with its branch and binding.
+- `jst land --closes true` and `--closes false` (also `--closes=ID`) name the card with that ID;
+  they were read as a bare `--closes` (every card) and as no `--closes`.
+- `jst cards new --from-review` refuses, before a number is taken and again for the number taken,
+  a file name the card readers would not read as the card's ID by `cards.id` (a pattern whose
+  prefix match differs from its whole match); it wrote a card no card tool found.
+- `jst land` runs git with `git replace` refs ignored: a replacement of the head no longer hides
+  from `land.alone`, `human_paths` or the Card line the commits the host merges.
+- `jst review` without `--task` on a branch bound to a card refuses to continue the card's chain
+  when its newest reviewed commit is not in the commit under review, naming `--fresh` and
+  `--task`: a second branch of the card was reviewed as a step from the first's head.
+- A branch that shares its name with a tag keeps its card binding: `jst land`, `jst review`,
+  `jst brief` and the MCP server read the branch from its full ref, not git's short name
+  (`heads/NAME`).
+- `jst land` refuses a bound card whose ID the base's `cards.id` does not match (exit 2), naming
+  the card and the rule; it was dropped from the description's Card line, with a `--closes` asked
+  for it.
+- `jst land` judges a moved submodule against `land.alone` and `land.human_paths` whatever Git's
+  `diff.ignoreSubmodules` or a committed `.gitmodules` (`ignore = all`) says; with either, a batch
+  moving such a gitlink was not refused and a person's path landed without one.
 - A description `jst land` builds from several commits names every card their `Card:` lines name
   (`(closes)` where any closes it) and keeps their `Batch-member:` lines, not only the last
   commit's Card line. `jst land --card` on an open change replaces only the `Card:` lines at the

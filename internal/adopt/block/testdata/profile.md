@@ -41,6 +41,10 @@
   `--confirm`.
   It merges only after a passing `jst test changed`, run from a clean tree after the last commit;
   when it says `base moved`, fetch and run `jst test changed` again.
+- **Several slices in one change request**: `jst batch new NAME`, then in its worktree
+  `jst batch add SLICE` once per slice, and again after the slice's review fixes (only its new
+  commits go in); `jst batch show` lists the members. Land the batch with `jst land`; never rebase
+  a slice that is in a batch.
 - **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a
   long one answers with a run id: read it with `runs.status` until it is not running.
   `land.confirm` merges on the host: call it only after a person approved that change and its head.
@@ -50,6 +54,7 @@
 - **Work for a card** starts with `jst start NAME --card ID`, which binds the branch to the card:
   `jst land` names it without `--card` (`--closes` when the change finishes it);
   `jst review` without `--task` files the rounds under it when the branch has one card.
+  A card held by another worktree's branch is refused; `jst cards held` lists them: work there instead.
 - **A review finding left for later** becomes a card: `jst cards new --from-review TASK ROUND --finding ID`
   (the ids are in `jst review show TASK ROUND --json`, `outcome.ledger`); never number a card by hand.
 - **Numbers** come from `jst id next SERIES`, never by hand; `jst new SERIES --slug S` makes a

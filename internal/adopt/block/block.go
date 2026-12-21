@@ -87,6 +87,11 @@ var items = []item{
 		return outputMode(config) != ""
 	}, text: outText},
 	{id: "land", commands: []string{"land"}, wanted: hasSection("land"), text: landText},
+	{id: "batch", commands: []string{"batch new", "batch add", "batch show", "land"}, wanted: hasSection("land"), text: fixed(
+		"- **Several slices in one change request**: `jst batch new NAME`, then in its worktree\n" +
+			"  `jst batch add SLICE` once per slice, and again after the slice's review fixes (only its new\n" +
+			"  commits go in); `jst batch show` lists the members. Land the batch with `jst land`; never rebase\n" +
+			"  a slice that is in a batch.")},
 	// Advertise review where the project declares a review section.
 	{id: "review", commands: []string{"review", "review check"}, wanted: hasSection("review"), text: fixed(
 		"- **Review**, outside the agent sandbox (it records the round): `jst review BASE..REV --task NAME`\n" +
@@ -95,7 +100,7 @@ var items = []item{
 			"  event; `jst review check BASE..REV --task NAME` says if it is clear.\n" +
 			"  Before calling a finding a blocker, check its rating: an unusual one blocks only with an ordinary-work path.")},
 	{id: "mcp", commands: []string{"mcp"}, wanted: always, text: mcpText},
-	{id: "cards", commands: []string{"lint range", "cards", "start"}, wanted: hasSection("cards"), text: cardsText},
+	{id: "cards", commands: []string{"lint range", "cards", "start", "cards held"}, wanted: hasSection("cards"), text: cardsText},
 	{id: "cards-from-review", commands: []string{"cards new"}, wanted: func(config map[string]any) bool {
 		series, _ := section(config, "cards")["series"].(string)
 		template, _ := section(config, "cards")["template"].(string)
@@ -385,10 +390,11 @@ func cardsText(config map[string]any) string {
 	if section(config, "review") != nil {
 		uses = append(uses, "`jst review` without `--task` files the rounds under it when the branch has one card")
 	}
+	held := "\n  A card held by another worktree's branch is refused; `jst cards held` lists them: work there instead."
 	if len(uses) == 0 {
-		return text + "."
+		return text + "." + held
 	}
-	return text + ":\n  " + strings.Join(uses, ";\n  ") + "."
+	return text + ":\n  " + strings.Join(uses, ";\n  ") + "." + held
 }
 
 func idsText(config map[string]any) string {

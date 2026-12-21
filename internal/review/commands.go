@@ -134,6 +134,10 @@ func runReview(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "jst review: %v\n", err)
 			return ExitUsage
 		}
+		if err := boundChainFits(found, options); err != nil {
+			fmt.Fprintf(stderr, "jst review: %v\n", err)
+			return ExitUsage
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -255,6 +259,48 @@ func boundTask(root string) (string, error) {
 		return "", nil
 	}
 	return ids[0], nil
+}
+
+// boundChainFits refuses, for a task taken from the branch's binding (options.Task; "" is none),
+// to continue a chain whose newest reviewed commit is not in the history of the commit under
+// review: another branch bound to the same card reviewed it, and the round's delta would revert
+// that branch's work and carry its findings over. --fresh starts this branch's own chain.
+func boundChainFits(found opened, options Options) error {
+	if options.Task == "" || options.Fresh {
+		return nil
+	}
+	entries, err := found.store.Entries(options.Task)
+	if err != nil {
+		return fmt.Errorf("the task's folder: %w", err)
+	}
+	rounds := Rounds(entries)
+	if len(rounds) == 0 {
+		return nil
+	}
+	newest, err := readRecord(rounds[len(rounds)-1].Path)
+	if err != nil {
+		return fmt.Errorf("the newest round of %s: %w", options.Task, err)
+	}
+	_, revision, ranged := strings.Cut(options.Revision, "..")
+	if !ranged {
+		revision = options.Revision
+	}
+	if revision == "" {
+		revision = "HEAD"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	repo := gitRepository{root: found.project.Root}
+	commit, err := repo.Resolve(ctx, revision)
+	if err != nil {
+		return err
+	}
+	if holds, err := repo.IsAncestor(ctx, newest.Commit, commit); err != nil || !holds {
+		return fmt.Errorf("the task is %s, the card this branch is bound to, and its round %d reviewed %s, which %s does not contain "+
+			"(another branch of the card, likely): start this branch's own chain with --fresh, or name its task with --task",
+			options.Task, newest.Round, short(newest.Commit), short(commit))
+	}
+	return nil
 }
 
 func taskOf(found opened, task string, stderr io.Writer, name string) (string, bool) {

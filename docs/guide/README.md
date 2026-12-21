@@ -35,8 +35,8 @@ is not lost.
   `jst cards`, numbers from one counter, numbered records and the tree's rules.
 - [Changelogs and releases](releases.md): entries, preparation, the release pull request,
   publication, yanks, overrides and notes for Markdown, text, TestFlight and Sparkle.
-- [Branches and GitHub](branches-and-github.md): a worktree per task, CI checks, landing a change
-  with `jst land` once its checks are confirmed, when it stops for a person, tidying up.
+- [Branches and GitHub](branches-and-github.md): a worktree per task, batches of slices, CI checks,
+  landing a change with `jst land` once its checks are confirmed, when it stops for a person, tidying up.
 - [The test cache and restartable gates](test-cache.md): once you opt in, a gate can reuse a
   pass on the same inputs instead of running it again; skipped nodes, `cache: false`,
   `toolchain`, a scope's own `inputs`, `refs` and `merge_bases`, setup steps, why a node missed,

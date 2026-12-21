@@ -155,7 +155,8 @@ from `jst id next T`, copies the template into `cards.dir` with `id` and `from_r
 the finding (its place, ratings, title and detail) after the template's text, and prints the
 file's path. The counter must count the cards: `ids.T.files` is `<cards.dir>/T-{n}-*.md` and
 `cards.id` reads `T-` and the number, or the file is refused at load.
-The file name's words come from the finding's title unless `--slug` names them.
+The file name's words come from the finding's title unless `--slug` names them. A file name the
+card readers would not read as the card's ID (by `cards.id`) is refused before a number is taken.
 
 Before a history rewrite that collapses commits, `jst cards snapshot --write` and commit the file;
 after it, `jst cards compare` lists what was lost.

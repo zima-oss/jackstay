@@ -48,7 +48,7 @@ its file.
 | `autonomy` | `merge-when-green`, `prepare` | none: adopt asks | the agent merges when the required checks pass, except for human paths; or it stops before every merge |
 | `method` | `squash`, `merge`, `rebase` | `squash` | the merge method asked of the host |
 | `checks` | list of names | `[]` | checks required in addition to the base's branch rules (section 4); never fewer |
-| `human_paths` | glob list | `[]`; adopt writes `[".claude/settings.json"]` | paths only a person lands; `jackstay.json` and workflows are ordinary paths unless listed |
+| `human_paths` | names of `paths.sets` (schema 6; a glob list below 6) | `[]`; adopt writes `["human"]` with the set `human: [".claude/settings.json"]` | paths only a person lands; `jackstay.json` and workflows are ordinary paths unless listed |
 | `alone` | names of `paths.sets` (schema 6) | `[]` | sets whose paths land by themselves: a batch whose own diff touches one is refused (step 2) |
 | `changed_pass` | boolean | on when the base's `test` has `selection` or a `changed` scope | a merge needs a local `jst test changed` pass for the exact head and merge base, and the base's tip where a scope reads `{base}` (section 3.4) |
 
@@ -114,13 +114,17 @@ checks.
    one, else the one read when the change was selected); only its own update of the branch
    (step 4: the merge of that head with the base it was asked against) moves it, and after `--confirm` it is judged
    again at the head the person was shown.
-2. **Policy.** The paths the change touches (merge base to head), against `human_paths` read from
+2. **Policy.** The paths the change touches (merge base to head; a moved submodule counts
+   whatever `diff.ignoreSubmodules` or `.gitmodules` says; every git call of a landing ignores
+   `git replace` refs, so the commits judged are those the host merges), against `human_paths` read from
    the base's file and from the change's, so a change that adds or
    edits the `land` section is judged by both. Any match makes the change a person's (section
    3.3). The decision is bound to that base and head. A batch (a commit in base..head carries a
    `Batch-member:` line) whose diff touches a path of a set `alone` names, from either file, is
    refused, naming the set and the paths. Globs are matched by `config.PathMatches`, the matcher
-   `test.selection` and the guard's path exceptions share.
+   `test.selection` and the guard's path exceptions share, in any case here
+   (`config.PathMatchesAnyCase`): on a file system that folds case `.GitHub/x` is `.github/x`, and
+   the policy judges more, never less.
 3. **Checks.** Wait for the required checks, judged by section 4.
 4. **Freshness.** When the base's rules require the branch to be up to date and it is behind,
    update it on the host and go back to step 2.
@@ -160,7 +164,8 @@ is read first in the union of the commits' lines, so a card or a `(closes)` a co
 (on an open change, the union replaces its Card line), and with `--body-file` it is added as
 `--card`'s is. Without `--closes`, an open change or a `--body-file` keeps its description, so a
 second call after a pending wait does not undo a `(closes)` the first one wrote. `--closes` with no
-`--card` and no binding, or naming a card that is not among them, is invalid.
+`--card` and no binding, or naming a card that is not among them, is invalid. So is a bound card
+whose ID the base's `cards.id` does not match: the union would drop it, and a closure with it.
 Where the base asks for a Card line, it is judged like one given by a flag, and the change is
 refused only when neither the flags nor the commits give one.
 

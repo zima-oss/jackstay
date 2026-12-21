@@ -106,14 +106,20 @@ name, so a list of paths is written once:
 - A glob is written from the project's root, without `..` or a leading `/`: `**` stands for zero
   or more whole path segments, and `*`, `?` and `[...]` stay within one segment, so `docs/*` does
   not cover `docs/a/b.md`. A glob may instead begin `~/`, anchored at the home folder; a key that
-  judges the repository's paths (`land.alone`) refuses a set holding one.
+  judges the repository's paths (`land.alone`, `land.human_paths`, `test.selection`) refuses a set
+  holding one.
 - A set may match nothing in the tree yet (a project with no `.github` folder can still name it).
 - Layers of `extends` merge sets by name: a later layer's set of one name replaces the earlier
   one's.
-- A name no set has is refused where a key uses it, with the known names listed.
+- A name no set has is refused where a key uses it, with the known names listed. When `paths`
+  cannot be used, a section that names its sets cannot be used either, and says so: its sets are
+  never read as empty.
 
-`land.alone` reads sets ([Branches and GitHub](branches-and-github.md#the-land-section)). Presets do
-not hold sets.
+`land.alone` and `land.human_paths` ([Branches and GitHub](branches-and-github.md#the-land-section)),
+the rules of `test.selection` ([tests](tests.md#choose-a-scope-from-changed-paths)) and the guard's
+`guard.rules.<id>.paths` ([guard](guard.md#levels-and-your-own-rules)) name sets. A schema-5 file
+wrote globs in the last three; `jst adopt --apply --pin` moves them into sets
+([upgrading](upgrading.md#upgrading-to-080)). Presets do not hold sets.
 
 ### The presets
 

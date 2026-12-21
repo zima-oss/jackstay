@@ -17,6 +17,9 @@ const (
 	Command
 	// FreeText is a message: masked by the shape of secrets and cut to 4 KiB.
 	FreeText
+	// Path is a path or a name with slashes that holds the caller's text (a checkout, a review task):
+	// each of its `/`-separated parts masked as free text, so the path stays readable.
+	Path
 )
 
 // Attribute names jackstay writes. Every name used on a span, an event or the resource must be here;
@@ -162,7 +165,7 @@ var kinds = map[string]Kind{
 	AttrClaudeSession: Identity, AttrClaudeToolUse: Identity, AttrClaudePrompt: Identity,
 	AttrClaudeAgentID: Identity, AttrClaudeAgentType: Plain, AttrClaudeTranscript: Plain,
 	AttrCodexThread: Identity, AttrCodexTurnIndex: Plain, AttrCodexTurnFailed: Plain,
-	AttrReviewTask: Identity, AttrReviewRound: Identity, AttrReviewAttempt: Identity, AttrReviewStore: Plain,
+	AttrReviewTask: Path, AttrReviewRound: Identity, AttrReviewAttempt: Identity, AttrReviewStore: Path,
 	AttrReviewOutcome: Plain, AttrReviewDisposition: Plain, AttrReviewReviewer: Plain,
 	AttrTestScope: Plain, AttrTestKey: Identity, AttrTestHead: Identity, AttrTestRunID: Identity,
 	AttrTestOutput: Plain, AttrTestOutcome: Plain, AttrTestCount: Plain, AttrTestStep: Plain,
@@ -176,7 +179,7 @@ var kinds = map[string]Kind{
 	AttrOutLines: Plain, AttrOutCut: Plain,
 	// The caller's strings are masked by the shapes of secrets, whatever their checks allowed; the
 	// checkout is a path jst mcp resolved, written only once it is one (as jackstay.cwd).
-	AttrMCPOperation: Plain, AttrMCPRepo: Plain, AttrMCPScope: FreeText, AttrMCPChange: Identity, AttrMCPTask: FreeText,
+	AttrMCPOperation: Plain, AttrMCPRepo: Path, AttrMCPScope: FreeText, AttrMCPChange: Identity, AttrMCPTask: FreeText,
 	AttrMCPCards: FreeText, AttrMCPRunID: Identity, AttrMCPErrorCode: Plain,
 	AttrServiceName: Plain, AttrServiceVersion: Plain, AttrProcessPID: Identity, AttrProcessParentPID: Identity,
 	AttrErrorType: Plain, AttrExceptionType: Plain, AttrExceptionMessage: FreeText, AttrExceptionStack: FreeText,
