@@ -61,8 +61,9 @@ process is gone is `lost`; its `outcome_line` is still read from its output.
 
 One run of a kind runs in a worktree at a time: the same scope, the same review task, the same
 change's checks, or any landing. Each run lives in a small holder process that takes the kind's
-lock (a file lock under `mcp-runs/locks/`) before anything runs and keeps it until the command
-ends; `land.confirm` holds the landing's lock inside the server. A second run of the kind is
+lock (a file lock under `mcp-runs/locks/`) before anything runs. The locked file is inherited by
+`jst bg` and the command, so the lock is held until the command and everything it started have
+ended, even when the holder is gone; `land.confirm` holds the landing's lock inside the server. A second run of the kind is
 refused with `busy` and runs nothing, whichever client or server asks. The system gives the lock
 back however its holder ends, so a crashed run never keeps its kind busy. `runs.list` names the
 run that is still going. One server runs at most 8 runs at once.
@@ -96,7 +97,8 @@ refused.
 
 When the host updated the branch after the approval (someone merged the base in on the host's
 page), this checkout is behind the approved head, and `land.confirm` refuses with a fast-forward
-step: run `git pull --ff-only` on the branch, then call `land.confirm` again with the same change
+step: run `git merge --ff-only SHA` on the branch, with the approved head's full commit id that
+the refusal names (jackstay has fetched it), then call `land.confirm` again with the same change
 and head. When this checkout has commits after the approved head, they are not pushed: land them
 with `land.run`, and ask the person to approve the new head.
 

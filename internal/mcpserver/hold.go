@@ -19,10 +19,13 @@ import (
 )
 
 // A launched run lives in its holder, `jst mcp hold` (not listed: the server starts it): the
-// process that takes the run's exclusive lock, without waiting, before anything runs, holds it
-// until the command ends, and records that end. The kernel gives the lock back however the holder
-// dies, so whether a kind of run is running in a worktree is whether its lock is held: no record
-// or process id is guessed at. The holder tells the server on descriptor 3: "held", or "busy" and
+// process that takes the run's exclusive lock, without waiting, before anything runs, and records
+// the command's end. The locked file is handed down as the command's descriptor 3, not closed on
+// exec, so `jst bg`, the command it starts in a session of its own, and everything below inherit
+// it: a flock belongs to the open file, so the lock is held until the last of them has ended,
+// whether or not the holder is still there. The kernel gives it back however they end, so whether
+// a kind of run is running in a worktree is whether its lock is held: no record or process id is
+// guessed at. The holder tells the server on descriptor 3: "held", or "busy" and
 // it runs nothing.
 const (
 	reportHeld = "held"
@@ -78,6 +81,7 @@ func holdMain(args []string, diagnostics io.Writer) int {
 	say(reportHeld)
 	command := exec.Command(flags.Arg(0), flags.Args()[1:]...) // #nosec G204 -- the server's own jst words
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
+	command.ExtraFiles = []*os.File{held.Inherited()} // descriptor 3 of the command and all below it
 	status := exitNotRun
 	if err := command.Run(); err == nil {
 		status = 0

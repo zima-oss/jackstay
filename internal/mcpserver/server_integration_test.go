@@ -16,7 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/flock"
+	_ "github.com/zima-oss/jackstay/internal/procs/background" // the real jst bg
 	"github.com/zima-oss/jackstay/internal/testrepo"
 )
 
@@ -155,6 +157,8 @@ func newHarness(t *testing.T) *harness {
 	}
 	release := filepath.Join(bin, "go")
 	t.Setenv("JST_TEST_GO", release)
+	// A test that fails before it lets x-slow end leaves none waiting.
+	t.Cleanup(func() { _ = os.WriteFile(release, []byte("go\n"), 0o600) })
 	server := NewServer(executable)
 	server.repo = repo.Root
 	self, err := os.Executable()
@@ -162,6 +166,7 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	t.Setenv("MCP_TEST_HOLDER", "1")
+	t.Setenv("MCP_TEST_FAKE_JST", executable)
 	server.holder = []string{self}
 	confirmed := make(chan string, 1)
 	server.confirm = func(args []string, dir string, number int, head string, stdout, stderr io.Writer) int {
@@ -303,10 +308,21 @@ func TestConfirmRunsTheLandingWithTheApprovedNumber(t *testing.T) {
 	}
 }
 
-// TestMain lets this test binary stand for `jst mcp hold`, the holder a launched run lives in.
+// TestMain lets this test binary stand for `jst mcp hold`, the holder a launched run lives in,
+// and, given as the server's jst, for the real `jst bg` with the fake for every other command.
 func TestMain(m *testing.M) {
 	if os.Getenv("MCP_TEST_HOLDER") == "1" {
-		os.Exit(holdMain(os.Args[1:], os.Stderr))
+		switch {
+		case len(os.Args) > 1 && os.Args[1] == "bg":
+			os.Exit(cli.Dispatch(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+		case len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "--"):
+			os.Exit(holdMain(os.Args[1:], os.Stderr))
+		default:
+			fake := os.Getenv("MCP_TEST_FAKE_JST")
+			err := syscall.Exec("/bin/sh", append([]string{"sh", fake}, os.Args[1:]...), os.Environ()) // #nosec G204 -- the test's fake
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(127)
+		}
 	}
 	os.Exit(m.Run())
 }
@@ -492,5 +508,60 @@ func (harness *harness) releaseSlow(t *testing.T) {
 			t.Fatal("runs still running after x-slow was released")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// The lock outlives the holder: the real `jst bg` and the command it starts in a session of its
+// own inherit the locked file, so killing the holder after the command started leaves its kind
+// busy until the command ends, and free after.
+func TestKillingTheHolderLeavesTheKindBusyUntilTheCommandEnds(t *testing.T) {
+	harness := newHarness(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness.server.executable = self // the real jst bg; the fake for the test commands
+	id, problem := startSlow(t, harness.server)
+	if problem != nil {
+		t.Fatal(problem)
+	}
+	place, _ := harness.server.checkout("")
+	store, _ := harness.server.store(place)
+	for limit := time.Now().Add(10 * time.Second); ; {
+		if data, _ := os.ReadFile(store.logPath(id)); strings.Contains(string(data), "step one") {
+			break
+		}
+		if time.Now().After(limit) {
+			data, _ := os.ReadFile(store.logPath(id))
+			t.Fatalf("the command did not start:\n%s", data)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	record, _, _ := store.read(id)
+	if err := syscall.Kill(record.PID, syscall.SIGKILL); err != nil { // the holder alone
+		t.Fatal(err)
+	}
+	for limit := time.Now().Add(10 * time.Second); processAlive(record.PID, 0); {
+		if time.Now().After(limit) {
+			t.Fatal("the holder did not end")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, problem := startSlow(t, harness.server); problem == nil || problem.Code != codeBusy {
+		t.Fatalf("x-slow with the first command still running: %v", problem)
+	}
+	if err := os.WriteFile(harness.release, []byte("go\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for limit := time.Now().Add(15 * time.Second); ; {
+		second, problem := startSlow(t, harness.server)
+		if problem == nil {
+			harness.client.runUntilEnded(second)
+			return
+		}
+		if problem.Code != codeBusy || time.Now().After(limit) {
+			t.Fatalf("x-slow after the first command ended: %v", problem)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

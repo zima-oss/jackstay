@@ -77,7 +77,8 @@ func (work *session) localNotApproved(number int, local, approved string) error 
 	switch {
 	case ancestor(local, approved):
 		return failf(exitRefused, "%s is at %s, behind %s, the approved head (the host updated the branch): fast-forward it "+
-			"(`git pull --ff-only`), then call land.confirm again with the same approval", work.branch, short(local, 8), short(approved, 8))
+			"with `git merge --ff-only %s`, then call land.confirm again with the same approval", work.branch, short(local, 8),
+			short(approved, 8), approved)
 	case ancestor(approved, local):
 		return failf(exitRefused, "%s is at %s, with commits after %s, the approved head, not pushed: an approved merge never "+
 			"pushes; land them with `jst land`, then ask the person again", work.branch, short(local, 8), short(approved, 8))

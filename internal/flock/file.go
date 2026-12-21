@@ -73,6 +73,18 @@ func WaitFile(ctx context.Context, path string) (*File, error) {
 	}
 }
 
+// Inherited is the locked file, to give a child process as one of its files (exec.Cmd.ExtraFiles):
+// a flock belongs to the open file, so the lock is then held until the holder and every process
+// that inherited it have closed it or ended. nil for a nil or released lock.
+func (held *File) Inherited() *os.File {
+	if held == nil {
+		return nil
+	}
+	held.mutex.Lock()
+	defer held.mutex.Unlock()
+	return held.file
+}
+
 // Release gives the lock back; a nil or released lock is nothing to give back. It may be called
 // more than once, from any goroutine.
 func (held *File) Release() {

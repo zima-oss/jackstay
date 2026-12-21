@@ -498,7 +498,7 @@ func TestConfirmWithTheBranchBehindTheApprovedHeadSaysFastForward(t *testing.T) 
 	land.host.change.HeadSHA = updated
 	land.approval, land.approvedHead = "7", updated
 	out := land.expect(1, "refused", "--confirm")
-	contains(t, out, "fast-forward it (`git pull --ff-only`)")
+	contains(t, out, "fast-forward it with `git merge --ff-only "+updated+"`")
 	if land.Git("rev-parse", "feat") != local || len(land.writesBeforeTheMerge()) != 0 {
 		t.Fatal("an approved merge changed the branch")
 	}
