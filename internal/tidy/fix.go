@@ -93,8 +93,9 @@ func (tidy *tidier) fix(ctx context.Context, found *report, say func(action)) in
 // fixTree removes a finished worktree and then the finished branch checked out there, holding the
 // branch's lock (none for a detached worktree) from the worktree's last look to the branch's
 // deletion. The worktree is judged again under the lock and removed only if it is still the one
-// judged: the same worktree (not one made since at its path), the same branch at the same commit,
-// still finished. What was done, in order.
+// judged: the same branch at the same commit, still finished. No other worktree can have been made
+// at its path since the survey: this is the clone's one `jst tidy --fix` (lockFix), the only one
+// that frees a path, and `jst start` refuses a path that is taken. What was done, in order.
 func (tidy *tidier) fixTree(ctx context.Context, here repo, found *report, item treeItem, again func(scope) (*report, string)) []action {
 	revisitingTree(item.Path)
 	if item.Branch != "" {
@@ -117,8 +118,6 @@ func (tidy *tidier) fixTree(ctx context.Context, here repo, found *report, item 
 	case whyNot != "":
 	case now == nil:
 		whyNot = "not found again"
-	case !now.instance.same(item.instance):
-		whyNot = "another worktree was made at its path"
 	case now.Branch != item.Branch:
 		whyNot = "another branch is checked out there"
 	case now.Head != item.Head:

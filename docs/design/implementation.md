@@ -1237,9 +1237,13 @@ deletes the ref only if it still is (`git update-ref -d` at that tip, which leav
 config behind) and unsets the binding, then gives the lock back. So tidy never judges a branch a
 start has made and not yet checked out: it waits, then finds it checked out and keeps it. Every change
 tidy makes to a branch's name happens in one hold of that name's lock: a worktree on the branch is
-judged again under it (the same worktree, by its `.git` file and admin folder, not one made since
-at its path; the same branch at the same commit; still finished), removed, and the branch judged
-again and deleted with its binding before the lock is given back. The reader is strict: a key with more than one value, an empty item or
+judged again under it (the same branch at the same commit, still finished), removed, and the branch
+judged again and deleted with its binding before the lock is given back. A clone has one
+`jst tidy --fix` at a time, from its survey to its last removal (an exclusive flock on
+`<git common dir>/jackstay/locks/tidy.lock`; a second one says it waits, and waits; a plain
+`jst tidy` takes no lock). So a worktree path a sweep judged is freed only by that sweep, and
+`jst start` refuses a path that is taken: no other worktree can be made at it before the sweep
+removes it, and tidy need not tell one worktree at a path from another. The reader is strict: a key with more than one value, an empty item or
 an item with a space is an error, never read as a binding. A branch is never re-bound.
 `internal/cardbinding` reads and writes it; a lookup that fails is said, never taken for no binding (a detached HEAD is no binding).
 Its readers:

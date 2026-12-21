@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -31,37 +29,6 @@ type treeItem struct {
 	// trash` first (one kept entry for the worktree).
 	Disposable []string   `json:"disposable,omitempty"`
 	Salvage    []salvaged `json:"salvage,omitempty"`
-	// instance tells this worktree from one made later at its path.
-	instance instance
-}
-
-// instance is one worktree as made: its `.git` file and the admin folder that file names, both made
-// anew with every worktree and removed with it. Two looks see the same worktree only when both
-// are the same files (a worktree removed and made again at the path, of the branch and at the
-// commit, is another).
-type instance struct{ gitFile, admin os.FileInfo }
-
-func instanceOf(path string) instance {
-	var got instance
-	gitFile := filepath.Join(path, ".git")
-	got.gitFile, _ = os.Lstat(gitFile)
-	data, err := os.ReadFile(gitFile) // #nosec G304 -- a worktree's own .git file
-	if err != nil {
-		return got
-	}
-	if admin, found := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: "); found {
-		if !filepath.IsAbs(admin) {
-			admin = filepath.Join(path, admin)
-		}
-		got.admin, _ = os.Stat(admin) // #nosec G703 -- the admin folder a worktree names, only looked at
-	}
-	return got
-}
-
-// same says whether two looks saw one worktree; what could not be looked at is never the same.
-func (one instance) same(other instance) bool {
-	return one.gitFile != nil && other.gitFile != nil && one.admin != nil && other.admin != nil &&
-		os.SameFile(one.gitFile, other.gitFile) && os.SameFile(one.admin, other.admin)
 }
 
 // branchItem is the report on one local branch.
@@ -323,8 +290,7 @@ func (tidy *tidier) judgeTree(ctx context.Context, judge *judge, here repo, each
 	} else {
 		decided = detachedVerdict(ctx, here, each.head, judge.defaultRef)
 	}
-	item := treeItem{Path: each.path, Branch: each.branch, Head: each.head, Finished: decided.finished, Why: decided.why, Keep: []reason{},
-		instance: instanceOf(each.path)}
+	item := treeItem{Path: each.path, Branch: each.branch, Head: each.head, Finished: decided.finished, Why: decided.why, Keep: []reason{}}
 	if !decided.finished {
 		item.Keep = append(item.Keep, decided.why)
 	}

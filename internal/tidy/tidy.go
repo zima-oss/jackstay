@@ -18,9 +18,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/cli"
+	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/project"
 )
 
@@ -116,6 +118,14 @@ func run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 
 // main surveys, shows, and with --fix removes; its result is the exit status.
 func (tidy *tidier) main(ctx context.Context, wanted request, stdout, stderr io.Writer) int {
+	if wanted.fix {
+		held, err := lockFix(ctx, realPath(wanted.dir), stderr)
+		if err != nil {
+			fmt.Fprintf(stderr, "jst tidy: %v\n", err)
+			return 1
+		}
+		defer held.Release()
+	}
 	found, err := tidy.survey(ctx, scope{start: realPath(wanted.dir), branches: wanted.branches,
 		worktrees: wanted.worktrees, fetch: !wanted.noFetch})
 	if err != nil {
@@ -156,6 +166,32 @@ func (tidy *tidier) main(ctx context.Context, wanted request, stdout, stderr io.
 	}
 	return exitFor(failures)
 }
+
+// lockFix takes the clone's one `jst tidy --fix` lock, from its survey to its last removal: an
+// exclusive flock on `<git common dir>/jackstay/locks/tidy.lock`, which the kernel gives back when
+// the process ends. With one remover per clone, a worktree path a sweep judged is freed only by
+// that sweep, and `jst start` refuses a path that is taken, so no other worktree can be made at it
+// before the sweep removes it. A second `--fix` waits, and says so.
+func lockFix(ctx context.Context, dir string, stderr io.Writer) (*flock.File, error) {
+	common, err := repo{dir: dir}.line(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return nil, fmt.Errorf("the clone's git folder cannot be read: %s", gitSaid(err, 300))
+	}
+	place := filepath.Join(common, "jackstay", "locks", "tidy.lock")
+	held, err := flock.TryFile(place)
+	if errors.Is(err, flock.ErrBusy) {
+		fmt.Fprintf(stderr, "jst tidy: waiting for another `jst tidy --fix` of this clone (%s)\n", place)
+		fixWaiting()
+		held, err = flock.WaitFile(ctx, place)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the lock %s cannot be taken: %w", place, err)
+	}
+	return held, nil
+}
+
+// fixWaiting is called when lockFix is about to wait for another `--fix` (a test learns of it).
+var fixWaiting = func() {}
 
 func exitFor(count int) int {
 	if count > 0 {

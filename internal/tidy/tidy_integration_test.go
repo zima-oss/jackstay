@@ -355,53 +355,59 @@ func TestAStartOfTheNameWaitsForTidyAndKeepsItsBinding(t *testing.T) {
 	}
 }
 
-// A worktree made again at a path a sweep judged, of the branch and at the commit it judged, is not
-// the worktree it judged: between the first sweep's survey and its last look, a second sweep
-// removes the worktree and deletes the branch, and `jst start` makes the name again at the same
-// commit and path with another card. The first sweep keeps the new worktree, branch and binding.
-func TestAWorktreeMadeAgainAtAJudgedPathIsKept(t *testing.T) {
+// A clone has one `jst tidy --fix` at a time, survey to last removal: a second one waits, so no
+// other sweep can free a path the first has judged and let a start make a worktree there before
+// the first removes it. The first is paused before its last look at the worktree; the second must
+// wait for it, and then finds nothing left to remove.
+func TestASecondTidyFixWaitsForTheFirst(t *testing.T) {
 	fix := newFixture(t)
 	t.Chdir(fix.root)
-	t.Setenv("HOME", t.TempDir())
-	fix.squashOntoMain(map[string]string{
-		"jackstay.json":          `{"jackstay_schema": 5, "cards": {"dir": "docs/cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`,
-		"docs/cards/T-9-next.md": "---\n{\"id\": \"T-9\", \"state\": \"active\"}\n---\n# Next\n",
-	})
 	place := fix.add("done", nil)
 	fix.repo.Git("config", "--add", "branch.done.jstCard", "T-1")
-	tip := strings.TrimSpace(fix.repo.Git("rev-parse", "done"))
-	found := fix.plain(scope{})
-	if len(found.Worktrees) != 1 || !found.Worktrees[0].Remove || found.Worktrees[0].Branch != "done" {
-		t.Fatalf("the worktree is not finished: %+v", found.Worktrees)
+	savedTree, savedWaiting := revisitingTree, fixWaiting
+	t.Cleanup(func() { revisitingTree, fixWaiting = savedTree, savedWaiting })
+	waiting := make(chan struct{}, 1)
+	fixWaiting = func() {
+		select {
+		case waiting <- struct{}{}:
+		default:
+		}
 	}
-	start, _, known := cli.Find([]string{"start"})
-	if !known {
-		t.Fatal("no jst start")
+	type ended struct {
+		code   int
+		stdout string
+		stderr string
 	}
-	saved := revisitingTree
-	t.Cleanup(func() { revisitingTree = saved })
+	second := make(chan ended, 1)
+	sweep := func() ended {
+		var stdout, stderr bytes.Buffer
+		code := fix.tidier(nil, nobody).main(context.Background(), request{fix: true, noFetch: true, noGitHub: true, dir: fix.root}, &stdout, &stderr)
+		return ended{code, stdout.String(), stderr.String()}
+	}
 	revisitingTree = func(string) {
-		revisitingTree = saved
-		if failures, done := fix.fix(fix.plain(scope{})); failures != 0 || slices.Contains(heads(fix), "done") {
-			t.Fatalf("the second sweep: %d %+v", failures, done)
+		revisitingTree = savedTree
+		go func() { second <- sweep() }()
+		select {
+		case <-waiting:
+		case got := <-second:
+			t.Errorf("the second sweep did not wait for the first: %+v", got)
+			second <- got
 		}
-		var out bytes.Buffer
-		if code := start.Run([]string{"done", "--no-fetch", "--from", tip, "--card", "T-9", "--path", place}, nil, &out, &out); code != 0 {
-			t.Fatalf("the start again: %d %s", code, out.String())
-		}
 	}
-	failures, done := fix.fix(found)
-	if failures != 1 || len(done) != 1 || done[0].ID != didKeepTree || !strings.Contains(done[0].Detail, "another worktree was made at its path") {
-		t.Fatalf("failures %d: %+v", failures, done)
+	first := sweep()
+	if first.code != 0 || !strings.Contains(first.stdout, "deleted branch done") {
+		t.Fatalf("the first sweep: %+v", first)
 	}
-	if !slices.Contains(heads(fix), "done") {
-		t.Fatal("the branch started again was deleted")
+	got := <-second
+	if got.code != 0 || !strings.Contains(got.stderr, "waiting for another `jst tidy --fix` of this clone") ||
+		strings.Contains(got.stdout, "REMOVE") || strings.Contains(got.stdout, "removed") {
+		t.Fatalf("the second sweep: %+v", got)
 	}
-	if got := strings.TrimSpace(fix.repo.Git("config", "--get-all", "branch.done.jstCard")); got != "T-9" {
-		t.Fatalf("the new binding became %q", got)
+	if _, err := os.Stat(place); err == nil || slices.Contains(heads(fix), "done") {
+		t.Fatal("the worktree or the branch is still there")
 	}
-	if _, err := os.Stat(filepath.Join(place, ".git")); err != nil {
-		t.Fatalf("the new worktree: %v", err)
+	if listed := fix.repo.Git("config", "--local", "--list"); strings.Contains(strings.ToLower(listed), "branch.done.jstcard") {
+		t.Fatalf("the binding outlived its branch: %q", listed)
 	}
 }
 
