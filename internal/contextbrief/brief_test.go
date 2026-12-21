@@ -384,3 +384,31 @@ func TestSummaryOfShowsTheTaskAndFreshnessWithoutTheText(t *testing.T) {
 		t.Fatalf("summary carries the text: %s", encoded)
 	}
 }
+
+// A checkout git cannot read (here a broken local config) is not one bound to no card: with no brief
+// saved, show still fails naming it and the hook still says it in one line.
+func TestABindingGitCannotLookUpIsSaid(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	root := testProject(t)
+	useProject(t, root)
+	configFile, err := os.OpenFile(filepath.Join(root, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := configFile.WriteString("[broken\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := configFile.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var shown, diagnostics bytes.Buffer
+	if code := runShow(nil, nil, &shown, &diagnostics); code != 2 || shown.Len() != 0 || !strings.Contains(diagnostics.String(), "cannot be read") {
+		t.Fatalf("show: %d %q %q", code, shown.String(), diagnostics.String())
+	}
+	hookInput, _ := json.Marshal(map[string]string{"hook_event_name": "SessionStart", "source": "compact", "cwd": root})
+	var restored bytes.Buffer
+	if code := runClaudeHook(nil, bytes.NewReader(hookInput), &restored, &diagnostics); code != 0 ||
+		!strings.Contains(restored.String(), `"additionalContext":"The cards this branch is bound to cannot be read: `) {
+		t.Fatalf("hook: %d %s %s", code, restored.String(), diagnostics.String())
+	}
+}

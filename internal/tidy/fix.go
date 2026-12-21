@@ -135,22 +135,38 @@ func (tidy *tidier) fix(ctx context.Context, found *report, say func(action)) in
 			say(action{ID: didKeepBranch, Target: item.Name, Detail: "it changed since the survey (" + whyNot + ")"})
 			continue
 		}
-		if _, err := here.run(ctx, "update-ref", "-d", "refs/heads/"+item.Name, item.Tip); err != nil {
+		if failed := deleteBranch(ctx, here, item.Name, item.Tip); failed != "" {
 			failures++
-			say(action{ID: didFailBranch, Target: item.Name, Detail: gitSaid(err, 300)})
-			continue
-		}
-		// update-ref leaves the branch's config: its card binding goes with it, or a new branch of
-		// the name would be bound to the old cards.
-		if err := cardbinding.Set(ctx, here.git(), item.Name, nil); err != nil {
-			failures++
-			say(action{ID: didFailBranch, Target: item.Name, Detail: "deleted, and its card binding stays: " + err.Error()})
+			say(action{ID: didFailBranch, Target: item.Name, Detail: failed})
 			continue
 		}
 		say(action{ID: didDeleteBranch, Target: item.Name, Detail: item.Why.Detail})
 	}
 	return failures
 }
+
+// deleteBranch deletes the branch at tip and unsets its card binding (update-ref leaves the
+// branch's config, and a new branch of the name would be bound to the old cards), holding the
+// name's clone-wide lock, which `jst start` holds while it makes a branch and binds it: a start of
+// the name waits, and its binding is never the one unset. What failed, or "".
+func deleteBranch(ctx context.Context, here repo, name, tip string) string {
+	held, err := cardbinding.Lock(ctx, here.git(), name)
+	if err != nil {
+		return err.Error()
+	}
+	defer held.Release()
+	if _, err := here.run(ctx, "update-ref", "-d", "refs/heads/"+name, tip); err != nil {
+		return gitSaid(err, 300)
+	}
+	refDeleted(name)
+	if err := cardbinding.Set(ctx, here.git(), name, nil); err != nil {
+		return "deleted, and its card binding stays: " + err.Error()
+	}
+	return ""
+}
+
+// refDeleted runs between the ref's deletion and the binding's (a test starts the name there).
+var refDeleted = func(string) {}
 
 // salvageInto is trash.Salvage; a test makes it fail.
 var salvageInto = trash.Salvage

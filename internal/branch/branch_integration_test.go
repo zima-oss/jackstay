@@ -14,6 +14,7 @@ import (
 
 	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/clonestate"
+	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/homedir"
 )
 
@@ -727,7 +728,13 @@ func TestStartBindsTheBranchToItsCards(t *testing.T) {
 	if _, err := fix.gitMay(fix.root, "rev-parse", "--verify", "--quiet", "refs/heads/unknown"); err == nil {
 		t.Fatal("a branch was made for an unknown card")
 	}
-	// A binding a branch of the name deleted outside jst tidy left behind is replaced, not added to.
+	// A binding a deleted branch of the name left behind (a tidy stopped after the ref) is not the
+	// new branch's: cleared without --card, replaced with it.
+	fix.git(fix.root, "config", "--add", "branch.stale.jstCard", "T-2")
+	fix.start("stale", "--no-fetch").want(t, 0)
+	if got, err := fix.gitMay(fix.root, "config", "--get-all", "branch.stale.jstCard"); err == nil {
+		t.Fatalf("a new branch took an old binding: %q", got)
+	}
 	fix.git(fix.root, "config", "--add", "branch.restarted.jstCard", "T-2")
 	fix.start("restarted", "--no-fetch", "--card", "T-1").want(t, 0)
 	if got := fix.git(fix.root, "config", "--get-all", "branch.restarted.jstCard"); got != "T-1" {
@@ -759,13 +766,13 @@ func cardsFixture(t *testing.T) *fixture {
 // binding and leaves the first one's intact.
 func TestTwoStartsOfOneNameLeaveTheWinnersBinding(t *testing.T) {
 	fix := cardsFixture(t)
-	saved := createBranch
-	t.Cleanup(func() { createBranch = saved })
+	saved := lockName
+	t.Cleanup(func() { lockName = saved })
 	var winner outcome
-	createBranch = func(main repo, name, commit string) error {
-		createBranch = saved // the other start runs whole, between this one's checks and its branch
+	lockName = func(ctx context.Context, git cardbinding.Git, name string) (*flock.File, error) {
+		lockName = saved // the other start runs whole, between this one's checks and its lock
 		winner = fix.start("race", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "winner"))
-		return saved(main, name, commit)
+		return saved(ctx, git, name)
 	}
 	fix.start("race", "--no-fetch", "--card", "T-1", "--card", "T-2", "--path", filepath.Join(fix.base, "loser")).
 		want(t, 2, "the branch race is already there")

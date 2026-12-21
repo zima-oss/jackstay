@@ -1212,25 +1212,30 @@ the cards are judged by the `cards` section of `jackstay.json` at that commit (i
 there too) and its card files, and the branch is made at it. An ID with no card file in
 `cards.dir` there, or no `cards` section there, is exit 2 before anything is made.
 
-**Ownership of the name, no lock and no rollback.** `jst start` works in three steps, and only the
-start that made the branch takes the next one:
+**The name's lock.** A branch name has a clone-wide lock: an exclusive `flock` on
+`<git common dir>/jackstay/locks/branch-<hash of the name>.lock` (`cardbinding.Lock`, the shared
+`internal/flock` file lock), which the kernel gives back when the process ends, however it ends.
+Only its holder makes or deletes the branch of that name, or writes or unsets its binding, so
+neither `jst start` nor `jst tidy --fix` ever sees the other half done. `jst start`:
 
-1. `git branch NAME COMMIT`, the branch alone. git's ref lock makes it atomic and refuses a name
-   that exists, so of two starts of one name only one gets past it; the other is exit 2 (the branch
-   is there) and writes and unsets nothing.
-2. With `--card`, the binding, by one `git config --replace-all` of the whole list, which replaces
-   whatever a branch of the name deleted outside `jst tidy` left. `jst start` never unsets a binding.
-3. `git worktree add PATH NAME`. A failure there, a failing `post-checkout` hook included, keeps the
-   branch and its binding: `jst start` names the branch, the worktree that remains, and
-   `jst tidy --fix --branch NAME`, and exits 1.
+1. takes the lock (waiting for a tidy or another start that holds it);
+2. refuses (exit 2) a branch of the name that is already there, writing nothing: of two starts of
+   one name the second finds the first one's branch;
+3. unsets a binding the name still has (a tidy stopped between the ref and the binding left it: no
+   branch has the name, and this start holds it);
+4. makes the branch alone (`git branch --no-track NAME COMMIT`);
+5. with `--card`, writes the binding, the whole list in one `git config --replace-all`;
+6. gives the lock back and adds the worktree (`git worktree add PATH NAME`). A failure there, a
+   failing `post-checkout` hook included, keeps the branch and its binding: `jst start` names the
+   branch, the worktree that remains, and `jst tidy --fix --branch NAME`, and exits 1.
 
-A start stopped between steps 1 and 2 leaves a branch with no binding: an absent binding, never part
-of one. Starting it again is refused for the existing branch; tidy the branch and start again. The
-reader is strict: a key with more than one value, an empty item or an item with a space is an
-error, never read as a binding. `jst tidy --fix` unsets the binding after it deletes the branch's
-ref (`git update-ref -d` leaves a branch's config behind); start never unsets, so the two need no
-lock. A branch is never re-bound. `internal/cardbinding` reads and
-writes it; a lookup that fails is said, never taken for no binding (a detached HEAD is no binding).
+A start stopped between steps 4 and 5 leaves a branch with no binding: an absent binding, never
+part of one and never an older branch's. Starting it again is refused for the existing branch;
+tidy the branch and start again. `jst tidy --fix` takes the same lock, deletes the ref
+(`git update-ref -d` at the tip judged, which leaves the branch's config behind) and unsets the
+binding, then gives it back. The reader is strict: a key with more than one value, an empty item or
+an item with a space is an error, never read as a binding. A branch is never re-bound.
+`internal/cardbinding` reads and writes it; a lookup that fails is said, never taken for no binding (a detached HEAD is no binding).
 Its readers:
 
 - `jst land` without `--card` takes the bound cards for it ([land.md](land.md) section 3);

@@ -11,10 +11,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	_ "github.com/zima-oss/jackstay/internal/branch" // jst start, which waits for tidy's lock of a name
+	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/githubapi"
 	"github.com/zima-oss/jackstay/internal/githubapi/githubfake"
@@ -287,6 +290,55 @@ func TestWhatPrLandLeavesIsRemovedByFix(t *testing.T) {
 	}
 	if listed := fix.repo.Git("config", "--local", "--list"); strings.Contains(strings.ToLower(listed), "branch.landed.jstcard") {
 		t.Errorf("the card binding outlived its branch: %q", listed)
+	}
+}
+
+// A start of a name tidy is deleting waits for tidy's lock of the name, so tidy's unset never
+// takes the new branch's binding: tidy is paused after the ref is gone, the start of the name
+// must not get past the lock, and once tidy is done the new binding is there.
+func TestAStartOfTheNameWaitsForTidyAndKeepsItsBinding(t *testing.T) {
+	fix := newFixture(t)
+	t.Chdir(fix.root)
+	t.Setenv("HOME", t.TempDir())
+	fix.squashOntoMain(map[string]string{
+		"jackstay.json":          `{"jackstay_schema": 5, "cards": {"dir": "docs/cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`,
+		"docs/cards/T-9-next.md": "---\n{\"id\": \"T-9\", \"state\": \"active\"}\n---\n# Next\n",
+	})
+	tip := fix.branch("landed", map[string]string{"e.txt": "e\n"}, "main")
+	fix.repo.Git("push", "-q", "-u", "origin", "landed")
+	fix.squashOntoMain(map[string]string{"e.txt": "e\n"})
+	fix.repo.Git("push", "-q", "origin", ":refs/heads/landed")
+	fix.repo.Git("config", "--add", "branch.landed.jstCard", "T-1")
+	start, _, found := cli.Find([]string{"start"})
+	if !found {
+		t.Fatal("no jst start")
+	}
+	saved := refDeleted
+	t.Cleanup(func() { refDeleted = saved })
+	started := make(chan string, 1)
+	refDeleted = func(name string) {
+		go func() {
+			var out bytes.Buffer
+			code := start.Run([]string{name, "--no-fetch", "--card", "T-9", "--path", filepath.Join(fix.base, "again")}, nil, &out, &out)
+			started <- strconv.Itoa(code) + " " + out.String()
+		}()
+		select {
+		case got := <-started:
+			t.Errorf("the start did not wait for tidy's lock: %s", got)
+			started <- got
+		case <-time.After(2 * time.Second):
+		}
+	}
+	tidy := fix.tidier(fix.hub(map[string][]githubapi.PullRequest{"landed": {merged(7, tip, "")}}, nil, nil), nobody)
+	var done []action
+	if failures := tidy.fix(context.Background(), fix.survey(tidy, scope{}), func(one action) { done = append(done, one) }); failures != 0 {
+		t.Fatalf("failures %d: %+v", failures, done)
+	}
+	if got := <-started; !strings.HasPrefix(got, "0 ") || !strings.Contains(got, "work for T-9") {
+		t.Fatalf("the start: %s", got)
+	}
+	if got := fix.repo.Git("config", "--get-all", "branch.landed.jstCard"); strings.TrimSpace(got) != "T-9" {
+		t.Fatalf("the new branch's binding became %q", got)
 	}
 }
 

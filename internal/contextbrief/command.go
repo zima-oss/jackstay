@@ -155,16 +155,14 @@ func runShow(args []string, _ io.Reader, output, diagnostics io.Writer) int {
 		fmt.Fprintf(diagnostics, "brief: %v\n", err)
 		return 2
 	}
-	identity, identityErr := gitIdentity(root)
+	identity, _ := gitIdentity(root)
 	freshness := store.Freshness(record, identity)
 	brief := record.Brief
 	if freshness == "repository-changed" || freshness == "git-unavailable" {
 		brief = nil
 	}
 	var cardLines []string
-	// Where git cannot say which checkout this is, there is no binding to read (freshness says so
-	// when a brief is kept).
-	if identityErr == nil {
+	if isCheckout(root) {
 		if cardLines, err = boundCards(root); err != nil {
 			fmt.Fprintf(diagnostics, "brief: %v\n", err)
 			return 2
@@ -230,9 +228,8 @@ func runClaudeHook(args []string, input io.Reader, output, diagnostics io.Writer
 	}
 	var context strings.Builder
 	// Best effort: a binding that cannot be read is said in one line, and the brief still comes.
-	// Where git cannot say which checkout this is, there is no binding to read.
 	var lines []string
-	if _, identityErr := gitIdentity(currentRoot); identityErr == nil {
+	if isCheckout(currentRoot) {
 		lines, err = boundCards(currentRoot)
 	}
 	if err != nil {
@@ -258,6 +255,13 @@ func runClaudeHook(args []string, input io.Reader, output, diagnostics io.Writer
 		fmt.Fprintf(diagnostics, "brief: cannot write hook response: %v\n", err)
 	}
 	return 0
+}
+
+// isCheckout says whether root is a git checkout at all (its `.git` is there): where it is not, no
+// branch is bound to anything; where it is, a binding git cannot read is an error.
+func isCheckout(root string) bool {
+	_, err := os.Lstat(filepath.Join(root, ".git"))
+	return err == nil
 }
 
 // boundCards are the lines naming the cards this worktree's branch is bound to (`jst start

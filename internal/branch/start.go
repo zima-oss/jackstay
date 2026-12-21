@@ -127,27 +127,14 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		return refused("%s is already there", path)
 	}
-	// Three steps, each owned by the start that made the branch: no lock and no rollback.
-	// 1. The branch alone: git's ref lock makes its creation atomic and refuses a name that exists,
-	//    so of two starts of one name only one gets past here.
-	if err := createBranch(main, request.name, pinned); err != nil {
-		if main.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+request.name) {
-			return refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", request.name, request.name)
-		}
-		return failed("git branch %s failed: %s", request.name, gitSaid(err, 300))
+	// The branch and its binding are made holding the name's clone-wide lock, which `jst tidy --fix`
+	// holds while it deletes a branch and unsets its binding: neither sees the other half done.
+	if err := makeBranch(main, request, pinned); err != nil {
+		return err
 	}
 	short, _ := main.line("rev-parse", "--short", pinned)
 	fmt.Fprintf(stdout, "branch %s on %s (%s)\n", request.name, base, short)
-	// 2. Only this start, which made the branch, writes its binding: one write of the whole list,
-	//    replacing whatever a deleted branch of the name left. Stopped before it, the branch has no
-	//    binding, never part of one.
 	if len(request.cards) > 0 {
-		ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
-		defer cancel()
-		if err := bindCards(ctx, main.git, request.name, request.cards); err != nil {
-			return failed("branch %s is made but bound to no card (%v): `jst tidy --fix --branch %s` removes it, then start again",
-				request.name, err, request.name)
-		}
 		fmt.Fprintf(stdout, "branch %s is work for %s (jst land, jst review and jst brief read it)\n", request.name, strings.Join(request.cards, ", "))
 	}
 	// 3. The worktree on the branch. A failure (a post-checkout hook's included) keeps the branch and
@@ -166,11 +153,43 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	return nil
 }
 
-// createBranch makes the branch at commit, and nothing else (a test runs another start inside it).
-var createBranch = func(main repo, name, commit string) error {
-	_, err := main.run("branch", "--no-track", name, commit)
-	return err
+// makeBranch makes the branch at commit and writes its binding, holding the name's lock
+// (cardbinding.Lock) and giving it back before the worktree is made:
+//  1. a branch of the name already there (made by another start) is refused, nothing written;
+//  2. a binding a deleted branch of the name left (a tidy stopped between the two) is unset: no
+//     branch has the name, and this start holds it;
+//  3. the branch alone (`git branch`);
+//  4. with --card, the whole list in one write.
+//
+// Stopped between 3 and 4, the branch has no binding, never part of one or another's.
+func makeBranch(main repo, request startRequest, commit string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	held, err := lockName(ctx, main.git, request.name)
+	if err != nil {
+		return failed("%v", err)
+	}
+	defer held.Release()
+	if main.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+request.name) {
+		return refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", request.name, request.name)
+	}
+	if err := cardbinding.Set(ctx, main.git, request.name, nil); err != nil {
+		return failed("%v", err)
+	}
+	if _, err := main.run("branch", "--no-track", request.name, commit); err != nil {
+		return failed("git branch %s failed: %s", request.name, gitSaid(err, 300))
+	}
+	if len(request.cards) > 0 {
+		if err := bindCards(ctx, main.git, request.name, request.cards); err != nil {
+			return failed("branch %s is made but bound to no card (%v): `jst tidy --fix --branch %s` removes it, then start again",
+				request.name, err, request.name)
+		}
+	}
+	return nil
 }
+
+// lockName is cardbinding.Lock (a test runs another start before it).
+var lockName = cardbinding.Lock
 
 // bindCards writes the binding (a test makes it stop).
 var bindCards = cardbinding.Set

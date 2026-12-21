@@ -1,20 +1,24 @@
 // Package cardbinding is a branch's binding to the cards it is work for: the git config key
 // `branch.<name>.jstCard`, one value, the IDs joined by commas, which `jst start NAME --card ID` writes
 // (docs/design/implementation.md, section 4.1). The binding lives in the clone's git config and
-// nowhere else; `jst tidy` unsets it with the branch. `jst land`, `jst review` and `jst brief`
-// read it for their defaults.
+// nowhere else; `jst tidy` unsets it with the branch, and both hold the name's Lock while they do.
+// `jst land`, `jst review` and `jst brief` read it for their defaults.
 package cardbinding
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/zima-oss/jackstay/internal/cards"
+	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/project"
 	"github.com/zima-oss/jackstay/internal/series"
@@ -62,11 +66,30 @@ func Cards(ctx context.Context, git Git, branch string) ([]string, error) {
 	return ids, nil
 }
 
+// Lock takes the clone-wide lock of a branch name, waiting until ctx ends: an exclusive flock on
+// `<git common dir>/jackstay/locks/branch-<hash of the name>.lock`, which the kernel gives back
+// when the process ends however it ends. `jst start` holds it while it makes the branch and writes
+// its binding, and `jst tidy --fix` while it deletes the branch and unsets the binding, so neither
+// sees the other half done: a binding is only ever written or unset by the one holding the name.
+func Lock(ctx context.Context, git Git, branch string) (*flock.File, error) {
+	out, err := git.Run(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return nil, fmt.Errorf("the lock of branch %s: the clone's git folder cannot be read: %w", branch, err)
+	}
+	sum := sha256.Sum256([]byte(branch))
+	place := filepath.Join(strings.TrimSpace(string(out)), "jackstay", "locks", "branch-"+hex.EncodeToString(sum[:12])+".lock")
+	held, err := flock.WaitFile(ctx, place)
+	if err != nil {
+		return nil, fmt.Errorf("the lock of branch %s (%s) cannot be taken: %w", branch, place, err)
+	}
+	return held, nil
+}
+
 // Set makes ids (an ID given twice once) the cards branch is bound to, in one git operation
 // (`git config --replace-all` writes the whole list or nothing); none unbinds it. A branch deleted
 // by `git update-ref -d` (as `jst tidy` deletes one) leaves its config behind, so a new branch of
-// the same name would find a binding it never had: tidy unsets it after the ref is gone, and the
-// start that makes a branch of the name with --card replaces it.
+// the same name would find a binding it never had: tidy unsets it after the ref is gone, and start
+// clears it before it makes a branch of the name, both holding the name's Lock.
 func Set(ctx context.Context, git Git, branch string, ids []string) error {
 	if len(ids) == 0 {
 		_, err := git.Run(ctx, "config", "--unset-all", configKey(branch))
