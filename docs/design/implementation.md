@@ -1148,7 +1148,7 @@ only with `--fix`. An open pull request keeps a branch whatever git says.
 |---|---|
 | every commit is on the default branch, the remote's or the local one (`merged`) | it is the default branch, or checked out in a kept worktree |
 | merging it into the default branch changes no file and takes no work back (`adds-nothing`, the guard's test) | a pull request from it is open (`pr-open`) |
-| its tip is exactly a `Batch-member: NAME@TIP` of a landed batch: in a commit of the default branch it lacks, or in a local batch branch that is merged or adds nothing (`batch-landed`, section 8.7) | |
+| its tip is exactly a `Batch-member: NAME@TIP` of a landed batch: in a commit of the default branch it lacks, or in a local batch branch that is merged or adds nothing; a member the batch reverted does not count (`batch-landed`, section 8.7) | a squash that names it reverts a commit that is not here (`batch-revert-unknown`) |
 | GitHub lists a merged pull request from it whose head is or holds its tip (`pr-merged`) | it has commits after its merged pull request's head |
 | with no pull request of its name, GitHub's search by its tip finds a merged one whose head is or holds it (`pr-merged`) | a pull request that search finds is open |
 | | none of the above can be shown (`own-work`) |
@@ -1356,7 +1356,12 @@ follows the last one). No file, ref or config key of jackstay's records it.
   `jst land` made), or in a local batch branch that is merged into the default branch or adds
   nothing to it (a batch landed without the lines, while its branch is here). Tidy reads every
   local batch before it judges anything, and `--fix` keeps what it read when it removes the batch.
-  A slice with commits past its recorded tip is kept.
+  A slice with commits past its recorded tip is kept. A member line whose commit the batch
+  reverted (`This reverts commit H`, as a rewritten slice is taken out) does not count, unless a
+  later revert undid that revert: on the batch branch, by its commits in order; in a squash, by its
+  revert lines, each reverted commit read from git (its own member and revert lines). A squash that
+  reverts a commit that is not here is not trusted: a slice it names is kept
+  (`batch-revert-unknown`, saying which commit).
 
 Exit: 0 done or nothing to add; 1 refused (`land.alone`, a rewritten slice, nothing of its own), a
 conflict, or git refused; 2 the request; 5 git answered in an unexpected shape.

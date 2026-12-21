@@ -302,10 +302,12 @@ func landedBatches(ctx context.Context, judge *judge, here repo, local []string)
 		}
 		commits := here.commits(ctx, judge.defaultRef+"..refs/heads/"+name)
 		marked := false
-		var members []string
 		for _, commit := range commits {
 			subject, _, _ := strings.Cut(commit.Message, "\n")
 			marked = marked || strings.TrimSpace(subject) == cards.BatchMarker+name
+		}
+		var members []string
+		for _, commit := range inEffect(commits) {
 			members = append(members, cards.BatchMembers(commit.Message)...)
 		}
 		if !marked || len(members) == 0 || !batchLanded(ctx, judge, here.tipOf(ctx, name)) {
@@ -314,6 +316,29 @@ func landedBatches(ctx context.Context, judge *judge, here repo, local []string)
 		for _, line := range members {
 			if slice, tip, ok := cards.BatchMember(line); ok {
 				found[slice+"@"+tip] = name
+			}
+		}
+	}
+	return found
+}
+
+// inEffect are the commits (newest first, as git log lists them) that no later commit in effect
+// reverts (`This reverts commit H`, H whole or a prefix): a slice reverted out of its batch, as
+// `jst batch` advises, is no member, and a revert of that revert makes it one again.
+func inEffect(commits []cards.Commit) []cards.Commit {
+	reverted := map[string]bool{}
+	var found []cards.Commit
+	for index, commit := range commits {
+		if reverted[commit.Hash] {
+			continue
+		}
+		found = append(found, commit)
+		targets, _ := cards.Reverted(commit.Message)
+		for _, target := range targets {
+			for _, older := range commits[index+1:] {
+				if strings.HasPrefix(older.Hash, target) {
+					reverted[older.Hash] = true
+				}
 			}
 		}
 	}

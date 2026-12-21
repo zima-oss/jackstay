@@ -39,6 +39,10 @@ type ancestryAdapter struct{ fake fakeAncestry }
 
 func (ancestryAdapter) commitsSince(context.Context, string, string) []cards.Commit { return nil }
 
+func (ancestryAdapter) commit(context.Context, string) (cards.Commit, bool) {
+	return cards.Commit{}, false
+}
+
 func (adapter ancestryAdapter) ahead(_ context.Context, ref, _ string) (int, bool) {
 	return adapter.fake.aheadOf(ref), true
 }

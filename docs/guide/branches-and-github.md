@@ -115,7 +115,8 @@ changed the same lines, resolved in the batch, would not merge cleanly, so tidy 
 `Batch-member:` lines: a slice still at the tip a line records landed with the batch. Tidy reads
 the lines from the squash commit `jst land` made, or from the batch branch while it is still here
 (a batch landed without them); one `jst tidy --fix` removes the batch and its slices together. A
-slice with commits after the tip the batch took is kept.
+slice with commits after the tip the batch took is kept, and so is one reverted out of the batch
+(until a revert of that revert puts it back).
 Every flag and exit status: `jst batch add --help`.
 
 ## Remove what is finished: `jst tidy`

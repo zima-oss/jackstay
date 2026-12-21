@@ -18,6 +18,7 @@ import (
 
 	_ "github.com/zima-oss/jackstay/internal/branch" // jst start, which waits for tidy's lock of a name
 	"github.com/zima-oss/jackstay/internal/cardbinding"
+	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/githubapi"
@@ -384,6 +385,78 @@ func TestTheSlicesOfALandedBatchBranchAreFinished(t *testing.T) {
 		if item.Remove || item.Why.ID != whyOwnWork {
 			t.Errorf("%s without the batch or its lines: %+v", name, item)
 		}
+	}
+}
+
+// landedMessage is the squash message `jst land` writes for batch int: a subject, then the revert
+// lines and the member lines of every batch commit (land's union).
+func (fix *fixture) landedMessage() string {
+	fix.t.Helper()
+	var messages []string
+	for _, record := range strings.Split(fix.repo.Git("log", "-z", "--format=%B", "main..int"), "\x00") {
+		messages = append(messages, record)
+	}
+	union := cards.Rules{}.UnionOf(messages)
+	return "the batch\n\n" + strings.Join(append(union.Reverts, union.BatchMembers...), "\n") + "\n"
+}
+
+// revertedRight is the verdicts on the slices of batch int after right's member commit is reverted
+// on the batch (and that revert reverted, with twice), the batch landed with the member lines and
+// its branch deleted (lines) or landed without them and its branch kept.
+func revertedRight(t *testing.T, twice, lines bool) map[string]branchItem {
+	fix := newFixture(t)
+	batch, _ := fix.overlappingBatch()
+	member := fix.repo.Git("log", "-1", "--format=%H", "--fixed-strings", "--grep=Batch-member: right@", "int")
+	fix.repo.GitIn(batch, "revert", "--no-edit", member)
+	if twice {
+		fix.repo.GitIn(batch, "revert", "--no-edit", "HEAD")
+	}
+	if !lines {
+		fix.landBatch("the batch, without its member lines")
+		return branchVerdicts(fix.plain(scope{}))
+	}
+	message := fix.landedMessage()
+	if !strings.Contains(message, "This reverts commit "+member) {
+		t.Fatalf("the squash message names no revert of %s:\n%s", member, message)
+	}
+	fix.landBatch(message)
+	fix.repo.Git("worktree", "remove", batch)
+	fix.repo.Git("branch", "-D", "int")
+	return branchVerdicts(fix.plain(scope{}))
+}
+
+// A slice reverted out of its batch, as `jst batch add` advises for a rewritten slice, did not land
+// with it: it is kept whether the member lines come from the squash or from the batch branch. A
+// revert of that revert puts it back, and it is finished.
+func TestASliceRevertedOutOfItsBatchIsKeptUntilTheRevertIsReverted(t *testing.T) {
+	for _, lines := range []bool{true, false} {
+		got := revertedRight(t, false, lines)
+		if !got["left"].Remove {
+			t.Errorf("lines %v, left: %+v", lines, got["left"])
+		}
+		if got["right"].Remove || got["right"].Why.ID != whyOwnWork {
+			t.Errorf("lines %v, right reverted: %+v", lines, got["right"])
+		}
+		got = revertedRight(t, true, lines)
+		if !got["right"].Remove || got["right"].Why.ID != whyBatchLanded {
+			t.Errorf("lines %v, right's revert reverted: %+v", lines, got["right"])
+		}
+	}
+}
+
+// A squash that reverts a commit which is not here cannot say which members it took back: a slice
+// it names is kept, and the reason says why.
+func TestASquashRevertingACommitNotHereIsNotTrusted(t *testing.T) {
+	fix := newFixture(t)
+	batch, tips := fix.overlappingBatch()
+	gone := strings.Repeat("c", 40)
+	fix.landBatch("the batch\n\nThis reverts commit " + gone + ".\nBatch-member: left@" + tips["left"] +
+		"\nBatch-member: right@" + tips["right"] + "\n")
+	fix.repo.Git("worktree", "remove", batch)
+	fix.repo.Git("branch", "-D", "int")
+	got := branchVerdicts(fix.plain(scope{}))
+	if got["right"].Remove || got["right"].Why.ID != whyBatchUnclear || !strings.Contains(got["right"].Why.Detail, gone) {
+		t.Errorf("right: %+v", got["right"])
 	}
 }
 

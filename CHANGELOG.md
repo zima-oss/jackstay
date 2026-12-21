@@ -88,7 +88,7 @@ What changed in each jackstay release, newest first. The form follows
   rebase; nothing is stored but git's branches and commits. Once the batch lands, `jst tidy` finds
   its slices finished, overlapping ones too: a slice still at the tip a `Batch-member:` line records
   is `batch-landed` when the line is in the default branch's squash commit or in a local batch
-  branch that adds nothing to the default branch.
+  branch that adds nothing to the default branch, and the batch did not revert its member commit.
 - `jst cards new --from-review TASK ROUND --finding ID` makes a card of a review's finding (a
   deferred one, say): the number from `jst id next` of `cards.series`, the file a copy of
   `cards.template` with `id` and `from_review` (`task`, `round`, `finding`) set and the finding

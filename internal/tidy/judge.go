@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/githubapi"
@@ -14,6 +15,7 @@ const (
 	whyMerged          = "merged"
 	whyAddsNothing     = "adds-nothing"
 	whyBatchLanded     = "batch-landed"
+	whyBatchUnclear    = "batch-revert-unknown"
 	whyPullMerged      = "pr-merged"
 	whyDetachedOnMain  = "detached-on-default"
 	whyDetachedHeld    = "detached-held"
@@ -90,6 +92,8 @@ type ancestry interface {
 	// commitsSince are the commits on ref that tip lacks, with their messages (none when git
 	// cannot say).
 	commitsSince(ctx context.Context, ref, tip string) []cards.Commit
+	// commit is the commit a name gives, with its message; false when it is not here.
+	commit(ctx context.Context, name string) (cards.Commit, bool)
 }
 
 // judge decides whether a branch is finished (docs/design/implementation.md section 8.4, the first table).
@@ -177,8 +181,9 @@ func (judge *judge) branch(ctx context.Context, name, tip string) verdict {
 			return finished(whyAddsNothing, "adds nothing: merging it into %s would change no file", ref)
 		}
 	}
-	if found, ok := judge.landedInBatch(ctx, name, tip); ok {
-		return found
+	landed, doubt := judge.landedInBatch(ctx, name, tip)
+	if landed.finished {
+		return landed
 	}
 	if found, ok := judge.mergedHolding(ctx, tip, pulls); ok {
 		return found
@@ -192,32 +197,106 @@ func (judge *judge) branch(ctx context.Context, name, tip string) verdict {
 	if found, ok := judge.mergedHolding(ctx, tip, held); ok {
 		return found
 	}
+	if doubt != "" {
+		return kept(whyBatchUnclear, "%s", doubt)
+	}
 	return kept(whyOwnWork, "work of its own that is not on the default branch and not in a merged pull request")
 }
 
 // landedInBatch is the batch-landed verdict when this very tip is recorded as a member of a batch
 // that landed (docs/design/implementation.md section 8.7): a `Batch-member: NAME@TIP` line in a
 // commit on a default ref that the branch lacks (the squash `jst land` made of the batch), or in a
-// local batch branch that adds nothing to the default branch. Overlapping slices whose conflicts
-// the batch resolved do not merge cleanly into the default branch, so adds-nothing cannot find
-// them finished; a slice with commits past its recorded tip is not matched.
-func (judge *judge) landedInBatch(ctx context.Context, name, tip string) (verdict, bool) {
+// local batch branch that adds nothing to the default branch (landedBatches). Overlapping slices
+// whose conflicts the batch resolved do not merge cleanly into the default branch, so adds-nothing
+// cannot find them finished; a slice with commits past its recorded tip is not matched, and a line
+// whose member commit the batch reverted does not count. The doubt, when not "", is why a squash
+// that names this tip was not trusted (a commit it reverts is not here).
+func (judge *judge) landedInBatch(ctx context.Context, name, tip string) (verdict, string) {
 	line := name + "@" + tip
 	if batch, ok := judge.landedBatches[line]; ok {
 		return finished(whyBatchLanded, "landed in batch %s (Batch-member: %s), which adds nothing to the default branch",
-			batch, line), true
+			batch, line), ""
 	}
+	doubt := ""
 	for _, ref := range judge.defaults {
 		for _, commit := range judge.git.commitsSince(ctx, ref, tip) {
-			for _, member := range cards.BatchMembers(commit.Message) {
-				if branch, recorded, ok := cards.BatchMember(member); ok && branch == name && recorded == tip {
-					return finished(whyBatchLanded, "landed in batch commit %s on %s (Batch-member: %s)",
-						short(commit.Hash), ref, line), true
-				}
+			if !slices.Contains(cards.BatchMembers(commit.Message), "Batch-member: "+line) {
+				continue
+			}
+			cancelled, missing := judge.revertedMembers(ctx, commit.Message)
+			switch {
+			case missing != "":
+				doubt = fmt.Sprintf("batch commit %s on %s names Batch-member: %s, but it reverts commit %s, which is not "+
+					"here, so which members it took back cannot be told", short(commit.Hash), ref, line, missing)
+			case !cancelled[line]:
+				return finished(whyBatchLanded, "landed in batch commit %s on %s (Batch-member: %s)",
+					short(commit.Hash), ref, line), ""
 			}
 		}
 	}
-	return verdict{}, false
+	return verdict{}, doubt
+}
+
+// revertedMembers are the member lines (`SLICE@TIP`) a squash of a batch took back: the lines of the
+// batch commits its `This reverts commit H` lines name that stay reverted. A squash's revert lines
+// are those of every batch commit, once per commit, so a revert H names is itself undone when as
+// many lines revert H as there are named commits that revert it and one of those is in effect,
+// or when a line reverting it comes from a commit the squash does not name (one no commit undid).
+// missing is a commit the squash reverts that is not here ("" when every one is).
+func (judge *judge) revertedMembers(ctx context.Context, message string) (cancelled map[string]bool, missing string) {
+	targets, _ := cards.Reverted(message)
+	named := map[string]cards.Commit{}
+	for _, target := range targets {
+		if _, read := named[target]; read {
+			continue
+		}
+		commit, ok := judge.git.commit(ctx, target)
+		if !ok {
+			return nil, target
+		}
+		named[target] = commit
+	}
+	lines := map[string]int{}
+	for _, target := range targets {
+		lines[target]++
+	}
+	// undone: memo of whether a named commit is reverted, false while it is being judged.
+	undone := map[string]bool{}
+	judging := map[string]bool{}
+	var isUndone func(target string) bool
+	isUndone = func(target string) bool {
+		if done, known := undone[target]; known {
+			return done
+		}
+		if judging[target] {
+			return true
+		}
+		judging[target] = true
+		claimants, inEffect := 0, false
+		for other, commit := range named {
+			reverts, _ := cards.Reverted(commit.Message)
+			for _, each := range reverts {
+				if each == target {
+					claimants++
+					inEffect = inEffect || !isUndone(other)
+				}
+			}
+		}
+		undone[target] = lines[target] > claimants || inEffect
+		return undone[target]
+	}
+	cancelled = map[string]bool{}
+	for target, commit := range named {
+		if !isUndone(target) {
+			continue
+		}
+		for _, member := range cards.BatchMembers(commit.Message) {
+			if branch, tip, ok := cards.BatchMember(member); ok {
+				cancelled[branch+"@"+tip] = true
+			}
+		}
+	}
+	return cancelled, ""
 }
 
 func firstOpen(pulls []githubapi.PullRequest) (githubapi.PullRequest, bool) {

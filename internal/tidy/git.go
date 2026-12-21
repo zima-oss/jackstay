@@ -104,13 +104,26 @@ func (here repo) commitsSince(ctx context.Context, ref, tip string) []cards.Comm
 	return here.commits(ctx, tip+".."+ref)
 }
 
-// commits are the commits of a revision range with their whole messages, newest first; none when
-// git cannot list them.
-func (here repo) commits(ctx context.Context, revisions string) []cards.Commit {
+// commit is the commit name gives (a whole or abbreviated hash), with its message; false when it is
+// not here or the name is ambiguous.
+func (here repo) commit(ctx context.Context, name string) (cards.Commit, bool) {
+	if strings.HasPrefix(name, "-") || !here.succeeds(ctx, "cat-file", "-e", name+"^{commit}") {
+		return cards.Commit{}, false
+	}
+	found := here.commits(ctx, name, "--max-count=1")
+	if len(found) != 1 {
+		return cards.Commit{}, false
+	}
+	return found[0], true
+}
+
+// commits are the commits of a revision range (git log's options before it) with their whole
+// messages, newest first; none when git cannot list them.
+func (here repo) commits(ctx context.Context, revisions string, options ...string) []cards.Commit {
 	if strings.HasPrefix(revisions, "-") {
 		return nil
 	}
-	out, err := here.run(ctx, "log", "-z", "--format=%H%x1f%B", revisions, "--")
+	out, err := here.run(ctx, append(append([]string{"log", "-z", "--format=%H%x1f%B"}, options...), revisions, "--")...)
 	if err != nil {
 		return nil
 	}
