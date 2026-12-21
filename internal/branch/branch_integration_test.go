@@ -4,6 +4,7 @@ package branch
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/homedir"
 )
@@ -725,12 +727,7 @@ func TestStartBindsTheBranchToItsCards(t *testing.T) {
 	if _, err := fix.gitMay(fix.root, "rev-parse", "--verify", "--quiet", "refs/heads/unknown"); err == nil {
 		t.Fatal("a branch was made for an unknown card")
 	}
-	// A binding a deleted branch of the name left behind is not the new branch's.
-	fix.git(fix.root, "config", "--add", "branch.stale.jstCard", "T-2")
-	fix.start("stale", "--no-fetch").want(t, 0)
-	if got, err := fix.gitMay(fix.root, "config", "--get-all", "branch.stale.jstCard"); err == nil {
-		t.Fatalf("a new branch took an old binding: %q", got)
-	}
+	// A binding a branch of the name deleted outside jst tidy left behind is replaced, not added to.
 	fix.git(fix.root, "config", "--add", "branch.restarted.jstCard", "T-2")
 	fix.start("restarted", "--no-fetch", "--card", "T-1").want(t, 0)
 	if got := fix.git(fix.root, "config", "--get-all", "branch.restarted.jstCard"); got != "T-1" {
@@ -745,9 +742,9 @@ func TestStartBindsTheBranchToItsCards(t *testing.T) {
 	fix.start("pinned", "--card", "T-3").want(t, 0, "work for T-3")
 }
 
-// The binding is written whole before the branch is made: a start stopped right after it finds the
-// whole list there and no branch yet; the failed start removes it again.
-func TestAStartStoppedBeforeTheBranchLeavesNoPartialBinding(t *testing.T) {
+// cardsFixture is a fixture whose pushed main has a cards section and the cards T-1 and T-2.
+func cardsFixture(t *testing.T) *fixture {
+	t.Helper()
 	fix := newFixture(t, "origin")
 	fix.commitHere("cards", map[string]string{
 		"jackstay.json":       `{"jackstay_schema": 5, "cards": {"dir": "docs/cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`,
@@ -755,27 +752,62 @@ func TestAStartStoppedBeforeTheBranchLeavesNoPartialBinding(t *testing.T) {
 		"docs/cards/T-2-b.md": "---\n{\"id\": \"T-2\", \"state\": \"active\"}\n---\n# Two\n",
 	})
 	fix.git(fix.root, "push", "-q", "origin", "main")
-	saved := addWorktree
-	t.Cleanup(func() { addWorktree = saved })
-	seen := ""
-	addWorktree = func(main repo, name, path, commit string) error {
-		seen, _ = fix.gitMay(fix.root, "config", "--get-all", "branch."+name+".jstCard")
-		return errors.New("stopped")
+	return fix
+}
+
+// Two starts of one name: the second to create the branch is refused at that step, writes no
+// binding and leaves the first one's intact.
+func TestTwoStartsOfOneNameLeaveTheWinnersBinding(t *testing.T) {
+	fix := cardsFixture(t)
+	saved := createBranch
+	t.Cleanup(func() { createBranch = saved })
+	var winner outcome
+	createBranch = func(main repo, name, commit string) error {
+		createBranch = saved // the other start runs whole, between this one's checks and its branch
+		winner = fix.start("race", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "winner"))
+		return saved(main, name, commit)
 	}
-	fix.start("cut", "--no-fetch", "--card", "T-1", "--card", "T-2").want(t, 1, "git worktree add failed")
-	if seen != "T-1,T-2" {
-		t.Fatalf("the binding when the branch was to be made: %q", seen)
+	fix.start("race", "--no-fetch", "--card", "T-1", "--card", "T-2", "--path", filepath.Join(fix.base, "loser")).
+		want(t, 2, "the branch race is already there")
+	winner.want(t, 0, "work for T-1")
+	if got := fix.git(fix.root, "config", "--get-all", "branch.race.jstCard"); got != "T-1" {
+		t.Fatalf("the winner's binding became %q", got)
 	}
-	if _, err := fix.gitMay(fix.root, "rev-parse", "--verify", "--quiet", "refs/heads/cut"); err == nil {
-		t.Fatal("a branch was made")
+	if _, err := os.Stat(filepath.Join(fix.base, "loser")); err == nil {
+		t.Fatal("the losing start made a worktree")
 	}
+}
+
+// A start stopped after the branch and before the binding leaves a branch with no binding, never
+// part of one; starting again is refused for the existing branch.
+func TestAStartStoppedAfterTheBranchLeavesNoBinding(t *testing.T) {
+	fix := cardsFixture(t)
+	saved := bindCards
+	t.Cleanup(func() { bindCards = saved })
+	bindCards = func(context.Context, cardbinding.Git, string, []string) error { return errors.New("stopped") }
+	fix.start("cut", "--no-fetch", "--card", "T-1", "--card", "T-2").want(t, 1, "bound to no card", "jst tidy --fix --branch cut")
+	fix.git(fix.root, "rev-parse", "--verify", "refs/heads/cut")
 	if got, err := fix.gitMay(fix.root, "config", "--get-all", "branch.cut.jstCard"); err == nil {
-		t.Fatalf("a failed start left a binding: %q", got)
+		t.Fatalf("a binding after the stop: %q", got)
 	}
-	addWorktree = saved
-	fix.start("cut", "--no-fetch", "--card", "T-2").want(t, 0, "work for T-2")
-	if got := fix.git(fix.root, "config", "--get-all", "branch.cut.jstCard"); got != "T-2" {
-		t.Fatalf("binding after the retry %q", got)
+	bindCards = saved
+	fix.start("cut", "--no-fetch", "--card", "T-1").want(t, 2, "already there")
+}
+
+// A worktree that fails late (its post-checkout hook) keeps the branch and its binding, and says
+// what is left and how to finish.
+func TestAFailingPostCheckoutHookKeepsTheBranchAndItsBinding(t *testing.T) {
+	fix := cardsFixture(t)
+	fix.write(fix.root, ".git/hooks/post-checkout", "#!/bin/sh\nexit 1\n")
+	if err := os.Chmod(filepath.Join(fix.root, ".git", "hooks", "post-checkout"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tree := filepath.Join(fix.base, "hooked")
+	fix.start("hooked", "--no-fetch", "--card", "T-1", "--card", "T-2", "--path", tree).
+		want(t, 1, "git worktree add failed", "branch hooked is kept with its binding", "the worktree "+tree+" is there",
+			"jst tidy --fix --branch hooked")
+	if got := fix.git(fix.root, "config", "--get-all", "branch.hooked.jstCard"); got != "T-1,T-2" {
+		t.Fatalf("binding %q", got)
 	}
 }
 

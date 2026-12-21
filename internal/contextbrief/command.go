@@ -155,18 +155,27 @@ func runShow(args []string, _ io.Reader, output, diagnostics io.Writer) int {
 		fmt.Fprintf(diagnostics, "brief: %v\n", err)
 		return 2
 	}
-	identity, _ := gitIdentity(root)
+	identity, identityErr := gitIdentity(root)
 	freshness := store.Freshness(record, identity)
 	brief := record.Brief
 	if freshness == "repository-changed" || freshness == "git-unavailable" {
 		brief = nil
+	}
+	var cardLines []string
+	// Where git cannot say which checkout this is, there is no binding to read (freshness says so
+	// when a brief is kept).
+	if identityErr == nil {
+		if cardLines, err = boundCards(root); err != nil {
+			fmt.Fprintf(diagnostics, "brief: %v\n", err)
+			return 2
+		}
 	}
 	response := struct {
 		Cards     []string `json:"cards,omitempty"`
 		Revision  uint64   `json:"revision"`
 		Freshness string   `json:"freshness"`
 		Brief     *Brief   `json:"brief"`
-	}{boundCards(root), record.Revision, freshness, brief}
+	}{cardLines, record.Revision, freshness, brief}
 	if err := json.NewEncoder(output).Encode(response); err != nil {
 		fmt.Fprintf(diagnostics, "brief: %v\n", err)
 		return 2
@@ -220,7 +229,17 @@ func runClaudeHook(args []string, input io.Reader, output, diagnostics io.Writer
 		return 0
 	}
 	var context strings.Builder
-	for _, line := range boundCards(currentRoot) {
+	// Best effort: a binding that cannot be read is said in one line, and the brief still comes.
+	// Where git cannot say which checkout this is, there is no binding to read.
+	var lines []string
+	if _, identityErr := gitIdentity(currentRoot); identityErr == nil {
+		lines, err = boundCards(currentRoot)
+	}
+	if err != nil {
+		lines = []string{"The cards this branch is bound to cannot be read: " + err.Error()}
+		fmt.Fprintf(diagnostics, "brief: %v\n", err)
+	}
+	for _, line := range lines {
 		context.WriteString(line + "\n")
 	}
 	context.WriteString(savedBrief(store, currentRoot))
@@ -243,13 +262,16 @@ func runClaudeHook(args []string, input io.Reader, output, diagnostics io.Writer
 
 // boundCards are the lines naming the cards this worktree's branch is bound to (`jst start
 // --card`, internal/cardbinding), `Card: ID — title (state)` each, read from the card files here;
-// none when it is bound to none or git cannot tell.
-func boundCards(root string) []string {
+// none when it is bound to none. A lookup that fails is an error, never taken for no binding.
+func boundCards(root string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, ids, err := cardbinding.Current(ctx, gitcli.Git{Dir: root})
-	if err != nil || len(ids) == 0 {
-		return nil
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, nil
 	}
 	// A file that cannot be read names the cards by ID alone.
 	_, loaded, _ := config.Load(root, []string{"cards"})
@@ -257,7 +279,7 @@ func boundCards(root string) []string {
 	for _, id := range ids {
 		lines = append(lines, cardbinding.Describe(root, loaded.Section("cards"), id))
 	}
-	return lines
+	return lines, nil
 }
 
 // savedBrief is the saved brief as the hook gives it back after compaction: "" when there is none,

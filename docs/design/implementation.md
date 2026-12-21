@@ -1212,13 +1212,24 @@ the cards are judged by the `cards` section of `jackstay.json` at that commit (i
 there too) and its card files, and the branch is made at it. An ID with no card file in
 `cards.dir` there, or no `cards` section there, is exit 2 before anything is made.
 
-The binding is written whole, by one `git config --replace-all`, **before** the branch is made, so
-a start stopped at any point leaves no branch, or a branch with its whole binding, never a branch
-bound to part of its cards; a failed `git worktree add` unsets it again. The reader is strict: a key
-with more than one value, an empty item or an item with a space is an error, never read as a
-binding. `jst start` sets the key even without `--card` (unset), and `jst tidy --fix` unsets it
-when it deletes the branch: `git update-ref -d` leaves a branch's config behind, and a new branch of
-the name must not find the old cards. A branch is never re-bound. `internal/cardbinding` reads and
+**Ownership of the name, no lock and no rollback.** `jst start` works in three steps, and only the
+start that made the branch takes the next one:
+
+1. `git branch NAME COMMIT`, the branch alone. git's ref lock makes it atomic and refuses a name
+   that exists, so of two starts of one name only one gets past it; the other is exit 2 (the branch
+   is there) and writes and unsets nothing.
+2. With `--card`, the binding, by one `git config --replace-all` of the whole list, which replaces
+   whatever a branch of the name deleted outside `jst tidy` left. `jst start` never unsets a binding.
+3. `git worktree add PATH NAME`. A failure there, a failing `post-checkout` hook included, keeps the
+   branch and its binding: `jst start` names the branch, the worktree that remains, and
+   `jst tidy --fix --branch NAME`, and exits 1.
+
+A start stopped between steps 1 and 2 leaves a branch with no binding: an absent binding, never part
+of one. Starting it again is refused for the existing branch; tidy the branch and start again. The
+reader is strict: a key with more than one value, an empty item or an item with a space is an
+error, never read as a binding. `jst tidy --fix` unsets the binding after it deletes the branch's
+ref (`git update-ref -d` leaves a branch's config behind); start never unsets, so the two need no
+lock. A branch is never re-bound. `internal/cardbinding` reads and
 writes it; a lookup that fails is said, never taken for no binding (a detached HEAD is no binding).
 Its readers:
 

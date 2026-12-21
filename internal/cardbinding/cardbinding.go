@@ -65,7 +65,8 @@ func Cards(ctx context.Context, git Git, branch string) ([]string, error) {
 // Set makes ids (an ID given twice once) the cards branch is bound to, in one git operation
 // (`git config --replace-all` writes the whole list or nothing); none unbinds it. A branch deleted
 // by `git update-ref -d` (as `jst tidy` deletes one) leaves its config behind, so a new branch of
-// the same name would find a binding it never had: `jst start` sets it, and tidy unsets it.
+// the same name would find a binding it never had: tidy unsets it after the ref is gone, and the
+// start that makes a branch of the name with --card replaces it.
 func Set(ctx context.Context, git Git, branch string, ids []string) error {
 	if len(ids) == 0 {
 		_, err := git.Run(ctx, "config", "--unset-all", configKey(branch))

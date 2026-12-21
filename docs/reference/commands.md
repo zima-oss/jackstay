@@ -620,8 +620,8 @@ A new branch and its worktree on the default branch as fetched.
 usage: jst start NAME [--card ID]... [--from REF] [--path DIR] [--no-fetch]
 
   --card ID     the card the branch is work for (repeatable): written to git config as
-                branch.NAME.jstCard (the IDs joined by commas, in one write, before the branch
-                is made); jst land, jst review and jst brief take it as their default. The card
+                branch.NAME.jstCard (the IDs joined by commas, in one write, by the start that
+                made the branch); jst land, jst review and jst brief take it as their default. The card
                 needs a file in cards.dir at the start commit, by jackstay.json there; jst tidy
                 --fix removes the binding with the branch
   --from REF    start from REF instead of the default branch

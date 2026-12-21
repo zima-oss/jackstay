@@ -26,8 +26,11 @@ worktrees through git, wherever they are. `--path` chooses the folder;
 `--card ID` (repeatable) says which cards the branch is work for. Each card needs a file in
 `cards.dir` at the commit the branch starts from (else exit 2). The binding is written to the
 clone's git config as `branch.NAME.jstCard`, one value with the IDs joined by commas (`T-1,T-2`),
-before the branch is made, and nowhere else; `jst tidy --fix`
-removes it with the branch. Three commands take it as their default:
+in one write right after the branch is made, and nowhere else; `jst tidy --fix` removes it with the
+branch. A start stopped between the two leaves the branch with no binding, never part of one: run
+`jst tidy --fix --branch NAME` and start again. When the worktree fails after them (a
+`post-checkout` hook, say), the branch and its binding stay, and `jst start` says what is left.
+Three commands take the binding as their default:
 
 - `jst land` without `--card` names the bound cards in a new change request's description, beside
   the commits' own `Card:` lines; `--closes` finishes them all, `--closes ID` one of them.

@@ -272,6 +272,22 @@ func TestBoundCardsComeFirst(t *testing.T) {
 		!strings.Contains(restored.String(), `"additionalContext":"`+line+`\nSaved local Jackstay task brief`) {
 		t.Fatalf("hook with a brief: %d %s", code, restored.String())
 	}
+	// A binding that cannot be read: show says so and fails, the hook says it in one line and still
+	// gives the brief.
+	if output, err := exec.Command("git", "-C", root, "config", "--add", "branch."+strings.TrimSpace(string(branch))+".jstCard", "T-2").CombinedOutput(); err != nil {
+		t.Fatalf("a second value: %s: %v", output, err)
+	}
+	shown.Reset()
+	diagnostics.Reset()
+	if code := runShow(nil, nil, &shown, &diagnostics); code != 2 || shown.Len() != 0 || !strings.Contains(diagnostics.String(), "jstCard") {
+		t.Fatalf("show of an unreadable binding: %d %q %q", code, shown.String(), diagnostics.String())
+	}
+	restored.Reset()
+	if code := runClaudeHook(nil, bytes.NewReader(hookInput), &restored, &diagnostics); code != 0 ||
+		!strings.Contains(restored.String(), `"additionalContext":"The cards this branch is bound to cannot be read: `) ||
+		!strings.Contains(restored.String(), "Saved local Jackstay task brief") {
+		t.Fatalf("hook with an unreadable binding: %d %s", code, restored.String())
+	}
 }
 
 func TestBadInputDoesNotReplaceBrief(t *testing.T) {

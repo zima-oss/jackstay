@@ -127,36 +127,53 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		return refused("%s is already there", path)
 	}
-	// The binding is written whole, in one git operation, before the branch exists: a start stopped
-	// at any point leaves either no branch or a branch with its whole binding, never a usable branch
-	// bound to part of its cards. Set even without --card: a binding a deleted branch of this name
-	// left behind is not this one's.
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
-	defer cancel()
-	if err := cardbinding.Set(ctx, main.git, request.name, request.cards); err != nil {
-		return failed("%v", err)
-	}
-	if err := addWorktree(main, request.name, path, pinned); err != nil {
-		// No branch: the binding names cards for a branch that is not there; the next start of the
-		// name sets its own.
-		_ = cardbinding.Set(ctx, main.git, request.name, nil)
-		return failed("git worktree add failed: %s", gitSaid(err, 300))
+	// Three steps, each owned by the start that made the branch: no lock and no rollback.
+	// 1. The branch alone: git's ref lock makes its creation atomic and refuses a name that exists,
+	//    so of two starts of one name only one gets past here.
+	if err := createBranch(main, request.name, pinned); err != nil {
+		if main.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+request.name) {
+			return refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", request.name, request.name)
+		}
+		return failed("git branch %s failed: %s", request.name, gitSaid(err, 300))
 	}
 	short, _ := main.line("rev-parse", "--short", pinned)
-	fmt.Fprintf(stdout, "branch %s on %s (%s), worktree %s\n", request.name, base, short, path)
+	fmt.Fprintf(stdout, "branch %s on %s (%s)\n", request.name, base, short)
+	// 2. Only this start, which made the branch, writes its binding: one write of the whole list,
+	//    replacing whatever a deleted branch of the name left. Stopped before it, the branch has no
+	//    binding, never part of one.
 	if len(request.cards) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+		defer cancel()
+		if err := bindCards(ctx, main.git, request.name, request.cards); err != nil {
+			return failed("branch %s is made but bound to no card (%v): `jst tidy --fix --branch %s` removes it, then start again",
+				request.name, err, request.name)
+		}
 		fmt.Fprintf(stdout, "branch %s is work for %s (jst land, jst review and jst brief read it)\n", request.name, strings.Join(request.cards, ", "))
 	}
+	// 3. The worktree on the branch. A failure (a post-checkout hook's included) keeps the branch and
+	//    its binding, and says what is there.
+	if _, err := main.run("worktree", "add", "--quiet", path, request.name); err != nil {
+		left := "no worktree was made"
+		if _, statErr := os.Lstat(path); statErr == nil {
+			left = "the worktree " + path + " is there"
+		}
+		return failed("git worktree add failed: %s\nbranch %s is kept with its binding, and %s: finish it there, or "+
+			"`jst tidy --fix --branch %s` removes what is finished", gitSaid(err, 300), request.name, left, request.name)
+	}
+	fmt.Fprintf(stdout, "worktree %s\n", path)
 	rememberClone(where.main, stdout)
 	fmt.Fprintf(stdout, "cd %s\n", path)
 	return nil
 }
 
-// addWorktree makes the branch at commit and its worktree at path (a test makes it fail).
-var addWorktree = func(main repo, name, path, commit string) error {
-	_, err := main.run("worktree", "add", "--quiet", "--no-track", "-b", name, path, commit)
+// createBranch makes the branch at commit, and nothing else (a test runs another start inside it).
+var createBranch = func(main repo, name, commit string) error {
+	_, err := main.run("branch", "--no-track", name, commit)
 	return err
 }
+
+// bindCards writes the binding (a test makes it stop).
+var bindCards = cardbinding.Set
 
 // knownCards refuses (exit 2) a card that has no card file at commit, by the `cards` section of
 // jackstay.json at that commit (its `extends` applied): a branch is bound only to cards that exist
