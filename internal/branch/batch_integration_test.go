@@ -35,7 +35,7 @@ func newBatchFixtureWith(t *testing.T, keys string) *batchFixture {
 	t.Helper()
 	fix := newFixture(t, "origin")
 	fix.commitHere("cards", map[string]string{
-		"jackstay.json": `{"jackstay_schema": 6, "cards": {"dir": "docs/cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"}, ` + keys + `}`,
+		"jackstay.json":       `{"jackstay_schema": 6, "cards": {"dir": "docs/cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"}, ` + keys + `}`,
 		"docs/cards/T-1-a.md": "---\n{\"id\": \"T-1\", \"state\": \"active\"}\n---\n# One\n",
 		"docs/cards/T-2-b.md": "---\n{\"id\": \"T-2\", \"state\": \"active\"}\n---\n# Two\n",
 	})
