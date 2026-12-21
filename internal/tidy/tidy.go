@@ -122,6 +122,10 @@ func (tidy *tidier) main(ctx context.Context, wanted request, stdout, stderr io.
 		held, err := lockFix(ctx, realPath(wanted.dir), stderr)
 		if err != nil {
 			fmt.Fprintf(stderr, "jst tidy: %v\n", err)
+			var problem *project.Problem
+			if errors.As(err, &problem) {
+				return problem.Code
+			}
 			return 1
 		}
 		defer held.Release()
@@ -175,7 +179,8 @@ func (tidy *tidier) main(ctx context.Context, wanted request, stdout, stderr io.
 func lockFix(ctx context.Context, dir string, stderr io.Writer) (*flock.File, error) {
 	common, err := repo{dir: dir}.line(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
-		return nil, fmt.Errorf("the clone's git folder cannot be read: %s", gitSaid(err, 300))
+		// As the survey says it: a folder outside any repository is a request error (exit 2).
+		return nil, project.Fail("%s is not in a git repository", dir)
 	}
 	place := filepath.Join(common, "jackstay", "locks", "tidy.lock")
 	held, err := flock.TryFile(place)

@@ -1248,3 +1248,15 @@ func TestMergedPullRequestOfABranchInAWorktreeIsFinished(t *testing.T) {
 		t.Errorf("branch: %+v", got)
 	}
 }
+
+// Outside any git repository `jst tidy` is asked something wrong, with --fix as without (exit 2):
+// taking the clone's --fix lock keeps the survey's answer.
+func TestTidyOutsideARepositoryIsARequestError(t *testing.T) {
+	outside := t.TempDir()
+	for _, args := range [][]string{{"--no-fetch", outside}, {"--fix", "--no-fetch", outside}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, nil, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), "is not in a git repository") {
+			t.Errorf("jst tidy %v: exit %d, %q", args, code, stderr.String())
+		}
+	}
+}
