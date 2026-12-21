@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -376,8 +377,6 @@ func TestConfirmWithTheWrongNumberTypedIsRefused(t *testing.T) {
 	land.noMerge()
 }
 
-// A person's approval in an MCP client stands for the number typed at a terminal: no terminal is
-// needed, nothing is pushed, and the change is judged again at the approved head before the merge.
 // openedAndPushed is a landRepo whose change #7 is open with feat pushed: what a person approves.
 func openedAndPushed(t *testing.T) *landRepo {
 	t.Helper()
@@ -388,17 +387,69 @@ func openedAndPushed(t *testing.T) *landRepo {
 	return land
 }
 
+// writesBeforeTheMerge are the host's writes other than the merge: an approved merge makes none.
+func (land *landRepo) writesBeforeTheMerge() []string {
+	var writes []string
+	for _, call := range land.host.calls {
+		for _, write := range []string{"open ", "update-branch", "set-description", "enqueue"} {
+			if strings.HasPrefix(call, write) {
+				writes = append(writes, call)
+			}
+		}
+	}
+	return writes
+}
+
+// A person's approval in an MCP client stands for the number typed at a terminal: no terminal is
+// needed, nothing is pushed or rewritten, and the host merges at the approved head only.
 func TestConfirmWithTheNumberAndHeadApprovedInAClientMergesWithoutAPush(t *testing.T) {
+	land := openedAndPushed(t)
+	land.host.change.Body = "rewritten by nobody\n"
+	head := land.Git("rev-parse", "feat")
+	land.approval, land.approvedHead = "7", head
+	out := land.expect(0, "landed", "--confirm", "--title", "another title")
+	contains(t, out, "a person approved merging #7 at "+head+" in the MCP client")
+	if strings.Contains(out, "pushed feat") || len(land.writesBeforeTheMerge()) != 0 {
+		t.Fatalf("an approved merge wrote before the merge: %v\n%s", land.writesBeforeTheMerge(), out)
+	}
+	land.mergedOnceAt(head)
+}
+
+// A branch behind a base that must be up to date is not updated: that would be a head the person
+// did not see.
+func TestConfirmApprovedOnABranchBehindItsBaseIsRefusedAndUpdatesNothing(t *testing.T) {
+	land := openedAndPushed(t)
+	fresh := requiresTest
+	fresh.UpToDate = true
+	land.host.rules = []hosting.Rules{fresh}
+	land.host.change.BaseSHA = land.advanceMain("c.txt")
+	land.host.change.Behind = true
+	land.approval, land.approvedHead = "7", land.Git("rev-parse", "feat")
+	out := land.expect(1, "refused", "--confirm")
+	contains(t, out, "update with `jst land`, then ask the person again")
+	if len(land.host.updates) != 0 || len(land.writesBeforeTheMerge()) != 0 {
+		t.Fatalf("an approved merge updated the branch: %v", land.host.calls)
+	}
+	land.noMerge()
+}
+
+// A head that moves after the last read is refused by the host: the merge names the approved head.
+func TestConfirmApprovedWhoseHeadMovesAtTheMergeIsNotMerged(t *testing.T) {
 	land := openedAndPushed(t)
 	head := land.Git("rev-parse", "feat")
 	land.approval, land.approvedHead = "7", head
-	out := land.expect(0, "landed", "--confirm")
-	contains(t, out, "a person approved merging #7 in the MCP client")
-	contains(t, out, "take the number a person approved in the MCP client")
-	if strings.Contains(out, "pushed feat") {
-		t.Fatalf("an approved merge pushed:\n%s", out)
+	land.host.mergeAnswer = func(host *fakeHost, request hosting.MergeRequest) (hosting.Merged, error) {
+		host.change.HeadSHA = land.Git("rev-parse", "main") // someone pushed just now
+		return hosting.Merged{}, fmt.Errorf("head moved: %s is not the head", short(request.ExpectedHead, 8))
 	}
-	land.mergedOnceAt(head)
+	out := land.expect(5, "unexpected", "--confirm")
+	contains(t, out, "the host did not merge #7")
+	if merges := land.host.merges; len(merges) != 1 || merges[0].ExpectedHead != head {
+		t.Fatalf("merges %+v, want one asked at %s", merges, head)
+	}
+	if land.host.change.Merged() {
+		t.Fatal("merged at a head nobody approved")
+	}
 }
 
 func TestConfirmWithAnotherNumberApprovedIsRefused(t *testing.T) {

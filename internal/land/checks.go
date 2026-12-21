@@ -251,6 +251,11 @@ func (work *session) prepareLanding(number int, expected string, deadline time.T
 			return ready{}, 0, failf(exitPending, "the host has not said whether #%d merges", number)
 		}
 		if mergeable.Behind && rules.UpToDateRead && rules.UpToDate {
+			if work.deps.Approval != "" {
+				// An approved merge changes nothing before the merge: an update is a new head.
+				return ready{}, 0, failf(exitRefused, "#%d is behind %s and its rules require it up to date: "+
+					"update with `jst land`, then ask the person again", number, change.Base)
+			}
 			if expected, err = work.updateBranch(mergeable, deadline); err != nil {
 				return ready{}, 0, err
 			}

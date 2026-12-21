@@ -179,7 +179,7 @@ func TestARunWithoutAnEndWhoseProcessIsGoneIsLost(t *testing.T) {
 	}
 }
 
-func TestNumbersOutsideTheirAdvertisedBoundsAreRefused(t *testing.T) {
+func TestValuesOutsideTheirAdvertisedSchemaAreRefused(t *testing.T) {
 	cases := []struct{ operation, raw string }{
 		{opRunsStatus, `{"id":"x","lines":-1}`},
 		{opRunsStatus, `{"id":"x","lines":201}`},
@@ -190,6 +190,18 @@ func TestNumbersOutsideTheirAdvertisedBoundsAreRefused(t *testing.T) {
 		{opChecksWait, `{"timeout":99999999}`},
 		{opRunsList, `{"limit":1.5}`},
 		{opReviewRun, `{"range":"a..b","task":"t","reviewers":[]}`},
+		// Wrong types and null, refused before decoding.
+		{opLandConfirm, `{"change":null,"head":"` + strings.Repeat("a", 40) + `"}`},
+		{opLandConfirm, `{"change":"7","head":"` + strings.Repeat("a", 40) + `"}`},
+		{opLandConfirm, `{"change":7,"head":null}`},
+		{opLandRun, `{"prepare":"yes"}`},
+		{opLandRun, `{"prepare":null}`},
+		{opLandRun, `{"cards":"I-1"}`},
+		{opLandRun, `{"cards":[7]}`},
+		{opLandRun, `{"cards":["-x"]}`},
+		{opReviewRun, `{"range":"a..b","task":"t","reviewers":["someone"]}`},
+		{opRunsStatus, `{"id":["x"]}`},
+		{opRunsStatus, `{"id":"x","lines":1e3}`},
 	}
 	for _, each := range cases {
 		operation, _ := operationNamed(each.operation)
@@ -203,23 +215,48 @@ func TestNumbersOutsideTheirAdvertisedBoundsAreRefused(t *testing.T) {
 	}
 }
 
-// A run is recorded before its command can start: while it starts it is running (and keeps its
-// key busy); a reservation whose process never came is lost, never invisible.
-func TestAReservedRunIsRunningWhileItStartsAndLostIfItNeverDid(t *testing.T) {
+// A run always names a live process: the server that reserved it, then its launcher, which also
+// publishes itself. With neither alive and no end, it is lost at once: there is no grace window.
+func TestARunIsRunningOnlyWhileAProcessItNamesLives(t *testing.T) {
 	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 	store := runStore{folder: t.TempDir(), now: func() time.Time { return now }}
-	record := runRecord{ID: "20261221T120000-abcdef", Operation: opLandRun, Started: now.Add(-10 * time.Second).Format(time.RFC3339)}
+	record := runRecord{ID: "20261221T120000-abcdef", Operation: opLandRun, Started: now.Format(time.RFC3339), PID: os.Getpid()}
 	if !store.running(record) || store.view(record, 0).State != stateRunning {
-		t.Fatal("a run reserved 10 s ago is not running")
+		t.Fatal("a run naming a live process is not running")
 	}
-	record.Started = now.Add(-2 * startGrace).Format(time.RFC3339)
+	record.PID = 0
 	if store.running(record) || store.view(record, 0).State != stateLost {
-		t.Fatal("a reservation whose process never came is not lost")
+		t.Fatal("a run naming no live process, just made, is not lost")
 	}
 	if err := os.WriteFile(store.pidPath(record.ID), []byte(fmt.Sprintln(os.Getpid())), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if !store.running(record) {
 		t.Fatal("the process its launcher published is not read")
+	}
+}
+
+// The schema a client reads and the check a call meets are one table: every allowed example passes.
+func TestTheAdvertisedSchemaAndTheCheckAgree(t *testing.T) {
+	cases := []struct{ operation, raw string }{
+		{opLandConfirm, `{"change":2147483647,"head":"` + strings.Repeat("a", 64) + `"}`},
+		{opLandRun, `{"cards":["I-1","none"],"prepare":false,"timeout":21600}`},
+		{opReviewRun, `{"range":"main..HEAD","task":"t","reviewers":["codex","claude-code"]}`},
+		{opRunsStatus, `{"id":"x","lines":0}`},
+	}
+	for _, each := range cases {
+		operation, _ := operationNamed(each.operation)
+		if _, problem := readArguments(operation, json.RawMessage(each.raw)); problem != nil {
+			t.Errorf("%s %s: %v", each.operation, each.raw, problem)
+		}
+	}
+	for _, tool := range definitions() {
+		operation, _ := operationNamed(tool["name"].(string))
+		properties := tool["inputSchema"].(map[string]any)["properties"].(map[string]any)
+		for name, input := range operation.properties {
+			if properties[name].(map[string]any)["type"] != input.kind {
+				t.Errorf("%s.%s: the schema and the check differ", operation.name, name)
+			}
+		}
 	}
 }

@@ -128,6 +128,9 @@ func (work *session) recheck(landing ready) (hosting.Change, error) {
 // write is step 6, then step 7: one merge or enqueue at the rechecked head.
 func (work *session) write(landing ready, change hosting.Change, body string, deadline time.Time) (int, error) {
 	headSHA := change.HeadSHA
+	if approved := work.deps.ApprovedHead; work.deps.Approval != "" && headSHA != approved {
+		return 0, movedError(hosting.Change{Number: change.Number, HeadSHA: approved}, change)
+	}
 	queued := landing.rules.QueueRead && landing.rules.Queue
 	var answer hosting.Merged
 	var asked error

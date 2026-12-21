@@ -63,7 +63,7 @@ type arguments struct {
 // operation is one tool.
 type operation struct {
 	name, title, description string
-	properties               map[string]any
+	properties               map[string]field
 	required                 []string
 	// output are the result's properties besides error.
 	output                                       map[string]any
@@ -80,27 +80,11 @@ var (
 	fullCommitPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 )
 
-func stringField(description string, maximum int) map[string]any {
-	return map[string]any{"type": "string", "maxLength": maximum, "description": description}
-}
-
-func patternField(description string, pattern *regexp.Regexp) map[string]any {
-	return map[string]any{"type": "string", "pattern": pattern.String(), "description": description}
-}
-
-func integerField(description string, minimum, maximum int) map[string]any {
-	return map[string]any{"type": "integer", "minimum": minimum, "maximum": maximum, "description": description}
-}
-
-func booleanField(description string) map[string]any {
-	return map[string]any{"type": "boolean", "description": description}
-}
-
 var (
 	repoField   = stringField("the checkout's absolute path (default: the server's --repo, else its working folder)", 4096)
 	changeField = integerField("the change request's number (default: the one open from this branch)", 1, math.MaxInt32)
-	rangeField  = map[string]any{"type": "string", "pattern": `^[A-Za-z0-9_][A-Za-z0-9._/@^~{}-]*\.\.[A-Za-z0-9_][A-Za-z0-9._/@^~{}-]*$`,
-		"maxLength": 401, "description": "BASE..REV"}
+	rangeField  = field{kind: "string", pattern: regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/@^~{}-]*\.\.[A-Za-z0-9_][A-Za-z0-9._/@^~{}-]*$`),
+		maxLength: 401, description: "BASE..REV"}
 	taskField    = patternField("the task the review rounds belong to", namePattern)
 	timeoutField = integerField("seconds to wait for the checks (default github.wait.timeout_seconds, else 1800)", 1, 6*3600)
 )
@@ -153,7 +137,7 @@ func withOutput(more map[string]any) map[string]any {
 var operations = []operation{
 	{name: opStatusRepository, title: "Repository status",
 		description: "`jst status --json`: this repository's worktrees, agent sessions, recent events, chat counts, brief, background jobs, last gate and receipt. Reads local state only.",
-		properties:  map[string]any{"repo": repoField, "since": patternField("the window, back from now, as a Go duration (default 24h, at most 720h)", durationPattern), "limit": integerField("the newest events kept (default 20)", 1, 1000)},
+		properties:  map[string]field{"repo": repoField, "since": patternField("the window, back from now, as a Go duration (default 24h, at most 720h)", durationPattern), "limit": integerField("the newest events kept (default 20)", 1, 1000)},
 		output:      commandOutput, readOnly: true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			words := []string{"status", "--json"}
@@ -170,14 +154,14 @@ var operations = []operation{
 		}},
 	{name: opStatusDoctor, title: "jackstay health",
 		description: "`jst doctor --json`: is jackstay alive on this machine and in this project; with a land section it asks the host for the branch rules. Never fixes anything.",
-		properties:  map[string]any{"repo": repoField},
+		properties:  map[string]field{"repo": repoField},
 		output:      commandOutput, readOnly: true, idempotent: true, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			return server.run(input, opStatusDoctor, []string{"doctor", "--json"}, true)
 		}},
 	{name: opTestList, title: "Test scopes",
 		description: "`jst test list`: the project's test scopes, what each runs and when it is due; scopes holds their names.",
-		properties:  map[string]any{"repo": repoField},
+		properties:  map[string]field{"repo": repoField},
 		output:      withOutput(map[string]any{"scopes": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}),
 		readOnly:    true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
@@ -194,7 +178,7 @@ var operations = []operation{
 		}},
 	{name: opTestLast, title: "Last test run",
 		description: "`jst test last --json`: the project's last run (or scope's): its outcome, what went wrong, where its output is. Runs nothing.",
-		properties:  map[string]any{"repo": repoField, "scope": patternField("only this scope's last run", namePattern)},
+		properties:  map[string]field{"repo": repoField, "scope": patternField("only this scope's last run", namePattern)},
 		output:      commandOutput, readOnly: true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			words := []string{"test", "last", "--json"}
@@ -205,7 +189,7 @@ var operations = []operation{
 		}},
 	{name: opTestRun, title: "Run a test scope",
 		description: "Start `jst test SCOPE` (or `jst test changed [RANGE]`, `jst test uncovered`) as a run and answer with its id at once; runs.status gives its lines and, at the end, the `jst test: outcome=...` line. Only outcome passed is a pass.",
-		properties: map[string]any{"repo": repoField, "scope": patternField("a scope test.list names, changed, or uncovered", namePattern),
+		properties: map[string]field{"repo": repoField, "scope": patternField("a scope test.list names, changed, or uncovered", namePattern),
 			"range":  rangeField,
 			"commit": patternField("run on a clean copy of this commit", revisionPattern),
 			"base":   patternField("the scope's {base}, or the base for automatic selection", revisionPattern)},
@@ -244,14 +228,14 @@ var operations = []operation{
 		}},
 	{name: opChecksStatus, title: "Checks now",
 		description: "`jst checks status`: a pull request's checks as they are now on the host (default: this branch's); nothing is waited for.",
-		properties:  map[string]any{"repo": repoField, "change": changeField},
+		properties:  map[string]field{"repo": repoField, "change": changeField},
 		output:      commandOutput, readOnly: true, idempotent: true, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			return server.run(input, opChecksStatus, append([]string{"checks", "status"}, changeWords(input.Change, false)...), false)
 		}},
 	{name: opChecksWait, title: "Wait for checks",
 		description: "Start `jst checks wait` as a run: wait until a pull request's checks settle (default: this branch's). Answers with the run's id at once; runs.status reads it.",
-		properties:  map[string]any{"repo": repoField, "change": changeField, "timeout": timeoutField},
+		properties:  map[string]field{"repo": repoField, "change": changeField, "timeout": timeoutField},
 		output:      runOutput, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			place, problem := server.checkout(input.Repo)
@@ -266,10 +250,9 @@ var operations = []operation{
 		}},
 	{name: opReviewRun, title: "Review a change",
 		description: "Start `jst review BASE..REV --task TASK` as a run: a cold review round by the project's reviewers (or those named), recorded. Answers with the run's id at once; runs.status gives the outcome (clear, blocks, ...).",
-		properties: map[string]any{"repo": repoField, "range": rangeField, "task": taskField,
-			"reviewers": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"codex", "claude-code"}}, "minItems": 1, "maxItems": 2,
-				"description": "the reviewers (default: review.use)"},
-			"focus": stringField("where to look hardest (it never narrows the round)", 500)},
+		properties: map[string]field{"repo": repoField, "range": rangeField, "task": taskField,
+			"reviewers": arrayField("the reviewers (default: review.use)", field{kind: "string", enum: []string{"codex", "claude-code"}}, 1, 2),
+			"focus":     stringField("where to look hardest (it never narrows the round)", 500)},
 		required: []string{"range", "task"}, output: runOutput, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			place, problem := server.checkout(input.Repo)
@@ -306,7 +289,7 @@ var operations = []operation{
 		}},
 	{name: opReviewCheck, title: "Is the change reviewed",
 		description: "`jst review check --task TASK BASE..REV`: is this change reviewed and clear; each reason named when not.",
-		properties:  map[string]any{"repo": repoField, "range": rangeField, "task": taskField},
+		properties:  map[string]field{"repo": repoField, "range": rangeField, "task": taskField},
 		required:    []string{"range", "task"}, output: commandOutput, readOnly: true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			if problem := checkReview(input); problem != nil {
@@ -316,7 +299,7 @@ var operations = []operation{
 		}},
 	{name: opLandStatus, title: "Landing status",
 		description: "`jst land status`: where this branch and its change request stand on the host, with the change's `head` commit.",
-		properties:  map[string]any{"repo": repoField, "change": changeField},
+		properties:  map[string]field{"repo": repoField, "change": changeField},
 		output:      commandOutput, readOnly: true, idempotent: true, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			return server.run(input, opLandStatus, append([]string{"land", "status"}, changeWords(input.Change, true)...), false)
@@ -356,7 +339,7 @@ var operations = []operation{
 		}},
 	{name: opLandConfirm, title: "Merge the change (a person's approval)",
 		description: "MERGES THE CHANGE REQUEST ON THE HOST. This is `jst land --confirm`: the merge a person makes for a change that stopped ready for a person (land.human_paths, land.autonomy). Call it only after a person approved merging this change at this head: show them the change number and the head commit that land.run's hand-over (`head SHA`) or land.status (`head    SHA`) reported. The client's approval stands for the number typed at a terminal. jackstay refuses unless the change is open at exactly that head and this branch is at it (it never pushes), judges the policy and checks again, merges at that head and deletes the remote branch. Answers with a run id at once; runs.status gives the `jst land: STATE` line. It runs inside this server: closing the connection stops it.",
-		properties: map[string]any{"repo": repoField, "change": integerField("the number of the change request the person approved merging", 1, math.MaxInt32),
+		properties: map[string]field{"repo": repoField, "change": integerField("the number of the change request the person approved merging", 1, math.MaxInt32),
 			"head":    patternField("the full commit id of the head the person approved", fullCommitPattern),
 			"timeout": timeoutField},
 		required: []string{"change", "head"}, output: runOutput, destructive: true, openWorld: true,
@@ -376,7 +359,7 @@ var operations = []operation{
 		}},
 	{name: opRunsStatus, title: "A run's state",
 		description: "A run's state (running, ended, lost), its last output lines and, once it ended, its exit status, outcome and the outcome line its command ended with. lost: no end was recorded and its process is gone.",
-		properties:  map[string]any{"repo": repoField, "id": stringField("the run's id", 64), "lines": integerField("how many of its last lines (default 40)", 0, 200)},
+		properties:  map[string]field{"repo": repoField, "id": stringField("the run's id", 64), "lines": integerField("how many of its last lines (default 40)", 0, 200)},
 		required:    []string{"id"}, output: runOutput, readOnly: true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			place, problem := server.checkout(input.Repo)
@@ -409,7 +392,7 @@ var operations = []operation{
 		}},
 	{name: opRunsList, title: "Recent runs",
 		description: "The project's recent runs, newest first, without their lines.",
-		properties:  map[string]any{"repo": repoField, "limit": integerField("how many (default 20)", 1, runsKept)},
+		properties:  map[string]field{"repo": repoField, "limit": integerField("how many (default 20)", 1, runsKept)},
 		output:      map[string]any{"runs": map[string]any{"type": "array", "items": runSchema}}, readOnly: true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			place, problem := server.checkout(input.Repo)
@@ -453,7 +436,11 @@ func operationNamed(name string) (operation, bool) {
 func definitions() []map[string]any {
 	tools := make([]map[string]any, 0, len(operations))
 	for _, each := range operations {
-		input := map[string]any{"type": "object", "properties": each.properties, "additionalProperties": false}
+		properties := map[string]any{}
+		for name, input := range each.properties {
+			properties[name] = input.schema()
+		}
+		input := map[string]any{"type": "object", "properties": properties, "additionalProperties": false}
 		if len(each.required) > 0 {
 			input["required"] = each.required
 		}
@@ -567,12 +554,11 @@ func waitMinutes(place checkout, timeout int) int {
 	return (seconds+59)/60 + 5
 }
 
-func landProperties() map[string]any {
-	return map[string]any{"repo": repoField, "change": integerField("an existing open change request from this branch", 1, math.MaxInt32),
-		"title": stringField("the new change request's title", 200),
-		"body":  stringField("its description (default: one from the branch's commits)", 64<<10),
-		"cards": map[string]any{"type": "array", "items": patternField("a card id, or none with reason", namePattern), "maxItems": 16,
-			"description": "the cards the change is for"},
+func landProperties() map[string]field {
+	return map[string]field{"repo": repoField, "change": integerField("an existing open change request from this branch", 1, math.MaxInt32),
+		"title":   stringField("the new change request's title", 200),
+		"body":    stringField("its description (default: one from the branch's commits)", 64<<10),
+		"cards":   arrayField("the cards the change is for", patternField("a card id, or none with reason", namePattern), 0, 16),
 		"closes":  booleanField("the change finishes the cards"),
 		"reason":  stringField("why the change is no card's work (with cards [none])", 500),
 		"prepare": booleanField("stop ready for a person, whatever land.autonomy says"),

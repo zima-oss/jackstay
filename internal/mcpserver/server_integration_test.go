@@ -309,7 +309,7 @@ func TestTwoServersNeverBothReserveOneOperation(t *testing.T) {
 			go func() {
 				_, _, problem := server.reserve(place, opLandRun, keyLand, func(runStore, string) ([]string, error) {
 					return []string{"jst", "land"}, nil
-				})
+				}, nil)
 				results <- problem
 			}()
 		}
@@ -343,5 +343,30 @@ func TestALaunchedRunPublishesItsProcess(t *testing.T) {
 	store, _ := harness.server.store(place)
 	if data, err := os.ReadFile(store.pidPath(id)); err != nil || strings.TrimSpace(string(data)) == "" {
 		t.Fatalf("no process published: %q %v", data, err)
+	}
+}
+
+// A launcher that never publishes its process is stopped within the bound; its run is ended, not
+// left reserved, and the key is free again.
+func TestALauncherThatNeverPublishesIsStoppedAndItsRunEnded(t *testing.T) {
+	harness := newHarness(t)
+	harness.server.script = `sleep 30`
+	harness.server.publishWait = 300 * time.Millisecond
+	if code := harness.client.errorCode(opTestRun, map[string]any{"scope": "x-fast"}); code != codeFailed {
+		t.Fatalf("code %s", code)
+	}
+	runs, _ := harness.client.call(opRunsList, map[string]any{})
+	list := runs["runs"].([]any)
+	if len(list) != 1 {
+		t.Fatalf("runs %v", list)
+	}
+	run := list[0].(map[string]any)
+	if run["state"] != stateEnded || run["exit_status"] != float64(125) {
+		t.Fatalf("run %v", run)
+	}
+	harness.server.script = endScript
+	harness.server.publishWait = publishWait
+	if started, isError := harness.client.call(opTestRun, map[string]any{"scope": "x-fast"}); isError {
+		t.Fatalf("the key is still held: %v", started)
 	}
 }

@@ -48,7 +48,7 @@ refusal before anything ran, with ` + "`isError`" + ` true and a code below.
 		fmt.Fprintf(&page, "\n## %s\n\n%s\n\n", each.name, each.description)
 		page.WriteString("| Input | Type | Required | Meaning |\n|---|---|---|---|\n")
 		for _, name := range sortedNames(each.properties) {
-			schema, _ := each.properties[name].(map[string]any)
+			schema := each.properties[name].schema()
 			description, _ := schema["description"].(string)
 			fmt.Fprintf(&page, "| `%s` | %s | %s | %s |\n", name, typeOf(schema), yes(slices.Contains(each.required, name)), description)
 		}
@@ -111,7 +111,7 @@ func yes(value bool) string {
 	return "no"
 }
 
-func sortedNames(properties map[string]any) []string {
+func sortedNames[Value any](properties map[string]Value) []string {
 	names := make([]string, 0, len(properties))
 	for name := range properties {
 		names = append(names, name)

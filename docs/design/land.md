@@ -180,8 +180,10 @@ after it is typed, then merges (or queues). `--confirm` is refused without a ter
 `--prepare`. `jst mcp`'s `land.confirm` is the same step run inside the server, with the number a
 person approved in the MCP client in place of the number typed
 ([W-153](../decisions/W-153-mcp-server.md)), bound to the head the person saw (the `head` line of
-the hand-over and of `jst land status`): another head, or commits not pushed, are refused, and it
-never pushes. It is offered to every client, and the client decides
+the hand-over and of `jst land status`). It takes its own path, which changes nothing before the
+merge: another head, commits not pushed, or a branch behind a base that must be up to date are
+refused (no push, no branch update, no description rewritten), the policy and the required checks
+are judged at that head, and the merge names it as the expected head. It is offered to every client, and the client decides
 who may call it.
 
 Three things keep that true for an agent:

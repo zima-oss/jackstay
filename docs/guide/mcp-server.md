@@ -81,8 +81,10 @@ in Claude Code, leave `land.confirm` out of the tools you allow without asking.
 
 jackstay still judges the change before the merge: it refuses a number that is not this branch's
 change request, a change whose head is not the approved one, and a branch with commits not pushed
-(an approved merge never pushes); it reads the policy and the checks again, merges at the approved
-head, and deletes the remote branch. `land.confirm` runs inside the server process, so closing the
+(an approved merge never pushes), and a branch behind a base that must be up to date (it is never
+updated: update it with `land.run`, then ask the person again). It judges the policy and the
+required checks at the approved head, asks the host to merge with that head as the expected one, so
+a head that moves in between is refused by the host, and deletes the remote branch. `land.confirm` runs inside the server process, so closing the
 connection stops it. In a terminal nothing changes: `jst land --confirm` needs a person typing at
 a terminal, and an agent's shell is refused.
 

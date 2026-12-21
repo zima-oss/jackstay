@@ -13,15 +13,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
-	"unicode/utf8"
 
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
@@ -77,7 +76,11 @@ type Server struct {
 	confirm func(args []string, dir string, number int, head string, stdout, stderr io.Writer) int
 	// bound is syncBound unless a test gave its own.
 	bound time.Duration
-	now   func() time.Time
+	// script is the launcher's shell script (endScript), and publishWait how long it may take to
+	// publish its process.
+	script      string
+	publishWait time.Duration
+	now         func() time.Time
 
 	mutex sync.Mutex
 	// started are the runs this server started, for the bound on running ones.
@@ -123,7 +126,8 @@ func Run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 
 // NewServer is a server that runs executable, with no default checkout.
 func NewServer(executable string) *Server {
-	return &Server{executable: executable, confirm: land.RunApproved, bound: syncBound, now: time.Now}
+	return &Server{executable: executable, confirm: land.RunApproved, bound: syncBound, now: time.Now,
+		script: endScript, publishWait: publishWait}
 }
 
 // Serve answers one stdio connection.
@@ -214,11 +218,11 @@ func readArguments(operation operation, raw json.RawMessage) (arguments, *opErro
 	}
 	given := map[string]bool{}
 	for _, member := range members {
-		schema, known := operation.properties[member.Name].(map[string]any)
+		field, known := operation.properties[member.Name]
 		if !known {
 			return input, refuse(codeInvalidArgument, "%s takes no argument %q", operation.name, member.Name)
 		}
-		if problem := withinBounds(member.Name, schema, member.Value); problem != nil {
+		if problem := field.check(member.Name, member.Value); problem != nil {
 			return input, problem
 		}
 		given[member.Name] = true
@@ -232,49 +236,6 @@ func readArguments(operation operation, raw json.RawMessage) (arguments, *opErro
 		return input, refuse(codeInvalidArgument, "an argument has the wrong type: %v", err)
 	}
 	return input, nil
-}
-
-// withinBounds refuses a value outside the bounds its schema advertises: an integer's minimum and
-// maximum, a string's length and pattern, a list's length.
-func withinBounds(name string, schema map[string]any, value []byte) *opError {
-	var decoded any
-	if err := json.Unmarshal(value, &decoded); err != nil {
-		return refuse(codeInvalidArgument, "%s cannot be read", name)
-	}
-	bound := func(key string) (float64, bool) {
-		number, found := schema[key].(int)
-		return float64(number), found
-	}
-	switch typed := decoded.(type) {
-	case float64:
-		if schema["type"] != "integer" {
-			break
-		}
-		if typed != math.Trunc(typed) {
-			return refuse(codeInvalidArgument, "%s must be a whole number", name)
-		}
-		if minimum, found := bound("minimum"); found && typed < minimum {
-			return refuse(codeInvalidArgument, "%s must be at least %v", name, minimum)
-		}
-		if maximum, found := bound("maximum"); found && typed > maximum {
-			return refuse(codeInvalidArgument, "%s must be at most %v", name, maximum)
-		}
-	case string:
-		if maximum, found := bound("maxLength"); found && float64(utf8.RuneCountInString(typed)) > maximum {
-			return refuse(codeInvalidArgument, "%s must be at most %v characters", name, maximum)
-		}
-		if pattern, found := schema["pattern"].(string); found && !regexp.MustCompile(pattern).MatchString(typed) {
-			return refuse(codeInvalidArgument, "%s %q does not match %s", name, typed, pattern)
-		}
-	case []any:
-		if minimum, found := bound("minItems"); found && float64(len(typed)) < minimum {
-			return refuse(codeInvalidArgument, "%s needs at least %v items", name, minimum)
-		}
-		if maximum, found := bound("maxItems"); found && float64(len(typed)) > maximum {
-			return refuse(codeInvalidArgument, "%s takes at most %v items", name, maximum)
-		}
-	}
-	return nil
 }
 
 // checkout is the repository a call runs in.
@@ -419,43 +380,49 @@ func lastLine(text string) string {
 }
 
 // start begins `jst WORDS` in the checkout as a run under `jst bg` (minutes its deadline; 0 is
-// jst bg's default) and answers with the run. The run is recorded before its command can start;
-// prepare, when not nil, writes what the words need (a description file) and gives more words.
+// jst bg's default) and answers with the run. prepare, when not nil, writes what the words need (a
+// description file) and gives more words.
 func (server *Server) start(place checkout, operation, key string, words []string, minutes int,
 	prepare func(store runStore, id string) ([]string, error)) (any, string, *opError) {
-	store, record, problem := server.reserve(place, operation, key, func(store runStore, id string) ([]string, error) {
+	command := func(store runStore, id string) ([]string, error) {
 		command := append([]string{"jst"}, words...)
 		if prepare == nil {
 			return command, nil
 		}
 		more, err := prepare(store, id)
 		return append(command, more...), err
-	})
+	}
+	launch := func(store runStore, record *runRecord) *opError {
+		argv := []string{server.executable, "bg"}
+		if minutes > 0 {
+			argv = append(argv, "--for", strconv.Itoa(minutes))
+		}
+		argv = append(append(argv, "--name", "mcp-"+record.ID, "--", server.executable), record.Command[1:]...)
+		pid, begun, err := store.launch(record.ID, server.script, argv, place.dir, environment())
+		if err != nil {
+			return refuse(codeFailed, "the run could not start: %v", err)
+		}
+		if !store.awaitPublished(record.ID, pid, server.publishWait) {
+			_ = syscall.Kill(-pid, syscall.SIGKILL) // its own process group (Setsid)
+			return refuse(codeFailed, "the run's launcher did not start within %s; it was stopped", server.publishWait)
+		}
+		record.PID, record.Start = pid, begun
+		return nil
+	}
+	store, record, problem := server.reserve(place, operation, key, command, launch)
 	if problem != nil {
 		return nil, "", problem
 	}
-	argv := []string{server.executable, "bg"}
-	if minutes > 0 {
-		argv = append(argv, "--for", fmt.Sprint(minutes))
-	}
-	argv = append(append(argv, "--name", "mcp-"+record.ID, "--", server.executable), record.Command[1:]...)
-	pid, begun, err := store.launch(record.ID, argv, place.dir, environment())
-	if err != nil {
-		store.remove(record.ID) // nothing ran
-		return nil, "", refuse(codeFailed, "the run could not start: %v", err)
-	}
-	// The launcher's shell also published its id (<id>.pid): this adds its start, best effort.
-	record.PID, record.Start = pid, begun
-	_ = store.write(record)
 	return server.answerRun(store, record)
 }
 
-// reserve records a new run before anything runs, under the store's lock shared by every server
-// of the account, so two clients never both start one: busy while a run of the same key runs (or
-// is starting) in the worktree, or while this server runs runsRunning. command gives the run's
-// words once its id is known.
+// reserve records a new run under the store's lock, shared by every server of the account, so two
+// clients never both start one: busy while a run of the same key runs in the worktree, or while
+// this server runs runsRunning. command gives the run's words once its id is known. The record
+// always names a live process: this server's at once, then, when begin starts a process (still
+// under the lock), that one. A begin that fails leaves the run ended with exit 125.
 func (server *Server) reserve(place checkout, operation, key string,
-	command func(store runStore, id string) ([]string, error)) (runStore, runRecord, *opError) {
+	command func(store runStore, id string) ([]string, error), begin func(store runStore, record *runRecord) *opError) (runStore, runRecord, *opError) {
 	store, problem := server.store(place)
 	if problem != nil {
 		return runStore{}, runRecord{}, problem
@@ -499,11 +466,25 @@ func (server *Server) reserve(place checkout, operation, key string,
 		store.remove(id)
 		return runStore{}, runRecord{}, refuse(codeFailed, "the run cannot be prepared: %v", err)
 	}
+	self := os.Getpid()
+	var begun int64
+	if row, found, err := procs.Row(self); err == nil && found {
+		begun = row.StartMicros
+	}
 	record := runRecord{ID: id, Operation: operation, Key: key, Worktree: place.top, Command: words,
-		Started: server.now().UTC().Format(time.RFC3339)}
+		Started: server.now().UTC().Format(time.RFC3339), PID: self, Start: begun}
 	if err := store.write(record); err != nil {
 		store.remove(id)
 		return runStore{}, runRecord{}, refuse(codeFailed, "the run cannot be recorded: %v", err)
+	}
+	if begin != nil {
+		if problem := begin(store, &record); problem != nil {
+			_ = store.writeEnd(id, 125)
+			return runStore{}, runRecord{}, problem
+		}
+		if err := store.write(record); err != nil {
+			return runStore{}, runRecord{}, refuse(codeFailed, "the run started but cannot be recorded: %v", err)
+		}
 	}
 	server.started = append(server.started, startedRun{store: store, id: id})
 	return store, record, nil
@@ -517,23 +498,14 @@ func (server *Server) answerRun(store runStore, record runRecord) (any, string, 
 }
 
 // startConfirm runs `jst land --confirm` inside the server with the number and head a person
-// approved, as a run read like any other; it lives as long as the server.
+// approved, as a run read like any other, recorded as this server's process; it lives as long as
+// the server.
 func (server *Server) startConfirm(place checkout, number int, head string, args []string) (any, string, *opError) {
-	self := os.Getpid()
-	var begun int64
-	if row, found, err := procs.Row(self); err == nil && found {
-		begun = row.StartMicros
-	}
 	store, record, problem := server.reserve(place, opLandConfirm, keyLand, func(runStore, string) ([]string, error) {
 		return append([]string{"jst", "land", "--confirm"}, args...), nil
-	})
+	}, nil)
 	if problem != nil {
 		return nil, "", problem
-	}
-	record.PID, record.Start = self, begun
-	if err := store.write(record); err != nil {
-		store.remove(record.ID)
-		return nil, "", refuse(codeFailed, "the run cannot be recorded: %v", err)
 	}
 	log, err := os.OpenFile(store.logPath(record.ID), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) // #nosec G304 -- the run's own log
 	if err != nil {

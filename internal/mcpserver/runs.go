@@ -28,9 +28,8 @@ const (
 	runsKept = 50
 	// runsMaxAge is how long an ended run is kept.
 	runsMaxAge = 7 * 24 * time.Hour
-	// startGrace is how long a reserved run may go without its process published before it is
-	// lost: the launch of its shell, well within it.
-	startGrace = time.Minute
+	// publishWait bounds the wait for a launched run's shell to publish its process.
+	publishWait = 5 * time.Second
 	// runsRunning is how many runs one server may have running at once.
 	runsRunning = 8
 	// tailBytes is how much of a run's log is read for its lines.
@@ -227,18 +226,40 @@ func (store runStore) running(record runRecord) bool {
 	return store.alive(record)
 }
 
-// alive says whether a run with no end still runs: its process as recorded, else as its launcher
-// published it (<id>.pid), else, while young, a run reserved and starting.
+// alive says whether a run with no end still runs: the process its record names (the server that
+// reserved it, then its launcher), or the launcher as it published itself (<id>.pid), which
+// covers a server gone between the launch and the record naming the launcher.
 func (store runStore) alive(record runRecord) bool {
-	if record.PID > 0 {
-		return processAlive(record.PID, record.Start)
+	if processAlive(record.PID, record.Start) {
+		return true
 	}
-	if data, err := durable.ReadLimited(store.pidPath(record.ID), 64); err == nil {
-		pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-		return err == nil && processAlive(pid, 0)
+	pid, published := store.published(record.ID)
+	return published && processAlive(pid, 0)
+}
+
+// published is the process a launched run's shell published, if it did.
+func (store runStore) published(id string) (int, bool) {
+	data, err := durable.ReadLimited(store.pidPath(id), 64)
+	if err != nil {
+		return 0, false
 	}
-	started, err := time.Parse(time.RFC3339, record.Started)
-	return err == nil && store.now().Sub(started) < startGrace
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	return pid, err == nil && pid > 0
+}
+
+// awaitPublished waits, at most wait, for the shell launched as pid to publish itself; false when
+// it ended or the wait ran out first.
+func (store runStore) awaitPublished(id string, pid int, wait time.Duration) bool {
+	limit := time.Now().Add(wait)
+	for {
+		if published, found := store.published(id); found && published == pid {
+			return true
+		}
+		if !processAlive(pid, 0) || !time.Now().Before(limit) {
+			return false
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // processAlive says whether the process of that id and start runs; a table that cannot be read
@@ -321,7 +342,7 @@ const endScript = `end=$1; pid=$2; shift 2; ` +
 
 // launch starts argv in dir as a session of its own, its output appended to the run's log and its
 // end written by endScript. The server reaps it while it runs; it outlives the server.
-func (store runStore) launch(id string, argv []string, dir string, env []string) (pid int, start int64, err error) {
+func (store runStore) launch(id, script string, argv []string, dir string, env []string) (pid int, start int64, err error) {
 	input, err := os.Open(os.DevNull)
 	if err != nil {
 		return 0, 0, err
@@ -332,7 +353,7 @@ func (store runStore) launch(id string, argv []string, dir string, env []string)
 		return 0, 0, err
 	}
 	defer func() { _ = output.Close() }()
-	words := append([]string{"/bin/sh", "-c", endScript, "sh", store.endPath(id), store.pidPath(id)}, argv...)
+	words := append([]string{"/bin/sh", "-c", script, "sh", store.endPath(id), store.pidPath(id)}, argv...)
 	process, err := os.StartProcess("/bin/sh", words, &os.ProcAttr{Dir: dir, Env: env, // #nosec G204 -- jst's own words, checked per operation
 		Files: []*os.File{input, output, output}, Sys: &syscall.SysProcAttr{Setsid: true}})
 	if err != nil {
