@@ -151,7 +151,7 @@ func TestPruningNeverTouchesAnOpenCapture(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = newer.Close()
-		if err := kept.finish(id, ""); err != nil {
+		if err := kept.finish(id, "", now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -163,20 +163,22 @@ func TestPruningNeverTouchesAnOpenCapture(t *testing.T) {
 	}
 	ends, _ := filepath.Glob(filepath.Join(kept.folder, "*"+endSuffix))
 	logs, _ := filepath.Glob(filepath.Join(kept.folder, "*"+logSuffix))
-	// The 30 ended kept at the last start, that start's own (ended after it pruned), and the open one.
-	if len(logs) != receipts.KeepOutputs+2 || len(ends) != receipts.KeepOutputs+1 {
+	// The newest 30 complete, and the open one beside them.
+	if len(logs) != receipts.KeepOutputs+1 || len(ends) != receipts.KeepOutputs {
 		t.Errorf("%d logs, %d ends", len(logs), len(ends))
 	}
 }
 
-// 30 complete captures stay when an interrupted capture and a new one are added (round 3).
-func TestAnInterruptedCaptureDoesNotEvictCompleteOnes(t *testing.T) {
+// 30 complete captures stay when an interrupted, an incomplete and a new capture are added: what
+// does not count never evicts what does.
+func TestCapturesThatDoNotCountEvictNone(t *testing.T) {
 	kept := store{folder: t.TempDir()}
 	now := time.Now()
 	for index := range receipts.KeepOutputs {
 		writeCapture(t, kept, fmt.Sprintf("%016x-1", index+1), "done\n", endComplete)
 	}
-	writeCapture(t, kept, "1000000000000000-1", "half", "") // interrupted: no end
+	writeCapture(t, kept, "1000000000000000-1", "half", "")                         // interrupted: no end
+	writeCapture(t, kept, "1000000000000001-1", "part", stateIncomplete+": unread") // ended incomplete
 	_, file, err := kept.start(now)
 	if err != nil {
 		t.Fatal(err)
@@ -187,8 +189,38 @@ func TestAnInterruptedCaptureDoesNotEvictCompleteOnes(t *testing.T) {
 			t.Fatalf("capture %d: %s", index+1, state)
 		}
 	}
-	if state, _ := kept.state("1000000000000000-1"); state != stateUnfinished {
-		t.Fatalf("the interrupted capture: %s", state)
+	for id, want := range map[string]string{"1000000000000000-1": stateUnfinished, "1000000000000001-1": stateIncomplete} {
+		if state, _ := kept.state(id); state != want {
+			t.Errorf("%s: %s", id, state)
+		}
+	}
+}
+
+// After a complete capture finishes the store holds exactly 30 complete: the oldest went.
+func TestFinishingACompleteCaptureKeepsThirty(t *testing.T) {
+	kept := store{folder: t.TempDir()}
+	now := time.Now()
+	for index := range receipts.KeepOutputs {
+		writeCapture(t, kept, fmt.Sprintf("%016x-1", index+1), "done\n", endComplete)
+	}
+	id, file, err := kept.start(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = file.Close()
+	if err := kept.finish(id, "", now); err != nil {
+		t.Fatal(err)
+	}
+	ends, _ := filepath.Glob(filepath.Join(kept.folder, "*"+endSuffix))
+	logs, _ := filepath.Glob(filepath.Join(kept.folder, "*"+logSuffix))
+	if len(logs) != receipts.KeepOutputs || len(ends) != receipts.KeepOutputs {
+		t.Fatalf("%d logs, %d ends", len(logs), len(ends))
+	}
+	if state, _ := kept.state(fmt.Sprintf("%016x-1", 1)); state != stateMissing {
+		t.Errorf("the oldest: %s", state)
+	}
+	if state, _ := kept.state(id); state != stateComplete {
+		t.Errorf("the new one: %s", state)
 	}
 }
 

@@ -15,9 +15,11 @@ import (
 // The capture store, on the rules of jst test's kept outputs (internal/receipts/output.go): a run's
 // output is RUN_ID.log, written while the command runs; its end is recorded beside it in RUN_ID.end
 // ("complete", or "incomplete: why"), written atomically once the command ended. A capture with no
-// end is still being written, or was abandoned. Pruning (receipts.PruneKept) keeps the newest
-// receipts.KeepOutputs, removes an older one only once it has an end or has had none for
-// receipts.KeepUnfinished, and never touches one still being written.
+// end is still being written, or was abandoned. Retention is receipts.PruneKept's rule with the
+// complete captures counted: the newest receipts.KeepOutputs complete ones stay; an incomplete or
+// unfinished one never takes a complete one's place and goes after receipts.KeepUnfinished without
+// a change, so one still being written stays. The store is pruned when a capture starts and when
+// one is recorded complete, so after any jst out it holds at most receipts.KeepOutputs complete.
 type store struct{ folder string }
 
 const (
@@ -45,17 +47,31 @@ func (kept store) start(now time.Time) (string, *os.File, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	receipts.PruneKept(kept.folder, id+logSuffix, kept.ended, now)
+	kept.prune(now)
 	return id, file, nil
 }
 
-// finish records a capture's end: complete, or incomplete with why.
-func (kept store) finish(id, problem string) error {
+// finish records a capture's end: complete, or incomplete with why. A complete one prunes the store.
+func (kept store) finish(id, problem string, now time.Time) error {
 	text := endComplete
 	if problem != "" {
 		text = stateIncomplete + ": " + problem
 	}
-	return durable.WriteAtomic(kept.path(id, endSuffix), []byte(text+"\n"), 0o600, 0)
+	if err := durable.WriteAtomic(kept.path(id, endSuffix), []byte(text+"\n"), 0o600, 0); err != nil {
+		return err
+	}
+	if problem == "" {
+		kept.prune(now)
+	}
+	return nil
+}
+
+// prune applies the retention rule, complete captures counted.
+func (kept store) prune(now time.Time) {
+	receipts.PruneKept(kept.folder, receipts.KeepOutputs, func(id string) bool {
+		state, _ := kept.state(id)
+		return state == stateComplete
+	}, now)
 }
 
 // state is a capture's state and, when incomplete, why.
@@ -72,17 +88,6 @@ func (kept store) state(id string) (string, string) {
 		return stateIncomplete, strings.TrimPrefix(text, stateIncomplete+": ")
 	}
 	return stateComplete, ""
-}
-
-// ended says which of the run ids have an end recorded.
-func (kept store) ended(runIDs []string) map[string]bool {
-	found := map[string]bool{}
-	for _, id := range runIDs {
-		if _, err := os.Stat(kept.path(id, endSuffix)); err == nil {
-			found[id] = true
-		}
-	}
-	return found
 }
 
 // newestComplete is the newest complete capture's run id, or "".

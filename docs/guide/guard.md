@@ -110,8 +110,9 @@ between them, and ends with the command's status. That `jst out show` line print
 were cut, of that run by its id, whatever runs since; `jst out last` prints the newest output. An
 output counts only once its command ended and all of it was read: one that was not read to its
 end prints nothing but a warning (the exit status is the command's), and one still being written,
-stopped, or incomplete is never shown as an output. Outputs are kept as `jst test` keeps its own:
-the newest 30, one still being written never removed, one abandoned removed after a week. The
+stopped, or incomplete is never shown as an output. Outputs are kept by `jst test`'s rule: the
+newest 30 complete ones stay; an incomplete or unfinished one never pushes a complete one out and
+goes once it has not changed for a week, so one still being written stays. The
 rewrite adds no
 permission decision: the person's own permission rules judge the rewritten command (in auto mode
 Claude Code may deny a call whose input a hook changed; the agent can then run it again). The

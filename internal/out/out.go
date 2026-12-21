@@ -106,7 +106,7 @@ func command(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 // that is not whole (problem says why), or whose end cannot be recorded, is not printed, cut or
 // offered for a reread: only a warning says so.
 func conclude(kept store, id, problem string, limit int, stdout, stderr io.Writer) {
-	if err := kept.finish(id, problem); err != nil && problem == "" {
+	if err := kept.finish(id, problem, time.Now()); err != nil && problem == "" {
 		problem = "its end could not be recorded: " + err.Error()
 	}
 	if problem != "" {
