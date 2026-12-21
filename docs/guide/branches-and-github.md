@@ -87,7 +87,7 @@ its commits; nothing else is stored.
   commit `Batch: NAME`.
 - `jst batch add SLICE`, run in the batch's checkout (clean, nothing under way), squashes the
   slice into one commit (`git merge --squash`, never a rebase). Its message is `--subject` (for a
-  slice of one commit, that commit's subject may stand in; a slice of several needs `--subject`,
+  slice of one commit, merges aside, that commit's subject may stand in; a slice of several needs `--subject`,
   else exit 2), one `Card:` line naming every card the slice's commits name
   and the cards the slice is bound to (`jst start --card`; `--closes` writes them `(closes)`), the
   slice's revert lines, and `Batch-member: SLICE@TIP`. `jst land` copies every `Batch-member:`

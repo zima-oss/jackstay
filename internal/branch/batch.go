@@ -263,17 +263,24 @@ func batchAdd(request addRequest, workDir string, stdout, stderr io.Writer) erro
 	if err := here.judgeAloneSlice(settings.Alone, exclude, slice); err != nil {
 		return err
 	}
+	// The slice's work, its merges (a `jst sync`, say) left out: what --subject must name.
+	var work []cards.Commit
+	if previous == "" && request.subject == "" {
+		if work, err = here.commitsOf(append([]string{"--no-merges"}, exclude...)...); err != nil {
+			return err
+		}
+	}
 	subject := request.subject
 	switch {
 	case previous != "":
 		subject = batchPrefix + "update " + slice
 	case len(commits) == 0:
 		return failed("%s has no commit of its own that batch %s or %s lacks: nothing to add", slice, name, base.Ref)
-	case subject == "" && len(commits) > 1:
+	case subject == "" && len(work) != 1:
 		// The first commit's subject would name only part of the slice.
-		return refused("%s has %d commits of its own: say what the slice does in one line with --subject", slice, len(commits))
+		return refused("%s has %d commits of its own, merges aside: say what the slice does in one line with --subject", slice, len(work))
 	case subject == "":
-		subject, _, _ = strings.Cut(commits[0].Message, "\n")
+		subject, _, _ = strings.Cut(work[0].Message, "\n")
 	}
 	message := memberMessage(rules, subject, commits, bound, request.closes, slice, tip)
 	if request.closes && section != nil {

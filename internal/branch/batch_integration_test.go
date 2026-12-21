@@ -107,7 +107,7 @@ func TestBatchAddSquashesEachSliceIntoOneCommit(t *testing.T) {
 	secondTip := fix.git(second, "rev-parse", "HEAD")
 
 	// Two commits of its own: the first one's subject would name only part of the slice.
-	fix.add("parser").want(t, 2, "parser has 2 commits of its own", "--subject")
+	fix.add("parser").want(t, 2, "parser has 2 commits of its own, merges aside", "--subject")
 	fix.add("parser", "--subject", "parser: read the header and the body").want(t, 0, "parser at "+firstTip[:10]+" added to batch int")
 	got := fix.message(fix.batch, "HEAD")
 	if want := "parser: read the header and the body\n\nCard: T-1\nBatch-member: parser@" + firstTip; got != want {
@@ -259,6 +259,18 @@ func TestBatchAddRefusesAloneWarnsOpenCardsAndLeavesAConflict(t *testing.T) {
 	fix.git(fix.root, "fetch", "-q", "origin")
 	fix.slice("fresh", nil, sliceCommit{"fresh: work", map[string]string{"fresh.txt": "f\n"}})
 	fix.add("fresh").want(t, 0, "fresh at")
+
+	// One commit of its own and a merge of the default branch (`jst sync`): the commit's subject
+	// is the slice's, the merge not counted.
+	synced := fix.slice("synced", nil, sliceCommit{"synced: work", map[string]string{"synced.txt": "s\n"}})
+	fix.git(fix.other, "pull", "-q", "--ff-only", "origin", "main")
+	fix.advanceMain("elsewhere.txt", "e\n")
+	fix.git(fix.root, "fetch", "-q", "origin")
+	fix.git(synced, "merge", "-q", "--no-edit", "origin/main")
+	fix.add("synced").want(t, 0, "synced: work")
+	if subject := fix.git(fix.batch, "log", "-1", "--format=%s"); subject != "synced: work" {
+		t.Fatalf("subject %q", subject)
+	}
 }
 
 // Only a batch takes members; a plain branch is shown as none; a member line of another shape is

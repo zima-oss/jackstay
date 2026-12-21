@@ -1322,7 +1322,7 @@ follows the last one). No file, ref or config key of jackstay's records it.
   2. `land.alone` (the batch checkout's `jackstay.json`): a path of a named set that the slice's
      own commits change (`git log --name-only TIP ^HEAD ^DEFAULT`, and `^PREV` on a re-add; merges
      name none) refuses the slice, exit 1, naming the set and the paths;
-  3. the message: subject (`--subject`; without it, a slice of one own commit takes that commit's
+  3. the message: subject (`--subject`; without it, a slice of one own commit, merges aside, takes that commit's
      subject and a slice of several is exit 2), a blank line, the union (`cards.Rules.UnionOf`) of the bound cards
      (`cardbinding`, first; each `(closes)` with `--closes`) and the Card lines of the slice's own
      commits (`TIP ^HEAD ^DEFAULT`, and `^PREV` on a re-add), the slice's revert lines, and

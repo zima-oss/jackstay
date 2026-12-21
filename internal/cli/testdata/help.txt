@@ -89,8 +89,9 @@ merge, so the slice's resolution goes in. One add of a batch runs at a time: a s
 jst land copies every Batch-member line into the description.
   --closes        write the bound cards "(closes)": the batch finishes them; a warning when the
                   card file at SLICE's tip does not say done or verified (jst land would refuse)
-  --subject TEXT  the first add's subject; needed when the slice has more than one commit of its
-                  own (its first commit's subject would name only part of it)
+  --subject TEXT  the first add's subject; needed unless the slice has exactly one commit of its
+                  own, merges (a jst sync) aside: one commit's subject would name only part of
+                  several
 
 A slice whose own commits (not those it took from the batch or the default branch) touch a path
 of a set land.alone names is refused: it lands by itself. After a conflict on a first add, resolve,

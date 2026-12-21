@@ -78,7 +78,7 @@ What changed in each jackstay release, newest first. The form follows
 - `jst batch`: slices gathered on one branch, one commit each, landing through one change request.
   `jst batch new NAME` is `jst start NAME` whose branch begins with the commit `Batch: NAME`.
   `jst batch add SLICE`, in the batch's checkout, squashes the slice into one commit: its subject
-  is `--subject`, which a slice of several commits needs (one commit's subject stands in for a
+  is `--subject`, which a slice of several commits needs (one commit's subject, merges aside, stands in for a
   slice of one), and it carries the slice's Card lines, its bound cards (`--closes` writes them `(closes)`, with a warning when a card's file
   does not say `done` or `verified`) and `Batch-member: SLICE@TIP`; adding it again after review
   fixes brings only its new commits, as `Batch: update SLICE` (git 2.40 or later), and a
