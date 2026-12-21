@@ -1211,7 +1211,8 @@ for: git config `branch.NAME.jstCard`, one value holding the IDs joined by comma
 the clone's config and nowhere else (no file of jackstay's). The start commit is resolved once:
 the cards are judged by the `cards` section of `jackstay.json` at that commit (its `extends` read
 there too) and its card files, and the branch is made at it. An ID with no card file in
-`cards.dir` there, or no `cards` section there, is exit 2 before anything is made.
+`cards.dir` there, or no `cards` section there, is exit 2 before anything is made; so is an ID with
+a comma or a space, which the binding cannot hold.
 
 **The name's lock.** A branch name has a clone-wide lock: an exclusive `flock` on
 `<git common dir>/jackstay/locks/branch-<hash of the name>.lock` (`cardbinding.Lock`, the shared
@@ -1226,9 +1227,11 @@ neither `jst start` nor `jst tidy --fix` ever sees the other half done. `jst sta
    branch has the name, and this start holds it);
 4. makes the branch alone (`git branch --no-track NAME COMMIT`);
 5. with `--card`, writes the binding, the whole list in one `git config --replace-all`;
-6. adds the worktree (`git worktree add PATH NAME`), then gives the lock back. A failure there, a
+6. adds the worktree (`git worktree add PATH NAME`) and records the clone, then gives the lock
+   back. A failure there, a
    failing `post-checkout` hook included, keeps the branch and its binding: `jst start` names the
-   branch, the worktree that remains, and `jst tidy --fix --branch NAME`, and exits 1.
+   branch, the worktree that remains, and `jst tidy --fix --branch NAME`, and exits 1. A branch
+   deleted by hand since step 4 is said to be gone, and its binding is unset.
 
 A start stopped between steps 4 and 5 leaves a branch with no binding: an absent binding, never
 part of one and never an older branch's. Starting it again is refused for the existing branch;
@@ -1239,7 +1242,9 @@ config behind) and unsets the binding, then gives the lock back. So tidy never j
 start has made and not yet checked out: it waits, then finds it checked out and keeps it. Every change
 tidy makes to a branch's name happens in one hold of that name's lock: a worktree on the branch is
 judged again under it (the same branch at the same commit, still finished), removed, and the branch
-judged again and deleted with its binding before the lock is given back. A clone has one
+judged again and deleted with its binding before the lock is given back. A worktree whose
+branch's lock tidy had to wait for is kept for that sweep: its survey, which takes no lock, may
+have seen it while a start was still publishing it. A clone has one
 `jst tidy --fix` at a time, from its survey to its last removal (an exclusive flock on
 `<git common dir>/jackstay/locks/tidy.lock`; a second one says it waits, and waits; a plain
 `jst tidy` takes no lock). So a worktree path a sweep judged is freed only by that sweep, and
@@ -1251,7 +1256,9 @@ Its readers:
 
 - `jst land` without `--card` takes the bound cards for it ([land.md](land.md) section 3);
 - `jst review`, `review last` and `review check` without `--task` take the bound card as the task
-  when there is exactly one, else the branch;
+  when there is exactly one, else the branch; `jst review` refuses to continue that card's chain
+  when its newest reviewed commit is not an ancestor of the commit under review (another branch
+  bound to the card), naming `--fresh` and `--task`;
 - `jst brief show` gives `cards`, one `Card: ID — title (state)` per bound card, first, and
   `jst brief claude-hook` starts its context with those lines (the title is the card's `title`,
   else its first `# ` heading), even without a saved brief.

@@ -98,6 +98,10 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Changed
 
+- `jst mcp`'s `branch.start` is a run, like `land.run`: it answers with the run's id, and once it
+  ended with exit status 0 `runs.status` gives `start` (`branch`, `worktree` and `cards`, an empty
+  list for a branch bound to none). A fetch, a wait for the name's lock or a `post-checkout` hook no
+  longer ends it at the 50 seconds of a call, with the branch made and nothing said.
 - `test.selection`, `land.human_paths` and the guard's `guard.rules.<id>.paths` match paths with one
   shared matcher, the one `test.selection` used: the same meaning as before (`**` whole segments,
   other wildcards within one), and linear in the path's length however many `**` a glob has.
@@ -110,6 +114,44 @@ What changed in each jackstay release, newest first. The form follows
   run's output out. It is still removed once it has had no end for a week.
 ### Fixed
 
+- The journal masks a token-shaped review task and checkout path: `jackstay.review.task`,
+  `jackstay.review.store` and `jackstay.mcp.repo` are masked part by part, as free text, where they
+  were written as given.
+- `jst mcp`'s `review.run`, `review.check` and `cards.new_from_review` take a task named like a
+  branch (`feat/parser`), as `jst review` files an unbound branch's rounds; a name starting with `-`
+  or holding a control character is still refused.
+- The journal masks the free text of a command `jst mcp` runs (`--title`, `--body`, `--reason`,
+  `--focus`) whatever jst's file is called: a call's exec span keeps it as `jst …`, and `jst bg`
+  traces and lists its own executable as `jst`.
+- `land.alone` sets and `land.human_paths` match a path in any case: on a file system that folds
+  case, a change touching `.GitHub/workflows/x.yml` is the same change as `.github/...`, and it
+  escaped both. Test selection matches as before.
+- `jst start` whose branch is deleted by hand before its worktree is made says the branch is gone
+  and unsets the binding it wrote, instead of saying the branch is kept.
+- `jst start --card` refuses an ID with a comma or a space (exit 2) before it makes the branch; it
+  made the branch and then could not bind it.
+- `jst tidy --fix` keeps, for that sweep, a worktree whose branch's lock it had to wait for: a
+  sweep that surveyed a worktree `jst start` had just checked out, while the start still held the
+  name, removed it with its branch and binding.
+- `jst land --closes true` and `--closes false` (also `--closes=ID`) name the card with that ID;
+  they were read as a bare `--closes` (every card) and as no `--closes`.
+- `jst cards new --from-review` refuses, before a number is taken and again for the number taken,
+  a file name the card readers would not read as the card's ID by `cards.id` (a pattern whose
+  prefix match differs from its whole match); it wrote a card no card tool found.
+- `jst land` runs git with `git replace` refs ignored: a replacement of the head no longer hides
+  from `land.alone`, `human_paths` or the Card line the commits the host merges.
+- `jst review` without `--task` on a branch bound to a card refuses to continue the card's chain
+  when its newest reviewed commit is not in the commit under review, naming `--fresh` and
+  `--task`: a second branch of the card was reviewed as a step from the first's head.
+- A branch that shares its name with a tag keeps its card binding: `jst land`, `jst review`,
+  `jst brief` and the MCP server read the branch from its full ref, not git's short name
+  (`heads/NAME`).
+- `jst land` refuses a bound card whose ID the base's `cards.id` does not match (exit 2), naming
+  the card and the rule; it was dropped from the description's Card line, with a `--closes` asked
+  for it.
+- `jst land` judges a moved submodule against `land.alone` and `land.human_paths` whatever Git's
+  `diff.ignoreSubmodules` or a committed `.gitmodules` (`ignore = all`) says; with either, a batch
+  moving such a gitlink was not refused and a person's path landed without one.
 - A description `jst land` builds from several commits names every card their `Card:` lines name
   (`(closes)` where any closes it) and keeps their `Batch-member:` lines, not only the last
   commit's Card line. `jst land --card` on an open change replaces only the `Card:` lines at the

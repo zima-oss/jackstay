@@ -167,6 +167,39 @@ type runView struct {
 	OutcomeLine string   `json:"outcome_line,omitempty"`
 	Lines       []string `json:"lines,omitempty"`
 	Log         string   `json:"log"`
+	// Start is what a branch.start run made, once it ended with exit status 0.
+	Start *startMade `json:"start,omitempty"`
+}
+
+// startMade is what `jst start` made, read from its output: the branch, its worktree's absolute
+// path and the cards it is bound to (empty: none).
+type startMade struct {
+	Branch   string   `json:"branch"`
+	Worktree string   `json:"worktree"`
+	Cards    []string `json:"cards"`
+}
+
+// madeBy reads startMade from `jst start`'s lines: `branch NAME on BASE (…)`, `branch NAME is work
+// for A, B (…)` and `worktree PATH`.
+func madeBy(lines []string) *startMade {
+	made := &startMade{Cards: []string{}}
+	for _, line := range lines {
+		line = strings.TrimRight(line, "\r\n")
+		if path, found := strings.CutPrefix(line, "worktree "); found {
+			made.Worktree = path
+		}
+		rest, found := strings.CutPrefix(line, "branch ")
+		if !found {
+			continue
+		}
+		if name, cardsText, work := strings.Cut(rest, " is work for "); work {
+			cardsText, _, _ = strings.Cut(cardsText, " (")
+			made.Branch, made.Cards = name, strings.Split(cardsText, ", ")
+		} else if name, _, on := strings.Cut(rest, " on "); on && made.Branch == "" {
+			made.Branch = name
+		}
+	}
+	return made
 }
 
 // view is record as it stands now, with at most lines of its output's end.
@@ -199,6 +232,9 @@ func (store runStore) view(record runRecord, lines int) runView {
 		// Its last line is a diagnostic, never its outcome: a gate stopped after a passing node
 		// has said passed once already.
 		view.OutcomeLine, view.Outcome = outcomeLine(record.Operation, tail), stateLost
+	}
+	if record.Operation == opBranchStart && view.ExitStatus != nil && *view.ExitStatus == 0 {
+		view.Start = madeBy(tail)
 	}
 	lines = max(lines, 0)
 	if len(tail) > lines {

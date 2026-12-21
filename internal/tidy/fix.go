@@ -95,15 +95,23 @@ func (tidy *tidier) fix(ctx context.Context, found *report, say func(action)) in
 // deletion. The worktree is judged again under the lock and removed only if it is still the one
 // judged: the same branch at the same commit, still finished. No other worktree can have been made
 // at its path since the survey: this is the clone's one `jst tidy --fix` (lockFix), the only one
-// that frees a path, and `jst start` refuses a path that is taken. What was done, in order.
+// that frees a path, and `jst start` refuses a path that is taken. A worktree whose branch's lock
+// another command held when this one asked for it is kept: the survey may have seen it while a
+// start was still publishing it. What was done, in order.
 func (tidy *tidier) fixTree(ctx context.Context, here repo, found *report, item treeItem, again func(scope) (*report, string)) []action {
 	revisitingTree(item.Path)
 	if item.Branch != "" {
-		held, err := cardbinding.Lock(ctx, here.git(), item.Branch)
+		held, waited, err := cardbinding.LockWaited(ctx, here.git(), item.Branch)
 		if err != nil {
 			return []action{{ID: didKeepTree, Target: item.Path, Detail: err.Error()}}
 		}
 		defer held.Release()
+		// The survey may have seen a worktree a `jst start` of the name was still publishing: one
+		// that held the name while this sweep judged it leaves it to the next sweep.
+		if waited {
+			return []action{{ID: didKeepTree, Target: item.Path, Detail: "a `jst start` or `jst tidy` of branch " + item.Branch +
+				" held its name during this sweep: the next sweep judges it"}}
+		}
 	}
 	fresh, whyNot := again(scope{worktrees: []string{item.Path}})
 	var now *treeItem

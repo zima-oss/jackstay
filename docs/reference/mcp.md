@@ -20,7 +20,7 @@ refusal before anything ran, with `isError` true and a code below.
 | `checks.wait` | a run id | no | no | no | yes |
 | `review.run` | a run id | no | no | no | yes |
 | `review.check` | in the call | yes | no | yes | no |
-| `branch.start` | in the call | no | no | no | yes |
+| `branch.start` | a run id | no | no | no | yes |
 | `cards.new_from_review` | in the call | no | no | no | no |
 | `land.status` | in the call | yes | no | yes | yes |
 | `land.plan` | in the call | yes | no | yes | yes |
@@ -119,7 +119,7 @@ Start `jst review BASE..REV --task TASK` as a run: a cold review round by the pr
 | `range` | string | yes | BASE..REV |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
 | `reviewers` | list of one of codex, claude-code, at most 2 | no | the reviewers (default: review.use) |
-| `task` | string | yes | the task the review rounds belong to |
+| `task` | string | yes | the task the review rounds belong to (a card id, or a branch's name) |
 
 Result: `run`, [a run](#a-run).
 
@@ -131,13 +131,13 @@ Result: `run`, [a run](#a-run).
 |---|---|---|---|
 | `range` | string | yes | BASE..REV |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
-| `task` | string | yes | the task the review rounds belong to |
+| `task` | string | yes | the task the review rounds belong to (a card id, or a branch's name) |
 
 Result: [a command's result](#a-commands-result).
 
 ## branch.start
 
-`jst start NAME`: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the branch, its worktree's path and the cards bound; the worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file.
+Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
@@ -146,7 +146,7 @@ Result: [a command's result](#a-commands-result).
 | `name` | string | yes | the new branch's name |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
 
-Result: [a command's result](#a-commands-result), with `branch`, `worktree` (its absolute path) and `cards`, the cards it is bound to, once it started.
+Result: `run`, [a run](#a-run).
 
 ## cards.new_from_review
 
@@ -158,7 +158,7 @@ Result: [a command's result](#a-commands-result), with `branch`, `worktree` (its
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
 | `round` | integer, 1 to 100000 | yes | the review's round |
 | `slug` | string | no | the file name's words after the number (default: from the finding's title) |
-| `task` | string | yes | the task the review rounds belong to |
+| `task` | string | yes | the task the review rounds belong to (a card id, or a branch's name) |
 
 Result: [a command's result](#a-commands-result), with the new card's `id` and `path` (from the repository's root), once it is written.
 
@@ -277,6 +277,7 @@ newest 50 of a project, for 7 days; a running one is never removed.
 | `outcome` | that line's outcome word, or the exit status as a word |
 | `lines` | the last lines of its output (`runs.status`'s `lines`, default 40) |
 | `log` | the file its whole output is in |
+| `start` | a `branch.start` run's `branch`, `worktree` (its absolute path) and `cards` (the cards it is bound to; empty: none), once it ended with exit status 0 |
 
 ## Error codes
 
@@ -287,6 +288,6 @@ newest 50 of a project, for 7 days; a running one is never removed.
 | `not_a_checkout` | the repository is not an absolute path to a folder in a git checkout with a `jackstay.json` inside it |
 | `unknown_scope` | the scope is not one of the project's (`test.list`), nor `changed` (nor `uncovered`, for `test.run`) |
 | `run_not_found` | no run of that id in the project's runs (removed past the newest 50 or 7 days, or never made) |
-| `busy` | a run of the same kind runs in this worktree (the same scope, task or change; any landing), or the server runs 8 |
+| `busy` | a run of the same kind runs in this worktree (the same scope, task, change or branch to start; any landing), or the server runs 8 |
 | `timeout` | an operation that answers in the call did not end within 50 seconds; its command was stopped |
 | `failed` | the command could not start, or the run store cannot be written or read |

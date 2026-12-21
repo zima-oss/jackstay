@@ -15,6 +15,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/procs"
 	"github.com/zima-oss/jackstay/internal/proctree"
 	"github.com/zima-oss/jackstay/internal/supervise"
+	"github.com/zima-oss/jackstay/internal/telemetry/mask"
 )
 
 func TestParseBg(t *testing.T) {
@@ -665,5 +666,23 @@ func TestAStartRefusedBeforeTheCommandWritesNothing(t *testing.T) {
 	}
 	if found, _ := os.ReadDir(place.folder); len(found) != 0 {
 		t.Fatalf("left %v", found)
+	}
+}
+
+// A command that is this jst's own executable, whatever its file is called, is masked as jst: its
+// title is never kept.
+func TestJstsOwnExecutableIsMaskedAsJst(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := namedJst([]string{self, "land", "--title", "a secret"}); !reflect.DeepEqual(got, []string{"jst", "land", "--title", "a secret"}) {
+		t.Errorf("its own executable: %q", got)
+	}
+	if got := mask.Argv(namedJst([]string{self, "land", "--title", "a secret"}), mask.Masked); strings.Contains(strings.Join(got, " "), "secret") {
+		t.Errorf("masked: %q", got)
+	}
+	if got := namedJst([]string{"sh", "-c", "true"}); !reflect.DeepEqual(got, []string{"sh", "-c", "true"}) {
+		t.Errorf("another program: %q", got)
 	}
 }

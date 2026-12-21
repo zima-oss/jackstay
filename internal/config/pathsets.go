@@ -29,11 +29,11 @@ func (set PathSet) HasHomeGlob() bool {
 	return false
 }
 
-// Matches says whether a path written from the project's top matches a glob of the set. A `~/` glob
-// never matches such a path.
+// Matches says whether a path written from the project's top matches a glob of the set, in any case
+// (PathMatchesAnyCase). A `~/` glob never matches such a path.
 func (set PathSet) Matches(file string) bool {
 	for _, glob := range set.Globs {
-		if !strings.HasPrefix(glob, homePrefix) && PathMatches(glob, file) {
+		if !strings.HasPrefix(glob, homePrefix) && PathMatchesAnyCase(glob, file) {
 			return true
 		}
 	}
@@ -105,6 +105,13 @@ func setNamesProblems(key string, names []any, paths map[string]any) []string {
 		}
 	}
 	return found
+}
+
+// PathMatchesAnyCase is PathMatches, or PathMatches of both in lower case: for a rule that must
+// judge more, never less, on a file system that folds case (`.GitHub/x` is `.github/x` there).
+// What PathMatches matches it matches.
+func PathMatchesAnyCase(pattern, file string) bool {
+	return PathMatches(pattern, file) || PathMatches(strings.ToLower(pattern), strings.ToLower(file))
 }
 
 // PathMatches matches a path against a glob, both written with `/`: `**` is zero or more whole path

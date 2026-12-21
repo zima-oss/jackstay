@@ -21,6 +21,7 @@ import (
 	_ "github.com/zima-oss/jackstay/internal/procs/background" // the real jst bg
 	"github.com/zima-oss/jackstay/internal/telemetry"
 	"github.com/zima-oss/jackstay/internal/telemetry/journal"
+	"github.com/zima-oss/jackstay/internal/telemetry/mask"
 	"github.com/zima-oss/jackstay/internal/telemetry/telemetrytest"
 	"github.com/zima-oss/jackstay/internal/testrepo"
 )
@@ -44,7 +45,10 @@ case "$*" in
 	"checks status"|"checks status 7") echo "1 check pending"; exit 3 ;;
 	"start feat/x --card T-1") echo "branch feat/x on origin/main (abc1234)"; echo "branch feat/x is work for T-1 (jst land, jst review and jst brief read it)"; echo "worktree /w/feat-x"; echo "cd /w/feat-x" ;;
 	"start feat/x --card T-404") echo "jst start: card T-404 has no file" >&2; exit 2 ;;
+	"start feat/y") echo "branch feat/y on origin/main (abc1234)"; echo "worktree /w/feat-y"; echo "cd /w/feat-y" ;;
 	"cards new --from-review t 2 --finding r2-codex-F1 --json") echo '{"id":"T-7","path":"cards/T-7-a-finding.md","from_review":{"task":"t","round":2,"finding":"r2-codex-F1"}}' ;;
+	"cards new --from-review feat/parser 2 --finding r2-codex-F1 --json") echo '{"id":"T-8","path":"cards/T-8-a-finding.md"}' ;;
+	"review check --task feat/parser main..HEAD") echo "clear" ;;
 	"land --card T-1 --closes T-1 --plan") echo "plan: closes T-1" ;;
 	"land --title a secret title --card T-1 --plan") echo "plan: open" ;;
 	*) echo "unexpected: $*" >&2; exit 64 ;;
@@ -280,6 +284,9 @@ func TestRefusalsCarryTheirCodes(t *testing.T) {
 		{opLandConfirm, map[string]any{"change": 7, "head": "HEAD"}, codeInvalidArgument},
 		{opLandConfirm, map[string]any{"change": -7, "head": strings.Repeat("a", 40)}, codeInvalidArgument},
 		{opRunsStatus, map[string]any{"id": "20261221T120000-abcdef", "lines": -1}, codeInvalidArgument},
+		{opCardsFromReview, map[string]any{"task": "-x", "round": 2, "finding": "r2-codex-F1"}, codeInvalidArgument},
+		{opCardsFromReview, map[string]any{"task": "feat/a\nb", "round": 2, "finding": "r2-codex-F1"}, codeInvalidArgument},
+		{opReviewCheck, map[string]any{"range": "main..HEAD", "task": "/feat"}, codeInvalidArgument},
 	}
 	for _, each := range cases {
 		if code := harness.client.errorCode(each.name, each.arguments); code != each.code {
@@ -575,18 +582,43 @@ func TestKillingTheHolderLeavesTheKindBusyUntilTheCommandEnds(t *testing.T) {
 
 func TestStartAndACardFromReviewAnswerWithWhatTheyMade(t *testing.T) {
 	harness := newHarness(t)
-	started, isError := harness.client.call(opBranchStart, map[string]any{"name": "feat/x", "cards": []string{"T-1", "T-1"}})
-	if isError || started["exit_status"] != 0.0 || started["outcome"] != "started" || started["branch"] != "feat/x" ||
-		started["worktree"] != "/w/feat-x" || fmt.Sprint(started["cards"]) != "[T-1]" {
-		t.Fatalf("branch.start: %v", started)
+	// branch.start is a run (a fetch, a lock wait or a hook may take long); once it ended with exit
+	// status 0, runs.status gives what it made, `cards` empty for a branch bound to none.
+	ended := func(arguments map[string]any) map[string]any {
+		t.Helper()
+		started, isError := harness.client.call(opBranchStart, arguments)
+		if isError {
+			t.Fatalf("branch.start %v: %v", arguments, started)
+		}
+		return harness.client.runUntilEnded(started["run"].(map[string]any)["id"].(string))
 	}
-	refused, isError := harness.client.call(opBranchStart, map[string]any{"name": "feat/x", "cards": []string{"T-404"}})
-	if isError || refused["exit_status"] != 2.0 || refused["outcome"] != "refused" || refused["worktree"] != nil || refused["cards"] != nil {
-		t.Fatalf("branch.start with a card with no file: %v", refused)
+	run := ended(map[string]any{"name": "feat/x", "cards": []string{"T-1", "T-1"}})
+	made, _ := run["start"].(map[string]any)
+	if run["exit_status"] != 0.0 || run["outcome"] != "started" || made["branch"] != "feat/x" || made["worktree"] != "/w/feat-x" ||
+		fmt.Sprint(made["cards"]) != "[T-1]" {
+		t.Fatalf("branch.start: %v", run)
+	}
+	run = ended(map[string]any{"name": "feat/y"})
+	if made, _ := run["start"].(map[string]any); run["outcome"] != "started" || made["branch"] != "feat/y" || made["cards"] == nil ||
+		len(made["cards"].([]any)) != 0 {
+		t.Fatalf("branch.start bound to no card: %v", run)
+	}
+	run = ended(map[string]any{"name": "feat/x", "cards": []string{"T-404"}})
+	if run["exit_status"] != 2.0 || run["outcome"] != "refused" || run["start"] != nil {
+		t.Fatalf("branch.start with a card with no file: %v", run)
 	}
 	card, isError := harness.client.call(opCardsFromReview, map[string]any{"task": "t", "round": 2, "finding": "r2-codex-F1"})
 	if isError || card["outcome"] != "written" || card["id"] != "T-7" || card["path"] != "cards/T-7-a-finding.md" {
 		t.Fatalf("cards.new_from_review: %v", card)
+	}
+	// An unbound branch's review rounds are filed under the branch's name, slashes and all.
+	card, isError = harness.client.call(opCardsFromReview, map[string]any{"task": "feat/parser", "round": 2, "finding": "r2-codex-F1"})
+	if isError || card["id"] != "T-8" {
+		t.Fatalf("cards.new_from_review of a branch's task: %v", card)
+	}
+	checked, isError := harness.client.call(opReviewCheck, map[string]any{"range": "main..HEAD", "task": "feat/parser"})
+	if isError || checked["exit_status"] != 0.0 {
+		t.Fatalf("review.check of a branch's task: %v", checked)
 	}
 }
 
@@ -718,7 +750,13 @@ func TestEachCallIsASpanAndWhatItRunsGoesUnderIt(t *testing.T) {
 	if landed.SpanID == "" || under != 1 {
 		t.Fatalf("the successful land.plan call %+v, %d spans under it", landed, under)
 	}
-	if attribute(checks, telemetry.AttrMCPRepo) != harness.repo.Root {
+	// The checkout's path is kept part by part, each masked as free text (a test's long folder name
+	// reads as a secret's shape).
+	parts := strings.Split(harness.repo.Root, "/")
+	for index, part := range parts {
+		parts[index] = mask.Text(part)
+	}
+	if attribute(checks, telemetry.AttrMCPRepo) != strings.Join(parts, "/") {
 		t.Fatalf("the checkout of the checks call: %v", checks.Attributes)
 	}
 	folders, _ := filepath.Glob(filepath.Join(home, "*", telemetry.FolderName))
@@ -734,5 +772,56 @@ func TestEachCallIsASpanAndWhatItRunsGoesUnderIt(t *testing.T) {
 	}
 	if len(folders) == 0 {
 		t.Fatal("no journal written")
+	}
+}
+
+// A jst whose file has another name is still jst to the masks: a land.plan's exec span keeps its
+// title masked.
+func TestARenamedExecutableKeepsTheCommandMasked(t *testing.T) {
+	harness := newHarness(t)
+	renamed := filepath.Join(filepath.Dir(harness.server.executable), "jackstay-0.8.0-dev")
+	if err := os.Rename(harness.server.executable, renamed); err != nil {
+		t.Fatal(err)
+	}
+	harness.server.executable = renamed
+	home := telemetrytest.Begin(t, "mcp", nil, nil)
+	planned, isError := harness.client.call(opLandPlan, map[string]any{"title": "a secret title", "cards": []string{"T-1"}})
+	if isError || planned["exit_status"] != 0.0 {
+		t.Fatalf("land.plan: %v", planned)
+	}
+	telemetry.Finish(0)
+	found := false
+	for _, span := range telemetrytest.Spans(t, home) {
+		for name, value := range span.Attributes {
+			if strings.Contains(fmt.Sprint(value), "secret") {
+				t.Fatalf("%s carries the title: %s=%v", span.Name, name, value)
+			}
+		}
+		found = found || strings.Contains(fmt.Sprint(span.Attributes[telemetry.AttrChildArgv]), "--title <14 bytes>")
+	}
+	if !found {
+		t.Fatal("no exec span of the landing")
+	}
+}
+
+// The checkout a call names is the caller's text: a token-shaped folder in its path reaches no span.
+func TestACallsRepoIsMaskedLikeFreeText(t *testing.T) {
+	harness := newHarness(t)
+	const token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+	place := filepath.Join(t.TempDir(), token)
+	harness.repo.Git("worktree", "add", "-q", "--detach", place)
+	home := telemetrytest.Begin(t, "mcp", nil, nil)
+	if checked, isError := harness.client.call(opChecksStatus, map[string]any{"repo": place}); isError {
+		t.Fatalf("checks.status: %v", checked)
+	}
+	telemetry.Finish(0)
+	calls := telemetrytest.Named(telemetrytest.Spans(t, home), "mcp.call")
+	if len(calls) != 1 {
+		t.Fatalf("calls %v", calls)
+	}
+	for name, value := range calls[0].Attributes {
+		if strings.Contains(fmt.Sprint(value), token) {
+			t.Errorf("the call keeps the token: %s=%v", name, value)
+		}
 	}
 }

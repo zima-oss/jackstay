@@ -28,7 +28,7 @@ worktrees through git, wherever they are. `--path` chooses the folder;
 clone's git config as `branch.NAME.jstCard`, one value with the IDs joined by commas (`T-1,T-2`),
 in one write right after the branch is made, and nowhere else; `jst tidy --fix` removes it with the
 branch. A start and a tidy of one name wait for each other (a tidy finds a branch being started
-checked out, and keeps it), and a binding a deleted branch of the name left is cleared, with or
+checked out, and keeps it, with its worktree, for that sweep), and a binding a deleted branch of the name left is cleared, with or
 without `--card`. A start stopped between the branch and its binding leaves the branch with no
 binding, never part of one: run `jst tidy --fix --branch NAME` and start again. When the worktree
 fails after them (a `post-checkout` hook, say), the branch and its binding stay, and `jst start`
@@ -37,7 +37,8 @@ Three commands take the binding as their default:
 
 - `jst land` without `--card` names the bound cards in a new change request's description, beside
   the commits' own `Card:` lines; `--closes` finishes them all, `--closes ID` one of them.
-- `jst review` without `--task` files its rounds under the card when the branch is bound to one.
+- `jst review` without `--task` files its rounds under the card when the branch is bound to one;
+  a chain another branch of the card reviewed is not continued (`--fresh` or `--task`).
 - `jst brief show` and `jst brief claude-hook` give `Card: ID — title (state)` first.
 
 ```sh
@@ -196,7 +197,8 @@ Without `--card`, the cards the branch is bound to (`jst start --card`) stand in
 change request's description they join the commits' lines, first, so a card or a `(closes)` a
 commit gives is kept. An open change request or a `--body-file` keeps its description unless
 `--closes` is given: a second `jst land` after a pending wait does not undo a `(closes)` the first
-one wrote.
+one wrote. A bound card whose ID the base's `cards.id` does not match is refused (exit 2), naming
+it: give `--card`, or bind the branch again.
 
 The human paths are the globs in `human_paths`; `jst adopt` proposes `.claude/settings.json`, and
 `jackstay.json` and workflows are ordinary paths unless you list them. `jst adopt --plan` and
@@ -209,7 +211,8 @@ the change's.
 
 `alone` (schema 6) names path sets from `paths.sets` whose paths land by themselves, never in a
 batch: `jst land` refuses a change with a `Batch-member:` line in its commits whose own diff, from
-the merge base to the head, touches a path of one, naming the set and the paths (exit 1). A batch
+the merge base to the head, touches a path of one, naming the set and the paths (exit 1).
+`alone` sets and `human_paths` match a path in any case (`.GitHub/x` matches `.github/**`). A batch
 that merged the base in is judged on its own diff, so what the base changed does not count. It
 reads the base's file and the change's, as `human_paths` does; a set with a `~/` glob cannot be
 named here. Default: none, so nothing lands alone.

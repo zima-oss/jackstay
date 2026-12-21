@@ -43,3 +43,28 @@ func TestWithoutCardLines(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// A bare --closes finishes every card; an ID named `true` or `false`, given as a word or after `=`,
+// is that card, never the bare flag or nothing.
+func TestClosesTellsTheBareFlagFromAnID(t *testing.T) {
+	var stderr strings.Builder
+	for _, each := range []struct {
+		args []string
+		all  bool
+		ids  []string
+	}{
+		{[]string{"--card", "true", "--closes"}, true, nil},
+		{[]string{"--card", "true", "--closes", "true"}, false, []string{"true"}},
+		{[]string{"--card", "true", "--closes=true"}, false, []string{"true"}},
+		{[]string{"--card", "false", "--closes", "false"}, false, []string{"false"}},
+		{[]string{"--card", "false", "-closes=false"}, false, []string{"false"}},
+	} {
+		chosen, err := parseOptions(each.args, config.GitHub{}, &stderr)
+		if err != nil || chosen.closesAll != each.all || strings.Join(chosen.closesIDs, ",") != strings.Join(each.ids, ",") {
+			t.Errorf("%v: all %v ids %q %v", each.args, chosen.closesAll, chosen.closesIDs, err)
+		}
+	}
+	if _, err := parseOptions([]string{"--card", "APP-1", "--closes", "false"}, config.GitHub{}, &stderr); codeOf(err) != exitInvalid {
+		t.Errorf("--closes false with another card: %v", err)
+	}
+}

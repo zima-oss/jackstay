@@ -142,9 +142,16 @@ func cardsNew(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	slug := given.slug
+	if slug == "" {
+		slug = slugOf(finding.Title)
+	}
 	if next := series.Format(name, entry.Width, top+1); !rules.ID.MatchString(next) {
 		return project.Fail("the next number of `ids.%s` is %s, which is no card ID of this project (they match %s); no number was handed out",
 			name, next, section["id"])
+	} else if file := next + "-" + slug + ".md"; rules.IDOfFile(file) != next {
+		return project.Fail("%s is no card file the card readers find as %s by `cards.id` (%s); no number was handed out",
+			file, next, section["id"])
 	}
 	handed, err := ids.Take(ctx, proj, name, 1)
 	if err != nil {
@@ -153,6 +160,10 @@ func cardsNew(args []string, stdout io.Writer) error {
 	identifier := handed[0]
 	if !rules.ID.MatchString(identifier) {
 		return project.Fail("%s is no card ID of this project (they match %s); %s is spent (a gap)", identifier, section["id"], identifier)
+	}
+	if file := identifier + "-" + slug + ".md"; rules.IDOfFile(file) != identifier {
+		return project.Fail("%s is no card file the card readers find as %s by `cards.id` (%s); %s is spent (a gap)",
+			file, identifier, section["id"], identifier)
 	}
 	origin := map[string]any{"task": given.task, "round": given.round, "finding": finding.ID}
 	for _, item := range []struct {
@@ -164,10 +175,6 @@ func cardsNew(args []string, stdout io.Writer) error {
 		}
 	}
 	matter.Body = quoteFinding(matter.Body, given, finding)
-	slug := given.slug
-	if slug == "" {
-		slug = slugOf(finding.Title)
-	}
 	relative := filepath.Join(rules.Dir, identifier+"-"+slug+".md")
 	place, err := repo.Path(relative)
 	if err != nil {

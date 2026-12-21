@@ -27,17 +27,22 @@ func (closes *closesFlag) String() string { return strings.Join(closes.ids, ",")
 
 func (closes *closesFlag) IsBoolFlag() bool { return true }
 
+// namedID marks a value closesWithItsID passed as an ID: no argument holds a NUL, so only a bare
+// --closes reaches Set as "true", and an ID named `true` or `false` stays an ID.
+const namedID = "\x00"
+
 func (closes *closesFlag) Set(value string) error {
-	if value == "true" {
+	if id, named := strings.CutPrefix(value, namedID); named {
+		closes.ids = append(closes.ids, id)
+	} else {
 		closes.all = true
-	} else if value != "false" {
-		closes.ids = append(closes.ids, value)
 	}
 	return nil
 }
 
-// closesWithItsID writes `--closes ID` as `--closes=ID`, which the flag package reads as a value:
-// jst land takes no words besides its flags, so a word after --closes that is not a flag is its ID.
+// closesWithItsID writes `--closes ID` and `--closes=ID` as `--closes=` with the ID marked, which
+// the flag package reads as a value: jst land takes no words besides its flags, so a word after
+// --closes that is not a flag is its ID.
 func closesWithItsID(args []string) []string {
 	out := make([]string, 0, len(args))
 	for index := 0; index < len(args); index++ {
@@ -46,9 +51,15 @@ func closesWithItsID(args []string) []string {
 			return append(out, args[index:]...)
 		}
 		if (word == "--closes" || word == "-closes") && index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") {
-			out = append(out, "--closes="+args[index+1])
+			out = append(out, "--closes="+namedID+args[index+1])
 			index++
 			continue
+		}
+		for _, prefix := range []string{"--closes=", "-closes="} {
+			if value, given := strings.CutPrefix(word, prefix); given {
+				word = "--closes=" + namedID + value
+				break
+			}
 		}
 		out = append(out, word)
 	}

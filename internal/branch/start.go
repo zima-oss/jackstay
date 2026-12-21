@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/cards"
@@ -147,16 +148,26 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	}
 	bound(request.name)
 	// The worktree on the branch, still holding the lock. A failure (a post-checkout hook's
-	// included) keeps the branch and its binding, and says what is there.
+	// included) keeps the branch and its binding, and says what is there; a branch deleted by hand
+	// since `git branch` takes its binding with it.
 	if _, err := main.run("worktree", "add", "--quiet", path, request.name); err != nil {
 		left := "no worktree was made"
 		if _, statErr := os.Lstat(path); statErr == nil {
 			left = "the worktree " + path + " is there"
 		}
+		if !main.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+request.name) {
+			if unsetErr := cardbinding.Set(ctx, main.git, request.name, nil); unsetErr != nil {
+				return failed("git worktree add failed: %s\nbranch %s is gone (deleted since it was made), and its binding "+
+					"cannot be unset (%v); %s", gitSaid(err, 300), request.name, unsetErr, left)
+			}
+			return failed("git worktree add failed: %s\nbranch %s is gone (deleted since it was made); its binding is unset, "+
+				"and %s: start again", gitSaid(err, 300), request.name, left)
+		}
 		return failed("git worktree add failed: %s\nbranch %s is kept with its binding, and %s: finish it there, or "+
 			"`jst tidy --fix --branch %s` removes what is finished", gitSaid(err, 300), request.name, left, request.name)
 	}
 	fmt.Fprintf(stdout, "worktree %s\n", path)
+	checkedOut(request.name)
 	rememberClone(where.main, stdout)
 	fmt.Fprintf(stdout, "cd %s\n", path)
 	return nil
@@ -193,16 +204,24 @@ func makeBranch(ctx context.Context, main repo, request startRequest, commit str
 // bound runs between the binding and the worktree, under the lock (a test runs a tidy there).
 var bound = func(string) {}
 
+// checkedOut runs after the worktree is made, still under the lock (a test runs a tidy there).
+var checkedOut = func(string) {}
+
 // lockName is cardbinding.Lock (a test runs another start before it).
 var lockName = cardbinding.Lock
 
 // bindCards writes the binding (a test makes it stop).
 var bindCards = cardbinding.Set
 
-// knownCards refuses (exit 2) a card that has no card file at commit, by the `cards` section of
+// knownCards refuses (exit 2) an ID a binding cannot hold (a comma or a space), and a card that has no card file at commit, by the `cards` section of
 // jackstay.json at that commit (its `extends` applied): a branch is bound only to cards that exist
 // where it starts, judged by the rules there.
 func knownCards(main repo, commit string, ids []string) error {
+	for _, id := range ids {
+		if strings.ContainsFunc(id, func(char rune) bool { return char == ',' || unicode.IsSpace(char) }) {
+			return refused("card %q has a comma or a space, which a binding cannot hold (branch.NAME.jstCard joins IDs by commas)", id)
+		}
+	}
 	section, err := cardsSectionAt(main, commit)
 	if err != nil {
 		return refused("jackstay.json at %s cannot be read: %v", short(commit), err)

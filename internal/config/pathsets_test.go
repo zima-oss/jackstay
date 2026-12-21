@@ -38,6 +38,19 @@ func TestPathMatches(t *testing.T) {
 	}
 }
 
+// The rules that judge more, never less, match in any case; test selection keeps PathMatches.
+func TestPathMatchesAnyCase(t *testing.T) {
+	if !PathMatchesAnyCase(".github/**", ".GitHub/workflows/x.yml") || PathMatches(".github/**", ".GitHub/workflows/x.yml") {
+		t.Error("case folding")
+	}
+	if !PathMatchesAnyCase("[!a]", "A") || PathMatchesAnyCase("docs/*", "DOCS/a/b") {
+		t.Error("what PathMatches matches, and no more segments")
+	}
+	if !(PathSet{Globs: []string{".github/**"}}).Matches(".GITHUB/ci.yml") {
+		t.Error("a path set matches in any case")
+	}
+}
+
 func parsed(t *testing.T, document string) Config {
 	t.Helper()
 	config, err := Parse([]byte(document))

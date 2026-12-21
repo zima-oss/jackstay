@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -115,6 +116,12 @@ func reducer(mode mask.Mode) journal.Reducer {
 				return attribute.StringSlice(string(pair.Key), texts)
 			}
 			return attribute.String(string(pair.Key), mask.Text(pair.Value.String()))
+		case Path:
+			parts := strings.Split(pair.Value.String(), "/")
+			for index, part := range parts {
+				parts[index] = mask.Text(part)
+			}
+			return attribute.String(string(pair.Key), strings.Join(parts, "/"))
 		}
 		return pair
 	}

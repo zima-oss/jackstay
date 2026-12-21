@@ -63,7 +63,7 @@ is held for it; once the lock is free and no end was recorded, it is `lost`, and
 `outcome_line` is still read from its output.
 
 One run of a kind runs in a worktree at a time: the same scope, the same review task, the same
-change's checks, or any landing. Each run lives in a small holder process that takes the kind's
+change's checks, the same branch to start, or any landing. Each run lives in a small holder process that takes the kind's
 lock (a file lock under `mcp-runs/locks/`) before anything runs. The locked file is inherited by
 `jst bg` and the command, so the lock is held until the command and everything it started have
 ended, even when the holder is gone; `land.confirm` holds the landing's lock inside the server. A second run of the kind is
@@ -74,9 +74,11 @@ run that is still going. One server runs at most 8 runs at once.
 ## Cards: start, review, land
 
 `branch.start` is `jst start`: it makes the branch, binds it to the cards given in `cards` (git
-config `branch.NAME.jstCard`) and checks it out in a worktree of its own. It answers in the call
-with `branch`, `worktree` (an absolute path) and `cards`; give that worktree as `repo` to the calls
-that do the work. `jst land`, `jst review` and `jst brief` read the binding there, so `land.run`
+config `branch.NAME.jstCard`) and checks it out in a worktree of its own. It is a run: a fetch, a
+wait for the name's lock or a `post-checkout` hook may take longer than a call. Once it ended with
+exit status 0, `runs.status` gives `start`: `branch`, `worktree` (an absolute path) and `cards` (an
+empty list for a branch bound to none); give that worktree as `repo` to the calls that do the
+work. `jst land`, `jst review` and `jst brief` read the binding there, so `land.run`
 needs no `cards` for a bound branch. A name already taken, or a card with no file at the start
 commit, ends the command with exit 2 (`outcome` `refused`), and nothing is made.
 

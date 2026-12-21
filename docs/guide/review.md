@@ -18,7 +18,9 @@ jst review last --task parser-fix
 - No revision reviews HEAD against its first parent; `BASE..REV` reviews the whole range. A
   branch named like a subcommand is reviewed as `jst review -- list`.
 - `--task NAME`: the rounds belong to a task (default: the card the branch is bound to by
-  `jst start --card`, when it is bound to one; else the branch's name). A task's rounds form a
+  `jst start --card`, when it is bound to one; else the branch's name). A task taken from the
+  binding does not continue a chain whose newest reviewed commit the commit under review lacks
+  (another branch of the card): `--fresh` or `--task` says which chain. A task's rounds form a
   chain: each later round reviews what changed since the round before, and re-examines every
   finding still open. `--fresh` starts a new chain, a full review from `BASE`. After `jst sync`
   merges the default branch in, name the new base (`origin/main..HEAD`): the chain follows it and

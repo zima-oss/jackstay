@@ -95,6 +95,9 @@ var (
 	fullCommitPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 	// branchPattern is a branch name's shape; git's own check-ref-format judges the rest.
 	branchPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
+	// taskPattern is a review task's name: a branch's shape, as `jst review` files the rounds of an
+	// unbound branch (feat/parser) under its name; git's check judges the rest.
+	taskPattern = branchPattern
 	// slugPattern is a record file name's words (internal/records).
 	slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,79}$`)
 )
@@ -104,7 +107,7 @@ var (
 	changeField = integerField("the change request's number (default: the one open from this branch)", 1, math.MaxInt32)
 	rangeField  = field{kind: "string", pattern: regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/@^~{}-]*\.\.[A-Za-z0-9_][A-Za-z0-9._/@^~{}-]*$`),
 		maxLength: 401, description: "BASE..REV"}
-	taskField    = patternField("the task the review rounds belong to", namePattern)
+	taskField    = patternField("the task the review rounds belong to (a card id, or a branch's name)", taskPattern)
 	timeoutField = integerField("seconds to wait for the checks (default github.wait.timeout_seconds, else 1800)", 1, 6*3600)
 	cardIDField  = patternField("a card id", namePattern)
 )
@@ -138,6 +141,12 @@ var (
 		"outcome_line": map[string]any{"type": "string"},
 		"lines":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 		"log":          map[string]any{"type": "string"},
+		"start": map[string]any{"type": "object", "description": "what a branch.start run made, once it ended with exit status 0",
+			"properties": map[string]any{
+				"branch":   map[string]any{"type": "string", "description": "the branch made"},
+				"worktree": map[string]any{"type": "string", "description": "its worktree's absolute path"},
+				"cards":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the cards it is bound to (empty: none)"}},
+			"required": []string{"branch", "worktree", "cards"}},
 	}, "required": []string{"id", "operation", "worktree", "command", "state", "started", "log"}}
 	runOutput = map[string]any{"run": runSchema}
 )
@@ -318,16 +327,11 @@ var operations = []operation{
 			return server.run(input, opReviewCheck, []string{"review", "check", "--task", input.Task, input.Range}, false)
 		}},
 	{name: opBranchStart, title: "Start a branch",
-		description: "`jst start NAME`: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the branch, its worktree's path and the cards bound; the worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file.",
+		description: "Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file.",
 		properties: map[string]field{"repo": repoField, "name": patternField("the new branch's name", branchPattern),
 			"cards": arrayField("the cards the branch is work for (jst land, jst review and jst brief read them)", cardIDField, 0, 16),
 			"from":  patternField("the commit or branch to start from (default: the default branch as fetched)", revisionPattern)},
-		required: []string{"name"},
-		output: withOutput(map[string]any{
-			"branch":   map[string]any{"type": "string", "description": "the branch made"},
-			"worktree": map[string]any{"type": "string", "description": "its worktree's absolute path"},
-			"cards":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the cards it is bound to"}}),
-		openWorld: true,
+		required: []string{"name"}, output: runOutput, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			place, problem := server.place(input)
 			if problem != nil {
@@ -337,19 +341,7 @@ var operations = []operation{
 			if problem != nil {
 				return nil, "", problem
 			}
-			result, text, problem := server.command(place, opBranchStart, words, false)
-			if problem != nil {
-				return nil, "", problem
-			}
-			if result.ExitStatus == 0 {
-				for line := range strings.Lines(result.Stdout) {
-					if path, found := strings.CutPrefix(strings.TrimSpace(line), "worktree "); found {
-						result.Worktree = path
-					}
-				}
-				result.Branch, result.Cards = input.Name, input.Cards
-			}
-			return result, text, nil
+			return server.start(place, opBranchStart, "start "+input.Name, words, 0, nil)
 		}},
 	{name: opCardsFromReview, title: "A card from a review finding",
 		description: "`jst cards new --from-review TASK ROUND --finding ID --json`: a card made of a finding of a review's round (a finding left for later, say), its number from cards.series and its file from cards.template. Answers with the card's id and path (from the repository's root). Each call spends a number.",
@@ -362,7 +354,7 @@ var operations = []operation{
 			"id":   map[string]any{"type": "string", "description": "the new card's id"},
 			"path": map[string]any{"type": "string", "description": "its file, from the repository's root"}}),
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			if !namePattern.MatchString(input.Task) || !namePattern.MatchString(input.Finding) {
+			if !taskPattern.MatchString(input.Task) || !namePattern.MatchString(input.Finding) {
 				return nil, "", refuse(codeInvalidArgument, "task %q or finding %q is not a name", input.Task, input.Finding)
 			}
 			words := []string{"cards", "new", "--from-review", input.Task, strconv.Itoa(input.Round), "--finding", input.Finding}
@@ -619,7 +611,7 @@ func checkReview(input arguments) *opError {
 	if problem := checkRange(input.Range); problem != nil {
 		return problem
 	}
-	if !namePattern.MatchString(input.Task) {
+	if !taskPattern.MatchString(input.Task) {
 		return refuse(codeInvalidArgument, "task %q is not a task name", input.Task)
 	}
 	return nil

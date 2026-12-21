@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/zima-oss/jackstay/internal/gitcli"
@@ -70,6 +71,13 @@ func TestSetCardsAndCurrent(t *testing.T) {
 			t.Errorf("%q read as %q", values, ids)
 		}
 	}
+	// A value with a line end is one value jackstay did not write, said as such.
+	if _, err := git.Run(ctx, "config", "--replace-all", "branch.feat.jstCard", "T-1\nT-2"); err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := Cards(ctx, git, "feat"); err == nil || !strings.Contains(err.Error(), "not a list of card IDs") {
+		t.Errorf("a value with a line end: %q %v", ids, err)
+	}
 	if _, err := git.Run(ctx, "checkout", "--quiet", "--detach"); err != nil {
 		t.Fatal(err)
 	}
@@ -79,6 +87,21 @@ func TestSetCardsAndCurrent(t *testing.T) {
 	// Outside a repository git fails: that is an error, not a detached HEAD.
 	if _, _, err := Current(ctx, gitcli.Git{Dir: t.TempDir()}); err == nil {
 		t.Fatal("a git failure was taken for a detached HEAD")
+	}
+}
+
+// A tag with the branch's name makes git's short name `heads/feat`; the binding is still feat's.
+func TestCurrentWithATagOfTheBranchsName(t *testing.T) {
+	ctx := context.Background()
+	git := gitcli.Git{Dir: newRepo(t)}
+	if _, err := git.Run(ctx, "tag", "feat"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Set(ctx, git, "feat", []string{"T-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if branch, ids, err := Current(ctx, git); err != nil || branch != "feat" || !slices.Equal(ids, []string{"T-1"}) {
+		t.Fatalf("with a tag feat: %q %q %v, want feat bound to T-1", branch, ids, err)
 	}
 }
 

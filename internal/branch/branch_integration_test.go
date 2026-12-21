@@ -764,6 +764,41 @@ func cardsFixture(t *testing.T) *fixture {
 	return fix
 }
 
+// A card ID a binding cannot hold (a comma or a space in it) is refused before anything is made,
+// even where cards.id matches it and its card file is there.
+func TestStartRefusesACardIDABindingCannotHold(t *testing.T) {
+	fix := newFixture(t, "origin")
+	fix.commitHere("cards", map[string]string{
+		"jackstay.json":         `{"jackstay_schema": 5, "cards": {"dir": "docs/cards", "id": "T-[0-9][0-9, ]*", "unit": "pr", "since": "2026-01-01"}}`,
+		"docs/cards/T-1,2-a.md": "---\n{\"id\": \"T-1,2\", \"state\": \"active\"}\n---\n# One\n",
+		"docs/cards/T-3 4-b.md": "---\n{\"id\": \"T-3 4\", \"state\": \"active\"}\n---\n# Two\n",
+	})
+	fix.git(fix.root, "push", "-q", "origin", "main")
+	for _, id := range []string{"T-1,2", "T-3 4"} {
+		fix.start("odd", "--no-fetch", "--card", id).want(t, 2, "a binding cannot hold")
+		if _, err := fix.gitMay(fix.root, "rev-parse", "--verify", "--quiet", "refs/heads/odd"); err == nil {
+			t.Fatalf("%q: a branch was made", id)
+		}
+	}
+}
+
+// A branch deleted between its making and its worktree is not said to be kept: the start says it
+// is gone and unsets the binding it wrote.
+func TestAStartWhoseBranchVanishesUnsetsItsBinding(t *testing.T) {
+	fix := cardsFixture(t)
+	saved := bound
+	t.Cleanup(func() { bound = saved })
+	bound = func(name string) { fix.git(fix.root, "update-ref", "-d", "refs/heads/"+name) }
+	got := fix.start("vanishing", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "vanishing"))
+	got.want(t, 1, "branch vanishing is gone", "its binding is unset")
+	if strings.Contains(got.stderr, "is kept") {
+		t.Fatalf("said kept: %s", got.stderr)
+	}
+	if binding, err := fix.gitMay(fix.root, "config", "--get-all", "branch.vanishing.jstCard"); err == nil {
+		t.Fatalf("binding %q left", binding)
+	}
+}
+
 // Two starts of one name: the second to create the branch is refused at that step, writes no
 // binding and leaves the first one's intact.
 func TestTwoStartsOfOneNameLeaveTheWinnersBinding(t *testing.T) {
@@ -829,6 +864,53 @@ func TestATidyWaitsForAStartPausedBetweenBindingAndWorktreeAdd(t *testing.T) {
 	}
 	fix.git(fix.root, "rev-parse", "--verify", "refs/heads/fresh")
 	if binding := fix.git(fix.root, "config", "--get-all", "branch.fresh.jstCard"); binding != "T-1" {
+		t.Fatalf("binding %q after the tidy: %+v", binding, got)
+	}
+}
+
+// A sweep that sees a worktree a start has checked out and is still publishing (it holds the name)
+// keeps it: the start is paused after its worktree add, a tidy surveys and waits for the name, and
+// the worktree, its branch and its binding are there after both.
+func TestATidyKeepsAWorktreeAStartIsStillPublishing(t *testing.T) {
+	fix := cardsFixture(t)
+	tidy, _, found := cli.Find([]string{"tidy"})
+	if !found {
+		t.Fatal("no jst tidy")
+	}
+	saved, savedWaiting := checkedOut, cardbinding.LockWaiting
+	t.Cleanup(func() { checkedOut, cardbinding.LockWaiting = saved, savedWaiting })
+	waiting := make(chan string, 1)
+	cardbinding.LockWaiting = func(name string) {
+		select {
+		case waiting <- name:
+		default:
+		}
+	}
+	tidied := make(chan outcome, 1)
+	checkedOut = func(name string) {
+		go func() {
+			var stdout, stderr bytes.Buffer
+			code := tidy.Run([]string{"--fix", "--no-fetch", "--no-github"}, nil, &stdout, &stderr)
+			tidied <- outcome{code: code, stdout: stdout.String(), stderr: stderr.String()}
+		}()
+		select {
+		case <-waiting:
+		case got := <-tidied:
+			t.Errorf("the tidy did not wait for the start's lock: %+v", got)
+			tidied <- got
+		}
+	}
+	tree := filepath.Join(fix.base, "publishing")
+	fix.start("publishing", "--no-fetch", "--card", "T-1", "--path", tree).want(t, 0, "work for T-1")
+	got := <-tidied
+	if !strings.Contains(got.stdout, "held its name during this sweep") {
+		t.Fatalf("the tidy: %+v", got)
+	}
+	if _, err := os.Stat(tree); err != nil {
+		t.Fatalf("the worktree is gone: %v; the tidy: %+v", err, got)
+	}
+	fix.git(fix.root, "rev-parse", "--verify", "refs/heads/publishing")
+	if binding := fix.git(fix.root, "config", "--get-all", "branch.publishing.jstCard"); binding != "T-1" {
 		t.Fatalf("binding %q after the tidy: %+v", binding, got)
 	}
 }

@@ -314,7 +314,7 @@ func run(args []string, deps Deps) (int, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), commandBound)
 	defer cancel()
-	work := &session{deps: deps, ctx: ctx, git: deps.Git(deps.Dir), config: loaded, settings: settings, policy: land, options: chosen}
+	work := &session{deps: deps, ctx: ctx, git: withoutReplacements{deps.Git(deps.Dir)}, config: loaded, settings: settings, policy: land, options: chosen}
 	if approved {
 		return work.runApproved()
 	}

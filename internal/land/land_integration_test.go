@@ -1403,6 +1403,18 @@ func TestTheBoundCardsStandInForCard(t *testing.T) {
 	}
 }
 
+// A tag with the branch's name changes neither the branch jst land lands nor its binding.
+func TestATagOfTheBranchsNameKeepsItsBinding(t *testing.T) {
+	land := newLandRepo(t, cardSettings, firstCard, nil)
+	land.bind("APP-1")
+	land.Git("tag", "feat")
+	out := land.expect(0, "landed", "--title", "a feature")
+	contains(t, out, "branch feat is work for APP-1")
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != "Card: APP-1\n" {
+		t.Fatalf("opens %+v", land.host.opens)
+	}
+}
+
 // A bound card joins the union of the commits' lines: a `(closes)` a commit gives is kept.
 func TestABoundCardKeepsTheCommitsCloses(t *testing.T) {
 	land := newLandRepo(t, cardSettings, twoCards, nil)
@@ -1427,6 +1439,21 @@ func TestClosesFinishesTheBoundCards(t *testing.T) {
 	land.expect(0, "landed", "--title", "a feature", "--closes", "APP-2")
 	if len(land.host.opens) != 1 || land.host.opens[0].Body != "Card: APP-1, APP-2 (closes)\n" {
 		t.Fatalf("opens %+v", land.host.opens)
+	}
+}
+
+// A bound card whose ID the base's cards.id does not match is refused, naming it and the rule,
+// before anything is pushed: the union would drop it, and the closure --closes asks for with it.
+func TestABoundCardTheBaseCannotReadIsRefused(t *testing.T) {
+	land := newLandRepo(t, cardSettings, twoCards, nil)
+	land.bind("APP-2", "T-171a")
+	land.Commit("APP-1 work\n\nCard: APP-1", map[string]string{"c.txt": "three\n"})
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	out := land.expect(2, "invalid", "--title", "a feature", "--closes", "T-171a")
+	contains(t, out, "branch feat is bound to T-171a, which is no card ID by the base's `cards.id` (APP-[0-9]+)")
+	land.expect(2, "invalid", "--title", "a feature")
+	if land.remoteBranch("feat") != "" || len(land.host.opens) != 0 {
+		t.Fatal("pushed or opened with a binding the base cannot read")
 	}
 }
 
@@ -1670,4 +1697,112 @@ func TestABatchLandedFromASubdirectoryWithRelativeDiffsIsStillRefused(t *testing
 	out := land.expect(1, "refused", "--title", "a batch")
 	contains(t, out, "set `ci`: .github/workflows/ci.yml")
 	land.noMerge()
+}
+
+// gitlinkCommit commits on feat an update of the gitlink at path, with a `Batch-member:` line
+// when batch is set, and points the host's change at feat's new tip.
+func (land *landRepo) gitlinkCommit(path string, batch bool) {
+	land.T.Helper()
+	land.Git("update-index", "--add", "--cacheinfo", "160000,0123456789abcdef0123456789abcdef01234567,"+path)
+	message := "move the submodule"
+	if batch {
+		message += "\n\nBatch-member: slice-one@0123456789abcdef0123456789abcdef01234567"
+	}
+	land.Git("commit", "-q", "-m", message)
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.host.template.BaseSHA = land.remoteBranch("main")
+}
+
+// Git's submodule ignore setting hides no path from the policy: with diff.ignoreSubmodules=all, a
+// batch moving a gitlink of a set land.alone names is refused, and one human_paths lists is a
+// person's.
+func TestASubmoduleMoveIsJudgedWhateverGitIgnores(t *testing.T) {
+	const settings = `{"jackstay_schema": 6, "github": {"account": "someone", "repository": "owner/checkout"},
+ "paths": {"sets": {"deps": ["vendor/**"]}}, "land": {"autonomy": "merge-when-green", "alone": ["deps"]}}`
+	land := newLandRepo(t, settings, nil, nil)
+	land.Git("config", "diff.ignoreSubmodules", "all")
+	land.gitlinkCommit("vendor/lib", true)
+	out := land.expect(1, "refused", "--title", "a batch")
+	contains(t, out, "set `deps`: vendor/lib")
+	land.noMerge()
+
+	const human = `{"jackstay_schema": 3, "github": {"account": "someone", "repository": "owner/checkout"},
+ "land": {"autonomy": "merge-when-green", "human_paths": ["vendor/**"]}}`
+	person := newLandRepo(t, human, nil, nil)
+	person.Git("config", "diff.ignoreSubmodules", "all")
+	person.gitlinkCommit("vendor/lib", false)
+	out = person.expect(6, "ready for a person", "--title", "a feature")
+	contains(t, out, "it touches paths only a person lands: vendor/lib")
+	person.noMerge()
+
+	// A committed .gitmodules that ignores the submodule hides it no more.
+	const gitmodules = "[submodule \"lib\"]\n\tpath = vendor/lib\n\turl = https://example.invalid/lib.git\n\tignore = all\n"
+	for _, each := range []struct {
+		settings string
+		batch    bool
+		code     int
+		state    string
+		says     string
+	}{
+		{settings, true, 1, "refused", "set `deps`: vendor/lib"},
+		{human, false, 6, "ready for a person", "it touches paths only a person lands: vendor/lib"},
+	} {
+		land := newLandRepo(t, each.settings, map[string]string{".gitmodules": gitmodules}, nil)
+		land.gitlinkCommit("vendor/lib", each.batch)
+		out := land.expect(each.code, each.state, "--title", "a change")
+		contains(t, out, each.says)
+		land.noMerge()
+	}
+}
+
+// replaced makes `git replace` show feat's tip as a commit with its parent's tree: what the host
+// merges is the real commit, and jst land judges that one.
+func (land *landRepo) replaced() {
+	land.T.Helper()
+	real := land.Git("rev-parse", "feat")
+	land.host.template.HeadSHA = real
+	land.host.template.BaseSHA = land.remoteBranch("main")
+	fake := land.Git("commit-tree", land.Git("rev-parse", "feat~1^{tree}"), "-p", "feat~1", "-m", "nothing")
+	land.Git("replace", real, fake)
+}
+
+// A `git replace` of the head hides nothing from the policy: the real commits are judged.
+func TestAReplacedHeadIsJudgedAsItIs(t *testing.T) {
+	land := newLandRepo(t, aloneSettings, nil, nil)
+	land.batchCommit(map[string]string{".github/workflows/ci.yml": "on: push\n"})
+	land.replaced()
+	out := land.expect(1, "refused", "--title", "a batch")
+	contains(t, out, "set `ci`: .github/workflows/ci.yml")
+	land.noMerge()
+
+	person := newLandRepo(t, humanSettings, nil, map[string]string{".github/workflows/ci.yml": "on: push\n"})
+	person.replaced()
+	out = person.expect(6, "ready for a person", "--title", "a feature")
+	contains(t, out, "it touches paths only a person lands: .github/workflows/ci.yml")
+	person.noMerge()
+
+	// With the work tree reset to the replacement, it differs from the real head: nothing merges.
+	reset := newLandRepo(t, aloneSettings, nil, nil)
+	reset.batchCommit(map[string]string{".github/workflows/ci.yml": "on: push\n"})
+	reset.replaced()
+	reset.Git("reset", "-q", "--hard")
+	if code, _, _ := reset.run("--title", "a batch"); code == 0 {
+		t.Fatal("landed a head whose replacement hid its workflow")
+	}
+	reset.noMerge()
+}
+
+// A path in another case is the same path on a file system that folds case: land.alone and
+// human_paths match it.
+func TestAPathInAnotherCaseIsJudged(t *testing.T) {
+	land := newLandRepo(t, aloneSettings, nil, nil)
+	land.batchCommit(map[string]string{".GitHub/workflows/x.yml": "on: push\n"})
+	out := land.expect(1, "refused", "--title", "a batch")
+	contains(t, out, "set `ci`: .GitHub/workflows/x.yml")
+	land.noMerge()
+
+	person := newLandRepo(t, humanSettings, nil, map[string]string{".GitHub/workflows/x.yml": "on: push\n"})
+	out = person.expect(6, "ready for a person", "--title", "a feature")
+	contains(t, out, "it touches paths only a person lands: .GitHub/workflows/x.yml")
+	person.noMerge()
 }
