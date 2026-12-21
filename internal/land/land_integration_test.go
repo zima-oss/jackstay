@@ -64,6 +64,8 @@ type landRepo struct {
 	approval, approvedHead string
 	// records are the run log jst land reads for a `jst test changed` pass.
 	records []receipts.Record
+	// dir is where jst land runs (empty: the checkout's root).
+	dir string
 }
 
 // newLandRepo makes main from settings and baseFiles, pushes it, and commits featFiles on feat
@@ -114,7 +116,11 @@ esac
 func (land *landRepo) run(args ...string) (int, string, string) {
 	land.T.Helper()
 	var stdout, stderr bytes.Buffer
-	code := Main(args, Deps{Stdin: strings.NewReader(land.stdin), Stdout: &stdout, Stderr: &stderr, Dir: land.Root,
+	dir := land.dir
+	if dir == "" {
+		dir = land.Root
+	}
+	code := Main(args, Deps{Stdin: strings.NewReader(land.stdin), Stdout: &stdout, Stderr: &stderr, Dir: dir,
 		Git: func(dir string) Git { return gitcli.Git{Dir: dir} },
 		Connect: func(_ context.Context, settings config.GitHub, repository string) (hosting.Host, string, error) {
 			if settings.Account != "someone" || repository != "owner/checkout" {
@@ -1582,4 +1588,16 @@ func TestABatchSyncedWithAMainThatTouchedAnAlonePathLands(t *testing.T) {
 	land.Git("merge", "-q", "--no-edit", "origin/main")
 	land.batchCommit(map[string]string{"c.txt": "three\n"})
 	land.expect(0, "landed", "--title", "a batch")
+}
+
+// The policy diff is the repository's whatever Git's diff.relative says: a batch landed from a
+// subdirectory with relative diffs on is still refused for a path outside that subdirectory.
+func TestABatchLandedFromASubdirectoryWithRelativeDiffsIsStillRefused(t *testing.T) {
+	land := newLandRepo(t, aloneSettings, map[string]string{"src/app.go": "package app\n"}, nil)
+	land.Git("config", "diff.relative", "true")
+	land.batchCommit(map[string]string{"src/app.go": "package app // changed\n", ".github/workflows/ci.yml": "on: push\n"})
+	land.dir = filepath.Join(land.Root, "src")
+	out := land.expect(1, "refused", "--title", "a batch")
+	contains(t, out, "set `ci`: .github/workflows/ci.yml")
+	land.noMerge()
 }

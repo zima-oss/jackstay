@@ -147,7 +147,7 @@ func (work *session) pathsTouched(basePolicy config.Land, hasBase bool, base, he
 	if err != nil {
 		return nil, nil, failf(exitRefused, "the merge base of %s and %s cannot be found: %v", short(base, 10), short(head, 10), err)
 	}
-	out, err := work.git.Run(work.ctx, "diff", "--name-only", "--no-renames", "-z", mergeBase, head, "--")
+	out, err := work.git.Run(work.ctx, "diff", "--no-relative", "--name-only", "--no-renames", "-z", mergeBase, head, "--")
 	if err != nil {
 		return nil, nil, failf(exitRefused, "the paths %s touches cannot be listed: %v", short(head, 10), err)
 	}
