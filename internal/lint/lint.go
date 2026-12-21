@@ -256,6 +256,9 @@ type inputs struct {
 	head       string
 	fork       bool
 	mergeOf    bool // judge the in-memory merge of head and base, not the checkout
+	// rangeKnown: base and head are the pull request's (an event, --pr, or both --base and --head),
+	// not --body-file's guess, so the commits' lines can be held against the description.
+	rangeKnown bool
 }
 
 func fromEvent(filePath string) (inputs, error) {
@@ -333,6 +336,7 @@ func runPullRequest(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if *branchFlag != "" {
 		facts.headBranch = *branchFlag
 	}
+	facts.rangeKnown = *bodyFile == "" || (*baseFlag != "" && *headFlag != "")
 	found, notes, err := space.judgePullRequest(facts, *revision)
 	if err != nil {
 		return fail(stderr, err)
@@ -418,6 +422,26 @@ func (space workspace) judgePullRequest(facts inputs, revision string) ([]Findin
 			return nil, nil, err
 		}
 		found = append(found, lines...)
+		// The union of the commits' lines is the description's business where the description is
+		// what lands (`unit` pr); with `unit` commit each commit's own line is judged.
+		if unit, _ := section["unit"].(string); unit == "" || unit == "pr" {
+			if !facts.rangeKnown || facts.base == "" || facts.head == "" {
+				notes = append(notes, "the commits' Card and Batch-member lines are not held against the description "+
+					"(card-line-incomplete): give --base and --head")
+			} else {
+				ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+				commits, err := CommitsBetween(ctx, space.git, facts.base, facts.head)
+				cancel()
+				if err != nil {
+					return nil, nil, err
+				}
+				incomplete, err := IncompleteLines(section, facts.body, commits)
+				if err != nil {
+					return nil, nil, err
+				}
+				found = append(found, incomplete...)
+			}
+		}
 	}
 	tree, err := TreeRules(judgedConfig, files, history)
 	if err != nil {
@@ -533,6 +557,60 @@ func ClosingCards(rules cards.Rules, files Files, names []string, message string
 		}
 	}
 	return found, nil
+}
+
+// CommitsBetween are the commits of base..head (what head adds to merge-base(base, head)), oldest
+// first, with their whole messages; git asked within ctx.
+func CommitsBetween(ctx context.Context, git gitRunner, base, head string) ([]cards.Commit, error) {
+	out, err := git.Run(ctx, "log", "--reverse", "--format=%H%x1f%B%x1e", base+".."+head, "--")
+	if err != nil {
+		return nil, fmt.Errorf("the commits of %s..%s: %w", base, head, err)
+	}
+	var commits []cards.Commit
+	for _, record := range strings.Split(string(out), "\x1e") {
+		record = strings.TrimLeft(record, "\n")
+		if record == "" {
+			continue
+		}
+		hash, message, found := strings.Cut(record, "\x1f")
+		if !found {
+			return nil, &problem{code: 5, message: "a git log record of an unexpected shape: " + strconv.Quote(record)}
+		}
+		commits = append(commits, cards.Commit{Hash: hash, Message: message})
+	}
+	return commits, nil
+}
+
+// IncompleteLines is rule card-line-incomplete on a description (section is the base's `cards`
+// section): one finding when it lacks a card, a `(closes)` or a `Batch-member:` line that one of
+// commits gives, naming each with the commit that brought it and the full lines to paste.
+func IncompleteLines(section map[string]any, body string, commits []cards.Commit) ([]Finding, error) {
+	rules, err := cards.FromSection(section)
+	if err != nil {
+		return nil, &problem{code: 2, message: err.Error()}
+	}
+	missing := rules.Missing(body, commits)
+	if len(missing) == 0 {
+		return nil, nil
+	}
+	lacks := make([]string, 0, len(missing))
+	for _, finding := range missing {
+		lacks = append(lacks, finding.Text)
+	}
+	messages := []string{body}
+	for _, commit := range commits {
+		messages = append(messages, commit.Message)
+	}
+	union := rules.UnionOf(messages)
+	var paste []string
+	if union.Card != "" {
+		paste = append(paste, "`"+union.Card+"`")
+	}
+	for _, member := range union.BatchMembers {
+		paste = append(paste, "`"+member+"`")
+	}
+	return []Finding{{Rule: cards.Incomplete, Text: fmt.Sprintf("the description lacks what the change's commits give (%s): "+
+		"its lines should read %s", strings.Join(lacks, "; "), strings.Join(paste, " and "))}}, nil
 }
 
 // stateText is a card's state as a reader sees it.

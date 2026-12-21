@@ -190,3 +190,82 @@ func TestReverted(t *testing.T) {
 		t.Error("a prefix of 6 is too short")
 	}
 }
+
+func TestUnionOf(t *testing.T) {
+	r := rules(t)
+	union := r.UnionOf([]string{
+		"one\nCard: APP-100\nBatch-member: s1@abc1234\nThis reverts commit abcdef1.",
+		"two\nCard: `docs/work/tasks/APP-101-x.md` (closes), APP-100.\nBatch-member: s1@abc1234\nBatch-member: s2@def5678",
+		"three\nCard: APP-100 (closes), APP-999 (closes)\n  Card: APP-102\nnot: Batch-member: s3@1234567",
+	})
+	if union.Card != "Card: APP-100 (closes), APP-101 (closes), APP-999 (closes)" {
+		t.Errorf("card %q", union.Card)
+	}
+	if !slices.Equal(union.BatchMembers, []string{"Batch-member: s1@abc1234", "Batch-member: s2@def5678"}) {
+		t.Errorf("members %q", union.BatchMembers)
+	}
+	if !slices.Equal(union.Reverts, []string{"This reverts commit abcdef1."}) {
+		t.Errorf("reverts %q", union.Reverts)
+	}
+	// Without a card, the last `none` line; a card wins over `none`.
+	if got := r.UnionOf([]string{"Card: none (a)", "Card: none (b)"}).Card; got != "Card: none (b)" {
+		t.Errorf("none %q", got)
+	}
+	if got := r.UnionOf([]string{"Card: none (a)", "Card: APP-100"}).Card; got != "Card: APP-100" {
+		t.Errorf("a card and none %q", got)
+	}
+	if got := r.UnionOf([]string{"no lines"}).Card; got != "" {
+		t.Errorf("no lines %q", got)
+	}
+	// The zero Rules keep items as written.
+	if got := (Rules{}).UnionOf([]string{"Card: X-1, `X-2`.", "Card: X-2 (closes), none (x)"}).Card; got != "Card: X-1, X-2 (closes)" {
+		t.Errorf("zero rules %q", got)
+	}
+}
+
+func TestMissing(t *testing.T) {
+	r := rules(t)
+	commits := []Commit{
+		{Hash: "1111111111aaaa", Message: "one\n\nCard: APP-100"},
+		{Hash: "2222222222bbbb", Message: "two\n\nCard: APP-101 (closes), APP-100 (closes)\nBatch-member: s2@abc1234"},
+		{Hash: "3333333333cccc", Message: "three\n\nCard: APP-101"},
+	}
+	texts := func(found []Finding) []string {
+		var out []string
+		for _, finding := range found {
+			if finding.Rule != Incomplete {
+				t.Errorf("rule %s", finding.Rule)
+			}
+			out = append(out, finding.Text)
+		}
+		return out
+	}
+	got := texts(r.Missing("Card: APP-100", commits))
+	want := []string{"APP-101, named by commit 2222222222", "APP-100 (closes), so written by commit 2222222222",
+		`"Batch-member: s2@abc1234", carried by commit 2222222222`}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+	if got := r.Missing("Card: docs/work/tasks/APP-100-a.md (closes), APP-101 (closes)\nBatch-member: s2@abc1234\n", commits); len(got) != 0 {
+		t.Errorf("a complete description %+v", got)
+	}
+	// A card the description closes and a commit only names is fine; an unreadable item gives nothing.
+	if got := r.Missing("Card: APP-100 (closes)", []Commit{{Hash: "4", Message: "Card: APP-100, nope"}}); len(got) != 0 {
+		t.Errorf("more in the description %+v", got)
+	}
+}
+
+// A merge's revert continues its line; the continuation goes with it, and nothing else does.
+func TestRevertLinesKeepAMergeRevertsContinuation(t *testing.T) {
+	message := "Revert \"Merge x\"\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567, reversing\nchanges made to abcdef1234567.\nchanges made to nothing\n"
+	want := []string{"This reverts commit 0123456789abcdef0123456789abcdef01234567, reversing", "changes made to abcdef1234567."}
+	if got := RevertLines(message); !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
+	}
+	if commits, pulls := Reverted(message); len(commits) != 1 || len(pulls) != 0 {
+		t.Errorf("commits %v, pulls %v", commits, pulls)
+	}
+	if got := RevertLines("prose\nchanges made to x."); len(got) != 0 {
+		t.Errorf("a continuation alone %q", got)
+	}
+}

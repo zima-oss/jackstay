@@ -27,13 +27,18 @@ moved", never re-checked, and the refusal names what it looked for.
 
   --change N|URL   an existing open change request from this branch
   --title T        the new change request's title
-  --body-file F    its description, from a file (without it, one from the branch's commits,
-                   with the newest Changes: and Card lines their bodies hold, and every
-                   line that says what a commit reverts)
+  --body-file F    its description, from a file (without it, one from the branch's commits: one
+                   commit's body or the list of their subjects, without its metadata lines, then
+                   one block read from their whole messages: every line that says what a commit
+                   reverts, the newest Changes: line, one Card line naming every card their Card
+                   lines name, ID (closes) where any closes it, and every Batch-member: line)
   --card ID        the card the change is for (repeatable), or none with --reason; needed only
                    where neither the commits nor --body-file give a Card line (without
-                   --body-file, the commits' revert lines are kept beside it); on an open
-                   change request it replaces the Card line of the description
+                   --body-file, the commits' revert and Batch-member: lines are kept beside
+                   it); on an open change request it replaces the Card line of the description
+                   Where the base's cards.unit is pr, a description that lacks a card, an ID
+                   (closes) or a Batch-member: line one of the branch's commits gives is refused,
+                   with the lines to paste (card-line-incomplete)
   --closes         the change finishes the --card cards: they are written ID (closes), and each
                    card's file in the merge must say state done or verified (card-closes-open)
   --reason TEXT    why the change is no card's work (with --card none)

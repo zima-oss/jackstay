@@ -45,6 +45,21 @@ What changed in each jackstay release, newest first. The form follows
   (schema 6; absent, nothing is skipped; a skipped scope that a scope with `run` needs is refused).
   `jst test list` names what it would run; `pre-pr`, like `ci` and `uncovered`, is no scope's name.
   The agents block names it where CI covers some scope. `jst test uncovered` is unchanged.
+- `card-line-incomplete`: where `cards.unit` is `pr`, `jst land` and `jst lint pr` refuse a
+  description that lacks a card, a `(closes)` or a `Batch-member:` line one of the change's commits
+  gives, naming the commit that brought each and the full lines to paste. `jst lint pr` judges it
+  with an event, `--pr`, or `--base` and `--head`; with `--body-file` alone it notes that it
+  does not.
+
+### Fixed
+
+- A description `jst land` builds from several commits names every card their `Card:` lines name
+  (`(closes)` where any closes it) and keeps their `Batch-member:` lines, not only the last
+  commit's Card line. `jst land --card` on an open change replaces only the `Card:` lines at the
+  first column; an indented line is prose and stays. The commits' lines are read from their whole
+  messages, as `card-line-incomplete` reads them, the subject line included, also for a branch of
+  one commit; an indented body line is never taken for one. The description is the prose (one
+  commit's body or the list of subjects) without those lines, then one block of them.
 
 ## 0.7.3 — 2026-12-16
 
