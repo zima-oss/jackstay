@@ -78,7 +78,19 @@ func TestOutShortAndMissing(t *testing.T) {
 		!strings.Contains(text, "there\n") {
 		t.Fatalf("echo: %d %q %q", code, stdout.String(), stderr.String())
 	}
-	if code := command([]string{"--", "no-such-program-here"}, nil, &stdout, &stderr); code != statusCannotStart {
-		t.Fatalf("missing: %d %q", code, stderr.String())
+	kept, _, err := storeOf()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := kept.newestComplete()
+	logs, _ := filepath.Glob(filepath.Join(kept.folder, "*"))
+	stdout.Reset()
+	if code := command([]string{"--", "no-such-program-here"}, nil, &stdout, &stderr); code != statusCannotStart || stdout.Len() != 0 {
+		t.Fatalf("missing: %d %q %q", code, stdout.String(), stderr.String())
+	}
+	// A command that could not start leaves no capture: the outputs and last are as they were.
+	after, _ := filepath.Glob(filepath.Join(kept.folder, "*"))
+	if before == "" || kept.newestComplete() != before || len(after) != len(logs) {
+		t.Fatalf("before %s %v, after %s %v", before, logs, kept.newestComplete(), after)
 	}
 }

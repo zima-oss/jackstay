@@ -71,38 +71,46 @@ func pruneOutputs(folder string, logPaths []string, now time.Time) {
 			ended[record.Text("run_id")] = true
 		}
 	}
-	PruneKept(folder, KeepOutputs, func(runID string) bool { return ended[runID] }, now)
+	// A run that ended counts, in the order of its id (its start).
+	PruneKept(folder, KeepOutputs, func(runID string) (time.Time, bool) { return time.Time{}, ended[runID] }, now)
 }
 
 // PruneKept applies the kept outputs' retention rule to the outputs (RUN_ID.log) in folder; the
-// caller says which runs count. Of the runs that count, the newest keep stay and the older go. A
-// run that does not count never takes a counted one's place: it goes only once its output has not
-// changed for KeepUnfinished, so one still being written stays. A removed output's other files
-// (RUN_ID.*) go with it.
-func PruneKept(folder string, keep int, counts func(runID string) bool, now time.Time) {
+// caller says which runs count, and when each counted (the zero time orders by run id). Of the runs
+// that count, the newest keep by that time stay and the older go. A run that does not count never
+// takes a counted one's place: it goes only once its output has not changed for KeepUnfinished, so
+// one still being written stays. A removed output's other files (RUN_ID.*) go with it.
+func PruneKept(folder string, keep int, counts func(runID string) (time.Time, bool), now time.Time) {
 	entries, err := os.ReadDir(folder)
 	if err != nil {
 		return
 	}
-	var runIDs []string
-	for _, entry := range entries {
-		if runID, ok := strings.CutSuffix(entry.Name(), ".log"); ok {
-			runIDs = append(runIDs, runID)
-		}
+	type countedRun struct {
+		runID string
+		at    time.Time
 	}
-	sort.Strings(runIDs)
-	var counted []string
-	for _, runID := range runIDs {
-		if counts(runID) {
-			counted = append(counted, runID)
+	var counted []countedRun
+	for _, entry := range entries {
+		runID, ok := strings.CutSuffix(entry.Name(), ".log")
+		if !ok {
+			continue
+		}
+		if at, yes := counts(runID); yes {
+			counted = append(counted, countedRun{runID: runID, at: at})
 			continue
 		}
 		if status, err := os.Stat(filepath.Join(folder, runID+".log")); err == nil && now.Sub(status.ModTime()) > KeepUnfinished {
 			removeRun(folder, runID)
 		}
 	}
-	for _, runID := range counted[:max(0, len(counted)-keep)] {
-		removeRun(folder, runID)
+	sort.Slice(counted, func(left, right int) bool {
+		if !counted[left].at.Equal(counted[right].at) {
+			return counted[left].at.Before(counted[right].at)
+		}
+		return counted[left].runID < counted[right].runID
+	})
+	for _, run := range counted[:max(0, len(counted)-keep)] {
+		removeRun(folder, run.runID)
 	}
 }
 

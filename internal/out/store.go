@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -60,6 +59,10 @@ func (kept store) finish(id, problem string, now time.Time) error {
 	if err := durable.WriteAtomic(kept.path(id, endSuffix), []byte(text+"\n"), 0o600, 0); err != nil {
 		return err
 	}
+	// The end's time is when the capture completed: retention and newestComplete order by it.
+	if err := os.Chtimes(kept.path(id, endSuffix), now, now); err != nil {
+		return err
+	}
 	if problem == "" {
 		kept.prune(now)
 	}
@@ -68,10 +71,7 @@ func (kept store) finish(id, problem string, now time.Time) error {
 
 // prune applies the retention rule, complete captures counted.
 func (kept store) prune(now time.Time) {
-	receipts.PruneKept(kept.folder, receipts.KeepOutputs, func(id string) bool {
-		state, _ := kept.state(id)
-		return state == stateComplete
-	}, now)
+	receipts.PruneKept(kept.folder, receipts.KeepOutputs, kept.completed, now)
 }
 
 // state is a capture's state and, when incomplete, why.
@@ -90,25 +90,36 @@ func (kept store) state(id string) (string, string) {
 	return stateComplete, ""
 }
 
-// newestComplete is the newest complete capture's run id, or "".
+// completed is when a capture was recorded complete (its end's time), and whether it was.
+func (kept store) completed(id string) (time.Time, bool) {
+	if state, _ := kept.state(id); state != stateComplete {
+		return time.Time{}, false
+	}
+	status, err := os.Stat(kept.path(id, endSuffix))
+	if err != nil {
+		return time.Time{}, false
+	}
+	return status.ModTime(), true
+}
+
+// newestComplete is the run id of the capture completed last, or "".
 func (kept store) newestComplete() string {
 	entries, err := os.ReadDir(kept.folder)
 	if err != nil {
 		return ""
 	}
-	var ids []string
+	newest, newestAt := "", time.Time{}
 	for _, entry := range entries {
-		if id, ok := strings.CutSuffix(entry.Name(), logSuffix); ok && entry.Type().IsRegular() {
-			ids = append(ids, id)
+		id, ok := strings.CutSuffix(entry.Name(), logSuffix)
+		if !ok {
+			continue
+		}
+		completedAt, complete := kept.completed(id)
+		if complete && (newest == "" || completedAt.After(newestAt) || (completedAt.Equal(newestAt) && id > newest)) {
+			newest, newestAt = id, completedAt
 		}
 	}
-	slices.Sort(ids)
-	for index := len(ids) - 1; index >= 0; index-- {
-		if state, _ := kept.state(ids[index]); state == stateComplete {
-			return ids[index]
-		}
-	}
-	return ""
+	return newest
 }
 
 func (kept store) path(id, suffix string) string { return filepath.Join(kept.folder, id+suffix) }

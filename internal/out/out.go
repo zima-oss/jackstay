@@ -87,11 +87,17 @@ func command(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	id, file, err := kept.start(time.Now())
 	if err != nil {
 		fmt.Fprintf(stderr, "jst out: the output cannot be kept (%v), so it is printed whole\n", err)
-		status, _ := run(args[1:], stdout, stderr, stderr)
+		status, _, _ := run(args[1:], stdout, stderr, stderr)
 		return status
 	}
 	writer := &lockedWriter{file: file}
-	status, problem := run(args[1:], writer, writer, stderr)
+	status, problem, started := run(args[1:], writer, writer, stderr)
+	if !started {
+		// Nothing ran: no output is kept, and the outputs kept before are as they were.
+		_ = file.Close()
+		_ = os.Remove(kept.path(id, logSuffix))
+		return status
+	}
 	if err := file.Close(); err != nil && problem == "" {
 		problem = err.Error()
 	}
@@ -122,9 +128,9 @@ func conclude(kept store, id, problem string, limit int, stdout, stderr io.Write
 }
 
 // run runs the command in its own group, its output to the writers, and gives its status as a
-// shell gives it and why its output was not read to the end ("" when it was). A run jackstay was
-// asked to stop ends this process by that signal; its capture stays unfinished.
-func run(argv []string, toStdout, toStderr, stderr io.Writer) (int, string) {
+// shell gives it, why its output was not read to the end ("" when it was) and whether it started. A
+// run jackstay was asked to stop ends this process by that signal; its capture stays unfinished.
+func run(argv []string, toStdout, toStderr, stderr io.Writer) (int, string, bool) {
 	signals := supervise.Listen(context.Background(), supervise.RealClock())
 	defer signals.Close()
 	outcome, err := supervise.Run(signals, supervise.Spec{Argv: argv, Mode: supervise.Group, Stdin: os.Stdin,
@@ -132,16 +138,16 @@ func run(argv []string, toStdout, toStderr, stderr io.Writer) (int, string) {
 	var startErr *supervise.StartError
 	if errors.As(err, &startErr) {
 		fmt.Fprintf(stderr, "jst out: %v\n", startErr)
-		return statusCannotStart, ""
+		return statusCannotStart, "", false
 	}
 	for _, problem := range outcome.Problems {
 		fmt.Fprintf(stderr, "jst out: %v\n", problem)
 	}
 	if outcome.StoppedBy != 0 {
 		signals.Close()
-		return supervise.EndBy(outcome.StoppedBy), "stopped"
+		return supervise.EndBy(outcome.StoppedBy), "stopped", true
 	}
-	return outcome.Status(), outcome.Unread
+	return outcome.Status(), outcome.Unread, true
 }
 
 // lockedWriter is the kept file both streams write to, each from its own goroutine; it keeps its

@@ -158,13 +158,20 @@ func TestPruningNeverTouchesAnOpenCapture(t *testing.T) {
 	if state, _ := kept.state(open); state != stateUnfinished {
 		t.Fatalf("the open capture: %s", state)
 	}
+	// The old capture finishes last: it completed newest, so it stays and last gives it.
+	if err := kept.finish(open, "", now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if state, _ := kept.state(open); state != stateComplete || kept.newestComplete() != open {
+		t.Fatalf("the long capture after it finished: %s, newest %s", state, kept.newestComplete())
+	}
 	if state, _ := kept.state("0000000000000001-1"); state != stateMissing {
 		t.Errorf("the abandoned capture: %s", state)
 	}
 	ends, _ := filepath.Glob(filepath.Join(kept.folder, "*"+endSuffix))
 	logs, _ := filepath.Glob(filepath.Join(kept.folder, "*"+logSuffix))
-	// The newest 30 complete, and the open one beside them.
-	if len(logs) != receipts.KeepOutputs+1 || len(ends) != receipts.KeepOutputs {
+	// The 30 that completed last, the long one among them.
+	if len(logs) != receipts.KeepOutputs || len(ends) != receipts.KeepOutputs {
 		t.Errorf("%d logs, %d ends", len(logs), len(ends))
 	}
 }
@@ -208,7 +215,7 @@ func TestFinishingACompleteCaptureKeepsThirty(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = file.Close()
-	if err := kept.finish(id, "", now); err != nil {
+	if err := kept.finish(id, "", time.Now().Add(time.Second)); err != nil { // after the 30 were written
 		t.Fatal(err)
 	}
 	ends, _ := filepath.Glob(filepath.Join(kept.folder, "*"+endSuffix))

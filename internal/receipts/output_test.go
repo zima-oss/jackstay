@@ -122,7 +122,7 @@ func TestUnfinishedOutputsDoNotPushEndedOnesOut(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	PruneKept(folder, KeepOutputs, func(runID string) bool { return ended[runID] }, now)
+	PruneKept(folder, KeepOutputs, func(runID string) (time.Time, bool) { return time.Time{}, ended[runID] }, now)
 	names, _ := filepath.Glob(filepath.Join(folder, "*.log"))
 	if len(names) != KeepOutputs+2 {
 		t.Fatalf("kept %d: %v", len(names), names)
