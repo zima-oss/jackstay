@@ -52,7 +52,21 @@ func TestPushDeletionFollowsTheProjectThePushRunsIn(t *testing.T) {
 		{"git -C ../trunk push origin --delete trunk", stable, true},
 		{"git push origin --delete trunk", trunk, true},
 		{"git push origin --delete stable", trunk, false},
-		{"git -C \"$X\" push origin --delete trunk", trunk, true}, // a folder not known: the hook's project
+		{"cd ../trunk && git push origin --delete trunk", stable, true},
+		{"cd ../trunk && git push origin --delete stable", stable, false},
+		// A folder not known: the hook's project's branches, and main and master.
+		{"git -C \"$X\" push origin --delete trunk", trunk, true},
+		{"git -C \"$X\" push origin --delete stable", trunk, false},
+		{"git -C \"$X\" push origin --delete master", trunk, true},
+		// The repository set elsewhere names no folder: the hook's project's branches, whatever
+		// folder -C or cd names, in both directions.
+		{"git -C ../stable --git-dir=../stable/.git push origin --delete trunk", trunk, true},
+		{"git -C ../trunk --git-dir=../trunk/.git push origin --delete stable", stable, true},
+		{"git -C ../stable --work-tree=../stable push origin --delete trunk", trunk, true},
+		{"cd ../stable && GIT_DIR=.git git push origin --delete trunk", trunk, true},
+		{"GIT_WORK_TREE=../trunk git -C ../trunk push origin --delete stable", stable, true},
+		{"git -c core.worktree=../stable -C ../stable push origin --delete trunk", trunk, true},
+		{"git -C ../stable --git-dir=../stable/.git push origin --delete main", trunk, true},
 	} {
 		got := slices.Contains(decide(each.command, each.folder).Rules(), "git-push-delete-protected")
 		if got != each.refused {
