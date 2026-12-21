@@ -35,7 +35,7 @@ const treeHelp = `usage: jst lint tree [--rev REV]
   --rev REV   judge that commit's tree instead of the working tree
 
 A new card (cards.first_new on) keeps "commits": []; its commits are found by its Card: lines.
-A card's depends_on, blocked_on, decides, dropped_by and stage are checked where they are written; a new
+A card's depends_on, blocked_on, decides, dropped_by, stage and touches are checked where they are written; a new
 card blocked needs blocked_on, a new card dropped needs dropped_by.
 
 exit: 0 no problem; 1 problems, each named; 2 the request, jackstay.json or git cannot be used.

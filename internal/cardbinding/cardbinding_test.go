@@ -91,6 +91,33 @@ func TestSetCardsAndCurrent(t *testing.T) {
 }
 
 // A tag with the branch's name makes git's short name `heads/feat`; the binding is still feat's.
+func TestBranches(t *testing.T) {
+	ctx := context.Background()
+	git := gitcli.Git{Dir: newRepo(t)}
+	if found, err := Branches(ctx, git, "T-1"); err != nil || found != nil {
+		t.Fatalf("no binding: %q %v", found, err)
+	}
+	for _, name := range []string{"b.dotted", "a", "c"} {
+		if _, err := git.Run(ctx, "branch", name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for branch, ids := range map[string][]string{"b.dotted": {"T-2", "T-1"}, "a": {"T-1"}, "c": {"T-10"}} {
+		if err := Set(ctx, git, branch, ids); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if found, err := Branches(ctx, git, "T-1"); err != nil || strings.Join(found, " ") != "a b.dotted" {
+		t.Fatalf("bound to T-1: %q %v", found, err)
+	}
+	if _, err := git.Run(ctx, "config", "--add", "branch.c.jstCard", "T-3"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Branches(ctx, git, "T-1"); err == nil {
+		t.Fatal("a binding of two values was read")
+	}
+}
+
 func TestCurrentWithATagOfTheBranchsName(t *testing.T) {
 	ctx := context.Background()
 	git := gitcli.Git{Dir: newRepo(t)}

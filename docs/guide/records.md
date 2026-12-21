@@ -135,6 +135,9 @@ where it is written:
   allows it (`T-[0-9]{3,}[a-z]?`): it is new where T-171 is, and no duplicate of it.
 - `from_review`: the review finding the card was made from, `{"task", "round", "finding"}`;
   `jst cards new --from-review` writes it.
+- `touches`: what the work will change, `["docs", "internal/parser/**"]`: a name in `paths.sets` is
+  that set, anything else a glob. `jst cards brief` selects the tests from it until the branch has
+  a commit.
 
 A finding a review leaves for later (a rare one, say) can become a card. Name the series the card
 takes its number from and the file it starts as (schema 6; while either is unset the command is
@@ -160,6 +163,31 @@ card readers would not read as the card's ID (by `cards.id`) is refused before a
 
 Before a history rewrite that collapses commits, `jst cards snapshot --write` and commit the file;
 after it, `jst cards compare` lists what was lost.
+
+## Brief an agent on a card: `jst cards brief` and `jst cards report`
+
+When an agent works on a card on a branch bound to it (`jst start NAME --card ID`), give it a brief
+and judge what it reports:
+
+```sh
+jst cards brief T-140    # prints .git/jackstay/briefs/T-140.md
+jst cards report T-140   # T-140 1a2b3c4 scopes: x-docs passed (required), gate missing (advised); report …
+```
+
+The brief, in the clone folder every worktree of the clone shares, holds the card, the state and
+landings of each card it `depends_on`, the tests, and where the report goes
+(`.git/jackstay/reports/T-140.md`). The tests are the scope `jst test auto` selects for the branch's
+diff from the default branch (`--base REF` for another); before the first commit, for the card's
+`touches`; without either, the top scope (the last of `test.selection.order`, else `gate`). A
+selected scope below the top is **required**, and the top scope is named **advised**; without
+`test.selection` nothing is required.
+
+The agent writes its report there, runs the scopes (`jst test SCOPE --commit HEAD`, outside the
+sandbox) and runs `jst cards report T-140`. The report is the agent's claim; what counts is the run
+log: a scope counts only with a pass at the branch's tip on a clean tree (a run, a cached step or a
+gate step; `gate` also when each of its scopes passed). It exits 1 while a required scope has no
+pass, 0 otherwise, naming an advised scope that is missing. Every flag: `jst cards brief --help`.
+If the sandbox may not write the clone folder yet, run `jst setup` once outside it.
 
 ## Check the history and the tree: `jst lint range` and `jst lint tree`
 

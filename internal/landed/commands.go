@@ -186,27 +186,10 @@ func cardsCommand(args []string, stdout io.Writer) error {
 	if given.stale {
 		return staleCommand(here, read, ref, given.commitMap, stdout)
 	}
-	entries, disagreements, other, err := here.history(section, ref)
+	entries, disagreements, err := landings(proj.Root, here, section, ref, paths)
 	if err != nil {
 		return err
 	}
-	for _, name := range paths {
-		if section.Snapshots == "" || path.Dir(name) != section.Snapshots || !snapshotName.MatchString(path.Base(name)) {
-			continue
-		}
-		text, err := readFile(proj.Root, name)
-		if err != nil {
-			return project.Fail("%s: %v", name, err)
-		}
-		earlier, _, cardless, err := readSnapshot(text, name)
-		if err != nil {
-			return err
-		}
-		entries = merge(entries, earlier)
-		other.Commits = append(other.Commits, cardless.Commits...)
-		other.Pulls = append(other.Pulls, cardless.Pulls...)
-	}
-	cancel(entries, other)
 	if given.check {
 		found := check(section, read, entries, disagreements)
 		if given.stage != "" {
@@ -240,6 +223,33 @@ func cardsCommand(args []string, stdout io.Writer) error {
 		return nil
 	}
 	return show(section, read, entries, given, stdout)
+}
+
+// landings are the entries of ref's history and of the snapshots among paths (the checkout's files),
+// merged, each closing landing a revert names cancelled, with history's disagreements.
+func landings(root string, here repo, section Section, ref string, paths []string) ([]Entry, []Disagreement, error) {
+	entries, disagreements, other, err := here.history(section, ref)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, name := range paths {
+		if section.Snapshots == "" || path.Dir(name) != section.Snapshots || !snapshotName.MatchString(path.Base(name)) {
+			continue
+		}
+		text, err := readFile(root, name)
+		if err != nil {
+			return nil, nil, project.Fail("%s: %v", name, err)
+		}
+		earlier, _, cardless, err := readSnapshot(text, name)
+		if err != nil {
+			return nil, nil, err
+		}
+		entries = merge(entries, earlier)
+		other.Commits = append(other.Commits, cardless.Commits...)
+		other.Pulls = append(other.Pulls, cardless.Pulls...)
+	}
+	cancel(entries, other)
+	return entries, disagreements, nil
 }
 
 func short(hash string) string { return hash[:min(10, len(hash))] }

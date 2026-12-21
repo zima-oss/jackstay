@@ -3,6 +3,8 @@ package scopes
 import (
 	"strings"
 	"testing"
+
+	"github.com/zima-oss/jackstay/internal/config"
 )
 
 func selectionSection() map[string]any {
@@ -192,6 +194,34 @@ func topSection() map[string]any {
 func TestSelectionOrderEndingInAnyDeclaredScopeLoads(t *testing.T) {
 	if problems := Problems(topSection()); len(problems) != 0 {
 		t.Fatalf("an order ending in a declared x-all is refused: %v", problems)
+	}
+}
+
+func TestSelectedScopeAndCompositeDepsForOtherCommands(t *testing.T) {
+	selected := config.Config{"jackstay_schema": 5, "test": topSection()}
+	cases := []struct {
+		paths []string
+		want  string
+	}{
+		{[]string{"docs/a.md"}, "x-docs"},
+		{[]string{"docs/a.md", "src/b.go"}, "x-all"},
+		{nil, "x-all"},
+	}
+	for _, each := range cases {
+		if got := SelectedScope(selected, each.paths); got != each.want {
+			t.Errorf("paths %v: %s, want %s", each.paths, got, each.want)
+		}
+	}
+	if got := SelectedScope(config.Config{"test": map[string]any{}}, []string{"docs/a.md"}); got != config.GateScope {
+		t.Errorf("without test.selection: %s, want gate", got)
+	}
+	section := map[string]any{"scopes": map[string]any{"gate": map[string]any{"deps": argv("x-docs", "x-all")},
+		"x-docs": map[string]any{"run": argv("true"), "deps": argv("x-all")}}}
+	if got := CompositeDeps(section, "gate"); strings.Join(got, ",") != "x-docs,x-all" {
+		t.Errorf("a composite's deps: %v", got)
+	}
+	if got := CompositeDeps(section, "x-docs"); got != nil {
+		t.Errorf("a scope that runs a command is no composite: %v", got)
 	}
 }
 

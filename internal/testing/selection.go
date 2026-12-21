@@ -124,11 +124,36 @@ func (proj *project) selectScope() (selectionResult, error) {
 			}
 		}
 	}
-	top := config.TopScope(proj.section)
-	result := selectionResult{scope: top, base: base}
-	order := textsOf(selection["order"])
+	result := choose(proj.loaded, paths)
+	result.base = base
+	return result, nil
+}
+
+// SelectedScope is the scope `jst test auto` selects for paths (written from the project's top) by
+// the `test.selection` of loaded: the strictest scope a rule matches, or the top scope
+// (config.TopScope) when a path matches no rule or there is no path. Without `test.selection`
+// every path is unmatched, so it is the top scope.
+func SelectedScope(loaded config.Config, paths []string) string {
+	return choose(loaded, paths).scope
+}
+
+// CompositeDeps are the nodes a composite scope or step of a `test` section (one with no `run`,
+// such as `gate`) is made of, in order; none for a node that runs a command or is not declared.
+func CompositeDeps(section map[string]any, name string) []string {
+	if _, entry := find(section, name); entry != nil && isComposite(entry) {
+		return depsOf(entry)
+	}
+	return nil
+}
+
+// choose is the selection for paths: the scope, the rules that matched and the unmatched paths.
+func choose(loaded config.Config, paths []string) selectionResult {
+	test := loaded.Section("test")
+	top := config.TopScope(test)
+	result := selectionResult{scope: top}
+	order := textsOf(objectOf(test["selection"])["order"])
 	chosenRank := -1
-	for _, rule := range proj.loaded.SelectionRules() {
+	for _, rule := range loaded.SelectionRules() {
 		matched := selectionMatch{name: rule.Name, scope: rule.Scope}
 		for _, file := range paths {
 			if rule.Matches(file) {
@@ -158,7 +183,7 @@ func (proj *project) selectScope() (selectionResult, error) {
 	if len(paths) == 0 || len(result.unmatched) > 0 {
 		result.scope = top
 	}
-	return result, nil
+	return result
 }
 
 // changedPaths reads Git's -z name-status stream, including both paths of copies and renames.
