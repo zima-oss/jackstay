@@ -1298,8 +1298,8 @@ whatever the status, with or without evidence. Escape sequences are removed firs
 [testing.md](testing.md) section 2. If a leftover holds the output open (`server &`), the group is
 stopped so the last line is read; not read within 10 s is `unjudged`.
 
-**Output.** Each run's output is kept in `~/.jackstay/<project>/outputs/<run_id>.log` (newest 30; an
-unfinished one up to a week) and named in its record. A run that did not pass prints up to 40
+**Output.** Each run's output is kept in `~/.jackstay/<project>/outputs/<run_id>.log` (the newest 30 of
+the runs that ended; one with no end is not counted and is kept up to a week) and named in its record. A run that did not pass prints up to 40
 failure lines and the output's path before its outcome line ([testing.md](testing.md) section 7).
 A reuse prints the receipt on standard error, nothing on standard output.
 

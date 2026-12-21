@@ -84,6 +84,43 @@ folder `mktemp` made in the same command), `rm -r` of a named folder in a per-us
 (`~/.cache/<name>`, `~/Library/Caches/<name>`, Go's `GOCACHE` and `GOMODCACHE`), and `rm -r` of
 regenerable folders (below).
 
+### Large outputs (experimental)
+
+`guard.output` turns on output shortening, an experiment that is off by default. It reads one plain
+command at a time (never a compound line, a pipeline, a redirection, a subshell or an assignment)
+and judges whether it is likely to print more than `limit_kb` (default 8 KiB):
+
+- `cat` of a file larger than the limit, and `sed` without `-n` or `-i` of one (the size is read from
+  the disk);
+- `grep -r` or `rg` over the whole project (no path narrower than its top) without `-l`, `-L`, `-c`,
+  `-m` or `-q`;
+- `git log`, `git show` and `git diff` without a count (`-n N`, `-N`, `--max-count`), a summary
+  (`--stat`, `--name-only`, `--name-status`, `-s`) or a path.
+
+```json
+{ "guard": { "output": { "mode": "hint", "limit_kb": 8 } } }
+```
+
+With `"mode": "hint"` the rule `large-output` warns and names the narrower form; it never refuses
+(its level is `warn` or `off`). With `"mode": "rewrite"` the hook answers with the command run as
+`jst out -- COMMAND` instead: `jst out` runs it, keeps both its streams whole in the project's
+outputs folder (the newest 30), prints at most the limit of it, the first lines and the last, with
+their line ends as they were and `jst out: N lines cut (A to B of T); jst out show ID --lines A-B`
+between them, and ends with the command's status. That `jst out show` line prints the lines that
+were cut, of that run by its id, whatever runs since; `jst out last` prints the newest output. An
+output counts only once its command ended and all of it was read: one that was not read to its
+end prints nothing but a warning (the exit status is the command's), and one still being written,
+stopped, or incomplete is never shown as an output. Outputs are kept by `jst test`'s rule: the
+newest 30 complete ones stay; an incomplete or unfinished one never pushes a complete one out and
+goes once it has not changed for a week, so one still being written stays. The
+rewrite adds no
+permission decision: the person's own permission rules judge the rewritten command (in auto mode
+Claude Code may deny a call whose input a hook changed; the agent can then run it again). The
+journal records each hint (a `warned` decision with `large-output`), each rewrite
+(`jackstay.out.rewrite`) and each reread by `jst out show` or `last` (`jackstay.out.reread`), so the experiment can be
+judged. `jst check` says when `guard.output` is set; the key, and `guard.rules.large-output`, need
+`"jackstay_schema": 6` (jackstay 0.8.0 or later).
+
 ### Disposable classes
 
 The guard's regenerable names are the names your project's `paths.classes` call `disposable`

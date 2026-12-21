@@ -50,7 +50,15 @@ What changed in each jackstay release, newest first. The form follows
   gives, naming the commit that brought each and the full lines to paste. `jst lint pr` judges it
   with an event, `--pr`, or `--base` and `--head`; with `--body-file` alone it notes that it
   does not.
+### Changed
 
+- The top scope of `test.selection` is the last entry of its `order`, whatever its name: no scope
+  named `gate` is required, and an unmatched path or an empty range selects the top. Without
+  `test.selection` the top is still `gate`. `jst land`'s local pass counts a pass of the base's top
+  scope beside `jst test changed`.
+- `jst test` keeps the outputs of the newest 30 runs that ended; an output whose run has no end (one
+  still going, or one that died) no longer counts toward the 30, so it no longer pushes an ended
+  run's output out. It is still removed once it has had no end for a week.
 ### Fixed
 
 - A description `jst land` builds from several commits names every card their `Card:` lines name
@@ -60,23 +68,22 @@ What changed in each jackstay release, newest first. The form follows
   messages, as `card-line-incomplete` reads them, the subject line included, also for a branch of
   one commit; an indented body line is never taken for one. The description is the prose (one
   commit's body or the list of subjects) without those lines, then one block of them.
-
-### Changed
-
-- The top scope of `test.selection` is the last entry of its `order`, whatever its name: no scope
-  named `gate` is required, and an unmatched path or an empty range selects the top. Without
-  `test.selection` the top is still `gate`. `jst land`'s local pass counts a pass of the base's top
-  scope beside `jst test changed`.
-
-### Fixed
-
 - The guard refuses deleting the configured default branch (`cards.branch`, `release.base`) of the
   project a push runs in (`git -C`, a `cd` before it) on the remote, not only `main` and `master`.
 - The AGENTS block's advice before a pull request names the top scope (`jst test x-all --commit
   HEAD`), also in a project with no scope named `gate`.
 - `jst lint` fetches a missing commit of a pull request from the project's remote
   (`github.remote`, as other commands pick it), not from `origin` by name.
-
+- Output shortening, an experiment off by default: `guard.output` (`mode` `hint` or `rewrite`,
+  `limit_kb`, default 8; schema 6) makes the guard judge one plain command likely to print more
+  than the limit (`cat` of a larger file, a recursive `grep` or `rg` over the whole project, `git
+  log`, `show` or `diff` without a count, a summary or a path). In mode `hint` the rule
+  `large-output` warns and names the narrower form; in mode `rewrite` the hook runs the command as
+  `jst out -- COMMAND`, with no permission decision. `jst out` keeps the whole output, prints its
+  head and tail within the limit with their line ends, and ends with the command's status; the line
+  that says what was cut names `jst out show ID --lines A-B`, which prints it, and `jst out last`
+  prints the newest. An output that was not read to its end is not printed, only warned of. The
+  journal records hints, rewrites and re-reads; `jst check` says the key is experimental.
 ## 0.7.3 — 2026-12-16
 
 ### Fixed

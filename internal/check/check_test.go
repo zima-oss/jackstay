@@ -206,3 +206,23 @@ func TestCheckEffectiveAndPreset(t *testing.T) {
 		t.Errorf("an unknown preset: %d %q", code, errs)
 	}
 }
+
+// `guard.output` is usable at schema 6 and said to be experimental; at 5 it is refused naming 0.8.0.
+func TestCheckSaysOutputShorteningIsExperimental(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	folder := t.TempDir()
+	for schema, want := range map[string]string{
+		"6": "jst check: note: `guard.output` is experimental: output shortening is on (rewrite, 4 KiB)",
+		"5": "`guard.output` need `\"jackstay_schema\": 6` (jackstay 0.8.0 or later",
+	} {
+		text := `{"jackstay_schema": ` + schema + `, "guard": {"output": {"mode": "rewrite", "limit_kb": 4}}}`
+		if err := os.WriteFile(filepath.Join(folder, "jackstay.json"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var out, errs bytes.Buffer
+		code := run([]string{folder}, nil, &out, &errs)
+		if !strings.Contains(out.String()+errs.String(), want) || (code == 0) != (schema == "6") {
+			t.Errorf("schema %s: exit %d, %q %q", schema, code, out.String(), errs.String())
+		}
+	}
+}

@@ -106,6 +106,11 @@ const (
 	AttrGuardMillis      = "jackstay.guard.answer_ms"
 	AttrGuardConfigError = "jackstay.guard.config_error"
 
+	// Output shortening (experimental): the lines a command printed, those `jst out` cut, those
+	// `jst out show` or `jst out last` printed again.
+	AttrOutLines = "jackstay.out.lines"
+	AttrOutCut   = "jackstay.out.cut"
+
 	// Stable semantic conventions (semconv v1.45.0).
 	AttrServiceName      = "service.name"
 	AttrServiceVersion   = "service.version"
@@ -130,6 +135,9 @@ const (
 	EventBgHeld           = "jackstay.bg.held"
 	EventBgCleaned        = "jackstay.bg.cleaned"
 	EventLockAcquired     = "jackstay.lock.acquired"
+	EventOutRewrite       = "jackstay.out.rewrite"
+	EventOutRun           = "jackstay.out.run"
+	EventOutReread        = "jackstay.out.reread"
 	EventException        = "exception"
 )
 
@@ -153,6 +161,7 @@ var kinds = map[string]Kind{
 	AttrWaitGaveUp:   Plain,
 	AttrGuardOutcome: Plain, AttrGuardRules: Plain, AttrGuardWarnings: Plain, AttrGuardCommand: Command,
 	AttrGuardCommandID: Identity, AttrGuardTool: Plain, AttrGuardMillis: Plain, AttrGuardConfigError: Plain,
+	AttrOutLines: Plain, AttrOutCut: Plain,
 	AttrServiceName: Plain, AttrServiceVersion: Plain, AttrProcessPID: Identity, AttrProcessParentPID: Identity,
 	AttrErrorType: Plain, AttrExceptionType: Plain, AttrExceptionMessage: FreeText, AttrExceptionStack: FreeText,
 }

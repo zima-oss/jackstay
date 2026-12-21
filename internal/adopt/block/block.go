@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/adopt/templates"
@@ -82,6 +83,9 @@ var items = []item{
 		return enabled
 	}, text: lockText},
 	{id: "guard", commands: []string{"guard"}, wanted: always, text: guardText},
+	{id: "out", commands: []string{"out", "out show"}, wanted: func(config map[string]any) bool {
+		return outputMode(config) != ""
+	}, text: outText},
 	{id: "land", commands: []string{"land"}, wanted: hasSection("land"), text: landText},
 	// Advertise review where the project declares a review section.
 	{id: "review", commands: []string{"review", "review check"}, wanted: hasSection("review"), text: fixed(
@@ -267,6 +271,35 @@ func guardText(config map[string]any) string {
 		text += " Its rules: `jackstay.json` (`guard`)."
 	}
 	return text
+}
+
+// outputMode is `guard.output.mode` when it turns output shortening on, else "".
+func outputMode(config map[string]any) string {
+	mode, _ := section(section(config, "guard"), "output")["mode"].(string)
+	if mode != "hint" && mode != "rewrite" {
+		return ""
+	}
+	return mode
+}
+
+// outText follows `guard.output` (experimental): the guard warns of a command that may print more
+// than the limit (hint), or runs it through `jst out` (rewrite).
+func outText(config map[string]any) string {
+	limit := "8"
+	switch given := section(section(config, "guard"), "output")["limit_kb"].(type) {
+	case float64:
+		limit = strconv.Itoa(int(given))
+	case int:
+		limit = strconv.Itoa(given)
+	case json.Number:
+		limit = given.String()
+	}
+	if outputMode(config) == "rewrite" {
+		return "- **Large outputs** (experimental): a command that may print more than " + limit + " KiB runs as\n" +
+			"  `jst out -- COMMAND`, which prints its head and tail; the `jst out show ID --lines A-B` it names prints what it cut."
+	}
+	return "- **Large outputs** (experimental): the guard warns of a command that may print more than " + limit + " KiB;\n" +
+		"  run the narrower form it names, or `jst out -- COMMAND` (head and tail; `jst out show ID --lines A-B`)."
 }
 
 // landText follows land.autonomy: only merge-when-green lets the agent merge; any other value,

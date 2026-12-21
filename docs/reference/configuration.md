@@ -115,10 +115,13 @@ Adapts the guard to the project: extra regenerable folders, the project's own ru
 | `deny[].instead` | string | Tells the agent what to run instead (default "ask the owner"). |
 | `deny[].unless` | regex | Lets a command through when its words, joined by spaces, match this pattern (RE2). |
 | `deny[].why` | string | Says why the rule refuses (default "this project refuses it (jackstay.json)"). |
+| `output` | object | Turns on output shortening (experimental): a single command likely to print more than the limit is hinted at or run through `jst out`. Absent, it is off. |
+| `output.limit_kb` | integer | Sets the output limit in KiB, 1 to 1024 (default 8): what a command may print before the hint, or before `jst out` cuts its middle. |
+| `output.mode` | string | `hint`: the rule `large-output` warns and names a narrower form; `rewrite`: the hook runs the command as `jst out -- COMMAND`, which prints its head and tail and keeps all of it. |
 | `regenerable` | list of strings | Adds folder names that may always be deleted inside the project, beside the built-in ones (`.build`, `node_modules`, …); `jst tidy` reads them too. Schema 4 and below only: schema 5 lists them as `disposable` in `paths.classes`. |
 | `rules` | map of objects | Sets the level and path exceptions of built-in guard rules, by rule id. |
 | `rules.*` | object | Sets one built-in rule's level and, for `rm-recursive` and `find-delete`, its path exceptions. |
-| `rules.*.level` | string | Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`). |
+| `rules.*.level` | string | Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`; `large-output` is `warn` or `off`). |
 | `rules.*.paths` | list of strings | Allows a recursive delete under these folders, written below the project's top or below `~/` (only `rm-recursive` and `find-delete`). |
 
 ## `ids`
