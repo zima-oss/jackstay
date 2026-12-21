@@ -253,7 +253,7 @@ what they run is classified as a command of its own: `env`, `nohup`, `time`, `ti
   JWTs, PEM markers) or a run of 32 or more hex or base64 characters. Such a value becomes `***`.
 - **Known content positions** become `<N bytes>`: every argument of `echo`/`printf`; here-documents
   and here-strings; `-m`/`--message`/`-F` of `git commit`/`git tag`/`git notes`; `--body`/`--title`
-  of `gh`; `--title`/`--body`/`--reason`/`--focus` of any `jst` command, after `jst bg --` too
+  of `gh`; `--title`/`--body`/`--reason`/`--focus` (or with one dash) of any `jst` command, after `jst bg --` too
   (`--body-file`'s path stays); the positional words of an agent (`codex`, `claude`, `llm`, `aider`) after its
   subcommand; the script of `sed`/`awk`/`perl -e`/`python -c`/`node -e`/`ruby -e`/`jq`;
   `-d`/`--data*`/`-F`/`--form`/`--json` of `curl`; any word longer than 200 bytes or holding a

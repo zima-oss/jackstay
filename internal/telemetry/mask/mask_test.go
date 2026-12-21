@@ -158,6 +158,8 @@ func TestJstFreeTextOptionsAreContent(t *testing.T) {
 		for _, argv := range [][]string{
 			{"jst", "land", option, "a secret title"},
 			{"jst", "land", option + "=a secret title"},
+			{"jst", "land", option[1:], "a secret title"},
+			{"jst", "land", option[1:] + "=a secret title"},
 			{"/usr/local/bin/jst", "bg", "--name", "n", "--", "/usr/local/bin/jst", "review", "main..HEAD", option, "a secret title"},
 		} {
 			got := strings.Join(Argv(argv, Masked), " ")
@@ -166,7 +168,9 @@ func TestJstFreeTextOptionsAreContent(t *testing.T) {
 			}
 		}
 	}
-	if got := Argv([]string{"jst", "land", "--body-file", "/tmp/body.md"}, Masked); got[3] != "/tmp/body.md" {
-		t.Errorf("--body-file's path: %q", got)
+	for _, option := range []string{"--body-file", "-body-file"} {
+		if got := Argv([]string{"jst", "land", option, "/tmp/body.md"}, Masked); got[3] != "/tmp/body.md" {
+			t.Errorf("%s's path: %q", option, got)
+		}
 	}
 }

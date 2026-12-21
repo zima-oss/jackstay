@@ -622,6 +622,8 @@ type options struct {
 	secretShort, contentShort string
 	secretLong, contentLong   []string // exact names, or prefixes ending in `*`
 	secretSingle              []string // single-dash long options (`openssl -passin`)
+	// goFlags reads `-name` as `--name`, as Go's flag package does (jst): no short clusters.
+	goFlags bool
 }
 
 func optionsOf(program, subcommand string) options {
@@ -648,8 +650,9 @@ func optionsOf(program, subcommand string) options {
 		return options{contentShort: "bt", contentLong: []string{"--body", "--title", "--notes"}}
 	case "jst", "jackstay":
 		// jst's free-text options, whichever command and wherever in its words (after `jst bg --`
-		// too): a change's title and description, a reason, a review's focus. --body-file's path stays.
-		return options{contentLong: []string{"--title", "--body", "--reason", "--focus"}}
+		// too), with one dash or two: a change's title and description, a reason, a review's focus.
+		// --body-file's path stays.
+		return options{contentLong: []string{"--title", "--body", "--reason", "--focus"}, goFlags: true}
 	case "sed":
 		return options{contentShort: "e", contentLong: []string{"--expression"}}
 	case "perl", "ruby", "node":
@@ -682,8 +685,12 @@ func (known options) decide(value string) (action, actionKind) {
 			return action{}, secret
 		}
 	}
-	if strings.HasPrefix(value, "--") {
-		name, attached, hasValue := strings.Cut(value, "=")
+	long := value
+	if known.goFlags && !strings.HasPrefix(value, "--") {
+		long = "-" + value // `-title X`, `-title=X`
+	}
+	if strings.HasPrefix(long, "--") {
+		name, attached, hasValue := strings.Cut(long, "=")
 		kind := keep
 		switch {
 		case secretName(name) || matchesLong(known.secretLong, name):
