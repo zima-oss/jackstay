@@ -387,7 +387,7 @@ func rangeArgs(args []string) (int, int, bool) {
 	case len(args) == 0:
 		return 1, math.MaxInt, true
 	case len(args) == 2 && args[0] == "--lines":
-		return lineRange(args[1])
+		return lineRange(args[len(args)-1])
 	}
 	return 0, 0, false
 }
