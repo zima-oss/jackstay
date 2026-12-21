@@ -2,8 +2,10 @@ package lint
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -70,6 +72,11 @@ func TreeRules(loaded config.Config, files Files, history History) ([]Finding, e
 			return nil, err
 		}
 		found = append(found, newCards...)
+		fields, err := cardFields(loaded, section, rules, files, paths)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, fields...)
 		snapshots, err := changedSnapshots(section, files, paths, history)
 		if err != nil {
 			return nil, err
@@ -96,6 +103,13 @@ func hasFileUnder(paths []string, dir string) bool {
 }
 
 func duplicateNumbers(loaded config.Config, paths []string) []Finding {
+	// A suffix id is no duplicate only when it is a card the configured card rules recognise.
+	var cardRules *cards.Rules
+	if section := loaded.Section("cards"); section != nil {
+		if rules, err := cards.FromSection(section); err == nil {
+			cardRules = &rules
+		}
+	}
 	ids := loaded.Section("ids")
 	names := make([]string, 0, len(ids))
 	for name := range ids {
@@ -131,14 +145,35 @@ func duplicateNumbers(loaded config.Config, paths []string) []Finding {
 		}
 		sort.Ints(numbers)
 		for _, number := range numbers {
-			if len(holders[number]) > 1 {
-				sort.Strings(holders[number])
-				found = append(found, Finding{Rule: RuleDuplicateNumber, Text: fmt.Sprintf("%s is the number of %d files: %s (one is renumbered by hand: `jst id next %s`)",
-					series.Format(name, width, number), len(holders[number]), strings.Join(holders[number], ", "), name)})
+			// A suffix card (APP-170a) shares its number with APP-170 and is a duplicate only of itself.
+			bySuffix := map[string][]string{}
+			for _, holder := range holders[number] {
+				suffix := suffixCard(cardRules, holder, matcher)
+				bySuffix[suffix] = append(bySuffix[suffix], holder)
+			}
+			for _, suffix := range slices.Sorted(maps.Keys(bySuffix)) {
+				if same := bySuffix[suffix]; len(same) > 1 {
+					sort.Strings(same)
+					found = append(found, Finding{Rule: RuleDuplicateNumber, Text: fmt.Sprintf("%s%s is the number of %d files: %s (one is renumbered by hand: `jst id next %s`)",
+						series.Format(name, width, number), suffix, len(same), strings.Join(same, ", "), name)})
+				}
 			}
 		}
 	}
 	return found
+}
+
+// suffixCard is the suffix letter of a card file whose ID, as the card rules read it, ends in it
+// (`APP-170a-split.md` where `cards.id` allows `APP-170a`); "" for any other file.
+func suffixCard(rules *cards.Rules, filePath string, taken *regexp.Regexp) string {
+	suffix := series.Suffix(filePath, taken)
+	if suffix == "" || rules == nil || path.Dir(filePath) != rules.Dir {
+		return ""
+	}
+	if id := rules.IDOfFile(path.Base(filePath)); strings.HasSuffix(id, suffix) {
+		return suffix
+	}
+	return ""
 }
 
 func newCardsWithCommits(section map[string]any, rules cards.Rules, files Files, paths []string) ([]Finding, error) {
@@ -146,7 +181,6 @@ func newCardsWithCommits(section map[string]any, rules cards.Rules, files Files,
 	if firstNew == "" {
 		return nil, nil
 	}
-	prefix, firstNumber := splitNumber(firstNew)
 	var found []Finding
 	seen := map[string]bool{}
 	for _, filePath := range paths {
@@ -157,8 +191,7 @@ func newCardsWithCommits(section map[string]any, rules cards.Rules, files Files,
 		if id == "" || seen[id] {
 			continue
 		}
-		idPrefix, number := splitNumber(id)
-		if idPrefix != prefix || number < firstNumber {
+		if !newCard(firstNew, id) {
 			continue
 		}
 		seen[id] = true
@@ -180,20 +213,6 @@ func newCardsWithCommits(section map[string]any, rules cards.Rules, files Files,
 		}
 	}
 	return found, nil
-}
-
-// splitNumber splits "APP-170" into "APP-" and 170 (-1 without a trailing number).
-func splitNumber(id string) (string, int) {
-	end := len(id)
-	start := end
-	for start > 0 && id[start-1] >= '0' && id[start-1] <= '9' {
-		start--
-	}
-	if start == end {
-		return id, -1
-	}
-	number, _ := strconv.Atoi(id[start:end])
-	return id[:start], number
 }
 
 // frontMatter is the text between a file's first two `---` lines.

@@ -1620,14 +1620,15 @@ example: jst release yank 1.3.1 --reason 'it loses the settings file'
 What landed per card, read from history.
 
 ```text
-usage: jst cards [ID...] [--json] [--ref REF]
-       jst cards --check [--json]
+usage: jst cards [ID... | --stage S] [--json] [--ref REF]
+       jst cards --check [--stage S] [--json]
        jst cards --stale [--commit-map FILE]
        jst cards snapshot [--write]
        jst cards compare FILE
 
 Each card's state and its commits, read from the history of cards.branch.
   ID...               only these cards
+  --stage S           only the cards whose file says "stage": "S" (with --check, their disagreements)
   --json              as JSON
   --ref REF           read REF's history instead of cards.branch
   --check             only the disagreements between cards and history
@@ -1695,6 +1696,8 @@ usage: jst lint tree [--rev REV]
   --rev REV   judge that commit's tree instead of the working tree
 
 A new card (cards.first_new on) keeps "commits": []; its commits are found by its Card: lines.
+A card's depends_on, blocked_on, decides, dropped_by and stage are checked where they are written; a new
+card blocked needs blocked_on, a new card dropped needs dropped_by.
 
 exit: 0 no problem; 1 problems, each named; 2 the request, jackstay.json or git cannot be used.
 
