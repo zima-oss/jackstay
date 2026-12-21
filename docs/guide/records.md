@@ -133,6 +133,29 @@ where it is written:
   `jst cards --check --stage R2` their disagreements.
 - A card split from another may take its id and one lower-case letter (`T-171a`) when `cards.id`
   allows it (`T-[0-9]{3,}[a-z]?`): it is new where T-171 is, and no duplicate of it.
+- `from_review`: the review finding the card was made from, `{"task", "round", "finding"}`;
+  `jst cards new --from-review` writes it.
+
+A finding a review leaves for later (a rare one, say) can become a card. Name the series the card
+takes its number from and the file it starts as (schema 6; while either is unset the command is
+refused):
+
+```json
+"cards": {..., "series": "T", "template": "docs/tasks/template.md"},
+"ids": {"T": {"files": "docs/tasks/T-{n}-*.md", "width": 3}}
+```
+
+```sh
+jst cards new --from-review fix-login 2 --finding r2-codex-F3
+```
+
+Every finding's id is in `jst review show fix-login 2 --json`, as `outcome.ledger[].id` (the
+report leaves out the id of a rare finding that is not severe). The command takes the next number
+from `jst id next T`, copies the template into `cards.dir` with `id` and `from_review` set, quotes
+the finding (its place, ratings, title and detail) after the template's text, and prints the
+file's path. The counter must count the cards: `ids.T.files` is `<cards.dir>/T-{n}-*.md` and
+`cards.id` reads `T-` and the number, or the file is refused at load.
+The file name's words come from the finding's title unless `--slug` names them.
 
 Before a history rewrite that collapses commits, `jst cards snapshot --write` and commit the file;
 after it, `jst cards compare` lists what was lost.

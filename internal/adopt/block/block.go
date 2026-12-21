@@ -96,6 +96,13 @@ var items = []item{
 			"  Before calling a finding a blocker, check its rating: an unusual one blocks only with an ordinary-work path.")},
 	{id: "mcp", commands: []string{"mcp"}, wanted: always, text: mcpText},
 	{id: "cards", commands: []string{"lint range", "cards", "start"}, wanted: hasSection("cards"), text: cardsText},
+	{id: "cards-from-review", commands: []string{"cards new"}, wanted: func(config map[string]any) bool {
+		series, _ := section(config, "cards")["series"].(string)
+		template, _ := section(config, "cards")["template"].(string)
+		return series != "" && template != ""
+	}, text: fixed(
+		"- **A review finding left for later** becomes a card: `jst cards new --from-review TASK ROUND --finding ID`\n" +
+			"  (the ids are in `jst review show TASK ROUND --json`, `outcome.ledger`); never number a card by hand.")},
 	{id: "ids", commands: []string{"id"}, wanted: hasSection("ids"), text: idsText},
 	{id: "changes", commands: []string{"changes new", "changes check"}, wanted: hasSection("changes"), text: fixed(
 		"- **A user-facing change** gets a changelog entry: `jst changes new --slug S`; `jst changes check`.")},
@@ -326,6 +333,11 @@ func lockText(config map[string]any) string {
 }
 
 func landText(config map[string]any) string {
+	alone := ""
+	if names, _ := section(config, "land")["alone"].([]any); len(names) > 0 {
+		alone = "\n  A batch whose own diff touches a path set `land.alone` names is refused: land its slices one by\n" +
+			"  one instead, each with its own `jst land`, never in the batch."
+	}
 	if autonomy, _ := section(config, "land")["autonomy"].(string); autonomy == "merge-when-green" {
 		text := "- **Land a change**: `jst land --title T` pushes, opens the change request, waits for the required\n" +
 			"  checks and merges. It stops at `jst land: ready for a person` for the paths `land.human_paths`\n" +
@@ -335,11 +347,11 @@ func landText(config map[string]any) string {
 			text += "\n  It merges only after a passing `jst test changed`, run from a clean tree after the last commit;\n" +
 				"  when it says `base moved`, fetch and run `jst test changed` again."
 		}
-		return text
+		return text + alone
 	}
 	return "- **Land a change**: `jst land --title T` pushes, opens the change request and waits for the\n" +
 		"  required checks; a person merges. At `jst land: ready for a person`, say so and stop; never merge\n" +
-		"  on the host (`gh pr merge` is refused), never run `--confirm`."
+		"  on the host (`gh pr merge` is refused), never run `--confirm`." + alone
 }
 
 // changedPassOn says jst land needs a `jst test changed` pass: `land.changed_pass`, else whether

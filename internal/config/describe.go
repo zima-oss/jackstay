@@ -4,8 +4,9 @@ package config
 // reference (docs/reference/configuration.md) and the editor schema are made from it.
 var keyDescriptions = map[string]string{
 	"extends":                              "Lays this file over presets (`jackstay:GROUP/NAME@N`, see `jst check --preset list`) and local files (relative to this one, inside its folder), in order: objects merge key by key, lists and values replace; `$schema`, `jackstay_schema` and `project` are never taken from them (schema 5).",
-	"paths":                                "Classes the project's ignored folders and files: what may be deleted without a word and what is kept in the trash (schema 5).",
+	"paths":                                "Classes the project's ignored folders and files: what may be deleted without a word and what is kept in the trash (schema 5); names sets of paths other keys refer to (schema 6).",
 	"paths.classes":                        "Gives each path entry its class: `disposable` (deleted without a word), `salvage` (moved to `jst trash` before a worktree is removed) or `keep` (the worktree is kept and the entry named). An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's root (`*`, `?`, `**`) and covers what is below it. Where several cover a path, the one with more parts wins, then the safer class. A `keep` or `salvage` entry that can match a path at or below a `disposable` one is refused. The guard reads only the disposable names (entries without `/`).",
+	"paths.sets":                           "Names sets of path globs other keys refer to by name (schema 6): a name is lowercase letters, digits and `-`, beginning with a letter; each set lists at least one glob, written from the project's root (`**` stands for whole path segments, other wildcards stay within one) or beginning `~/`. A set may match nothing yet. Layers of `extends` merge sets by name, the later layer's winning.",
 	"paths.salvage_limit_mb":               "Keeps a landed worktree, naming its folders, when what would be salvaged from it is larger than this many megabytes.",
 	"worktrees":                            "Says where worktrees go (schema 5).",
 	"worktrees.dir":                        "Names the folder `jst start` puts a worktree in when not given `--path`, relative to the main checkout (default `.claude/worktrees` when ignored, else `<repo>-worktrees` beside it).",
@@ -34,7 +35,9 @@ var keyDescriptions = map[string]string{
 	"cards.first_new":                      "Names the first card number under the new rules: cards numbered from it up keep `\"commits\": []`.",
 	"cards.id":                             "Matches a card ID (RE2, without inline flags).",
 	"cards.since":                          "Reads commits dated on or after this day (YYYY-MM-DD) strictly, and earlier ones loosely.",
+	"cards.series":                         "Names the series in `ids` whose next number a card made by `jst cards new --from-review` takes (schema 6; unset: that command is refused).",
 	"cards.snapshots":                      "Names the folder where `jst cards snapshot --write` keeps what landed, for after a history rewrite.",
+	"cards.template":                       "Names the file, written from the repository's root, that `jst cards new --from-review` copies into a new card (schema 6; unset: that command is refused).",
 	"cards.unit":                           "Says where `Card:` lines are written: `pr` in the pull request's description, `commit` in each commit's message.",
 	"changes":                              "Keeps the changelog as one entry file per change, collected into the changelog at release.",
 	"changes.dir":                          "Names the folder of changelog entry files, written from the repository's root.",
@@ -96,6 +99,7 @@ var keyDescriptions = map[string]string{
 	"land.changed_pass":                    "Requires a passing `jst test changed` on a tree clean at its start and end, for the exact head and base a change merges at; unset, on when `test` has `selection` or a `changed` scope.",
 	"land.checks":                          "Names checks required in addition to the base's rules, never fewer.",
 	"land.host":                            "Names the code host's adapter (`github`); unset, the push remote's host.",
+	"land.alone":                           "Names path sets (`paths.sets`) whose paths land alone (schema 6): `jst land` refuses a batch, a change with a `Batch-member:` line, whose own diff touches one; a set with a `~/` glob is refused here. Default: none.",
 	"land.human_paths":                     "Lists globs of paths only a person lands; `jst adopt` proposes `.claude/settings.json`.",
 	"land.method":                          "Chooses the merge method asked of the host: `squash` (the default), `merge` or `rebase`.",
 	"receipts":                             "Says what goes into a tree's key and which commands may reuse a receipt of a pass instead of running again.",

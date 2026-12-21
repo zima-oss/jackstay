@@ -49,6 +49,7 @@ its file.
 | `method` | `squash`, `merge`, `rebase` | `squash` | the merge method asked of the host |
 | `checks` | list of names | `[]` | checks required in addition to the base's branch rules (section 4); never fewer |
 | `human_paths` | glob list | `[]`; adopt writes `[".claude/settings.json"]` | paths only a person lands; `jackstay.json` and workflows are ordinary paths unless listed |
+| `alone` | names of `paths.sets` (schema 6) | `[]` | sets whose paths land by themselves: a batch whose own diff touches one is refused (step 2) |
 | `changed_pass` | boolean | on when the base's `test` has `selection` or a `changed` scope | a merge needs a local `jst test changed` pass for the exact head and merge base, and the base's tip where a scope reads `{base}` (section 3.4) |
 
 `autonomy` and `checks` are always read from the base's file, never the change's, so a branch
@@ -116,7 +117,10 @@ checks.
 2. **Policy.** The paths the change touches (merge base to head), against `human_paths` read from
    the base's file and from the change's, so a change that adds or
    edits the `land` section is judged by both. Any match makes the change a person's (section
-   3.3). The decision is bound to that base and head.
+   3.3). The decision is bound to that base and head. A batch (a commit in base..head carries a
+   `Batch-member:` line) whose diff touches a path of a set `alone` names, from either file, is
+   refused, naming the set and the paths. Globs are matched by `config.PathMatches`, the matcher
+   `test.selection` and the guard's path exceptions share.
 3. **Checks.** Wait for the required checks, judged by section 4.
 4. **Freshness.** When the base's rules require the branch to be up to date and it is behind,
    update it on the host and go back to step 2.

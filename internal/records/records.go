@@ -230,16 +230,20 @@ func newRecord(args []string, stdout io.Writer) error {
 	if err != nil {
 		return project.Fail("%s cannot be written (%v); %s is spent (a gap)", place, err, identifier)
 	}
-	shown := place
+	fmt.Fprintln(stdout, shownPath(place))
+	return nil
+}
+
+// shownPath is a written file's path as printed: relative to the working folder when it can be.
+func shownPath(place string) string {
 	if workDir, err := os.Getwd(); err == nil {
 		if realWork, err := filepath.EvalSymlinks(workDir); err == nil {
 			if relative, err := filepath.Rel(realWork, place); err == nil {
-				shown = relative
+				return relative
 			}
 		}
 	}
-	fmt.Fprintln(stdout, shown)
-	return nil
+	return place
 }
 
 // Row is one record file read for the table.
