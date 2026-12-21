@@ -117,7 +117,14 @@ func Schema6Keys(config Config) []string {
 			found = append(found, each.section+"."+each.key)
 		}
 	}
-	// path sets named inside a list: test.selection.rules[].set, guard.rules.ID.paths
+	// path sets named inside a list: test.selection.rules[].set (land.human_paths and
+	// guard.rules.ID.paths name sets in the same form as globs: the schema number says which)
+	for index, raw := range items(objectOf(objectOf(config["test"])["selection"])["rules"]) {
+		if has(objectOf(raw), "set") {
+			found = append(found, fmt.Sprintf("test.selection.rules[%d].set", index))
+		}
+	}
+	// built-in guard rules added in schema 6
 	rules := objectOf(objectOf(config["guard"])["rules"])
 	for _, id := range sortedKeys(rules) {
 		if slices.Contains(stage6GuardRules, id) {
@@ -489,7 +496,7 @@ var chatSection = object(
 
 var testSection = object(
 	"judge", str(), "timeout", number(), "expect", texts(),
-	"selection", object("order", texts(), "rules", list(object("glob", str(), "scope", str()))),
+	"selection", object("order", texts(), "rules", list(object("glob", str(), "set", str(), "scope", str()))),
 	"leftovers", list(object("glob", str(), "fail", boolean())),
 	"pre_pr", object("skip", texts()),
 	"scopes", mapOf(testScope), "steps", mapOf(testRun),
@@ -860,6 +867,16 @@ func SectionProblems(config Config) Problems {
 			problems.add(section, sectionCheck(section, config)...)
 		}
 	}
+	// A section that names path sets reads them from `paths`: when `paths` cannot be used, a partial
+	// load leaves that section out too, rather than read its sets as empty.
+	if len(problems.found["paths"]) > 0 {
+		for _, section := range setConsumers(config) {
+			if len(problems.found[section]) == 0 {
+				problems.add(section, fmt.Sprintf("`%s` names path sets, and `paths` cannot be used (%s)", section,
+					strings.Join(problems.found["paths"], "; ")))
+			}
+		}
+	}
 	var typed []string
 	for _, key := range Stage1Sections {
 		if _, ok := config[key]; ok && len(problems.found[key]) == 0 {
@@ -965,7 +982,7 @@ func sectionCheck(section string, config Config) []string {
 			}
 		}
 	case "guard":
-		found = append(found, guardRulesProblems(objectOf(objectOf(config["guard"])["rules"]))...)
+		found = append(found, guardRulesProblems(config)...)
 		found = append(found, outputProblems(objectOf(config["guard"]))...)
 		if schema, _ := numberOf(config["jackstay_schema"]); schema >= 5 && has(objectOf(config["guard"]), "regenerable") {
 			found = append(found, "`guard.regenerable` is not read in schema 5: give each name `\"disposable\"` in `paths.classes`")
@@ -1020,7 +1037,10 @@ func sectionCheck(section string, config Config) []string {
 			found = append(found, "`chat.claude_code.enabled` requires `chat.enabled`")
 		}
 	case "land":
-		found = landProblems(objectOf(config["land"]))
+		found = landProblems(objectOf(config["land"]), NamesPathSets(config))
+		if NamesPathSets(config) {
+			found = append(found, setNamesProblems("land.human_paths", items(objectOf(config["land"])["human_paths"]), objectOf(config["paths"]))...)
+		}
 		found = append(found, setNamesProblems("land.alone", items(objectOf(config["land"])["alone"]), objectOf(config["paths"]))...)
 	case "paths":
 		classes := objectOf(objectOf(config["paths"])["classes"])
@@ -1048,6 +1068,7 @@ func sectionCheck(section string, config Config) []string {
 		found = telemetryProblems(objectOf(config["telemetry"]))
 	case "test":
 		found = testGraphProblems(config)
+		found = append(found, selectionSetProblems(config)...)
 	}
 	return found
 }
@@ -1502,8 +1523,9 @@ func PatternProblem(pattern string) string {
 	return ""
 }
 
-func guardRulesProblems(rules map[string]any) []string {
+func guardRulesProblems(config Config) []string {
 	var found []string
+	rules := objectOf(objectOf(config["guard"])["rules"])
 	for _, id := range sortedKeys(rules) {
 		here := "guard.rules." + id
 		rule, known := GuardRules[id]
@@ -1523,6 +1545,10 @@ func guardRulesProblems(rules map[string]any) []string {
 		}
 		if _, ok := entry["paths"]; ok && !rule.Paths {
 			found = append(found, fmt.Sprintf("`%s.paths`: only rm-recursive and find-delete take path exceptions", here))
+		}
+		if NamesPathSets(config) {
+			found = append(found, guardSetProblems(here, items(entry["paths"]), objectOf(config["paths"]))...)
+			continue
 		}
 		for index, raw := range items(entry["paths"]) {
 			text, _ := raw.(string)
@@ -1705,10 +1731,12 @@ const HumanPathsNote = "land.human_paths does not list " + AgentSettingsPath + "
 
 // Land is a usable `land` section.
 type Land struct {
-	Host       string // "" when not set: the push remote's host
-	Autonomy   string // "merge-when-green" or "prepare"
-	Method     string // "squash" when not set
-	Checks     []string
+	Host     string // "" when not set: the push remote's host
+	Autonomy string // "merge-when-green" or "prepare"
+	Method   string // "squash" when not set
+	Checks   []string
+	// HumanPaths are the globs of the paths only a person lands: as written below schema 6, the
+	// globs of the sets `land.human_paths` names in schema 6.
 	HumanPaths []string
 	// Alone are the path sets `land.alone` names: a batch whose own diff touches a path of one is
 	// refused.
@@ -1732,7 +1760,9 @@ var (
 
 const landDefaultMethod = "squash"
 
-func landProblems(section map[string]any) []string {
+// landProblems are what is wrong with the `land` section alone; namesSets says `human_paths` names
+// path sets (schema 6), which sectionCheck judges against `paths.sets`.
+func landProblems(section map[string]any, namesSets bool) []string {
 	var found []string
 	if host, ok := section["host"].(string); ok && !contains(landHosts, host) {
 		found = append(found, fmt.Sprintf("`land.host` must be \"github\": %q", host))
@@ -1749,7 +1779,7 @@ func landProblems(section map[string]any) []string {
 	}
 	for index, raw := range items(section["human_paths"]) {
 		pattern, _ := raw.(string)
-		if problem := PathGlobProblem(pattern); problem != "" {
+		if problem := PathGlobProblem(pattern); problem != "" && !namesSets {
 			found = append(found, fmt.Sprintf("`land.human_paths[%d]` (%q): %s", index, pattern, problem))
 		}
 	}
@@ -1787,6 +1817,9 @@ func (config Config) Land() (Land, bool) {
 	}
 	settings := Land{Host: stringAt(section, "host"), Autonomy: stringAt(section, "autonomy"),
 		Method: stringAt(section, "method"), Checks: textsAt(section, "checks"), HumanPaths: textsAt(section, "human_paths")}
+	if NamesPathSets(config) {
+		settings.HumanPaths = config.globsOfSets(settings.HumanPaths)
+	}
 	if value, ok := section["changed_pass"].(bool); ok {
 		settings.ChangedPass = &value
 	}

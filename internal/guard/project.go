@@ -278,8 +278,9 @@ type exception struct {
 
 const warnException = "guard-exception-not-applied"
 
-// loadExceptions reads the path exceptions of the deleting rules. A pattern whose fixed folder is
-// the project's top or above it is passed over and said.
+// loadExceptions reads the path exceptions of the deleting rules: a rule's `paths`, which in schema 6
+// are the globs of the path sets it names (config.GuardSection). A pattern whose fixed folder is the
+// project's top or above it is passed over and said.
 func (reader *reader) loadExceptions(section map[string]any) {
 	rules, _ := section["rules"].(map[string]any)
 	for id, raw := range rules {

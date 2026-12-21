@@ -124,7 +124,7 @@ Adapts the guard to the project: extra regenerable folders, the project's own ru
 | `rules` | map of objects | Sets the level and path exceptions of built-in guard rules, by rule id. |
 | `rules.*` | object | Sets one built-in rule's level and, for `rm-recursive` and `find-delete`, its path exceptions. |
 | `rules.*.level` | string | Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`; `large-output` is `warn` or `off`). |
-| `rules.*.paths` | list of strings | Allows a recursive delete under these folders, written below the project's top or below `~/` (only `rm-recursive` and `find-delete`). |
+| `rules.*.paths` | list of strings | Allows a recursive delete under the globs of these path sets (schema 6; the globs themselves below 6), each written below the project's top or below `~/` (only `rm-recursive` and `find-delete`). |
 
 ## `ids`
 
@@ -148,7 +148,7 @@ Says how `jst land` lands a change: who merges, which method, which checks are r
 | `changed_pass` | boolean | Requires a passing `jst test changed` on a tree clean at its start and end, for the exact head and base a change merges at; unset, on when `test` has `selection` or a `changed` scope. |
 | `checks` | list of strings | Names checks required in addition to the base's rules, never fewer. |
 | `host` | string | Names the code host's adapter (`github`); unset, the push remote's host. |
-| `human_paths` | list of strings | Lists globs of paths only a person lands; `jst adopt` proposes `.claude/settings.json`. |
+| `human_paths` | list of strings | Names the path sets (`paths.sets`) of paths only a person lands (schema 6; globs below 6), none with a `~/` glob; `jst adopt` proposes the set `human` holding `.claude/settings.json`. |
 | `method` | string | Chooses the merge method asked of the host: `squash` (the default), `merge` or `rebase`. |
 
 ## `lock`
@@ -350,8 +350,9 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `selection` | object | Lets `jst test changed` choose a scope from the paths changed since a base. |
 | `selection.order` | list of strings | Orders the scopes from least to most strict; the last is the top scope. The strictest scope any rule picks wins. |
 | `selection.rules` | list of objects | Maps changed paths to scopes; a path no rule matches selects the top scope. |
-| `selection.rules[].glob` | string | Matches changed paths, written from the repository's root; `**` stands for whole path segments. |
+| `selection.rules[].glob` | string | Matches changed paths, written from the repository's root; `**` stands for whole path segments (below schema 6; schema 6 names a set). |
 | `selection.rules[].scope` | string | Names the scope a matching path selects, one of `test.selection.order`. |
+| `selection.rules[].set` | string | Names the path set (`paths.sets`) whose changed paths select the scope (schema 6); a set with a `~/` glob is refused here. |
 | `steps` | map of objects | Declares the steps a scope's `steps` lists, with the same keys as a scope. |
 | `steps.*` | object | Defines one step: the command it runs or the steps it lists, and how it is judged. Takes the keys of `test.scopes.*`. |
 | `timeout` | number | Stops a scope or step without a timeout of its own after this many seconds. |

@@ -685,7 +685,9 @@ func (planner *planner) settle(original *jsondoc.Object, chosen *profile.Profile
 		}
 	}
 	planner.toSchema5(original)
-	planner.toSchema6(original)
+	if err := planner.toSchema6(original); err != nil {
+		return err
+	}
 	return planner.effective()
 }
 

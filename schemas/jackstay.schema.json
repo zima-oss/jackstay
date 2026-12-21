@@ -449,7 +449,7 @@
                 "type": "string"
               },
               "paths": {
-                "description": "Allows a recursive delete under these folders, written below the project's top or below `~/` (only `rm-recursive` and `find-delete`).",
+                "description": "Allows a recursive delete under the globs of these path sets (schema 6; the globs themselves below 6), each written below the project's top or below `~/` (only `rm-recursive` and `find-delete`).",
                 "items": {
                   "pattern": "\\S",
                   "type": "string"
@@ -547,7 +547,7 @@
           "type": "string"
         },
         "human_paths": {
-          "description": "Lists globs of paths only a person lands; `jst adopt` proposes `.claude/settings.json`.",
+          "description": "Names the path sets (`paths.sets`) of paths only a person lands (schema 6; globs below 6), none with a `~/` glob; `jst adopt` proposes the set `human` holding `.claude/settings.json`.",
           "items": {
             "pattern": "\\S",
             "type": "string"
@@ -1498,12 +1498,17 @@
                 "additionalProperties": false,
                 "properties": {
                   "glob": {
-                    "description": "Matches changed paths, written from the repository's root; `**` stands for whole path segments.",
+                    "description": "Matches changed paths, written from the repository's root; `**` stands for whole path segments (below schema 6; schema 6 names a set).",
                     "pattern": "\\S",
                     "type": "string"
                   },
                   "scope": {
                     "description": "Names the scope a matching path selects, one of `test.selection.order`.",
+                    "pattern": "\\S",
+                    "type": "string"
+                  },
+                  "set": {
+                    "description": "Names the path set (`paths.sets`) whose changed paths select the scope (schema 6); a set with a `~/` glob is refused here.",
                     "pattern": "\\S",
                     "type": "string"
                   }

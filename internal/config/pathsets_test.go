@@ -165,3 +165,87 @@ func TestPathSetsMergeAcrossExtendsByName(t *testing.T) {
 		t.Errorf("merged sets: %s", got)
 	}
 }
+
+// In schema 6 test.selection's rules, land.human_paths and guard.rules.ID.paths name path sets: an
+// unknown name is refused listing the known sets; a set with a `~/` glob is refused where repository
+// diffs are judged and taken by the guard; a guard set's globs must be ones the guard can apply; a
+// rule in schema 5's `glob` form is refused naming `set`, and a schema-5 rule with `set` names schema 6.
+func TestSelectionHumanPathsAndGuardNamePathSets(t *testing.T) {
+	const sets = `"paths":{"sets":{"docs":["docs/**"],"home":["~/x/**"],"wide":["**/out"]}}`
+	selection := func(rules string) string {
+		return `{"jackstay_schema":6,` + sets + `,"test":{"selection":{"order":["gate"],"rules":` + rules + `}}}`
+	}
+	cases := []struct{ document, section, want string }{
+		{selection(`[{"glob":"docs/**","scope":"gate"}]`), "test", "`test.selection.rules[0].glob` is schema 5's form: in schema 6 a rule names a path set, `{\"set\": NAME, \"scope\": S}`"},
+		{selection(`[{"set":"nope","scope":"gate"}]`), "test", "`test.selection.rules[0].set` (\"nope\") names no set of `paths.sets` (the sets: `docs`, `home`, `wide`)"},
+		{selection(`[{"set":"home","scope":"gate"}]`), "test", "`test.selection.rules[0].set` (\"home\") names a set with a `~/` glob, and `test.selection` judges"},
+		{selection(`[{"scope":"gate"}]`), "test", "`test.selection.rules[0].set` is missing"},
+		{`{"jackstay_schema":6,` + sets + `,"land":{"autonomy":"prepare","human_paths":["nope"]}}`, "land", "`land.human_paths[0]` (\"nope\") names no set"},
+		{`{"jackstay_schema":6,` + sets + `,"land":{"autonomy":"prepare","human_paths":["home"]}}`, "land", "`land.human_paths[0]` (\"home\") names a set with a `~/` glob"},
+		{`{"jackstay_schema":6,` + sets + `,"guard":{"rules":{"rm-recursive":{"paths":["nope"]}}}}`, "guard", "`guard.rules.rm-recursive.paths[0]` (\"nope\") names no set"},
+		{`{"jackstay_schema":6,` + sets + `,"guard":{"rules":{"rm-recursive":{"paths":["wide"]}}}}`, "guard",
+			"`guard.rules.rm-recursive.paths[0]` (\"wide\"): `paths.sets.wide[0]` (\"**/out\") names no folder below the project's top"},
+	}
+	for _, each := range cases {
+		problems := SectionProblems(parsed(t, each.document)).Of(each.section)
+		if len(problems) != 1 || !strings.Contains(problems[0], each.want) {
+			t.Errorf("%s: %v, want %q", each.document, problems, each.want)
+		}
+	}
+	problems := SectionProblems(parsed(t, `{"jackstay_schema":5,"test":{"selection":{"order":["gate"],"rules":[{"set":"docs","scope":"gate"}]}}}`)).Of("")
+	if len(problems) != 1 || !strings.Contains(problems[0], "`test.selection.rules[0].set` need `\"jackstay_schema\": 6`") {
+		t.Errorf("a set rule at 5: %v", problems)
+	}
+	good := parsed(t, `{"jackstay_schema":6,`+sets+`,"land":{"autonomy":"prepare","human_paths":["docs"]},`+
+		`"guard":{"rules":{"rm-recursive":{"paths":["home","docs"]}}},"test":{"selection":{"order":["gate"],"rules":[{"set":"docs","scope":"gate"}]}}}`)
+	if problems := SectionProblems(good); len(problems.Sections()) != 0 {
+		t.Fatalf("good: %v", problems.found)
+	}
+}
+
+// What each consumer reads: a schema-6 file gives the globs of the sets it names, a schema-5 file
+// its globs as written.
+func TestConsumersReadTheGlobsOfTheSetsNamed(t *testing.T) {
+	named := parsed(t, `{"jackstay_schema":6,"paths":{"sets":{"human":[".claude/settings.json","deploy/**"],"docs":["docs/**","*.md"],"home":["~/x/**"]}},`+
+		`"land":{"autonomy":"prepare","human_paths":["human"]},"guard":{"level":"x","rules":{"rm-recursive":{"level":"warn","paths":["home","docs"]}}},`+
+		`"test":{"selection":{"order":["gate"],"rules":[{"set":"docs","scope":"gate"}]}}}`)
+	land, _ := named.Land()
+	rules := named.SelectionRules()
+	guard := named.GuardSection()
+	exceptions := objectOf(objectOf(guard["rules"])["rm-recursive"])
+	got := fmt.Sprint(land.HumanPaths, " ", rules, " ", exceptions["paths"], " ", exceptions["level"], " ", guard["level"])
+	if want := "[.claude/settings.json deploy/**] [{docs [docs/** *.md] gate}] [~/x/** docs/** *.md] warn x"; got != want {
+		t.Errorf("schema 6: %s, want %s", got, want)
+	}
+	if !rules[0].Matches("README.md") || rules[0].Matches("src/README.md") {
+		t.Errorf("Matches: %v", rules[0])
+	}
+	if paths := objectOf(objectOf(named.Section("guard")["rules"])["rm-recursive"])["paths"]; fmt.Sprint(paths) != "[home docs]" {
+		t.Errorf("GuardSection changed the file's own section: %v", paths)
+	}
+	written := parsed(t, `{"jackstay_schema":5,"land":{"autonomy":"prepare","human_paths":["deploy/**"]},`+
+		`"guard":{"rules":{"rm-recursive":{"paths":["build/**"]}}},"test":{"selection":{"order":["gate"],"rules":[{"glob":"*.md","scope":"gate"}]}}}`)
+	land, _ = written.Land()
+	got = fmt.Sprint(land.HumanPaths, " ", written.SelectionRules(), " ", objectOf(objectOf(written.GuardSection()["rules"])["rm-recursive"])["paths"])
+	if want := "[deploy/**] [{*.md [*.md] gate}] [build/**]"; got != want {
+		t.Errorf("schema 5: %s, want %s", got, want)
+	}
+}
+
+// A section that names path sets is left out of a partial load with `paths`, never read with its
+// sets empty: an unrelated bad class in `paths` makes a valid selection rule unusable, said so.
+func TestASetConsumerIsUnusableWithItsPaths(t *testing.T) {
+	document := `{"jackstay_schema":6,"paths":{"classes":{"/abs":"disposable"},"sets":{"docs":["docs/**"]}},` +
+		`"test":{"selection":{"order":["gate"],"rules":[{"set":"docs","scope":"gate"}]}},` +
+		`"guard":{"rules":{"rm-recursive":{"paths":["docs"]}}},"land":{"autonomy":"prepare","human_paths":["docs"]}}`
+	problems := SectionProblems(parsed(t, document))
+	for _, section := range []string{"test", "guard", "land"} {
+		if found := problems.Of(section); len(found) != 1 || !strings.Contains(found[0], "`"+section+"` names path sets, and `paths` cannot be used") {
+			t.Errorf("%s: %v", section, found)
+		}
+	}
+	fine := strings.Replace(document, `"/abs"`, `"dist"`, 1)
+	if problems := SectionProblems(parsed(t, fine)); len(problems.Sections()) != 0 {
+		t.Errorf("a usable paths section: %v", problems.found)
+	}
+}

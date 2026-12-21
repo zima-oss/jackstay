@@ -251,8 +251,10 @@ commit gives is kept. An open change request or a `--body-file` keeps its descri
 one wrote. A bound card whose ID the base's `cards.id` does not match is refused (exit 2), naming
 it: give `--card`, or bind the branch again.
 
-The human paths are the globs in `human_paths`; `jst adopt` proposes `.claude/settings.json`, and
-`jackstay.json` and workflows are ordinary paths unless you list them. `jst adopt --plan` and
+The human paths are those of the path sets `human_paths` names (schema 6; a schema-5 file lists
+the globs themselves); `jst adopt` proposes the set `human` holding `.claude/settings.json`, and
+`jackstay.json` and workflows are ordinary paths unless you list them. A set with a `~/` glob
+cannot be named here. `jst adopt --plan` and
 `jst doctor` note a list without `.claude/settings.json`: without it the agent can land changes to
 its own permissions and hooks. `method` is `squash`, `merge` or `rebase`; a project whose Card line is in the
 description (`cards.unit` `pr`) cannot use `rebase`, which lands no description. `checks` names

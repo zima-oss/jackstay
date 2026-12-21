@@ -112,6 +112,19 @@ What changed in each jackstay release, newest first. The form follows
   terminal is unchanged. `jst chat serve` now shares its MCP transport with it.
 
 ### Changed
+- In schema 6, `test.selection`'s rules, `land.human_paths` and `guard.rules.<id>.paths` name path
+  sets (`paths.sets`) where schema 5 wrote globs: a rule is `{"set": NAME, "scope": S}`. An
+  unknown set is refused listing the known ones; a set with a `~/` glob is refused for selection
+  and `human_paths`; every glob of a set the guard names must be one it can apply. `jst test plan
+  auto` reports a match by its set's name. A schema-6 file with a `{"glob": …}` rule is refused,
+  naming `set`; schema-5 files load as before. `jst adopt` moving a file to schema 6 rewrites its
+  globs into sets: `scope-S` per selection scope (one rule per scope, in the order of its first
+  rule), `human` for `land.human_paths`, `guard-<id>` per guard rule, so each key judges the same
+  paths; a generated name that a set of other globs has stops the plan (exit 2), one of the same
+  globs is reused. An entry a profile brings that names a set in effect stays a reference. When
+  `paths` cannot be used, `test`, `land` and `guard` sections that name its sets cannot be used
+  either, and say so. A new file's `land.human_paths` is `["human"]`, with
+  `paths.sets.human: [".claude/settings.json"]`.
 
 - `jst mcp`'s `branch.start` is a run, like `land.run`: it answers with the run's id, and once it
   ended with exit status 0 `runs.status` gives `start` (`branch`, `worktree` and `cards`, an empty

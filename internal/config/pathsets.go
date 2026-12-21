@@ -2,8 +2,10 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -82,26 +84,14 @@ func pathSetProblems(name string, raw any) []string {
 	return found
 }
 
-// setNamesProblems are what is wrong with a list of path-set names at key (`land.alone`): a name no
-// set has, listing the known ones, and a set holding a `~/` glob, which no repository diff matches.
+// setNamesProblems are what is wrong with a list of path-set names at key, a key that judges the
+// repository's diffs (`land.alone`, `land.human_paths`): see setNameProblem.
 func setNamesProblems(key string, names []any, paths map[string]any) []string {
 	var found []string
-	sets := objectOf(paths["sets"])
 	for index, raw := range names {
 		name, _ := raw.(string)
-		globs, known := sets[name]
-		switch {
-		case !known:
-			names := "none"
-			if len(sets) > 0 {
-				names = "`" + strings.Join(sortedKeys(sets), "`, `") + "`"
-			}
-			found = append(found, fmt.Sprintf("`%s[%d]` (%q) names no set of `paths.sets` (the sets: %s)", key, index, name, names))
-		case len(pathSetProblems(name, globs)) > 0:
-			found = append(found, fmt.Sprintf("`%s[%d]` (%q) names a set that cannot be used: see `paths.sets.%s`", key, index, name, name))
-		case PathSet{Globs: textsAt(sets, name)}.HasHomeGlob():
-			found = append(found, fmt.Sprintf("`%s[%d]` (%q) names a set with a `~/` glob, and `%s` judges the repository's paths: "+
-				"keep home globs out of that set", key, index, name, key))
+		if problem := setNameProblem(fmt.Sprintf("%s[%d]", key, index), key, name, paths); problem != "" {
+			found = append(found, problem)
 		}
 	}
 	return found
@@ -112,6 +102,179 @@ func setNamesProblems(key string, names []any, paths map[string]any) []string {
 // What PathMatches matches it matches.
 func PathMatchesAnyCase(pattern, file string) bool {
 	return PathMatches(pattern, file) || PathMatches(strings.ToLower(pattern), strings.ToLower(file))
+}
+
+// setNameProblem says what is wrong with one path-set name at where, or "": a name no set has,
+// listing the known ones, a set that cannot be used, and, when consumer names a key that judges the
+// repository's diffs, a set holding a `~/` glob, which no repository diff matches. The guard's path
+// exceptions take home globs, and pass consumer "".
+func setNameProblem(where, consumer, name string, paths map[string]any) string {
+	sets := objectOf(paths["sets"])
+	globs, known := sets[name]
+	switch {
+	case !known:
+		names := "none"
+		if len(sets) > 0 {
+			names = "`" + strings.Join(sortedKeys(sets), "`, `") + "`"
+		}
+		return fmt.Sprintf("`%s` (%q) names no set of `paths.sets` (the sets: %s)", where, name, names)
+	case len(pathSetProblems(name, globs)) > 0:
+		return fmt.Sprintf("`%s` (%q) names a set that cannot be used: see `paths.sets.%s`", where, name, name)
+	case consumer != "" && PathSet{Globs: textsAt(sets, name)}.HasHomeGlob():
+		return fmt.Sprintf("`%s` (%q) names a set with a `~/` glob, and `%s` judges the repository's paths: "+
+			"keep home globs out of that set", where, name, consumer)
+	}
+	return ""
+}
+
+// NamesPathSets says the file is schema 6 or later, where `test.selection.rules[].set`,
+// `land.human_paths` and `guard.rules.<id>.paths` name path sets; below 6 they hold globs.
+func NamesPathSets(config Config) bool {
+	schema, _ := numberOf(config["jackstay_schema"])
+	return isInt(config["jackstay_schema"]) && schema >= 6
+}
+
+// setConsumers are the sections of a schema-6 file that name path sets: `test` (a selection rule's
+// `set`), `land` (`human_paths`, `alone`) and `guard` (a rule's `paths`).
+func setConsumers(config Config) []string {
+	if !NamesPathSets(config) {
+		return nil
+	}
+	var found []string
+	if slices.ContainsFunc(items(objectOf(objectOf(config["test"])["selection"])["rules"]), func(rule any) bool { return has(objectOf(rule), "set") }) {
+		found = append(found, "test")
+	}
+	land := objectOf(config["land"])
+	if len(items(land["human_paths"])) > 0 || len(items(land["alone"])) > 0 {
+		found = append(found, "land")
+	}
+	rules := objectOf(objectOf(config["guard"])["rules"])
+	for _, id := range sortedKeys(rules) {
+		if len(items(objectOf(rules[id])["paths"])) > 0 {
+			found = append(found, "guard")
+			break
+		}
+	}
+	return found
+}
+
+// globsOfSets are the globs of the named sets, in the order named, each once.
+func (config Config) globsOfSets(names []string) []string {
+	sets := config.PathSets()
+	globs := []string{}
+	for _, name := range names {
+		for _, glob := range sets[name].Globs {
+			if !slices.Contains(globs, glob) {
+				globs = append(globs, glob)
+			}
+		}
+	}
+	return globs
+}
+
+// SelectionRule is one rule of `test.selection`: what it is reported by (its set's name in schema
+// 6, its glob below), the globs it matches with, and the scope it selects.
+type SelectionRule struct {
+	Name  string
+	Globs []string
+	Scope string
+}
+
+// Matches says whether a path written from the project's top matches a glob of the rule.
+func (rule SelectionRule) Matches(file string) bool {
+	return slices.ContainsFunc(rule.Globs, func(glob string) bool { return PathMatches(glob, file) })
+}
+
+// SelectionRules are the rules of `test.selection`, in their order: in schema 6 each names a path
+// set (`{"set": NAME, "scope": S}`); below 6 each holds a glob (`{"glob": G, "scope": S}`).
+func (config Config) SelectionRules() []SelectionRule {
+	selection := objectOf(objectOf(config["test"])["selection"])
+	var rules []SelectionRule
+	for _, raw := range items(selection["rules"]) {
+		rule := objectOf(raw)
+		scope := stringAt(rule, "scope")
+		if NamesPathSets(config) {
+			name := stringAt(rule, "set")
+			rules = append(rules, SelectionRule{Name: name, Globs: config.globsOfSets([]string{name}), Scope: scope})
+			continue
+		}
+		glob := stringAt(rule, "glob")
+		rules = append(rules, SelectionRule{Name: glob, Globs: []string{glob}, Scope: scope})
+	}
+	return rules
+}
+
+// selectionSetProblems are what is wrong with the rules of `test.selection` in schema 6: each
+// names a known path set by `set`, free of `~/` globs; schema 5's `glob` is refused, naming `set`.
+func selectionSetProblems(config Config) []string {
+	if !NamesPathSets(config) {
+		return nil
+	}
+	var found []string
+	for index, raw := range items(objectOf(objectOf(config["test"])["selection"])["rules"]) {
+		rule := objectOf(raw)
+		where := fmt.Sprintf("test.selection.rules[%d]", index)
+		switch {
+		case has(rule, "glob"):
+			found = append(found, fmt.Sprintf("`%s.glob` is schema 5's form: in schema 6 a rule names a path set, "+
+				"`{\"set\": NAME, \"scope\": S}`, its globs in `paths.sets` (`jst adopt --apply --pin` rewrites a schema-5 file)", where))
+		case !has(rule, "set"):
+			found = append(found, fmt.Sprintf("`%s.set` is missing: the path set whose paths select the scope", where))
+		default:
+			if problem := setNameProblem(where+".set", "test.selection", stringAt(rule, "set"), objectOf(config["paths"])); problem != "" {
+				found = append(found, problem)
+			}
+		}
+	}
+	return found
+}
+
+// guardSetProblems are what is wrong with `guard.rules.<id>.paths` in schema 6: each names a known
+// path set, and every glob of it must be one the guard can apply (PatternProblem).
+func guardSetProblems(here string, names []any, paths map[string]any) []string {
+	var found []string
+	for index, raw := range names {
+		name, _ := raw.(string)
+		where := fmt.Sprintf("%s.paths[%d]", here, index)
+		if problem := setNameProblem(where, "", name, paths); problem != "" {
+			found = append(found, problem)
+			continue
+		}
+		for globIndex, glob := range textsAt(objectOf(paths["sets"]), name) {
+			if problem := PatternProblem(glob); problem != "" {
+				found = append(found, fmt.Sprintf("`%s` (%q): `paths.sets.%s[%d]` (%q) %s", where, name, name, globIndex, glob, problem))
+			}
+		}
+	}
+	return found
+}
+
+// GuardSection is the `guard` section as the guard applies it: in schema 6 each rule's `paths`
+// holds the globs of the sets it names, in the order named; below 6 they are as written.
+func (config Config) GuardSection() map[string]any {
+	section := config.Section("guard")
+	if section == nil || !NamesPathSets(config) {
+		return section
+	}
+	rules := objectOf(section["rules"])
+	resolved := maps.Clone(section)
+	resolvedRules := map[string]any{}
+	for id, raw := range rules {
+		entry := objectOf(raw)
+		if has(entry, "paths") {
+			entry = maps.Clone(entry)
+			var globs []any
+			for _, glob := range config.globsOfSets(textsAt(objectOf(raw), "paths")) {
+				globs = append(globs, glob)
+			}
+			entry["paths"] = globs
+		}
+		resolvedRules[id] = entry
+	}
+	if has(section, "rules") {
+		resolved["rules"] = resolvedRules
+	}
+	return resolved
 }
 
 // PathMatches matches a path against a glob, both written with `/`: `**` is zero or more whole path

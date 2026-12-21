@@ -7,9 +7,11 @@ import (
 
 // prePRSection is whereSection (CI on linux covers x-docs and x-go, x-ios runs only on darwin) with
 // a check CI never covers and a benchmark that the gate lists and the project skips before a pull
-// request.
+// request. Its file is schema 6, where the selection rule names a path set (prePRPaths).
 func prePRSection(skip bool) map[string]any {
-	section := with(whereSection(), "scopes", "x-lint", counting("x-lint", nil))
+	section := whereSection()
+	section["selection"] = map[string]any{"order": argv("x-docs", "gate"), "rules": []any{map[string]any{"set": "docs", "scope": "x-docs"}}}
+	section = with(section, "scopes", "x-lint", counting("x-lint", nil))
 	section = with(section, "scopes", "x-bench", counting("x-bench", nil))
 	section = with(section, "scopes", "gate", map[string]any{"deps": argv("x-docs", "x-go", "x-ios", "x-lint", "x-bench")})
 	if skip {
@@ -18,10 +20,13 @@ func prePRSection(skip bool) map[string]any {
 	return section
 }
 
+// prePRPaths are the path sets prePRSection's selection names.
+var prePRPaths = map[string]any{"paths": map[string]any{"sets": map[string]any{"docs": []any{"docs/**"}}}}
+
 // On a Mac, with CI on Linux, `pre-pr` runs the darwin-only scope and the check CI covers on no
 // system, never what Linux CI covers nor what the project skips, even when the gate lists it.
 func TestPrePRRunsWhatCICoversOnNoSystemLessTheSkippedScopes(t *testing.T) {
-	mac := newWorld(t, prePRSection(true), nil)
+	mac := newWorld(t, prePRSection(true), prePRPaths)
 	mac.system = "darwin"
 	mac.expectStatus(mac.jst(prePRCommand), 0)
 	mac.expectLast("outcome=passed (pre-pr, ", "here: x-build=passed, x-ios=passed, x-lint=passed; ci: x-docs, x-go")
@@ -39,12 +44,12 @@ func TestPrePRRunsWhatCICoversOnNoSystemLessTheSkippedScopes(t *testing.T) {
 // Without `test.pre_pr` nothing is skipped (the neutral default), and `uncovered` keeps its own
 // meaning: what CI does not cover on this system, skip or not.
 func TestPrePRWithoutSkipRunsTheBenchmarkAndUncoveredIgnoresTheSkip(t *testing.T) {
-	mac := newWorld(t, prePRSection(false), nil)
+	mac := newWorld(t, prePRSection(false), prePRPaths)
 	mac.system = "darwin"
 	mac.expectStatus(mac.jst(prePRCommand), 0)
 	mac.expectCounters("x-ios x-lint x-bench x-docs x-go", 1, 1, 1, 0, 0)
 
-	skipping := newWorld(t, prePRSection(true), nil)
+	skipping := newWorld(t, prePRSection(true), prePRPaths)
 	skipping.system = "darwin"
 	skipping.expectStatus(skipping.jst(uncoveredCommand), 0)
 	skipping.expectLast("outcome=passed (uncovered, ", "x-bench=passed")
@@ -53,7 +58,7 @@ func TestPrePRWithoutSkipRunsTheBenchmarkAndUncoveredIgnoresTheSkip(t *testing.T
 
 // On Linux, where CI runs, `pre-pr` leaves the covered scopes to CI and runs the rest.
 func TestPrePROnTheCISystemRunsOnlyWhatNoCICovers(t *testing.T) {
-	linux := newWorld(t, prePRSection(true), nil)
+	linux := newWorld(t, prePRSection(true), prePRPaths)
 	linux.system = "linux"
 	linux.expectStatus(linux.jst(prePRCommand), 0)
 	linux.expectLast("outcome=passed (pre-pr, ", "here: x-lint=passed; ci: x-docs, x-build, x-go; elsewhere: darwin: x-ios")
@@ -61,7 +66,7 @@ func TestPrePROnTheCISystemRunsOnlyWhatNoCICovers(t *testing.T) {
 }
 
 func TestPrePRTakesNoTestNamesOrBase(t *testing.T) {
-	w := newWorld(t, prePRSection(true), nil)
+	w := newWorld(t, prePRSection(true), prePRPaths)
 	w.system = "darwin"
 	w.expectStatus(w.jst(prePRCommand, "x-ios"), statusRefused)
 	w.expectSaid("`jst test pre-pr` takes no test names or --base")
@@ -93,7 +98,7 @@ func TestPrePRRefusesASkipThatARunnableScopeNeeds(t *testing.T) {
 	if found := joinProblems(Problems(section)); found != want {
 		t.Fatalf("a skip a runnable scope needs: %q", found)
 	}
-	mac := newWorld(t, section, nil)
+	mac := newWorld(t, section, prePRPaths)
 	mac.system = "darwin"
 	mac.expectStatus(mac.jst(prePRCommand), statusRefused)
 	mac.expectSaid("which `x-ios` needs to run")

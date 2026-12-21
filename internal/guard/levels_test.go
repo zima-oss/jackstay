@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -199,12 +200,32 @@ func exceptionProject(t *testing.T) string {
 	return folder
 }
 
+// The path exceptions of the deleting rules, written as patterns (schema 5) and as the path sets a
+// schema-6 file names (config.GuardSection): the same judgements.
 func TestPathExceptionsOfTheDeletingRules(t *testing.T) {
-	folder := exceptionProject(t)
-	guard := map[string]any{"rules": map[string]any{
+	written := map[string]any{"rules": map[string]any{
 		"rm-recursive": map[string]any{"paths": []any{"Generated/**", "Linked/nested/**", "Literal"}},
 		"find-delete":  map[string]any{"paths": []any{"Generated/**"}},
 	}}
+	named := config.Config{"jackstay_schema": json.Number("6"),
+		"paths": map[string]any{"sets": map[string]any{
+			"generated": []any{"Generated/**", "Linked/nested/**"}, "literal": []any{"Literal"}, "only-generated": []any{"Generated/**"},
+		}},
+		"guard": map[string]any{"rules": map[string]any{
+			"rm-recursive": map[string]any{"paths": []any{"generated", "literal"}},
+			"find-delete":  map[string]any{"paths": []any{"only-generated"}},
+		}}}
+	if problems := config.SectionProblems(named); len(problems.Sections()) != 0 {
+		t.Fatalf("the schema-6 guard section is refused: %v", problems.Of("guard"))
+	}
+	for name, guard := range map[string]map[string]any{"patterns": written, "sets": named.GuardSection()} {
+		t.Run(name, func(t *testing.T) { judgeExceptions(t, guard) })
+	}
+}
+
+func judgeExceptions(t *testing.T, guard map[string]any) {
+	t.Helper()
+	folder := exceptionProject(t)
 	// A link above a pattern's fixed folder: Linked leads to Sources.
 	write(t, filepath.Join(folder, "Sources", "nested", "work", "w"), "")
 	if err := os.Symlink("Sources", filepath.Join(folder, "Linked")); err != nil {

@@ -48,7 +48,7 @@ its file.
 | `autonomy` | `merge-when-green`, `prepare` | none: adopt asks | the agent merges when the required checks pass, except for human paths; or it stops before every merge |
 | `method` | `squash`, `merge`, `rebase` | `squash` | the merge method asked of the host |
 | `checks` | list of names | `[]` | checks required in addition to the base's branch rules (section 4); never fewer |
-| `human_paths` | glob list | `[]`; adopt writes `[".claude/settings.json"]` | paths only a person lands; `jackstay.json` and workflows are ordinary paths unless listed |
+| `human_paths` | names of `paths.sets` (schema 6; a glob list below 6) | `[]`; adopt writes `["human"]` with the set `human: [".claude/settings.json"]` | paths only a person lands; `jackstay.json` and workflows are ordinary paths unless listed |
 | `alone` | names of `paths.sets` (schema 6) | `[]` | sets whose paths land by themselves: a batch whose own diff touches one is refused (step 2) |
 | `changed_pass` | boolean | on when the base's `test` has `selection` or a `changed` scope | a merge needs a local `jst test changed` pass for the exact head and merge base, and the base's tip where a scope reads `{base}` (section 3.4) |
 

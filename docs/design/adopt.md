@@ -92,8 +92,8 @@ judged. A value is written into it only when the value in effect differs from wh
 (`planner.set`): every default, answer (each question's `Edits`, computed from the effective
 configuration: `--chat off` also turns off every integration enabled in effect), `--autonomy`, pin
 and schema number goes through it; when the layers below the file give the value, a local key that
-shadows it is dropped instead. Only the move to schema 5 edits the file directly, translating its
-own keys (`extends` of the presets, `guard.regenerable`). A default is filled only where
+shadows it is dropped instead. Only the moves to schema 5 and 6 edit the file directly, translating
+its own keys (`extends` of the presets, `guard.regenerable`; the path globs schema 6 puts in sets). A default is filled only where
 the prospective effective configuration lacks the key; an inherited pin stays inherited unless
 `--pin` asks; an inherited profile is loaded and checked against the digest in effect, and
 `--profile` and `--profile-sha256` override. Once the prospective layers are resolved, the profile
@@ -112,6 +112,16 @@ those it adds and changes. A layer that cannot be applied refuses the plan.
 - **`jackstay_schema` moved to 4** the same way, for a key that needs 4 (`config.Schema4Keys`), and
   refused while the pin is before 0.7.0. A file without such a key keeps its number. Schema 5
   likewise, for a key that needs 5 (`config.Schema5Keys`), refused while the pin is before 0.7.2.
+- **`jackstay_schema` moved to 6 with its path sets** (`toSchema6`, jackstay 0.8.0 or later, a
+  candidate counting as its release): a new file, a file the apply moves to 6 for its keys, or one
+  whose pin `--pin` moves while the pin reads 6. Once per plan (`toPathSets`), the file's own
+  `test.selection` rules become one `{"set": "scope-S", "scope": S}` per scope S, in the order of
+  its first rule, with the set `scope-S` holding the scope's globs in order; `land.human_paths`
+  becomes `["human"]` with the set `human`; `guard.rules.ID.paths` becomes `["guard-ID"]` with the
+  set `guard-ID`. A generated name a set of other globs already has (or that two scopes share)
+  refuses the plan (exit 2); a set of the same globs is reused. Values inherited from a layer of
+  `extends` are not rewritten. The default `human_paths` of schema 6 is `["human"]` with
+  `paths.sets.human: [".claude/settings.json"]`.
 - **`jackstay_schema` moved to 5 with its classes** (`toSchema5`, jackstay 0.7.2 or later): a new
   file, a file the apply moves to 5 for its keys, or one whose pin `--pin` moves while the pin reads
   5. The file gets `extends` of the presets detected at the project's top and, in a linked
@@ -129,7 +139,8 @@ those it adds and changes. A layer that cannot be applied refuses the plan.
   `Stage1Sections`, which gains `adopt`). Schema 1 to 2 is a number only (2 reads every schema-1
   file the same way).
 - **The `land` section** (docs/design/land.md section 5), by a jackstay of 0.6.0 or later, in full:
-  `host`, `autonomy`, `method`, `checks`, `human_paths` (`[".claude/settings.json"]` by default). An
+  `host`, `autonomy`, `method`, `checks`, `human_paths` (`[".claude/settings.json"]` by default; in
+  schema 6 `["human"]` with `paths.sets.human: [".claude/settings.json"]`). An
   existing section gets the keys it lacks; its `autonomy` changes only with `--autonomy`. A file
   that is or becomes schema 3 gets the section with the answer to adopt's question; a profile's
   `land` defaults fill its other keys and never `autonomy`. A schema-2 file pinned to 0.5.x gets it

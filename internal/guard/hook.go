@@ -97,7 +97,8 @@ func projectOf(folder string) project {
 		// folder of the jackstay home is made for the directory (#183).
 		found.name = config.ProjectName(root, loaded, folder)
 	}
-	found.guard = loaded.Section("guard")
+	// In schema 6 a rule's path exceptions name path sets: the guard reads their globs.
+	found.guard = loaded.GuardSection()
 	// A jackstay.json whose classes cannot be established gives none: nothing is deleted by class.
 	found.classes, _, _, _ = config.ClassesAt(folder)
 	found.cards, found.broken = CardsOf(folder)

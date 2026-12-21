@@ -8,10 +8,12 @@ import (
 	"github.com/zima-oss/jackstay/internal/config"
 )
 
+// selectionMatch is a rule that matched: its name (a path set's in schema 6, its glob below), its
+// scope and the paths it matched.
 type selectionMatch struct {
-	pattern string
-	scope   string
-	paths   []string
+	name  string
+	scope string
+	paths []string
 }
 
 type selectionResult struct {
@@ -65,8 +67,9 @@ func selectionProblems(section map[string]any) []string {
 	}
 	for index, rawRule := range rules {
 		rule := objectOf(rawRule)
+		// A schema-6 rule names a path set, which config judges against `paths.sets`.
 		pattern, name := textOf(rule["glob"]), textOf(rule["scope"])
-		if problem := config.PathGlobProblem(pattern); problem != "" {
+		if problem := config.PathGlobProblem(pattern); problem != "" && !has(rule, "set") {
 			problems = append(problems, fmt.Sprintf("`test.selection.rules[%d].glob`: %s", index, problem))
 		}
 		if !seen[name] {
@@ -125,11 +128,10 @@ func (proj *project) selectScope() (selectionResult, error) {
 	result := selectionResult{scope: top, base: base}
 	order := textsOf(selection["order"])
 	chosenRank := -1
-	for _, rawRule := range items(selection["rules"]) {
-		rule := objectOf(rawRule)
-		matched := selectionMatch{pattern: textOf(rule["glob"]), scope: textOf(rule["scope"])}
+	for _, rule := range proj.loaded.SelectionRules() {
+		matched := selectionMatch{name: rule.Name, scope: rule.Scope}
 		for _, file := range paths {
-			if config.PathMatches(matched.pattern, file) {
+			if rule.Matches(file) {
 				matched.paths = append(matched.paths, file)
 			}
 		}
@@ -211,7 +213,7 @@ func statusPaths(status []byte) ([]string, error) {
 func (proj *project) printSelection(choice selectionResult) {
 	fmt.Fprintf(proj.stdout, "selection: scope=%s base=%s\n", choice.scope, choice.base)
 	for _, rule := range choice.matches {
-		fmt.Fprintf(proj.stdout, "  rule: %s -> %s (%s)\n", rule.pattern, rule.scope, joinComma(rule.paths))
+		fmt.Fprintf(proj.stdout, "  rule: %s -> %s (%s)\n", rule.name, rule.scope, joinComma(rule.paths))
 	}
 	top := config.TopScope(proj.section)
 	for _, file := range choice.unmatched {

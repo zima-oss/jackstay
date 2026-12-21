@@ -50,10 +50,33 @@ of them still downloads an older jackstay.
 
 ## Upgrading to 0.8.0
 
-0.8.0 reads `"jackstay_schema": 6`, and files at 1 to 5 as before. A schema-5 file moves to 6
-unchanged: schema 6 only adds keys, and each needs 6. `jst adopt --plan` with 0.8.0 says when the
-file can move (its pin, if any, is 0.8.0 or later), and `jst adopt --apply --pin` moves it with the
-pin. A new `jackstay.json` that adopt writes is schema 6.
+0.8.0 reads `"jackstay_schema": 6`, and files at 1 to 5 as before. `jst adopt --plan` with 0.8.0
+says when the file can move (its pin, if any, is 0.8.0 or later), and `jst adopt --apply --pin`
+moves it with the pin. A new `jackstay.json` that adopt writes is schema 6.
+
+In schema 6 three keys name path sets (`paths.sets`) where schema 5 wrote globs, and the move
+rewrites them in the same step, so each judges the same paths as before:
+
+- `test.selection.rules`: the rules are grouped by scope; each scope S gets a set `scope-S` (S in
+  the syntax of a set's name) holding that scope's globs in their order, and the rules become one
+  `{"set": "scope-S", "scope": S}` per scope, in the order of each scope's first rule.
+- `land.human_paths`: its globs go into the set `human`, and the key becomes `["human"]`; an empty
+  list stays empty.
+- `guard.rules.<id>.paths`: its globs go into the set `guard-<id>`, and the key names it.
+
+An entry the project's own schema-5 file lists is a glob; an entry a profile brings stays a set's
+name when a set of that name is in effect, and is a glob otherwise, so a profile's land defaults in
+the old form become the set `human` too. A set of the generated name that holds the same globs is
+used as it is (and written into the file when only a layer below holds it); one that holds other globs
+stops the plan (exit 2), naming both: rename that set first. Other path lists (a scope's `inputs`
+and `exclude`, the receipts keys, `paths.classes`) stay as they are. A schema-6 file with a
+`{"glob": …}` rule is refused, naming `set`.
+
+```json
+"paths": {"sets": {"scope-quick": ["docs/**", "*.md"], "human": [".claude/settings.json"]}},
+"test": {"selection": {"order": ["quick", "gate"], "rules": [{"set": "scope-quick", "scope": "quick"}]}},
+"land": {"human_paths": ["human"]}
+```
 
 ## Upgrading to 0.7.2
 
