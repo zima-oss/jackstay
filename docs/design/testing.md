@@ -327,7 +327,9 @@ apart from the run), `killed`, `left_running`, `run_tmp_kept`, `quick`, `env`, `
 or of `jst test --`, carries `load`: `cpus` (the logical CPUs, `runtime.NumCPU`) and the 1-, 5- and
 15-minute load averages at `start`, `end` and, at a scope's timeout, `timeout` (`getloadavg`'s
 `vm.loadavg` on macOS, sysinfo(2) on Linux; a moment the system would not give is absent). A run that
-did not pass says it before its outcome line. `jst test last [--scope S]` prints the
+did not pass says it before its outcome line. A `cached` line, a node the test cache stood in for,
+carries the same `scope` (a node that is a scope) or `step` and `gate_run_id`: `jst cards report`
+reads which scope passed at a commit from `scope` (a step's from `step`), never from `command`. `jst test last [--scope S]` prints the
 last run of a scope, its load included; `jst baseline` measures scopes per project in one vocabulary.
 
 ## Failure behaviour

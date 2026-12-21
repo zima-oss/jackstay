@@ -181,6 +181,38 @@ func Held(ctx context.Context, git Git) ([]Holding, error) {
 	return found, nil
 }
 
+// Branches are the branches of this clone bound to card, sorted, whether checked out or not: each
+// branch whose binding names it (a binding that cannot be read is an error, as in Cards).
+func Branches(ctx context.Context, git Git, card string) ([]string, error) {
+	// git config keys are case-insensitive in their last part, which it prints in lower case.
+	out, err := git.Run(ctx, "config", "-z", "--get-regexp", `^branch\..*\.`+strings.ToLower(Key)+`$`)
+	var exitErr *gitcli.ExitError
+	if errors.As(err, &exitErr) && exitErr.Code == 1 {
+		return nil, nil // no branch is bound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the bound branches cannot be read: %w", err)
+	}
+	var found []string
+	for _, entry := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		key, _, _ := strings.Cut(entry, "\n")
+		rest, hasPrefix := strings.CutPrefix(key, "branch.")
+		branch, hasSuffix := strings.CutSuffix(rest, "."+strings.ToLower(Key))
+		if !hasPrefix || !hasSuffix || branch == "" || slices.Contains(found, branch) {
+			continue
+		}
+		ids, err := Cards(ctx, git, branch)
+		if err != nil {
+			return nil, err
+		}
+		if slices.Contains(ids, card) {
+			found = append(found, branch)
+		}
+	}
+	slices.Sort(found)
+	return found, nil
+}
+
 // Set makes ids (an ID given twice once) the cards branch is bound to, in one git operation
 // (`git config --replace-all` writes the whole list or nothing); none unbinds it. A branch deleted
 // by `git update-ref -d` (as `jst tidy` deletes one) leaves its config behind, so a new branch of

@@ -9,6 +9,16 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
+- `jst cards brief ID` writes a card's brief for the agent that works on it to the clone folder
+  (`.git/jackstay/briefs/ID.md`): the card, the state and landings of each card it `depends_on`,
+  the tests, and where its report goes. The tests are the scope `jst test auto` selects for the
+  bound branch's diff, or before its first commit for the card's new `touches` field (path-set
+  names and globs; `jst lint tree` checks its shape, `card-touches-shape`); a scope below the top
+  scope is required, the top scope advised, and without `test.selection` nothing is required.
+  `jst cards report ID` reads the report (at most 256 KiB) and says, from the run log, which scope
+  passed at the branch's tip on a clean tree (a run, a cached step or a gate step; a composite
+  through its deps): exit 1 while a required one has none, 0 with the line naming an advised one
+  missing. Both take `--base REF` and `--json`.
 - A card is held while a branch bound to it (`jst start --card`) is checked out in a worktree of
   the clone: `jst start --card` refuses a held card (exit 1), naming the branch and worktree that
   hold it, and `jst cards held` (`--json`) lists them. Nothing is stored: once `jst tidy --fix`

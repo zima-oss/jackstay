@@ -374,6 +374,35 @@ Written state against history ("new" is from `first_new` on):
 | active, blocked, dropped | — | — | `open-after-closing-landing` |
 | done, verified | new: `closed-with-nothing-landed` | — | — |
 
+#### `jst cards brief` and `jst cards report`: a card's work for an agent
+
+`jst cards brief ID [--base REF]` writes `<clone folder>/briefs/ID.md` (the clone folder is
+`<git common dir>/jackstay`, internal/clonestate) and prints its path: the card file verbatim; each
+`depends_on` card's state and its landings on `cards.branch` (subject, pull request, hash); the
+tests; and where the report goes, `<clone folder>/reports/ID.md`, with `jst cards report ID`. The
+brief is written whole (temporary file and rename); a sandbox that may not write the clone folder
+gets exit 2 naming `jst setup`. Nothing under the clone folder is evidence.
+
+The work is the branch bound to ID (`cardbinding.Branches`: the checked-out one when it is bound,
+else the only one; two or more and none checked out is exit 2) and its diff from the base (`--base`,
+else the default branch as `jst start` finds it). The scope is the one `jst test auto` selects for
+those paths (`scopes.SelectedScope`, the same reader). Before the branch has a commit, or with no
+bound branch, the paths are those of the card's `touches` at the base: a name in `paths.sets` is
+that set (its `~/` globs aside), anything else a glob; an entry matching no file is the path itself
+when it has no wildcard, else it selects the top scope. With neither commits nor `touches`, the top
+scope. A selected scope below the top scope (config.TopScope) is **required**; the top scope is
+always named, **advised**. Without `test.selection` nothing is required.
+
+`jst cards report ID [--base REF]` reads the report in place (at most 256 KiB; missing, not a
+file or larger is exit 2) and, for each scope of the brief, `receipts.PassFor` over the run log at
+the bound branch's tip. A node **passes at a tip** with a record of the project whose `head` is the
+tip, `clean` true, `clean_at_end` not false, not `narrowed` and not `partial`: a `run` or `cached`
+record naming it (`scope`, or `step` for a gate's step) with outcome `passed`; or a `gate` record
+of it, or whose `steps` list it, `passed`. A composite (no `run`) passes with such a record of its
+own, or when each of its deps passes by these rules; a dep never passes because its composite did.
+One line, `ID <tip7> scopes: S passed (required), gate missing (advised; no pass of x-go); report
+PATH`; exit 1 while a required scope has no pass, else 0.
+
 #### `jst lint`: the check
 
 `jst lint pr` judges a pull request's description and its tree; `jst lint range A..B` judges every
@@ -396,6 +425,7 @@ judged says `done` or `verified` (`card-closes-open`; `lint range` applies it on
 | `card-decides-unknown-series` | a `decides` that is not `<S>-<n>` of a series in `ids` |
 | `card-dropped-without-decision` | a `dropped_by` that is not `<S>-<n>` of a series in `ids` with a record file in the tree (named as `ids.<S>.files` says; a backup is not one), or a new card `dropped` without one |
 | `card-stage-shape` | a `stage` that is not a non-empty string |
+| `card-touches-shape` | a `touches` that is not a list of names of `paths.sets` and globs the shared matcher takes |
 | `snapshot-changed`, `snapshot-deleted` | a snapshot file that differs from, or is gone since, the commit that first added it |
 | `record-out-of-place` | a record file (`<S>-<n>[-…].md`) outside its series' `dir` |
 | `frozen-ledger-row` | a row of a series' `before` file naming a number at or above the lowest record file the series ever had |
@@ -411,6 +441,7 @@ on a new card:
 | `decides` | `<S>-<n>`: the record of series `S` (in `ids`) this card decides; the record may not exist yet |
 | `dropped_by` | `<S>-<n>`: the record that dropped the card, a file of series `S` in the tree |
 | `stage` | a string: the stage the card belongs to; `jst cards --stage S` lists its cards |
+| `touches` | `[NAME or GLOB, …]`: what the card's work will change, for `jst cards brief` before the branch has a commit; a name in `paths.sets` is that set, anything else a glob in the shared matcher's syntax (`config.PathMatches`) |
 | `from_review` | `{"task", "round", "finding"}`: the review finding the card was made from; written by `jst cards new --from-review`, which takes the number from `cards.series` and the file from `cards.template` (schema 6, no default; unset → exit 2) |
 
 **Suffix ids.** A card split from another takes its id and one lower-case letter (`APP-170a` from

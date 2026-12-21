@@ -24,7 +24,7 @@ func fieldsTree() mapFiles {
 		"docs/cards/P-012-c.md":        card(`, "state": "blocked", "blocked_on": {"owner": "Which?", "options": ["a", "b"], "since": "2026-12-01", "was": "active"}`),
 		"docs/cards/P-013-d.md":        card(`, "state": "blocked", "blocked_on": {"card": "P-010", "since": "2026-12-01"}`),
 		"docs/cards/P-014-e.md":        card(`, "state": "blocked", "blocked_on": {"external": "https://example.com/issue/1", "since": "2026-12-01"}`),
-		"docs/cards/P-015-f.md":        card(`, "state": "active", "decides": "G-002", "depends_on": ["P-010", "P-010a"]`),
+		"docs/cards/P-015-f.md":        card(`, "state": "active", "decides": "G-002", "depends_on": ["P-010", "P-010a"], "touches": ["docs/**", "go.mod"]`),
 	}
 }
 
@@ -78,6 +78,9 @@ func TestEachCardFieldRuleFires(t *testing.T) {
 		{"a new suffix card with commits", `"commits": ["abc"]`, RuleNewCardCommits},
 		{"stage not a name", `"stage": 2`, RuleStageShape},
 		{"stage empty", `"stage": ""`, RuleStageShape},
+		{"touches not a list", `"touches": "docs/**"`, RuleTouchesShape},
+		{"touches holds no text", `"touches": ["docs/**", 3]`, RuleTouchesShape},
+		{"touches holds no glob", `"touches": ["../docs"]`, RuleTouchesShape},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

@@ -1606,8 +1606,10 @@ example: jst help test last
 | [`jst release publish`](#jst-release-publish) | the release workflow's step: make, tag and publish a landed release |
 | [`jst release yank`](#jst-release-yank) | mark a release yanked, as an entry for a pull request |
 | [`jst cards`](#jst-cards) | what landed per card, read from history |
+| [`jst cards brief`](#jst-cards-brief) | a card's brief for the agent that works on it, written to the clone folder |
 | [`jst cards held`](#jst-cards-held) | the cards a branch checked out in this clone is bound to |
 | [`jst cards new`](#jst-cards-new) | a card made from a review's finding |
+| [`jst cards report`](#jst-cards-report) | whether a card's branch has the passes its brief asks for, from the run log |
 | [`jst lint pr`](#jst-lint-pr) | a pull request's Card lines, its changelog entry and the tree's rules |
 | [`jst lint range`](#jst-lint-range) | every commit in A..B has valid Card lines |
 | [`jst lint tree`](#jst-lint-tree) | the tree's rules (numbers, new cards, snapshots, records) |
@@ -1822,6 +1824,33 @@ shape.
 example: jst cards W-012 W-013
 ```
 
+### jst cards brief
+
+A card's brief for the agent that works on it, written to the clone folder.
+
+```text
+usage: jst cards brief ID [--base REF] [--json]
+
+Writes the brief of card ID for the agent that works on it to the clone folder,
+<git common dir>/jackstay/briefs/ID.md, and prints its path. The brief holds:
+- the card file, verbatim;
+- each depends_on card's state and what landed for it on cards.branch (subject, pull request, hash);
+- the tests: the scope jst test auto selects for the work, with the jst test command for each. The
+  work is the diff of the branch bound to ID (jst start --card) since the base; before its first
+  commit, the card's touches (path-set names of paths.sets, or globs; a glob that matches no file
+  at the base, unless it is a plain path, selects the top scope); without either, the top scope.
+  The selected scope is required when it is below the top scope (the last of
+  test.selection.order); the top scope is advised. Without test.selection nothing is required;
+- where the report goes, <clone folder>/reports/ID.md, and jst cards report ID.
+  --base REF   the diff's base (default: the default branch, as jst start finds it)
+  --json       the brief's path, the branch, its tip, the base and the scopes as JSON
+
+exit: 0 written; 2 the request, jackstay.json, the card file, a binding, git or the clone folder
+cannot be used (a sandbox that may not write the clone folder: run jst setup once outside it).
+
+example: jst cards brief T-140
+```
+
 ### jst cards held
 
 The cards a branch checked out in this clone is bound to.
@@ -1862,6 +1891,31 @@ unset, schema 6), the review, the finding, the counter, the template or the card
 be used, or the file exists (its number is spent, a gap); no file is written.
 
 example: jst cards new --from-review fix-login 2 --finding r2-codex-F3
+```
+
+### jst cards report
+
+Whether a card's branch has the passes its brief asks for, from the run log.
+
+```text
+usage: jst cards report ID [--base REF] [--json]
+
+Judges the report of card ID: reads <clone folder>/reports/ID.md where the agent wrote it (at most
+256 KiB) and, for each scope the brief names, whether the run log holds a pass at the bound branch's
+tip. A scope passes there with a record of this project whose head is the tip, on a tree clean at
+its start (and not changed by the run), whole (not narrowed to some tests): a run or cached record
+of it with outcome passed, or a gate record of it, or one whose steps list it, passed. A composite
+(a scope with no run, such as gate) passes with a record of its own, or when every one of its deps
+passes so. One line: ID, the tip, each scope passed or missing (and which of its deps lack a pass),
+required or advised, and the report's path.
+  --base REF   the diff's base (default: the default branch, as jst start finds it)
+  --json       the card, branch, tip, base, report and each scope's passed and missing as JSON
+
+exit: 0 every required scope passed (an advised one may be missing: the line names it); 1 a
+required scope has no pass at the tip; 2 the request, jackstay.json, the card file, no or several
+bound branches, git, or the report (missing, not a file, larger than 256 KiB) cannot be used.
+
+example: jst cards report T-140
 ```
 
 ### jst lint pr
@@ -1919,7 +1973,7 @@ usage: jst lint tree [--rev REV]
   --rev REV   judge that commit's tree instead of the working tree
 
 A new card (cards.first_new on) keeps "commits": []; its commits are found by its Card: lines.
-A card's depends_on, blocked_on, decides, dropped_by and stage are checked where they are written; a new
+A card's depends_on, blocked_on, decides, dropped_by, stage and touches are checked where they are written; a new
 card blocked needs blocked_on, a new card dropped needs dropped_by.
 
 exit: 0 no problem; 1 problems, each named; 2 the request, jackstay.json or git cannot be used.

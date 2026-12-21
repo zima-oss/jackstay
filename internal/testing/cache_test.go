@@ -76,7 +76,9 @@ func TestANewCopyOfTheSameCommitRunsNothingAndStillPasses(t *testing.T) {
 			t.Fatalf("step %s: %v", name, line)
 		}
 	}
-	if cached := w.records("cached"); len(cached) != 2 || cached[0].Text("gate_run_id") != gate.Text("gate_run_id") {
+	// Each cached line names its scope, as a run line does: `jst cards report` reads it.
+	if cached := w.records("cached"); len(cached) != 2 || cached[0].Text("gate_run_id") != gate.Text("gate_run_id") ||
+		cached[0].Text("scope") != "x-a" || cached[1].Text("scope") != "x-b" {
 		t.Fatalf("cached lines: %v", cached)
 	}
 	w.expectSaid("step x-a: cached: passed in run ")

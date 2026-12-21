@@ -25,6 +25,7 @@ const (
 	RuleDecidesSeries   = "card-decides-unknown-series"
 	RuleDroppedNoRecord = "card-dropped-without-decision"
 	RuleStageShape      = "card-stage-shape"
+	RuleTouchesShape    = "card-touches-shape"
 )
 
 // blockedOnKindsListed are the kinds of `blocked_on`, for a message.
@@ -39,7 +40,7 @@ type cardFile struct {
 	matter map[string]any
 }
 
-// cardFields judges the fields `depends_on`, `blocked_on`, `decides`, `dropped_by` and `stage` of
+// cardFields judges the fields `depends_on`, `blocked_on`, `decides`, `dropped_by`, `stage` and `touches` of
 // every card file, and, on a new card (`first_new` on), that state `blocked` carries `blocked_on` and state
 // `dropped` carries `dropped_by`. A card whose front matter is not one JSON object is left to the
 // other rules.
@@ -93,8 +94,36 @@ func cardFields(loaded config.Config, section map[string]any, rules cards.Rules,
 				found = append(found, Finding{Rule: RuleStageShape, Text: fmt.Sprintf("%s: `stage` (%v) is not a name: `jst cards --stage` would not find the card", card.path, value)})
 			}
 		}
+		if value, has := card.matter["touches"]; has {
+			if problem := TouchesProblem(loaded, value); problem != "" {
+				found = append(found, Finding{Rule: RuleTouchesShape, Text: fmt.Sprintf("%s: `touches` %s", card.path, problem)})
+			}
+		}
 	}
 	return append(found, dependencyCycles(graph)...), nil
+}
+
+// TouchesProblem is what is wrong with a card's `touches`, or "": it is a list of path-set names
+// (`paths.sets`) and globs in the shared matcher's syntax, as `jst cards brief` reads it.
+func TouchesProblem(loaded config.Config, value any) string {
+	list, isList := value.([]any)
+	if !isList {
+		return fmt.Sprintf("(%v) is not a list of path-set names and globs", value)
+	}
+	sets := loaded.PathSets()
+	for _, item := range list {
+		text, isText := item.(string)
+		if !isText || strings.TrimSpace(text) == "" {
+			return fmt.Sprintf("holds %v, which is not a path-set name or a glob", item)
+		}
+		if _, isSet := sets[text]; isSet {
+			continue
+		}
+		if problem := config.PathGlobProblem(text); problem != "" {
+			return fmt.Sprintf("holds %q, which is no set of `paths.sets` and no glob: %s", text, problem)
+		}
+	}
+	return ""
 }
 
 // newCard says whether a card is numbered `first_new` or above, with the same prefix.
