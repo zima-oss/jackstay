@@ -174,12 +174,12 @@ func (work *session) pathsTouched(basePolicy config.Land, hasBase bool, base, he
 			if !set.Matches(file) {
 				continue
 			}
-			at := slices.IndexFunc(alone, func(each aloneTouched) bool { return each.set == set.Name })
-			if at < 0 {
-				alone, at = append(alone, aloneTouched{set: set.Name}), len(alone)
+			index := slices.IndexFunc(alone, func(each aloneTouched) bool { return each.set == set.Name })
+			if index < 0 {
+				alone, index = append(alone, aloneTouched{set: set.Name}), len(alone)
 			}
-			if !slices.Contains(alone[at].paths, file) {
-				alone[at].paths = append(alone[at].paths, file)
+			if !slices.Contains(alone[index].paths, file) {
+				alone[index].paths = append(alone[index].paths, file)
 			}
 		}
 	}
