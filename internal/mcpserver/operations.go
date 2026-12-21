@@ -1,6 +1,8 @@
 package mcpserver
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -10,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/cardbinding"
+	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/review"
 )
 
@@ -30,6 +34,8 @@ const (
 	opLandConfirm      = "land.confirm"
 	opRunsStatus       = "runs.status"
 	opRunsList         = "runs.list"
+	opBranchStart      = "branch.start"
+	opCardsFromReview  = "cards.new_from_review"
 )
 
 // keyLand is the busy key of every landing: one at a time in a worktree.
@@ -54,10 +60,16 @@ type arguments struct {
 	Title     string   `json:"title"`
 	Body      string   `json:"body"`
 	Cards     []string `json:"cards"`
-	Closes    bool     `json:"closes"`
+	ClosesAll bool     `json:"closes_all"`
+	Closes    []string `json:"closes"`
 	Reason    string   `json:"reason"`
 	Prepare   bool     `json:"prepare"`
 	Head      string   `json:"head"`
+	Name      string   `json:"name"`
+	From      string   `json:"from"`
+	Round     int      `json:"round"`
+	Finding   string   `json:"finding"`
+	Slug      string   `json:"slug"`
 }
 
 // operation is one tool.
@@ -78,6 +90,10 @@ var (
 	durationPattern = regexp.MustCompile(`^[0-9][0-9.hms]{0,15}$`)
 	// fullCommitPattern is a full commit id, SHA-1 or SHA-256.
 	fullCommitPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+	// branchPattern is a branch name's shape; git's own check-ref-format judges the rest.
+	branchPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
+	// slugPattern is a record file name's words (internal/records).
+	slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,79}$`)
 )
 
 var (
@@ -87,6 +103,7 @@ var (
 		maxLength: 401, description: "BASE..REV"}
 	taskField    = patternField("the task the review rounds belong to", namePattern)
 	timeoutField = integerField("seconds to wait for the checks (default github.wait.timeout_seconds, else 1800)", 1, 6*3600)
+	cardIDField  = patternField("a card id", namePattern)
 )
 
 // The result schemas.
@@ -297,6 +314,78 @@ var operations = []operation{
 			}
 			return server.run(input, opReviewCheck, []string{"review", "check", "--task", input.Task, input.Range}, false)
 		}},
+	{name: opBranchStart, title: "Start a branch",
+		description: "`jst start NAME`: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the branch, its worktree's path and the cards bound; the worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file.",
+		properties: map[string]field{"repo": repoField, "name": patternField("the new branch's name", branchPattern),
+			"cards": arrayField("the cards the branch is work for (jst land, jst review and jst brief read them)", cardIDField, 0, 16),
+			"from":  patternField("the commit or branch to start from (default: the default branch as fetched)", revisionPattern)},
+		required: []string{"name"},
+		output: withOutput(map[string]any{
+			"branch":   map[string]any{"type": "string", "description": "the branch made"},
+			"worktree": map[string]any{"type": "string", "description": "its worktree's absolute path"},
+			"cards":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the cards it is bound to"}}),
+		openWorld: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			place, problem := server.checkout(input.Repo)
+			if problem != nil {
+				return nil, "", problem
+			}
+			words, problem := startWords(input)
+			if problem != nil {
+				return nil, "", problem
+			}
+			result, text, problem := server.command(place, opBranchStart, words, false)
+			if problem != nil {
+				return nil, "", problem
+			}
+			if result.ExitStatus == 0 {
+				for line := range strings.Lines(result.Stdout) {
+					if path, found := strings.CutPrefix(strings.TrimSpace(line), "worktree "); found {
+						result.Worktree = path
+					}
+				}
+				result.Branch, result.Cards = input.Name, input.Cards
+			}
+			return result, text, nil
+		}},
+	{name: opCardsFromReview, title: "A card from a review finding",
+		description: "`jst cards new --from-review TASK ROUND --finding ID --json`: a card made of a finding of a review's round (a finding left for later, say), its number from cards.series and its file from cards.template. Answers with the card's id and path (from the repository's root). Each call spends a number.",
+		properties: map[string]field{"repo": repoField, "task": taskField,
+			"round":   integerField("the review's round", 1, 100000),
+			"finding": patternField("the finding's id in that round (r2-codex-F1)", namePattern),
+			"slug":    patternField("the file name's words after the number (default: from the finding's title)", slugPattern)},
+		required: []string{"task", "round", "finding"},
+		output: withOutput(map[string]any{
+			"id":   map[string]any{"type": "string", "description": "the new card's id"},
+			"path": map[string]any{"type": "string", "description": "its file, from the repository's root"}}),
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			if !namePattern.MatchString(input.Task) || !namePattern.MatchString(input.Finding) {
+				return nil, "", refuse(codeInvalidArgument, "task %q or finding %q is not a name", input.Task, input.Finding)
+			}
+			words := []string{"cards", "new", "--from-review", input.Task, strconv.Itoa(input.Round), "--finding", input.Finding}
+			if input.Slug != "" {
+				if !slugPattern.MatchString(input.Slug) {
+					return nil, "", refuse(codeInvalidArgument, "slug %q is not lowercase letters, digits and dashes", input.Slug)
+				}
+				words = append(words, "--slug", input.Slug)
+			}
+			place, problem := server.checkout(input.Repo)
+			if problem != nil {
+				return nil, "", problem
+			}
+			result, text, problem := server.command(place, opCardsFromReview, append(words, "--json"), true)
+			if problem != nil {
+				return nil, "", problem
+			}
+			var card struct {
+				ID   string `json:"id"`
+				Path string `json:"path"`
+			}
+			if result.ExitStatus == 0 && result.Report != nil && json.Unmarshal(result.Report, &card) == nil {
+				result.ID, result.Path = card.ID, card.Path
+			}
+			return result, text, nil
+		}},
 	{name: opLandStatus, title: "Landing status",
 		description: "`jst land status`: where this branch and its change request stand on the host, with the change's `head` commit.",
 		properties:  map[string]field{"repo": repoField, "change": changeField},
@@ -311,11 +400,18 @@ var operations = []operation{
 			if input.Body != "" {
 				return nil, "", refuse(codeInvalidArgument, "land.plan takes no body")
 			}
-			words, problem := landWords(input)
+			place, problem := server.checkout(input.Repo)
 			if problem != nil {
 				return nil, "", problem
 			}
-			return server.run(input, opLandPlan, append(append([]string{"land"}, words...), "--plan"), false)
+			words, problem := landWords(input)
+			if problem == nil {
+				problem = checkCloses(place, input)
+			}
+			if problem != nil {
+				return nil, "", problem
+			}
+			return server.command(place, opLandPlan, append(append([]string{"land"}, words...), "--plan"), false)
 		}},
 	{name: opLandRun, title: "Land the change",
 		description: "Start `jst land` as a run: push the branch, open the change request, wait for its required checks, and merge only when the project's policy lets the agent (land.autonomy, no land.human_paths touched); otherwise it stops at `jst land: ready for a person`, which is where an agent stops, with the `head SHA` line a person approves land.confirm at. Answers with the run's id at once; runs.status gives the `jst land: STATE` line.",
@@ -326,6 +422,9 @@ var operations = []operation{
 				return nil, "", problem
 			}
 			words, problem := landWords(input)
+			if problem == nil {
+				problem = checkCloses(place, input)
+			}
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -556,10 +655,12 @@ func waitMinutes(place checkout, timeout int) int {
 
 func landProperties() map[string]field {
 	return map[string]field{"repo": repoField, "change": integerField("an existing open change request from this branch", 1, math.MaxInt32),
-		"title":   stringField("the new change request's title", 200),
-		"body":    stringField("its description (default: one from the branch's commits)", 64<<10),
-		"cards":   arrayField("the cards the change is for", patternField("a card id, or none with reason", namePattern), 0, 16),
-		"closes":  booleanField("the change finishes the cards"),
+		"title":      stringField("the new change request's title", 200),
+		"body":       stringField("its description (default: one from the branch's commits)", 64<<10),
+		"cards":      arrayField("the cards the change is for", patternField("a card id, or none with reason", namePattern), 0, 16),
+		"closes_all": booleanField("the change finishes every card: cards, else those the branch is bound to (not with closes)"),
+		"closes": arrayField("the cards, among cards (else those the branch is bound to), the change finishes (not with closes_all)",
+			cardIDField, 1, 16),
 		"reason":  stringField("why the change is no card's work (with cards [none])", 500),
 		"prepare": booleanField("stop ready for a person, whatever land.autonomy says"),
 		"timeout": timeoutField}
@@ -586,14 +687,74 @@ func landWords(input arguments) ([]string, *opError) {
 		}
 		words = append(words, "--card", card)
 	}
-	if input.Closes {
+	if input.ClosesAll && len(input.Closes) > 0 {
+		return nil, refuse(codeInvalidArgument, "closes_all finishes every card and closes names some: give one")
+	}
+	if input.ClosesAll {
 		words = append(words, "--closes")
+	}
+	for _, card := range input.Closes {
+		if !namePattern.MatchString(card) {
+			return nil, refuse(codeInvalidArgument, "closes %q is not a card id", card)
+		}
+		words = append(words, "--closes", card)
 	}
 	if input.Prepare {
 		words = append(words, "--prepare")
 	}
 	if input.Timeout > 0 {
 		words = append(words, "--timeout", strconv.Itoa(input.Timeout))
+	}
+	return words, nil
+}
+
+// checkCloses refuses closes_all or closes with no card to finish, and a closes id that is not
+// among the cards (cards, else those the checkout's branch is bound to), as jst land would.
+func checkCloses(place checkout, input arguments) *opError {
+	if !input.ClosesAll && len(input.Closes) == 0 {
+		return nil
+	}
+	ids, whose := input.Cards, "cards"
+	if len(ids) == 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		branch, bound, err := cardbinding.Current(ctx, gitcli.Git{Dir: place.dir})
+		if err != nil {
+			return refuse(codeFailed, "%v", err)
+		}
+		ids, whose = bound, "the cards branch "+branch+" is bound to"
+	}
+	switch {
+	case slices.Contains(ids, "none"):
+		return refuse(codeInvalidArgument, "closes marks cards finished, and cards [none] names none")
+	case len(ids) == 0:
+		return refuse(codeInvalidArgument, "closes marks cards finished: give cards, or bind the branch to its cards with branch.start")
+	}
+	for _, id := range input.Closes {
+		if !slices.Contains(ids, id) {
+			return refuse(codeInvalidArgument, "closes %s: %s are %s, and it is not one of them", id, whose, strings.Join(ids, ", "))
+		}
+	}
+	return nil
+}
+
+// startWords are `jst start`'s words for input.
+func startWords(input arguments) ([]string, *opError) {
+	if !branchPattern.MatchString(input.Name) {
+		return nil, refuse(codeInvalidArgument, "name %q is not a branch name", input.Name)
+	}
+	words := []string{"start", input.Name}
+	for _, card := range input.Cards {
+		if !namePattern.MatchString(card) || card == "none" {
+			return nil, refuse(codeInvalidArgument, "card %q is not a card id", card)
+		}
+		words = append(words, "--card", card)
+	}
+	if input.From != "" {
+		if !revisionPattern.MatchString(input.From) || strings.Contains(input.From, "..") {
+			return nil, refuse(codeInvalidArgument, "from %q is not a revision", input.From)
+		}
+		words = append(words, "--from", input.From)
 	}
 	return words, nil
 }

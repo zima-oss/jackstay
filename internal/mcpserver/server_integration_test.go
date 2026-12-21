@@ -38,6 +38,10 @@ case "$*" in
 	"test x-slow") echo "step one"; while [ ! -s "$JST_TEST_GO" ]; do sleep 0.05; done; echo "jst test: outcome=failed scope=x-slow" >&2; exit 1 ;;
 	"status --json") echo '{"schema":1,"kind":"repository"}' ;;
 	"checks status") echo "1 check pending"; exit 3 ;;
+	"start feat/x --card T-1") echo "branch feat/x on origin/main (abc1234)"; echo "branch feat/x is work for T-1 (jst land, jst review and jst brief read it)"; echo "worktree /w/feat-x"; echo "cd /w/feat-x" ;;
+	"start feat/x --card T-404") echo "jst start: card T-404 has no file" >&2; exit 2 ;;
+	"cards new --from-review t 2 --finding r2-codex-F1 --json") echo '{"id":"T-7","path":"cards/T-7-a-finding.md","from_review":{"task":"t","round":2,"finding":"r2-codex-F1"}}' ;;
+	"land --card T-1 --closes T-1 --plan") echo "plan: closes T-1" ;;
 	*) echo "unexpected: $*" >&2; exit 64 ;;
 esac
 `
@@ -561,5 +565,53 @@ func TestKillingTheHolderLeavesTheKindBusyUntilTheCommandEnds(t *testing.T) {
 			t.Fatalf("x-slow after the first command ended: %v", problem)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestStartAndACardFromReviewAnswerWithWhatTheyMade(t *testing.T) {
+	harness := newHarness(t)
+	started, isError := harness.client.call(opBranchStart, map[string]any{"name": "feat/x", "cards": []string{"T-1"}})
+	if isError || started["exit_status"] != 0.0 || started["outcome"] != "started" || started["branch"] != "feat/x" ||
+		started["worktree"] != "/w/feat-x" || fmt.Sprint(started["cards"]) != "[T-1]" {
+		t.Fatalf("branch.start: %v", started)
+	}
+	refused, isError := harness.client.call(opBranchStart, map[string]any{"name": "feat/x", "cards": []string{"T-404"}})
+	if isError || refused["exit_status"] != 2.0 || refused["outcome"] != "refused" || refused["worktree"] != nil || refused["cards"] != nil {
+		t.Fatalf("branch.start with a card with no file: %v", refused)
+	}
+	card, isError := harness.client.call(opCardsFromReview, map[string]any{"task": "t", "round": 2, "finding": "r2-codex-F1"})
+	if isError || card["outcome"] != "written" || card["id"] != "T-7" || card["path"] != "cards/T-7-a-finding.md" {
+		t.Fatalf("cards.new_from_review: %v", card)
+	}
+}
+
+// closes names cards among cards, else among those the branch is bound to; another is refused
+// before anything runs.
+func TestClosesIsCheckedAgainstTheCards(t *testing.T) {
+	harness := newHarness(t)
+	planned, isError := harness.client.call(opLandPlan, map[string]any{"cards": []string{"T-1"}, "closes": []string{"T-1"}})
+	if isError || planned["exit_status"] != 0.0 {
+		t.Fatalf("land.plan: %v", planned)
+	}
+	cases := []map[string]any{
+		{"cards": []string{"T-1"}, "closes": []string{"T-9"}},
+		{"closes": []string{"T-1"}}, // the branch is bound to none
+		{"closes_all": true},
+		{"closes_all": true, "closes": []string{"T-1"}},
+	}
+	for _, arguments := range cases {
+		for _, operation := range []string{opLandPlan, opLandRun} {
+			if code := harness.client.errorCode(operation, arguments); code != codeInvalidArgument {
+				t.Errorf("%s %v: %s", operation, arguments, code)
+			}
+		}
+	}
+	harness.repo.Git("config", "branch.main.jstCard", "T-1,T-2")
+	if code := harness.client.errorCode(opLandRun, map[string]any{"closes": []string{"T-3"}}); code != codeInvalidArgument {
+		t.Fatalf("a card the branch is not bound to: %s", code)
+	}
+	runs, _ := harness.client.call(opRunsList, map[string]any{})
+	if list := runs["runs"].([]any); len(list) != 0 {
+		t.Fatalf("a refused landing ran: %v", list)
 	}
 }

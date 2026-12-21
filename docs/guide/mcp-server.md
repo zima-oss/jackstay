@@ -1,8 +1,8 @@
 # The MCP server
 
-`jst mcp` gives an agent jackstay's commands as MCP tools: run a test scope, read the checks, ask
-for a review, read the repository's status and land a change, each with a typed input and a
-structured result. The tools run the same `jst` commands you run in a terminal, in the same
+`jst mcp` gives an agent jackstay's commands as MCP tools: start a branch for its cards, run a test
+scope, read the checks, ask for a review, make a card of a review finding, read the repository's
+status and land a change, each with a typed input and a structured result. The tools run the same `jst` commands you run in a terminal, in the same
 checkout, so every rule of the project holds as it does there. Every operation, its inputs, results
 and error codes: [MCP operations](../reference/mcp.md).
 
@@ -25,6 +25,8 @@ inside it is refused with `not_a_checkout`, and nothing runs.
 | Group | Operations |
 |---|---|
 | Status | `status.repository` (`jst status`), `status.doctor` (`jst doctor`) |
+| Branches | `branch.start` (`jst start NAME --card ID`) |
+| Cards | `cards.new_from_review` (`jst cards new --from-review`) |
 | Tests | `test.list`, `test.last`, `test.run` (a scope, `changed` or `uncovered`) |
 | Checks | `checks.status`, `checks.wait` |
 | Review | `review.run`, `review.check` |
@@ -68,6 +70,25 @@ ended, even when the holder is gone; `land.confirm` holds the landing's lock ins
 refused with `busy` and runs nothing, whichever client or server asks. The system gives the lock
 back however its holder ends, so a crashed run never keeps its kind busy. `runs.list` names the
 run that is still going. One server runs at most 8 runs at once.
+
+## Cards: start, review, land
+
+`branch.start` is `jst start`: it makes the branch, binds it to the cards given in `cards` (git
+config `branch.NAME.jstCard`) and checks it out in a worktree of its own. It answers in the call
+with `branch`, `worktree` (an absolute path) and `cards`; give that worktree as `repo` to the calls
+that do the work. `jst land`, `jst review` and `jst brief` read the binding there, so `land.run`
+needs no `cards` for a bound branch. A name already taken, or a card with no file at the start
+commit, ends the command with exit 2 (`outcome` `refused`), and nothing is made.
+
+`cards.new_from_review` is `jst cards new --from-review TASK ROUND --finding ID`: a card made of a
+review finding left for later. It answers with the card's `id` and `path`; each call spends a
+number of `cards.series`.
+
+`land.plan` and `land.run` take the cards the change finishes one of two ways: `closes_all`
+finishes every card (those in `cards`, else those the branch is bound to), `closes` names the ones
+it finishes (`--closes ID`, repeated). Giving both, `closes` naming a card that is not among those
+cards, or either one with no cards to finish is refused with `invalid_argument` before anything
+runs.
 
 ## Landing and the person's merge
 

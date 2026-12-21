@@ -43,6 +43,8 @@ var (
 	listWords   = map[int]string{0: "listed", 2: "invalid"}
 	lastWords   = map[int]string{0: "shown", 1: "no run", 2: "invalid"}
 	checkWords  = map[int]string{0: "clear", 1: "not clear", 2: "invalid"}
+	branchWords = map[int]string{0: "started", 1: "failed", 2: "refused"}
+	cardWords   = map[int]string{0: "written", 2: "refused"}
 )
 
 // outcomeOf is the one word (or few) for how an operation's command ended: from its last line
@@ -66,7 +68,8 @@ func outcomeOf(operation string, status *int, line string) string {
 		return ""
 	}
 	words := map[string]map[int]string{opChecksWait: checksWords, opChecksStatus: checksWords, opStatusRepository: statusWords,
-		opStatusDoctor: doctorWords, opTestList: listWords, opTestLast: lastWords, opReviewCheck: checkWords}[operation]
+		opStatusDoctor: doctorWords, opTestList: listWords, opTestLast: lastWords, opReviewCheck: checkWords,
+		opBranchStart: branchWords, opCardsFromReview: cardWords}[operation]
 	if operation == opReviewRun {
 		return review.OutcomeWord(*status)
 	}

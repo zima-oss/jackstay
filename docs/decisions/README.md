@@ -72,3 +72,4 @@ is added in a pull request.
 | [W-151](W-151-cards-are-the-foundation.md) | Cards are the foundation of stage work, a factory may come later as an add-on; storage in three tiers: the repository, the clone (`.git/jackstay/`), the machine (`~/.jackstay`) |
 | [W-152](W-152-one-release-with-candidates.md) | One 0.8.0 with release candidates as GitHub prereleases, proven on jackstay's own repository; a derived card lease, worktree reuse with `jst start --card B --here`, answers in the card, path sets everywhere |
 | [W-153](W-153-mcp-server.md) | 0.8.0 ships `jst mcp`, jackstay's commands as MCP operations; `land.confirm` is offered to every client, marked as a merge that needs a person's approval, gated by the client; `jst land --confirm` in a terminal is unchanged |
+| [W-154](W-154-mcp-follows-wave-3.md) | `jst mcp` gains `branch.start` and `cards.new_from_review`; `land.plan` and `land.run` take `closes_all` or a list of the cards `closes` finishes |

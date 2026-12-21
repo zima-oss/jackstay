@@ -39,7 +39,8 @@ import (
 const usage = `usage: jst mcp [--repo PATH]
 
 Serve jackstay's commands to an agent over stdio MCP (docs/guide/mcp.md): tests, checks, review,
-status, doctor and landing, each run as the CLI runs it in the checkout. A long operation returns
+status, doctor, starting a branch, cards from review findings and landing, each run as the CLI runs
+it in the checkout. A long operation returns
 a run id at once and runs.status reads it. land.confirm merges on the host: the client must have a
 person approve each call.
   --repo PATH   the checkout a call uses when it names none (default: the working folder)
@@ -321,6 +322,12 @@ type commandResult struct {
 	Truncated  bool            `json:"truncated,omitempty"`
 	Report     json.RawMessage `json:"report,omitempty"`
 	Scopes     []string        `json:"scopes,omitempty"`
+	// Branch, Worktree and Cards are branch.start's; ID and Path cards.new_from_review's.
+	Branch   string   `json:"branch,omitempty"`
+	Worktree string   `json:"worktree,omitempty"`
+	Cards    []string `json:"cards,omitempty"`
+	ID       string   `json:"id,omitempty"`
+	Path     string   `json:"path,omitempty"`
 }
 
 // command runs `jst WORDS` in the checkout within the server's bound. With report, standard
