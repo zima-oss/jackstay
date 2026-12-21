@@ -1148,7 +1148,7 @@ only with `--fix`. An open pull request keeps a branch whatever git says.
 |---|---|
 | every commit is on the default branch, the remote's or the local one (`merged`) | it is the default branch, or checked out in a kept worktree |
 | merging it into the default branch changes no file and takes no work back (`adds-nothing`, the guard's test) | a pull request from it is open (`pr-open`) |
-| its tip is exactly a `Batch-member: NAME@TIP` of a landed batch: in a commit of the default branch it lacks, or in a local batch branch that is merged or adds nothing; a member the batch reverted does not count (`batch-landed`, section 8.7) | a squash that names it reverts a commit that is not here (`batch-revert-unknown`) |
+| its tip is exactly a `Batch-member: NAME@TIP` of a landed batch: in a commit of the default branch it lacks, or in a local batch branch that is merged or adds nothing, and taking its own change back out of the default branch changes a path there that does not conflict (`batch-landed`, section 8.7) | |
 | GitHub lists a merged pull request from it whose head is or holds its tip (`pr-merged`) | it has commits after its merged pull request's head |
 | with no pull request of its name, GitHub's search by its tip finds a merged one whose head is or holds it (`pr-merged`) | a pull request that search finds is open |
 | | none of the above can be shown (`own-work`) |
@@ -1350,18 +1350,21 @@ follows the last one). No file, ref or config key of jackstay's records it.
 - **After landing**, the default branch's squash commit carries every member and Card line (land's
   union, section 4.1). A slice that does not overlap another then adds nothing to the default
   branch (`adds-nothing`, section 8.4). Slices that touched the same lines, or whose lines a later
-  slice rewrote, do not merge cleanly once the batch resolved them, so tidy reads the member lines
-  instead (`batch-landed`, section 8.4): a slice whose tip is exactly a recorded `SLICE@TIP` is
-  finished when that line is in a commit of the default branch the slice lacks (the squash
-  `jst land` made), or in a local batch branch that is merged into the default branch or adds
-  nothing to it (a batch landed without the lines, while its branch is here). Tidy reads every
-  local batch before it judges anything, and `--fix` keeps what it read when it removes the batch.
-  A slice with commits past its recorded tip is kept. A member line whose commit the batch
-  reverted (`This reverts commit H`, as a rewritten slice is taken out) does not count, unless a
-  later revert undid that revert: on the batch branch, by its commits in order; in a squash, by its
-  revert lines, each reverted commit read from git (its own member and revert lines). A squash that
-  reverts a commit that is not here is not trusted: a slice it names is kept
-  (`batch-revert-unknown`, saying which commit).
+  slice rewrote, do not merge cleanly once the batch resolved them, so tidy goes by the member
+  lines and the trees (`batch-landed`, section 8.4). A slice whose tip is exactly a recorded
+  `SLICE@TIP` is a candidate when that line is in a commit of the default branch the slice lacks
+  (the squash `jst land` made, or the batch's own commits after a merge), or in a local batch
+  branch that is merged into the default branch or adds nothing to it (a batch landed without the
+  lines, while its branch is here). Tidy reads every local batch before it judges anything, and
+  `--fix` keeps what it read when it removes the batch. A candidate is finished when its own change
+  is still on the default ref: with B the merge base of TIP and the ref, taking B..TIP back out of
+  the ref in memory (`git merge-tree --write-tree --merge-base TIP REF B`) changes a path of the ref
+  that does not conflict. A conflicted path tells nothing (a later change rewrote it, whether the
+  slice's change is under it or was taken out), so a slice whose every path conflicts is kept. No
+  revert line is read: a slice reverted out of its batch, never landed, or undone by later work
+  leaves the ref unchanged and is kept, however the batch landed; a revert of that revert brings
+  it back. A slice with commits past its recorded tip is not a candidate. Keeping is the safe
+  direction: the branch stays for a person to judge.
 
 Exit: 0 done or nothing to add; 1 refused (`land.alone`, a rewritten slice, nothing of its own), a
 conflict, or git refused; 2 the request; 5 git answered in an unexpected shape.

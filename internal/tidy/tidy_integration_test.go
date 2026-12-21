@@ -233,8 +233,8 @@ func TestMergedAndSquashMergedAreFinishedOwnWorkIsKept(t *testing.T) {
 }
 
 // The slices of a batch squashed into main add nothing to it, so tidy finds them finished; a slice
-// whose line a later slice of the same batch rewrote does not merge cleanly into main, and is
-// finished because the batch, still here and adding nothing to main, took it at this very tip.
+// whose line a later slice of the same batch rewrote does not merge cleanly into main, so it is
+// kept, never lost.
 func TestTheSlicesOfASquashedBatchAreFinished(t *testing.T) {
 	fix := newFixture(t)
 	t.Setenv("HOME", t.TempDir())
@@ -271,7 +271,7 @@ func TestTheSlicesOfASquashedBatchAreFinished(t *testing.T) {
 			t.Errorf("%s: %+v", name, got[name])
 		}
 	}
-	if !got["line"].Remove || got["line"].Why.ID != whyBatchLanded {
+	if got["line"].Remove || got["line"].Why.ID != whyOwnWork {
 		t.Errorf("line: %+v", got["line"])
 	}
 }
@@ -400,63 +400,93 @@ func (fix *fixture) landedMessage() string {
 	return "the batch\n\n" + strings.Join(append(union.Reverts, union.BatchMembers...), "\n") + "\n"
 }
 
+// How batch int lands in revertedRight.
+const (
+	squashWithLines         = "a squash with the member lines, the batch branch deleted"
+	squashWithLinesAndBatch = "a squash with the member lines, the batch branch kept"
+	squashWithBatch         = "a squash without the lines, the batch branch kept"
+	mergeCommit             = "a merge commit, the batch branch deleted"
+)
+
+var landings = []string{squashWithLines, squashWithLinesAndBatch, squashWithBatch, mergeCommit}
+
 // revertedRight is the verdicts on the slices of batch int after right's member commit is reverted
-// on the batch (and that revert reverted, with twice), the batch landed with the member lines and
-// its branch deleted (lines) or landed without them and its branch kept.
-func revertedRight(t *testing.T, twice, lines bool) map[string]branchItem {
+// on the batch reverts times (0: not reverted; 2: that revert reverted), the batch landed as landing
+// says.
+func revertedRight(t *testing.T, reverts int, landing string) map[string]branchItem {
 	fix := newFixture(t)
 	batch, _ := fix.overlappingBatch()
 	member := fix.repo.Git("log", "-1", "--format=%H", "--fixed-strings", "--grep=Batch-member: right@", "int")
-	fix.repo.GitIn(batch, "revert", "--no-edit", member)
-	if twice {
-		fix.repo.GitIn(batch, "revert", "--no-edit", "HEAD")
+	for count := range reverts {
+		target := member
+		if count > 0 {
+			target = "HEAD"
+		}
+		fix.repo.GitIn(batch, "revert", "--no-edit", target)
 	}
-	if !lines {
+	switch landing {
+	case mergeCommit:
+		fix.repo.Git("merge", "-q", "--no-ff", "-m", "the batch", "int")
+		fix.repo.Git("push", "-q", "origin", "main")
+	case squashWithBatch:
 		fix.landBatch("the batch, without its member lines")
-		return branchVerdicts(fix.plain(scope{}))
+	default:
+		fix.landBatch(fix.landedMessage())
 	}
-	message := fix.landedMessage()
-	if !strings.Contains(message, "This reverts commit "+member) {
-		t.Fatalf("the squash message names no revert of %s:\n%s", member, message)
+	if landing == squashWithLines || landing == mergeCommit {
+		fix.repo.Git("worktree", "remove", batch)
+		fix.repo.Git("branch", "-D", "int")
 	}
-	fix.landBatch(message)
-	fix.repo.Git("worktree", "remove", batch)
-	fix.repo.Git("branch", "-D", "int")
 	return branchVerdicts(fix.plain(scope{}))
 }
 
-// A slice reverted out of its batch, as `jst batch add` advises for a rewritten slice, did not land
-// with it: it is kept whether the member lines come from the squash or from the batch branch. A
-// revert of that revert puts it back, and it is finished.
+// A member line only makes a slice a candidate: it is finished when its change is still on main.
+// A slice reverted out of its batch, as `jst batch add` advises for a rewritten slice, is kept
+// however the batch landed (a squash with or without the lines, a merge commit with the member
+// commit and its revert both on main); a revert of that revert puts it back, and it is finished.
 func TestASliceRevertedOutOfItsBatchIsKeptUntilTheRevertIsReverted(t *testing.T) {
-	for _, lines := range []bool{true, false} {
-		got := revertedRight(t, false, lines)
+	for _, landing := range landings {
+		got := revertedRight(t, 1, landing)
 		if !got["left"].Remove {
-			t.Errorf("lines %v, left: %+v", lines, got["left"])
+			t.Errorf("%s, left: %+v", landing, got["left"])
 		}
 		if got["right"].Remove || got["right"].Why.ID != whyOwnWork {
-			t.Errorf("lines %v, right reverted: %+v", lines, got["right"])
+			t.Errorf("%s, right reverted: %+v", landing, got["right"])
 		}
-		got = revertedRight(t, true, lines)
+		got = revertedRight(t, 2, landing)
 		if !got["right"].Remove || got["right"].Why.ID != whyBatchLanded {
-			t.Errorf("lines %v, right's revert reverted: %+v", lines, got["right"])
+			t.Errorf("%s, right's revert reverted: %+v", landing, got["right"])
 		}
 	}
 }
 
-// A squash that reverts a commit which is not here cannot say which members it took back: a slice
-// it names is kept, and the reason says why.
-func TestASquashRevertingACommitNotHereIsNotTrusted(t *testing.T) {
+// A batch landed by a merge commit: its overlapping slices, not reverted, are finished.
+func TestTheSlicesOfABatchLandedByAMergeAreFinished(t *testing.T) {
+	got := revertedRight(t, 0, mergeCommit)
+	for _, name := range []string{"left", "right"} {
+		if !got[name].Remove || got[name].Why.ID != whyBatchLanded {
+			t.Errorf("%s: %+v", name, got[name])
+		}
+	}
+}
+
+// A slice whose change later work on main undid entirely is kept: its member line is no proof its
+// work is there, and keeping a branch is the safe direction.
+func TestASliceUndoneByLaterWorkOnMainIsKept(t *testing.T) {
 	fix := newFixture(t)
 	batch, tips := fix.overlappingBatch()
-	gone := strings.Repeat("c", 40)
-	fix.landBatch("the batch\n\nThis reverts commit " + gone + ".\nBatch-member: left@" + tips["left"] +
-		"\nBatch-member: right@" + tips["right"] + "\n")
+	fix.landBatch("the batch\n\nBatch-member: left@" + tips["left"] + "\nBatch-member: right@" + tips["right"] + "\n")
 	fix.repo.Git("worktree", "remove", batch)
 	fix.repo.Git("branch", "-D", "int")
+	fix.repo.Git("rm", "-q", "r.txt")
+	fix.repo.Commit("undo right by hand", map[string]string{"a.txt": "one\n"})
+	fix.repo.Git("push", "-q", "origin", "main")
 	got := branchVerdicts(fix.plain(scope{}))
-	if got["right"].Remove || got["right"].Why.ID != whyBatchUnclear || !strings.Contains(got["right"].Why.Detail, gone) {
+	if got["right"].Remove || got["right"].Why.ID != whyOwnWork {
 		t.Errorf("right: %+v", got["right"])
+	}
+	if !got["left"].Remove || got["left"].Why.ID != whyBatchLanded {
+		t.Errorf("left: %+v", got["left"])
 	}
 }
 
