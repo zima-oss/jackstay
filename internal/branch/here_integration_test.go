@@ -41,7 +41,7 @@ func TestStartHereMovesAFinishedWorktreeToANewBoundBranch(t *testing.T) {
 	fix.git(fix.other, "pull", "-q", "--ff-only", "origin", "main")
 	fix.advanceMain("later.txt", "after first\n")
 	fix.in(tree, runStart, "second", "--card", "T-2", "--here").
-		want(t, 0, "branch first is finished (merged", "branch second on refs/remotes/origin/main", "work for T-2", "is on second now")
+		want(t, 0, "branch first is finished (merged", "branch second on refs/remotes/origin/main", "work for T-2", "worktree "+tree+"\n", "branch first is checked out nowhere now")
 	if got := fix.branchOf(tree); got != "second" {
 		t.Fatalf("the worktree is on %s", got)
 	}
@@ -85,7 +85,7 @@ func TestStartHereLeavesAnUnmovedBranchAndRefusesUnlandedCommits(t *testing.T) {
 	fix.git(fix.root, "switch", "-q", "main")
 	tree := filepath.Join(fix.base, "stacked")
 	fix.start("stacked", "--no-fetch", "--from", "side", "--path", tree).want(t, 0)
-	fix.in(tree, runStart, "next", "--no-fetch", "--here").want(t, 0, "branch stacked has no commit since it was made", "is on next now")
+	fix.in(tree, runStart, "next", "--no-fetch", "--here").want(t, 0, "branch stacked has no commit since it was made", "worktree "+tree)
 
 	fix.commitIn(tree, sliceCommit{message: "unlanded", files: map[string]string{"own.txt": "own\n"}})
 	fix.in(tree, runStart, "third", "--no-fetch", "--card", "T-2", "--here").
@@ -112,7 +112,7 @@ func TestStartHereRefusesUncommittedWork(t *testing.T) {
 	}
 	fix.exclude("*.log")
 	fix.write(tree, "build.log", "ignored\n")
-	fix.in(tree, runStart, "second", "--no-fetch", "--here").want(t, 0, "is on second now")
+	fix.in(tree, runStart, "second", "--no-fetch", "--here").want(t, 0, "worktree "+tree)
 }
 
 // A card held by a branch checked out in another worktree is refused (exit 1) and nothing is made;
@@ -127,7 +127,7 @@ func TestStartHereRefusesACardHeldElsewhere(t *testing.T) {
 	if got := fix.branchOf(tree); got != "first" {
 		t.Fatalf("the worktree moved to %s", got)
 	}
-	fix.in(tree, runStart, "first-more", "--no-fetch", "--card", "T-1", "--here").want(t, 0, "work for T-1", "is on first-more now")
+	fix.in(tree, runStart, "first-more", "--no-fetch", "--card", "T-1", "--here").want(t, 0, "work for T-1", "worktree "+tree)
 	fix.cardsHeld(fix.root).want(t, 0, "T-1\tbranch first-more\t"+tree)
 }
 

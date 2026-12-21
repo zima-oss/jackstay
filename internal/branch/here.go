@@ -69,8 +69,9 @@ func startHere(where place, main repo, request startRequest, base, commit string
 			"nowhere, so it holds no card: `git switch %s` here once that is mended, or `jst tidy --fix --branch %s` removes it",
 			request.name, gitSaid(err, 300), old, request.name, request.name, request.name)
 	}
-	fmt.Fprintf(stdout, "checkout %s is on %s now; %s is checked out nowhere, keeps its binding, and `jst tidy --fix` removes it\n",
-		where.root, request.name, old)
+	// The line jst start gives a new worktree, so a reader of start's output finds this one too.
+	fmt.Fprintf(stdout, "worktree %s\n", where.root)
+	fmt.Fprintf(stdout, "branch %s is checked out nowhere now: it keeps its binding, and `jst tidy --fix` removes it\n", old)
 	checkedOut(request.name)
 	rememberClone(where.main, stdout)
 	return nil
