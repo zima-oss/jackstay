@@ -56,8 +56,9 @@ call, never the run. It runs under `jst bg`, so it is listed in `jst procs --all
 `jst status`, ends at its deadline (`procs.default_minutes`; a wait for checks gets its timeout and
 five minutes, a review its reviewers' budget), and is stopped when the client's session is gone.
 Its record and output stay in `~/.jackstay/PROJECT/mcp-runs/`, the newest 50 of a project for 7
-days, so another connection can read it by id. A run whose end was not recorded and whose
-process is gone is `lost`; its `outcome_line` is still read from its output.
+days, so another connection can read it by id. A run is `running` while its kind's lock (below)
+is held for it; once the lock is free and no end was recorded, it is `lost`, and its
+`outcome_line` is still read from its output.
 
 One run of a kind runs in a worktree at a time: the same scope, the same review task, the same
 change's checks, or any landing. Each run lives in a small holder process that takes the kind's

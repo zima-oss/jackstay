@@ -12,13 +12,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/zima-oss/jackstay/internal/durable"
-	"github.com/zima-oss/jackstay/internal/procs"
+	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/strictjson"
 	"github.com/zima-oss/jackstay/internal/supervise"
 )
@@ -41,7 +40,8 @@ const (
 const (
 	stateRunning = "running"
 	stateEnded   = "ended"
-	// stateLost is a run with no end recorded whose process is gone: what started it ended first.
+	// stateLost is a run with no end recorded whose lock is no longer held for it: what ran it ended
+	// without recording an end.
 	stateLost = "lost"
 )
 
@@ -58,10 +58,9 @@ type runRecord struct {
 	Worktree string   `json:"worktree"`
 	Command  []string `json:"command"`
 	Started  string   `json:"started"`
-	// PID and Start are the process whose life is the run's: the launcher's shell, or the server
-	// for a run inside it. Start is procs.Process.StartMicros, 0 when unknown.
-	PID   int   `json:"pid"`
-	Start int64 `json:"start"`
+	// PID is the process the run lives in (its holder, or the server for land.confirm), for a person
+	// to look at; whether it runs is its lock's (holds).
+	PID int `json:"pid"`
 }
 
 // runEnd is how a run ended, written once by what ran it.
@@ -80,11 +79,10 @@ func (store runStore) recordPath(id string) string { return filepath.Join(store.
 func (store runStore) endPath(id string) string    { return filepath.Join(store.folder, id+".end.json") }
 func (store runStore) logPath(id string) string    { return filepath.Join(store.folder, id+".log") }
 func (store runStore) bodyPath(id string) string   { return filepath.Join(store.folder, id+".body") }
-func (store runStore) pidPath(id string) string    { return filepath.Join(store.folder, id+".pid") }
 
 // remove deletes a run's files.
 func (store runStore) remove(id string) {
-	for _, path := range []string{store.recordPath(id), store.endPath(id), store.logPath(id), store.bodyPath(id), store.pidPath(id)} {
+	for _, path := range []string{store.recordPath(id), store.endPath(id), store.logPath(id), store.bodyPath(id)} {
 		_ = os.Remove(path)
 	}
 }
@@ -178,7 +176,7 @@ func (store runStore) view(record runRecord, lines int) runView {
 		view.State, view.Ended = stateEnded, end.Ended
 		status := end.ExitStatus
 		view.ExitStatus = &status
-	case store.alive(record):
+	case store.holds(record):
 		view.State = stateRunning
 	default:
 		view.State = stateLost
@@ -219,41 +217,17 @@ func (store runStore) running(record runRecord) bool {
 	if _, ended := store.readEnd(record.ID); ended {
 		return false
 	}
-	return store.alive(record)
+	return store.holds(record)
 }
 
-// alive says whether a run with no end still runs: the process its record names (the server that
-// reserved it, then its launcher), or the launcher as it published itself (<id>.pid), which
-// covers a server gone between the launch and the record naming the launcher.
-func (store runStore) alive(record runRecord) bool {
-	if processAlive(record.PID, record.Start) {
-		return true
-	}
-	pid, published := store.published(record.ID)
-	return published && processAlive(pid, 0)
-}
-
-// published is the process a launched run's shell published, if it did.
-func (store runStore) published(id string) (int, bool) {
-	data, err := durable.ReadLimited(store.pidPath(id), 64)
-	if err != nil {
-		return 0, false
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	return pid, err == nil && pid > 0
-}
-
-// processAlive says whether the process of that id and start runs; a table that cannot be read
-// counts it as running, so a run is never taken for lost on a guess.
-func processAlive(pid int, start int64) bool {
-	if pid <= 0 {
-		return false
-	}
-	row, found, err := procs.Row(pid)
-	if err != nil {
-		return true
-	}
-	return found && !row.Zombie && (start == 0 || row.StartMicros == start)
+// holds says whether the run still runs: its kind's lock in its worktree is held, and the lock
+// file names this run (its holder wrote the id when it took the lock). Once the lock is free, or
+// another run holds it, a run with no end is lost. The kernel frees the lock however its last
+// holder ends, so nothing about processes is guessed at.
+func (store runStore) holds(record runRecord) bool {
+	path := store.lockFile(record.Worktree, record.Key)
+	data, err := durable.ReadLimited(path, 64)
+	return err == nil && strings.TrimSpace(string(data)) == record.ID && flock.IsHeld(path)
 }
 
 // prune removes the runs past runsKept or runsMaxAge, oldest first; a running one stays.
@@ -315,34 +289,31 @@ func logTail(path string) []string {
 // launch starts holder (`jst mcp hold`, which runs argv) in dir as a session of its own, its output
 // appended to the run's log, and reads its report ("held" or "busy") for at most wait. The server
 // reaps it while it runs; it outlives the server.
-func (store runStore) launch(id string, holder, argv []string, lock, dir string, env []string, wait time.Duration) (pid int, start int64, report string, err error) {
+func (store runStore) launch(id string, holder, argv []string, lock, dir string, env []string, wait time.Duration) (pid int, report string, err error) {
 	input, err := os.Open(os.DevNull)
 	if err != nil {
-		return 0, 0, "", err
+		return 0, "", err
 	}
 	defer func() { _ = input.Close() }()
 	output, err := os.OpenFile(store.logPath(id), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) // #nosec G304 -- the run's own log
 	if err != nil {
-		return 0, 0, "", err
+		return 0, "", err
 	}
 	defer func() { _ = output.Close() }()
 	reader, writer, err := os.Pipe()
 	if err != nil {
-		return 0, 0, "", err
+		return 0, "", err
 	}
 	defer func() { _ = reader.Close() }()
-	words := append(append(slices.Clone(holder), "--lock", lock, "--pid", store.pidPath(id), "--end", store.endPath(id), "--"), argv...)
+	words := append(append(slices.Clone(holder), "--lock", lock, "--id", id, "--end", store.endPath(id), "--"), argv...)
 	process, err := os.StartProcess(words[0], words, &os.ProcAttr{Dir: dir, Env: env, // #nosec G204 -- jst's own words, checked per operation
 		Files: []*os.File{input, output, output, writer}, Sys: &syscall.SysProcAttr{Setsid: true}})
 	_ = writer.Close()
 	if err != nil {
-		return 0, 0, "", err
+		return 0, "", err
 	}
 	go func() { _, _ = process.Wait() }()
-	if row, found, err := procs.Row(process.Pid); err == nil && found {
-		start = row.StartMicros
-	}
 	_ = reader.SetReadDeadline(time.Now().Add(wait))
 	line, _ := bufio.NewReader(reader).ReadString('\n')
-	return process.Pid, start, strings.TrimSpace(line), nil
+	return process.Pid, strings.TrimSpace(line), nil
 }

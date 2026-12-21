@@ -358,7 +358,7 @@ var operations = []operation{
 			return server.startConfirm(place, input.Change, input.Head, args)
 		}},
 	{name: opRunsStatus, title: "A run's state",
-		description: "A run's state (running, ended, lost), its last output lines and, once it ended, its exit status, outcome and the outcome line its command ended with. lost: no end was recorded and its process is gone.",
+		description: "A run's state (running, ended, lost), its last output lines and, once it ended, its exit status, outcome and the outcome line its command ended with. running: its kind's lock is held for it; lost: no end was recorded and the lock is no longer held for it.",
 		properties:  map[string]field{"repo": repoField, "id": stringField("the run's id", 64), "lines": integerField("how many of its last lines (default 40)", 0, 200)},
 		required:    []string{"id"}, output: runOutput, readOnly: true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {

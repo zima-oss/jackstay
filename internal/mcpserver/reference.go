@@ -85,7 +85,7 @@ newest 50 of a project, for 7 days; a running one is never removed.
 | ` + "`id`" + ` | the run's id, for ` + "`runs.status`" + ` |
 | ` + "`operation`" + `, ` + "`command`" + ` | the operation and the jst command it runs |
 | ` + "`worktree`" + ` | the checkout it runs in |
-| ` + "`state`" + ` | ` + "`running`" + `; ` + "`ended`" + `; ` + "`lost`" + `: no end was recorded and its process is gone |
+| ` + "`state`" + ` | ` + "`running`" + `; ` + "`ended`" + `; ` + "`lost`" + `: no end was recorded and its lock is no longer held for it |
 | ` + "`started`" + `, ` + "`ended`" + ` | when, in UTC |
 | ` + "`exit_status`" + ` | the command's exit status, once ended |
 | ` + "`outcome_line`" + ` | the line the command ended with (` + "`jst test: outcome=…`" + `, ` + "`jst land: STATE`" + `), once not running |

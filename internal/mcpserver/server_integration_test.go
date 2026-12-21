@@ -412,7 +412,7 @@ func TestAHolderThatDiesReleasesItsKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	limit := time.Now().Add(10 * time.Second)
-	for processAlive(record.PID, 0) && time.Now().Before(limit) {
+	for store.running(record) && time.Now().Before(limit) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	if _, problem := startSlow(t, harness.server); problem != nil {
@@ -446,22 +446,6 @@ func TestConfirmIsBusyWhileTheLandingsLockIsHeld(t *testing.T) {
 	harness.client.runUntilEnded(started["run"].(map[string]any)["id"].(string))
 }
 
-// The holder publishes its process before the command runs, so a run outlives its server's record.
-func TestALaunchedRunPublishesItsProcess(t *testing.T) {
-	harness := newHarness(t)
-	started, isError := harness.client.call(opTestRun, map[string]any{"scope": "x-fast"})
-	if isError {
-		t.Fatal(started)
-	}
-	id := started["run"].(map[string]any)["id"].(string)
-	harness.client.runUntilEnded(id)
-	place, _ := harness.server.checkout("")
-	store, _ := harness.server.store(place)
-	if data, err := os.ReadFile(store.pidPath(id)); err != nil || strings.TrimSpace(string(data)) == "" {
-		t.Fatalf("no process published: %q %v", data, err)
-	}
-}
-
 // A holder that never reports is stopped within the bound; its run is ended, and the kind is free.
 func TestAHolderThatNeverReportsIsStoppedAndItsRunEnded(t *testing.T) {
 	harness := newHarness(t)
@@ -480,9 +464,11 @@ func TestAHolderThatNeverReportsIsStoppedAndItsRunEnded(t *testing.T) {
 		t.Fatalf("run %v", run)
 	}
 	harness.server.holder, harness.server.holdWait = holder, holdWait
-	if started, isError := harness.client.call(opTestRun, map[string]any{"scope": "x-fast"}); isError {
+	started, isError := harness.client.call(opTestRun, map[string]any{"scope": "x-fast"})
+	if isError {
 		t.Fatalf("the kind is still held: %v", started)
 	}
+	harness.client.runUntilEnded(started["run"].(map[string]any)["id"].(string))
 }
 
 // releaseSlow lets every x-slow run end, and waits until every run in the store is over.
@@ -541,7 +527,7 @@ func TestKillingTheHolderLeavesTheKindBusyUntilTheCommandEnds(t *testing.T) {
 	if err := syscall.Kill(record.PID, syscall.SIGKILL); err != nil { // the holder alone
 		t.Fatal(err)
 	}
-	for limit := time.Now().Add(10 * time.Second); processAlive(record.PID, 0); {
+	for limit := time.Now().Add(10 * time.Second); syscall.Kill(record.PID, 0) == nil; {
 		if time.Now().After(limit) {
 			t.Fatal("the holder did not end")
 		}
@@ -550,8 +536,20 @@ func TestKillingTheHolderLeavesTheKindBusyUntilTheCommandEnds(t *testing.T) {
 	if _, problem := startSlow(t, harness.server); problem == nil || problem.Code != codeBusy {
 		t.Fatalf("x-slow with the first command still running: %v", problem)
 	}
+	if view := store.view(record, 0); view.State != stateRunning {
+		t.Fatalf("the run whose command still runs: %+v", view)
+	}
 	if err := os.WriteFile(harness.release, []byte("go\n"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	for limit := time.Now().Add(15 * time.Second); store.running(record); {
+		if time.Now().After(limit) {
+			t.Fatal("the run still runs after its command was released")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if view := store.view(record, 0); view.State != stateLost || view.ExitStatus != nil {
+		t.Fatalf("the run whose holder died, after its command ended: %+v", view)
 	}
 	for limit := time.Now().Add(15 * time.Second); ; {
 		second, problem := startSlow(t, harness.server)

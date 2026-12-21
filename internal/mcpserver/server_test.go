@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -128,20 +127,28 @@ func TestTheStoreKeepsTheNewestRunsAndTheRunningOnes(t *testing.T) {
 	folder := t.TempDir()
 	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 	store := runStore{folder: folder, now: func() time.Time { return now }}
-	write := func(id string, pid int) {
-		if err := store.write(runRecord{ID: id, Operation: opTestRun, PID: pid}); err != nil {
+	write := func(id string, running bool) {
+		record := runRecord{ID: id, Operation: opTestRun, Key: "test x", Worktree: "/w"}
+		if err := store.write(record); err != nil {
 			t.Fatal(err)
 		}
-		if pid == 0 {
-			if err := store.writeEnd(id, 0); err != nil {
+		if running {
+			held, err := takeLock(store.lockFile(record.Worktree, record.Key))
+			if err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(held.Release)
+			if err := nameHolder(held, id); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := store.writeEnd(id, 0); err != nil {
+			t.Fatal(err)
 		}
 	}
-	write("20261101T000000-aaaaaa", os.Getpid()) // old, but running
-	write("20261102T000000-bbbbbb", 0)           // old and ended
+	write("20261101T000000-aaaaaa", true)  // old, but running
+	write("20261102T000000-bbbbbb", false) // old and ended
 	for index := range runsKept + 2 {
-		write(now.Add(-time.Duration(runsKept+2-index)*time.Minute).Format("20060102T150405")+"-cccccc", 0)
+		write(now.Add(-time.Duration(runsKept+2-index)*time.Minute).Format("20060102T150405")+"-cccccc", false)
 	}
 	store.prune()
 	ids, err := store.ids()
@@ -161,7 +168,7 @@ func TestTheStoreKeepsTheNewestRunsAndTheRunningOnes(t *testing.T) {
 
 func TestARunWithoutAnEndWhoseProcessIsGoneIsLost(t *testing.T) {
 	store := runStore{folder: t.TempDir(), now: time.Now}
-	record := runRecord{ID: "20261221T120000-abcdef", Operation: opTestRun, Command: []string{"jst", "test", "x"}, PID: os.Getpid(), Start: 1}
+	record := runRecord{ID: "20261221T120000-abcdef", Operation: opTestRun, Command: []string{"jst", "test", "x"}}
 	if err := os.WriteFile(store.logPath(record.ID), []byte("\x1b[1mstep\x1b[0m\njst test: outcome=passed scope=x\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -215,24 +222,32 @@ func TestValuesOutsideTheirAdvertisedSchemaAreRefused(t *testing.T) {
 	}
 }
 
-// A run always names a live process: the server that reserved it, then its launcher, which also
-// publishes itself. With neither alive and no end, it is lost at once: there is no grace window.
-func TestARunIsRunningOnlyWhileAProcessItNamesLives(t *testing.T) {
-	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
-	store := runStore{folder: t.TempDir(), now: func() time.Time { return now }}
-	record := runRecord{ID: "20261221T120000-abcdef", Operation: opLandRun, Started: now.Format(time.RFC3339), PID: os.Getpid()}
-	if !store.running(record) || store.view(record, 0).State != stateRunning {
-		t.Fatal("a run naming a live process is not running")
-	}
-	record.PID = 0
+// A run runs while its kind's lock is held and names it; with the lock free, or held for
+// another run, and no end, it is lost at once: there is no grace window and no process guessed at.
+func TestARunIsRunningWhileItsLockIsHeldForIt(t *testing.T) {
+	store := runStore{folder: t.TempDir(), now: time.Now}
+	record := runRecord{ID: "20261221T120000-abcdef", Operation: opLandRun, Key: keyLand, Worktree: "/w"}
 	if store.running(record) || store.view(record, 0).State != stateLost {
-		t.Fatal("a run naming no live process, just made, is not lost")
+		t.Fatal("a run whose lock was never taken is not lost")
 	}
-	if err := os.WriteFile(store.pidPath(record.ID), []byte(fmt.Sprintln(os.Getpid())), 0o600); err != nil {
+	held, err := takeLock(store.lockFile(record.Worktree, record.Key))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !store.running(record) {
-		t.Fatal("the process its launcher published is not read")
+	if err := nameHolder(held, record.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !store.running(record) || store.view(record, 0).State != stateRunning {
+		t.Fatal("a run whose lock is held for it is not running")
+	}
+	other := record
+	other.ID = "20261221T120001-abcdef"
+	if store.running(other) {
+		t.Fatal("a run is running on another run's lock")
+	}
+	held.Release()
+	if store.running(record) || store.view(record, 0).State != stateLost {
+		t.Fatal("a run whose lock is free is not lost")
 	}
 }
 

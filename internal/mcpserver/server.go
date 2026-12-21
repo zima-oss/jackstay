@@ -30,7 +30,6 @@ import (
 	"github.com/zima-oss/jackstay/internal/homedir"
 	"github.com/zima-oss/jackstay/internal/land"
 	"github.com/zima-oss/jackstay/internal/mcpstdio"
-	"github.com/zima-oss/jackstay/internal/procs"
 	"github.com/zima-oss/jackstay/internal/project"
 	"github.com/zima-oss/jackstay/internal/strictjson"
 	"github.com/zima-oss/jackstay/internal/supervise"
@@ -405,7 +404,7 @@ func (server *Server) start(place checkout, operation, key string, words []strin
 		argv = append(argv, "--for", strconv.Itoa(minutes))
 	}
 	argv = append(append(argv, "--name", "mcp-"+record.ID, "--", server.executable), record.Command[1:]...)
-	pid, begun, report, err := store.launch(record.ID, server.holder, argv, store.lockFile(place.top, key), place.dir, environment(), server.holdWait)
+	pid, report, err := store.launch(record.ID, server.holder, argv, store.lockFile(place.top, key), place.dir, environment(), server.holdWait)
 	switch {
 	case err != nil:
 		store.remove(record.ID) // nothing ran
@@ -418,8 +417,8 @@ func (server *Server) start(place checkout, operation, key string, words []strin
 		_ = store.writeEnd(record.ID, exitNotRun)
 		return nil, "", refuse(codeFailed, "the run's holder did not start within %s; it was stopped", server.holdWait)
 	}
-	record.PID, record.Start = pid, begun
-	_ = store.write(record) // the holder also published itself (<id>.pid): this only names it sooner
+	record.PID = pid
+	_ = store.write(record)
 	return server.answerRun(store, record)
 }
 
@@ -454,13 +453,8 @@ func (server *Server) record(place checkout, operation, key string,
 		store.remove(id)
 		return runStore{}, runRecord{}, refuse(codeFailed, "the run cannot be prepared: %v", err)
 	}
-	self := os.Getpid()
-	var begun int64
-	if row, found, err := procs.Row(self); err == nil && found {
-		begun = row.StartMicros
-	}
 	record := runRecord{ID: id, Operation: operation, Key: key, Worktree: place.top, Command: words,
-		Started: server.now().UTC().Format(time.RFC3339), PID: self, Start: begun}
+		Started: server.now().UTC().Format(time.RFC3339), PID: os.Getpid()}
 	if err := store.write(record); err != nil {
 		store.remove(id)
 		return runStore{}, runRecord{}, refuse(codeFailed, "the run cannot be recorded: %v", err)
@@ -484,7 +478,7 @@ func (server *Server) startConfirm(place checkout, number int, head string, args
 	if problem != nil {
 		return nil, "", problem
 	}
-	held, err := flock.TryFile(store.lockFile(place.top, keyLand))
+	held, err := takeLock(store.lockFile(place.top, keyLand))
 	if errors.Is(err, flock.ErrBusy) {
 		return nil, "", refuse(codeBusy, "a %s run is still running in this worktree; runs.list names it", keyLand)
 	}
@@ -497,6 +491,11 @@ func (server *Server) startConfirm(place checkout, number int, head string, args
 	if problem != nil {
 		held.Release()
 		return nil, "", problem
+	}
+	if err := nameHolder(held, record.ID); err != nil {
+		held.Release()
+		_ = store.writeEnd(record.ID, exitNotRun)
+		return nil, "", refuse(codeFailed, "the landing's lock cannot name the run: %v", err)
 	}
 	log, err := os.OpenFile(store.logPath(record.ID), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) // #nosec G304 -- the run's own log
 	if err != nil {

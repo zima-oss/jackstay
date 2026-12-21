@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/zima-oss/jackstay/internal/durable"
@@ -34,6 +34,8 @@ const (
 	exitBusy = 75
 	// exitNotRun is a run that did not run its command, or whose end could not be told.
 	exitNotRun = 125
+	// lockSettle is how long taking a lock rides out a status look holding it for an instant.
+	lockSettle = 150 * time.Millisecond
 	// holdWait bounds the server's wait for a holder's report.
 	holdWait = 5 * time.Second
 )
@@ -44,15 +46,33 @@ func (store runStore) lockFile(worktree, key string) string {
 	return filepath.Join(store.folder, "locks", hex.EncodeToString(sum[:12])+".lock")
 }
 
+// takeLock takes a kind's lock without waiting for a run that holds it; it only rides out, within
+// lockSettle, a look at whether a run holds it (holds), which takes the lock for an instant.
+func takeLock(path string) (*flock.File, error) {
+	ctx, cancel := context.WithTimeoutCause(context.Background(), lockSettle, flock.ErrBusy)
+	defer cancel()
+	return flock.WaitFile(ctx, path)
+}
+
+// nameHolder writes the run's id in the lock file it holds, in place: the file is the lock.
+func nameHolder(held *flock.File, id string) error {
+	file := held.Inherited()
+	if err := file.Truncate(0); err != nil {
+		return err
+	}
+	_, err := file.WriteAt([]byte(id+"\n"), 0)
+	return err
+}
+
 // holdMain is `jst mcp hold --lock PATH --pid PATH --end PATH -- COMMAND…`.
 func holdMain(args []string, diagnostics io.Writer) int {
 	flags := flag.NewFlagSet("jst mcp hold", flag.ContinueOnError)
 	flags.SetOutput(diagnostics)
 	lock := flags.String("lock", "", "the run's lock file")
-	pidFile := flags.String("pid", "", "where the holder's process id is written")
+	id := flags.String("id", "", "the run's id, written in the lock file while it is held")
 	end := flags.String("end", "", "where the command's end is written")
-	if err := flags.Parse(args); err != nil || *lock == "" || *pidFile == "" || *end == "" || flags.NArg() == 0 {
-		fmt.Fprintln(diagnostics, "usage: jst mcp hold --lock PATH --pid PATH --end PATH -- COMMAND...")
+	if err := flags.Parse(args); err != nil || *lock == "" || *id == "" || *end == "" || flags.NArg() == 0 {
+		fmt.Fprintln(diagnostics, "usage: jst mcp hold --lock PATH --id ID --end PATH -- COMMAND...")
 		return 2
 	}
 	report := os.NewFile(3, "report")
@@ -64,7 +84,7 @@ func holdMain(args []string, diagnostics io.Writer) int {
 		}
 	}
 	defer say("failed")
-	held, err := flock.TryFile(*lock)
+	held, err := takeLock(*lock)
 	if errors.Is(err, flock.ErrBusy) {
 		say(reportBusy)
 		return exitBusy
@@ -74,7 +94,7 @@ func holdMain(args []string, diagnostics io.Writer) int {
 		return exitNotRun
 	}
 	defer held.Release()
-	if err := durable.WriteAtomic(*pidFile, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600, 64); err != nil {
+	if err := nameHolder(held, *id); err != nil {
 		fmt.Fprintf(diagnostics, "jst mcp hold: %v\n", err)
 		return exitNotRun
 	}
