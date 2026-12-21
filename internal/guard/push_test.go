@@ -69,7 +69,7 @@ func TestPushDeletionRefusalNamesTheConfiguredBranches(t *testing.T) {
 		t.Fatal("not refused")
 	}
 	text := Refusal(decision.Findings)
-	for _, want := range []string{"it deletes the branch trunk on the remote", "`cards.branch` and `release.base`"} {
+	for _, want := range []string{"it deletes the branch trunk on the remote", "cards.branch and release.base name"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("refusal lacks %q:\n%s", want, text)
 		}
