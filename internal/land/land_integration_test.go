@@ -64,6 +64,8 @@ type landRepo struct {
 	approval, approvedHead string
 	// records are the run log jst land reads for a `jst test changed` pass.
 	records []receipts.Record
+	// dir is where jst land runs (empty: the checkout's root).
+	dir string
 }
 
 // newLandRepo makes main from settings and baseFiles, pushes it, and commits featFiles on feat
@@ -114,7 +116,11 @@ esac
 func (land *landRepo) run(args ...string) (int, string, string) {
 	land.T.Helper()
 	var stdout, stderr bytes.Buffer
-	code := Main(args, Deps{Stdin: strings.NewReader(land.stdin), Stdout: &stdout, Stderr: &stderr, Dir: land.Root,
+	dir := land.dir
+	if dir == "" {
+		dir = land.Root
+	}
+	code := Main(args, Deps{Stdin: strings.NewReader(land.stdin), Stdout: &stdout, Stderr: &stderr, Dir: dir,
 		Git: func(dir string) Git { return gitcli.Git{Dir: dir} },
 		Connect: func(_ context.Context, settings config.GitHub, repository string) (hosting.Host, string, error) {
 			if settings.Account != "someone" || repository != "owner/checkout" {
@@ -1603,4 +1609,65 @@ func TestAMergeRevertsTwoLinesTravelTogether(t *testing.T) {
 	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
 		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
 	}
+}
+
+// --- paths that land alone -----------------------------------------------------------------------
+
+const aloneSettings = `{"jackstay_schema": 6, "github": {"account": "someone", "repository": "owner/checkout"},
+ "paths": {"sets": {"ci": [".github/**"]}}, "land": {"autonomy": "merge-when-green", "alone": ["ci"]}}`
+
+// batchCommit commits files on feat with a `Batch-member:` line, and points the host's change at
+// feat's new tip and origin's main.
+func (land *landRepo) batchCommit(files map[string]string) {
+	land.T.Helper()
+	land.Commit("a slice\n\nBatch-member: slice-one@0123456789abcdef0123456789abcdef01234567", files)
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.host.template.BaseSHA = land.remoteBranch("main")
+}
+
+// A batch whose own diff touches a path of a set land.alone names is refused, naming the set and
+// the path; the same paths in a change that is no batch land.
+func TestABatchTouchingAPathThatLandsAloneIsRefused(t *testing.T) {
+	land := newLandRepo(t, aloneSettings, nil, nil)
+	land.batchCommit(map[string]string{".github/workflows/ci.yml": "on: push\n"})
+	out := land.expect(1, "refused", "--title", "a batch")
+	contains(t, out, "land alone (`land.alone`)")
+	contains(t, out, "set `ci`: .github/workflows/ci.yml")
+	land.noMerge()
+
+	single := newLandRepo(t, aloneSettings, nil, map[string]string{".github/workflows/ci.yml": "on: push\n"})
+	single.expect(0, "landed", "--title", "a slice")
+}
+
+// A batch is judged on its own diff: one that merged a main that changed a path of an alone set,
+// and touches none itself, lands.
+func TestABatchSyncedWithAMainThatTouchedAnAlonePathLands(t *testing.T) {
+	land := newLandRepo(t, aloneSettings, nil, nil)
+	place := land.side()
+	land.GitIn(place, "checkout", "-q", "main")
+	if err := os.MkdirAll(filepath.Join(place, ".github"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(place, ".github", "ci.yml"), []byte("on: push\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	land.GitIn(place, "add", "-A")
+	land.GitIn(place, "commit", "-q", "-m", "workflow on main")
+	land.GitIn(place, "push", "-q", "origin", "main")
+	land.Git("fetch", "-q", "origin", "main")
+	land.Git("merge", "-q", "--no-edit", "origin/main")
+	land.batchCommit(map[string]string{"c.txt": "three\n"})
+	land.expect(0, "landed", "--title", "a batch")
+}
+
+// The policy diff is the repository's whatever Git's diff.relative says: a batch landed from a
+// subdirectory with relative diffs on is still refused for a path outside that subdirectory.
+func TestABatchLandedFromASubdirectoryWithRelativeDiffsIsStillRefused(t *testing.T) {
+	land := newLandRepo(t, aloneSettings, map[string]string{"src/app.go": "package app\n"}, nil)
+	land.Git("config", "diff.relative", "true")
+	land.batchCommit(map[string]string{"src/app.go": "package app // changed\n", ".github/workflows/ci.yml": "on: push\n"})
+	land.dir = filepath.Join(land.Root, "src")
+	out := land.expect(1, "refused", "--title", "a batch")
+	contains(t, out, "set `ci`: .github/workflows/ci.yml")
+	land.noMerge()
 }

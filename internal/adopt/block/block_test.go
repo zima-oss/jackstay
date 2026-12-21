@@ -17,7 +17,7 @@ var everySection = map[string]any{
 	"lock":     map[string]any{"enabled": true},
 	"guard":    map[string]any{"rules": map[string]any{}},
 	"github":   map[string]any{"account": "someone"},
-	"cards":    map[string]any{"branch": "trunk"},
+	"cards":    map[string]any{"branch": "trunk", "series": "S", "template": "docs/card.md"},
 	"ids":      map[string]any{"S": map[string]any{}},
 	"records":  map[string]any{"S": map[string]any{}},
 	"changes":  map[string]any{},
@@ -48,6 +48,13 @@ func TestTheBlockGolden(t *testing.T) {
 		"every-section": {Config: everySection, Has: everyCommand},
 		"land-prepare": {Config: map[string]any{"jackstay_schema": 3, "github": map[string]any{"account": "someone"},
 			"land": map[string]any{"autonomy": "prepare"}}, Has: everyCommand},
+		// land.alone names path sets: a refused batch is landed slice by slice, in either mode.
+		"land-alone-green": {Config: map[string]any{"jackstay_schema": 6, "github": map[string]any{"account": "someone"},
+			"paths": map[string]any{"sets": map[string]any{"ci": []any{".github/**"}}},
+			"land":  map[string]any{"autonomy": "merge-when-green", "alone": []any{"ci"}}}, Has: everyCommand},
+		"land-alone-prepare": {Config: map[string]any{"jackstay_schema": 6, "github": map[string]any{"account": "someone"},
+			"paths": map[string]any{"sets": map[string]any{"ci": []any{".github/**"}}},
+			"land":  map[string]any{"autonomy": "prepare", "alone": []any{"ci"}}}, Has: everyCommand},
 		"lock-repository": {Config: map[string]any{"jackstay_schema": 3, "lock": map[string]any{"enabled": true, "scope": "repository"}},
 			Has: everyCommand},
 		"no-section": {Config: map[string]any{"jackstay_schema": 1, "project": "bare"}, Has: everyCommand},
@@ -105,7 +112,7 @@ func TestEveryItemIsPrintedForSomeConfig(t *testing.T) {
 	for _, word := range []string{"jst test gate", "jst wait", "jst bg", "jst lock", "jst start", "jst discard", "the guard refuses",
 		"jst land --title", "jst checks run-wait", "jst review", "origin/trunk..HEAD", "jst id next", "jst new", "jst changes new", "jst release prepare",
 		"jst log", "jst status", "jst brief save", "jst receipts export", "jst profile export", "jst owner", "jst adopt --plan",
-		"jst setup --plan", "jst setup --chat", "returns in jackstay 1", "jst hook claude", "jst test plan changed"} {
+		"jst setup --plan", "jst setup --chat", "returns in jackstay 1", "jst hook claude", "jst test plan changed", "jst cards new --from-review"} {
 		if !strings.Contains(text, word) {
 			t.Errorf("the block lacks %q", word)
 		}

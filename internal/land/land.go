@@ -420,7 +420,7 @@ func (work *session) run() (int, error) {
 			return 0, failf(exitRefused, "%s cannot be read: %v", baseTip, err)
 		}
 		// A change only a person may land is handed over, and a hand-over needs no pass.
-		touched, err := work.humanPathsTouched(basePolicy, baseHasPolicy, tip, head)
+		touched, _, err := work.pathsTouched(basePolicy, baseHasPolicy, tip, head)
 		if err != nil {
 			return 0, err
 		}

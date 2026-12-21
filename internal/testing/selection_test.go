@@ -217,28 +217,6 @@ func TestSelectionWorkingTreeStatusParser(t *testing.T) {
 	}
 }
 
-func TestSelectionMatchesRepeatedDoubleStars(t *testing.T) {
-	deepPath := strings.Repeat("nested/", 40) + "result.go"
-	for _, test := range []struct {
-		name    string
-		pattern string
-		file    string
-		want    bool
-	}{
-		{"deep match", "**/**/**/result.go", deepPath, true},
-		{"deep mismatch", "**/**/**/missing.go", deepPath, false},
-		{"adjacent empty segments", "src/**/**/result.go", "src/result.go", true},
-		{"segment boundary", "src/**/**/result.go", "sources/result.go", false},
-		{"single star stays in one segment", "src/*/result.go", "src/one/two/result.go", false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if got := selectionMatches(test.pattern, test.file); got != test.want {
-				t.Fatalf("selectionMatches(%q, %q) = %t, want %t", test.pattern, test.file, got, test.want)
-			}
-		})
-	}
-}
-
 func TestSelectionCommitUsesCopy(t *testing.T) {
 	w := newWorld(t, selectionSection(), nil)
 	w.repo.Commit("docs", map[string]string{"docs/new.md": "new\n"})

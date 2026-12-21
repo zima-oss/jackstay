@@ -59,8 +59,10 @@ Turns on the `Card:` line: which commits must name their cards, where the cards 
 | `exempt_branches` | list of strings | Lists head branches whose pull requests are judged by the tree's rules only, without `Card:` lines (a bot's branch). |
 | `first_new` | string | Names the first card number under the new rules: cards numbered from it up keep `"commits": []`. |
 | `id` | regex | Matches a card ID (RE2, without inline flags). |
+| `series` | string | Names the series in `ids` whose next number a card made by `jst cards new --from-review` takes (schema 6; unset: that command is refused). |
 | `since` | string | Reads commits dated on or after this day (YYYY-MM-DD) strictly, and earlier ones loosely. |
 | `snapshots` | string | Names the folder where `jst cards snapshot --write` keeps what landed, for after a history rewrite. |
+| `template` | string | Names the file, written from the repository's root, that `jst cards new --from-review` copies into a new card (schema 6; unset: that command is refused). |
 | `unit` | string | Says where `Card:` lines are written: `pr` in the pull request's description, `commit` in each commit's message. |
 
 ## `changes`
@@ -141,6 +143,7 @@ Says how `jst land` lands a change: who merges, which method, which checks are r
 
 | Key | Type | What it does |
 |---|---|---|
+| `alone` | list of strings | Names path sets (`paths.sets`) whose paths land alone (schema 6): `jst land` refuses a batch, a change with a `Batch-member:` line, whose own diff touches one; a set with a `~/` glob is refused here. Default: none. |
 | `autonomy` | string | Chooses who merges: `merge-when-green` (the agent, when the required checks pass and no human path is touched) or `prepare` (a person). |
 | `changed_pass` | boolean | Requires a passing `jst test changed` on a tree clean at its start and end, for the exact head and base a change merges at; unset, on when `test` has `selection` or a `changed` scope. |
 | `checks` | list of strings | Names checks required in addition to the base's rules, never fewer. |
@@ -162,12 +165,13 @@ Turns on the lock that heavy test runs take in turn: the machine's, or the repos
 
 ## `paths`
 
-Classes the project's ignored folders and files: what may be deleted without a word and what is kept in the trash (schema 5).
+Classes the project's ignored folders and files: what may be deleted without a word and what is kept in the trash (schema 5); names sets of paths other keys refer to (schema 6).
 
 | Key | Type | What it does |
 |---|---|---|
 | `classes` | map of strings | Gives each path entry its class: `disposable` (deleted without a word), `salvage` (moved to `jst trash` before a worktree is removed) or `keep` (the worktree is kept and the entry named). An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's root (`*`, `?`, `**`) and covers what is below it. Where several cover a path, the one with more parts wins, then the safer class. A `keep` or `salvage` entry that can match a path at or below a `disposable` one is refused. The guard reads only the disposable names (entries without `/`). |
 | `salvage_limit_mb` | integer | Keeps a landed worktree, naming its folders, when what would be salvaged from it is larger than this many megabytes. From 1 to 100000; default 200. |
+| `sets` | map of list of strings | Names sets of path globs other keys refer to by name (schema 6): a name is lowercase letters, digits and `-`, beginning with a letter; each set lists at least one glob, written from the project's root (`**` stands for whole path segments, other wildcards stay within one) or beginning `~/`. A set may match nothing yet. Layers of `extends` merge sets by name, the later layer's winning. |
 
 ## `procs`
 
