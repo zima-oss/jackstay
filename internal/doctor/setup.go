@@ -493,11 +493,13 @@ func executeSetup(plan SetupPlan, yes bool, selected map[string]bool, stdin io.R
 			var backup string
 			var err error
 			if item.ID == "sandbox" {
-				if err = makeGrants(item.grants); err == nil {
-					backup, err = replaceWithBackup(item.Path, item.original, item.replacement, item.mode)
-				}
-				if err == nil && item.clone.Common != "" {
+				// The clone is known before the settings name its folder: an apply cut short leaves a
+				// known clone whose grant doctor reports and setup offers again.
+				if err = makeGrants(item.grants); err == nil && item.clone.Common != "" {
 					_, err = clonestate.Remember(item.stateHome, item.clone.Marker, item.clone.Common)
+				}
+				if err == nil {
+					backup, err = replaceWithBackup(item.Path, item.original, item.replacement, item.mode)
 				}
 			} else {
 				backup, err = applyProfile(item.Path, item.Add)
