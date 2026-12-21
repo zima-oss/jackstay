@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"bufio"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -28,8 +29,6 @@ const (
 	runsKept = 50
 	// runsMaxAge is how long an ended run is kept.
 	runsMaxAge = 7 * 24 * time.Hour
-	// publishWait bounds the wait for a launched run's shell to publish its process.
-	publishWait = 5 * time.Second
 	// runsRunning is how many runs one server may have running at once.
 	runsRunning = 8
 	// tailBytes is how much of a run's log is read for its lines.
@@ -82,9 +81,6 @@ func (store runStore) endPath(id string) string    { return filepath.Join(store.
 func (store runStore) logPath(id string) string    { return filepath.Join(store.folder, id+".log") }
 func (store runStore) bodyPath(id string) string   { return filepath.Join(store.folder, id+".body") }
 func (store runStore) pidPath(id string) string    { return filepath.Join(store.folder, id+".pid") }
-
-// lockPath is the file whose lock serialises reservations across servers (durable.Lock).
-func (store runStore) lockPath() string { return filepath.Join(store.folder, "runs") }
 
 // remove deletes a run's files.
 func (store runStore) remove(id string) {
@@ -247,21 +243,6 @@ func (store runStore) published(id string) (int, bool) {
 	return pid, err == nil && pid > 0
 }
 
-// awaitPublished waits, at most wait, for the shell launched as pid to publish itself; false when
-// it ended or the wait ran out first.
-func (store runStore) awaitPublished(id string, pid int, wait time.Duration) bool {
-	limit := time.Now().Add(wait)
-	for {
-		if published, found := store.published(id); found && published == pid {
-			return true
-		}
-		if !processAlive(pid, 0) || !time.Now().Before(limit) {
-			return false
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
 // processAlive says whether the process of that id and start runs; a table that cannot be read
 // counts it as running, so a run is never taken for lost on a guess.
 func processAlive(pid int, start int64) bool {
@@ -331,37 +312,37 @@ func logTail(path string) []string {
 	return lines
 }
 
-// endScript publishes its own process id in its second word's file (the run's process, read when
-// the server that started it has gone), runs the command after them, and records its exit status in
-// its first word's file, so a run's end is kept without that server.
-const endScript = `end=$1; pid=$2; shift 2; ` +
-	`printf '%s\n' "$$" > "$pid.tmp" && mv -f "$pid.tmp" "$pid" || exit 125; ` +
-	`"$@"; status=$?; ` +
-	`printf '{"exit_status":%d,"ended":"%s"}\n' "$status" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$end.tmp" && mv -f "$end.tmp" "$end"; ` +
-	`exit "$status"`
-
-// launch starts argv in dir as a session of its own, its output appended to the run's log and its
-// end written by endScript. The server reaps it while it runs; it outlives the server.
-func (store runStore) launch(id, script string, argv []string, dir string, env []string) (pid int, start int64, err error) {
+// launch starts holder (`jst mcp hold`, which runs argv) in dir as a session of its own, its output
+// appended to the run's log, and reads its report ("held" or "busy") for at most wait. The server
+// reaps it while it runs; it outlives the server.
+func (store runStore) launch(id string, holder, argv []string, lock, dir string, env []string, wait time.Duration) (pid int, start int64, report string, err error) {
 	input, err := os.Open(os.DevNull)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, "", err
 	}
 	defer func() { _ = input.Close() }()
 	output, err := os.OpenFile(store.logPath(id), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) // #nosec G304 -- the run's own log
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, "", err
 	}
 	defer func() { _ = output.Close() }()
-	words := append([]string{"/bin/sh", "-c", script, "sh", store.endPath(id), store.pidPath(id)}, argv...)
-	process, err := os.StartProcess("/bin/sh", words, &os.ProcAttr{Dir: dir, Env: env, // #nosec G204 -- jst's own words, checked per operation
-		Files: []*os.File{input, output, output}, Sys: &syscall.SysProcAttr{Setsid: true}})
+	reader, writer, err := os.Pipe()
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, "", err
+	}
+	defer func() { _ = reader.Close() }()
+	words := append(append(slices.Clone(holder), "--lock", lock, "--pid", store.pidPath(id), "--end", store.endPath(id), "--"), argv...)
+	process, err := os.StartProcess(words[0], words, &os.ProcAttr{Dir: dir, Env: env, // #nosec G204 -- jst's own words, checked per operation
+		Files: []*os.File{input, output, output, writer}, Sys: &syscall.SysProcAttr{Setsid: true}})
+	_ = writer.Close()
+	if err != nil {
+		return 0, 0, "", err
 	}
 	go func() { _, _ = process.Wait() }()
 	if row, found, err := procs.Row(process.Pid); err == nil && found {
 		start = row.StartMicros
 	}
-	return process.Pid, start, nil
+	_ = reader.SetReadDeadline(time.Now().Add(wait))
+	line, _ := bufio.NewReader(reader).ReadString('\n')
+	return process.Pid, start, strings.TrimSpace(line), nil
 }

@@ -356,22 +356,8 @@ func (work *session) run() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if work.branch, err = work.currentBranch(); err != nil {
+	if err := work.openCheckout(); err != nil {
 		return 0, err
-	}
-	if clean, err := work.clean(); err != nil {
-		return 0, err
-	} else if !clean {
-		return 0, failf(exitInvalid, "the work tree is dirty: commit first, or the uncommitted changes are left behind")
-	}
-	if err := work.connect(); err != nil {
-		return 0, err
-	}
-	if work.base, err = work.host.DefaultBranch(work.ctx); err != nil {
-		return 0, fmt.Errorf("the default branch of %s: %w", work.repository, err)
-	}
-	if work.branch == work.base {
-		return 0, failf(exitInvalid, "on %s: a landing needs a feature branch", work.branch)
 	}
 	change, open, err := work.selectChange()
 	if err != nil {
@@ -496,6 +482,31 @@ func (work *session) run() (int, error) {
 		}
 	}
 	return work.finish(ready, deadline)
+}
+
+// openCheckout is what every landing, an approved merge included, starts with: this branch, a
+// clean work tree (nothing left behind), the host, and a branch that is not the default one. It
+// reads only.
+func (work *session) openCheckout() error {
+	var err error
+	if work.branch, err = work.currentBranch(); err != nil {
+		return err
+	}
+	if clean, err := work.clean(); err != nil {
+		return err
+	} else if !clean {
+		return failf(exitInvalid, "the work tree is dirty: commit first, or the uncommitted changes are left behind")
+	}
+	if err := work.connect(); err != nil {
+		return err
+	}
+	if work.base, err = work.host.DefaultBranch(work.ctx); err != nil {
+		return fmt.Errorf("the default branch of %s: %w", work.repository, err)
+	}
+	if work.branch == work.base {
+		return failf(exitInvalid, "on %s: a landing needs a feature branch", work.branch)
+	}
+	return nil
 }
 
 // awaitPushedHead is the open change once the host shows it at pushed, the head this call pushed

@@ -476,9 +476,50 @@ func TestConfirmWithACommitNotPushedIsRefusedAndPushesNothing(t *testing.T) {
 	land.approval, land.approvedHead = "7", pushed
 	land.Commit("more after the approval", map[string]string{"c.txt": "three\n"})
 	out := land.expect(1, "refused", "--confirm")
-	contains(t, out, "a push is outstanding")
+	contains(t, out, "with commits after")
+	contains(t, out, "not pushed")
 	if land.remoteBranch("feat") != pushed {
 		t.Fatal("an approved merge pushed")
+	}
+	land.noMerge()
+}
+
+// The host updated the branch (a base merged in on its page): the approved head is ahead of this
+// branch, which is fast-forwarded, not pushed over.
+func TestConfirmWithTheBranchBehindTheApprovedHeadSaysFastForward(t *testing.T) {
+	land := openedAndPushed(t)
+	local := land.Git("rev-parse", "feat")
+	place := land.side()
+	land.GitIn(place, "fetch", "-q", "origin")
+	land.GitIn(place, "checkout", "-q", "-B", "feat", "origin/feat")
+	land.GitIn(place, "commit", "-q", "--allow-empty", "-m", "updated on the host")
+	land.GitIn(place, "push", "-q", "origin", "feat")
+	updated := land.remoteBranch("feat")
+	land.host.change.HeadSHA = updated
+	land.approval, land.approvedHead = "7", updated
+	out := land.expect(1, "refused", "--confirm")
+	contains(t, out, "fast-forward it (`git pull --ff-only`)")
+	if land.Git("rev-parse", "feat") != local || len(land.writesBeforeTheMerge()) != 0 {
+		t.Fatal("an approved merge changed the branch")
+	}
+	land.noMerge()
+}
+
+// An approved merge keeps the refusals every landing starts with, before the host is written to.
+func TestConfirmApprovedInADirtyTreeOrOnTheDefaultBranchIsInvalid(t *testing.T) {
+	land := openedAndPushed(t)
+	land.approval, land.approvedHead = "7", land.Git("rev-parse", "feat")
+	if err := os.WriteFile(filepath.Join(land.Root, "dirty.txt"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, land.expect(2, "invalid", "--confirm"), "the work tree is dirty")
+	if err := os.Remove(filepath.Join(land.Root, "dirty.txt")); err != nil {
+		t.Fatal(err)
+	}
+	land.Git("checkout", "-q", "main")
+	contains(t, land.expect(2, "invalid", "--confirm"), "a landing needs a feature branch")
+	if len(land.writesBeforeTheMerge()) != 0 {
+		t.Fatalf("the host was written to: %v", land.host.calls)
 	}
 	land.noMerge()
 }

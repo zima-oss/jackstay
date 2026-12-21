@@ -60,8 +60,12 @@ days, so another connection can read it by id. A run whose end was not recorded 
 process is gone is `lost`; its `outcome_line` is still read from its output.
 
 One run of a kind runs in a worktree at a time: the same scope, the same review task, the same
-change's checks, or any landing. A second is refused with `busy`, naming the run to read. One
-server runs at most 8 runs at once.
+change's checks, or any landing. Each run lives in a small holder process that takes the kind's
+lock (a file lock under `mcp-runs/locks/`) before anything runs and keeps it until the command
+ends; `land.confirm` holds the landing's lock inside the server. A second run of the kind is
+refused with `busy` and runs nothing, whichever client or server asks. The system gives the lock
+back however its holder ends, so a crashed run never keeps its kind busy. `runs.list` names the
+run that is still going. One server runs at most 8 runs at once.
 
 ## Landing and the person's merge
 
@@ -84,9 +88,17 @@ change request, a change whose head is not the approved one, and a branch with c
 (an approved merge never pushes), and a branch behind a base that must be up to date (it is never
 updated: update it with `land.run`, then ask the person again). It judges the policy and the
 required checks at the approved head, asks the host to merge with that head as the expected one, so
-a head that moves in between is refused by the host, and deletes the remote branch. `land.confirm` runs inside the server process, so closing the
-connection stops it. In a terminal nothing changes: `jst land --confirm` needs a person typing at
-a terminal, and an agent's shell is refused.
+a head that moves in between is refused by the host, and deletes the remote branch. It refuses a
+dirty work tree and the default branch, as every landing does, before it asks the host anything.
+`land.confirm` runs inside the server process, so closing the connection stops it. In a terminal
+nothing changes: `jst land --confirm` needs a person typing at a terminal, and an agent's shell is
+refused.
+
+When the host updated the branch after the approval (someone merged the base in on the host's
+page), this checkout is behind the approved head, and `land.confirm` refuses with a fast-forward
+step: run `git pull --ff-only` on the branch, then call `land.confirm` again with the same change
+and head. When this checkout has commits after the approved head, they are not pushed: land them
+with `land.run`, and ask the person to approve the new head.
 
 ## Limits
 

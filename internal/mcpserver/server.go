@@ -25,6 +25,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/durable"
+	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/homedir"
 	"github.com/zima-oss/jackstay/internal/land"
@@ -76,11 +77,11 @@ type Server struct {
 	confirm func(args []string, dir string, number int, head string, stdout, stderr io.Writer) int
 	// bound is syncBound unless a test gave its own.
 	bound time.Duration
-	// script is the launcher's shell script (endScript), and publishWait how long it may take to
-	// publish its process.
-	script      string
-	publishWait time.Duration
-	now         func() time.Time
+	// holder is the command a launched run lives in (`jst mcp hold`), and holdWait how long it may
+	// take to report.
+	holder   []string
+	holdWait time.Duration
+	now      func() time.Time
 
 	mutex sync.Mutex
 	// started are the runs this server started, for the bound on running ones.
@@ -94,6 +95,9 @@ type startedRun struct {
 
 // Run is `jst mcp`.
 func Run(args []string, input io.Reader, output, diagnostics io.Writer) int {
+	if len(args) > 0 && args[0] == "hold" {
+		return holdMain(args[1:], diagnostics)
+	}
 	flags := flag.NewFlagSet("jst mcp", flag.ContinueOnError)
 	flags.SetOutput(diagnostics)
 	repo := flags.String("repo", "", "the checkout a call uses when it names none")
@@ -127,7 +131,7 @@ func Run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 // NewServer is a server that runs executable, with no default checkout.
 func NewServer(executable string) *Server {
 	return &Server{executable: executable, confirm: land.RunApproved, bound: syncBound, now: time.Now,
-		script: endScript, publishWait: publishWait}
+		holder: []string{executable, "mcp", "hold"}, holdWait: holdWait}
 }
 
 // Serve answers one stdio connection.
@@ -381,70 +385,54 @@ func lastLine(text string) string {
 
 // start begins `jst WORDS` in the checkout as a run under `jst bg` (minutes its deadline; 0 is
 // jst bg's default) and answers with the run. prepare, when not nil, writes what the words need (a
-// description file) and gives more words.
+// description file) and gives more words. The run's holder takes the lock of key in this worktree
+// before anything runs; when another process holds it, the answer is busy and nothing ran.
 func (server *Server) start(place checkout, operation, key string, words []string, minutes int,
 	prepare func(store runStore, id string) ([]string, error)) (any, string, *opError) {
-	command := func(store runStore, id string) ([]string, error) {
+	store, record, problem := server.record(place, operation, key, func(store runStore, id string) ([]string, error) {
 		command := append([]string{"jst"}, words...)
 		if prepare == nil {
 			return command, nil
 		}
 		more, err := prepare(store, id)
 		return append(command, more...), err
-	}
-	launch := func(store runStore, record *runRecord) *opError {
-		argv := []string{server.executable, "bg"}
-		if minutes > 0 {
-			argv = append(argv, "--for", strconv.Itoa(minutes))
-		}
-		argv = append(append(argv, "--name", "mcp-"+record.ID, "--", server.executable), record.Command[1:]...)
-		pid, begun, err := store.launch(record.ID, server.script, argv, place.dir, environment())
-		if err != nil {
-			return refuse(codeFailed, "the run could not start: %v", err)
-		}
-		if !store.awaitPublished(record.ID, pid, server.publishWait) {
-			_ = syscall.Kill(-pid, syscall.SIGKILL) // its own process group (Setsid)
-			return refuse(codeFailed, "the run's launcher did not start within %s; it was stopped", server.publishWait)
-		}
-		record.PID, record.Start = pid, begun
-		return nil
-	}
-	store, record, problem := server.reserve(place, operation, key, command, launch)
+	})
 	if problem != nil {
 		return nil, "", problem
 	}
+	argv := []string{server.executable, "bg"}
+	if minutes > 0 {
+		argv = append(argv, "--for", strconv.Itoa(minutes))
+	}
+	argv = append(append(argv, "--name", "mcp-"+record.ID, "--", server.executable), record.Command[1:]...)
+	pid, begun, report, err := store.launch(record.ID, server.holder, argv, store.lockFile(place.top, key), place.dir, environment(), server.holdWait)
+	switch {
+	case err != nil:
+		store.remove(record.ID) // nothing ran
+		return nil, "", refuse(codeFailed, "the run could not start: %v", err)
+	case report == reportBusy:
+		store.remove(record.ID) // nothing ran
+		return nil, "", refuse(codeBusy, "a %s run is still running in this worktree; runs.list names it", key)
+	case report != reportHeld:
+		_ = syscall.Kill(-pid, syscall.SIGKILL) // its own process group (Setsid)
+		_ = store.writeEnd(record.ID, exitNotRun)
+		return nil, "", refuse(codeFailed, "the run's holder did not start within %s; it was stopped", server.holdWait)
+	}
+	record.PID, record.Start = pid, begun
+	_ = store.write(record) // the holder also published itself (<id>.pid): this only names it sooner
 	return server.answerRun(store, record)
 }
 
-// reserve records a new run under the store's lock, shared by every server of the account, so two
-// clients never both start one: busy while a run of the same key runs in the worktree, or while
-// this server runs runsRunning. command gives the run's words once its id is known. The record
-// always names a live process: this server's at once, then, when begin starts a process (still
-// under the lock), that one. A begin that fails leaves the run ended with exit 125.
-func (server *Server) reserve(place checkout, operation, key string,
-	command func(store runStore, id string) ([]string, error), begin func(store runStore, record *runRecord) *opError) (runStore, runRecord, *opError) {
+// record keeps a new run for status and listing, naming this server's process until its holder
+// does; it is no lock (the holder's is). It refuses a run past runsRunning of this server's.
+// command gives the run's words once its id is known.
+func (server *Server) record(place checkout, operation, key string,
+	command func(store runStore, id string) ([]string, error)) (runStore, runRecord, *opError) {
 	store, problem := server.store(place)
 	if problem != nil {
 		return runStore{}, runRecord{}, problem
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), server.bound)
-	defer cancel()
-	held, err := durable.Lock(ctx, store.lockPath())
-	if err != nil {
-		return runStore{}, runRecord{}, refuse(codeFailed, "the run store's lock cannot be taken: %v", err)
-	}
-	defer held.Release()
 	store.prune()
-	ids, err := store.ids()
-	if err != nil {
-		return runStore{}, runRecord{}, refuse(codeFailed, "the run store cannot be read: %v", err)
-	}
-	for _, id := range ids {
-		record, found, err := store.read(id)
-		if err == nil && found && record.Worktree == place.top && record.Key == key && store.running(record) {
-			return runStore{}, runRecord{}, refuse(codeBusy, "run %s (%s) is still running in this worktree; read it with runs.status", id, record.Operation)
-		}
-	}
 	server.mutex.Lock()
 	defer server.mutex.Unlock()
 	running := server.started[:0]
@@ -477,15 +465,6 @@ func (server *Server) reserve(place checkout, operation, key string,
 		store.remove(id)
 		return runStore{}, runRecord{}, refuse(codeFailed, "the run cannot be recorded: %v", err)
 	}
-	if begin != nil {
-		if problem := begin(store, &record); problem != nil {
-			_ = store.writeEnd(id, 125)
-			return runStore{}, runRecord{}, problem
-		}
-		if err := store.write(record); err != nil {
-			return runStore{}, runRecord{}, refuse(codeFailed, "the run started but cannot be recorded: %v", err)
-		}
-	}
 	server.started = append(server.started, startedRun{store: store, id: id})
 	return store, record, nil
 }
@@ -498,21 +477,35 @@ func (server *Server) answerRun(store runStore, record runRecord) (any, string, 
 }
 
 // startConfirm runs `jst land --confirm` inside the server with the number and head a person
-// approved, as a run read like any other, recorded as this server's process; it lives as long as
-// the server.
+// approved, as a run read like any other. It holds the landing's lock in this worktree itself, as
+// a land.run's holder does, until the merge ends; it lives as long as the server.
 func (server *Server) startConfirm(place checkout, number int, head string, args []string) (any, string, *opError) {
-	store, record, problem := server.reserve(place, opLandConfirm, keyLand, func(runStore, string) ([]string, error) {
-		return append([]string{"jst", "land", "--confirm"}, args...), nil
-	}, nil)
+	store, problem := server.store(place)
 	if problem != nil {
+		return nil, "", problem
+	}
+	held, err := flock.TryFile(store.lockFile(place.top, keyLand))
+	if errors.Is(err, flock.ErrBusy) {
+		return nil, "", refuse(codeBusy, "a %s run is still running in this worktree; runs.list names it", keyLand)
+	}
+	if err != nil {
+		return nil, "", refuse(codeFailed, "the landing's lock cannot be taken: %v", err)
+	}
+	store, record, problem := server.record(place, opLandConfirm, keyLand, func(runStore, string) ([]string, error) {
+		return append([]string{"jst", "land", "--confirm"}, args...), nil
+	})
+	if problem != nil {
+		held.Release()
 		return nil, "", problem
 	}
 	log, err := os.OpenFile(store.logPath(record.ID), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) // #nosec G304 -- the run's own log
 	if err != nil {
-		_ = store.writeEnd(record.ID, 2)
+		held.Release()
+		_ = store.writeEnd(record.ID, exitNotRun)
 		return nil, "", refuse(codeFailed, "the run's log cannot be written: %v", err)
 	}
 	go func() {
+		defer held.Release()
 		defer func() { _ = log.Close() }()
 		status := server.confirm(args, place.dir, number, head, log, log)
 		_ = store.writeEnd(record.ID, status)

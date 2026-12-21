@@ -21,13 +21,7 @@ func (work *session) runApproved() (int, error) {
 		return 0, failf(exitInvalid, "the approved change %q is not a number", work.deps.Approval)
 	}
 	approved := work.deps.ApprovedHead
-	if work.branch, err = work.currentBranch(); err != nil {
-		return 0, err
-	}
-	if err := work.connect(); err != nil {
-		return 0, err
-	}
-	if work.base, err = work.host.DefaultBranch(work.ctx); err != nil {
+	if err := work.openCheckout(); err != nil {
 		return 0, err
 	}
 	change, open, err := work.selectChange()
@@ -56,8 +50,7 @@ func (work *session) runApproved() (int, error) {
 		return 0, failf(exitRefused, "%s cannot be read: %v", work.branch, err)
 	}
 	if local != approved {
-		return 0, failf(exitRefused, "%s is at %s, not %s, which the person approved: a push is outstanding, and an approved "+
-			"merge never pushes; land it with `jst land`, then ask the person again", work.branch, short(local, 8), short(approved, 8))
+		return 0, work.localNotApproved(number, local, approved)
 	}
 	work.say("a person approved merging #%d at %s in the MCP client: judging it at that head, then merging", number, approved)
 	deadline := work.deps.Clock.Now().Add(work.options.timeout)
@@ -69,4 +62,27 @@ func (work *session) runApproved() (int, error) {
 		work.say("for a person: %s", strings.TrimSpace(reason))
 	}
 	return work.finish(ready, deadline)
+}
+
+// localNotApproved is the refusal for this branch at local, not at the approved head: behind it
+// (the host updated the branch: fast-forward), ahead of it (commits not pushed), or apart.
+func (work *session) localNotApproved(number int, local, approved string) error {
+	if err := work.haveCommit(number, approved); err != nil {
+		return err
+	}
+	ancestor := func(older, newer string) bool {
+		_, err := work.git.Run(work.ctx, "merge-base", "--is-ancestor", older, newer)
+		return err == nil
+	}
+	switch {
+	case ancestor(local, approved):
+		return failf(exitRefused, "%s is at %s, behind %s, the approved head (the host updated the branch): fast-forward it "+
+			"(`git pull --ff-only`), then call land.confirm again with the same approval", work.branch, short(local, 8), short(approved, 8))
+	case ancestor(approved, local):
+		return failf(exitRefused, "%s is at %s, with commits after %s, the approved head, not pushed: an approved merge never "+
+			"pushes; land them with `jst land`, then ask the person again", work.branch, short(local, 8), short(approved, 8))
+	default:
+		return failf(exitRefused, "%s is at %s, apart from %s, the approved head: bring them together with `jst sync` or "+
+			"`git pull`, land with `jst land`, then ask the person again", work.branch, short(local, 8), short(approved, 8))
+	}
 }

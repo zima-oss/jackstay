@@ -1,0 +1,94 @@
+package mcpserver
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/zima-oss/jackstay/internal/durable"
+	"github.com/zima-oss/jackstay/internal/flock"
+)
+
+// A launched run lives in its holder, `jst mcp hold` (not listed: the server starts it): the
+// process that takes the run's exclusive lock, without waiting, before anything runs, holds it
+// until the command ends, and records that end. The kernel gives the lock back however the holder
+// dies, so whether a kind of run is running in a worktree is whether its lock is held: no record
+// or process id is guessed at. The holder tells the server on descriptor 3: "held", or "busy" and
+// it runs nothing.
+const (
+	reportHeld = "held"
+	reportBusy = "busy"
+	// exitBusy is the holder's exit status when the lock was held by another process.
+	exitBusy = 75
+	// exitNotRun is a run that did not run its command, or whose end could not be told.
+	exitNotRun = 125
+	// holdWait bounds the server's wait for a holder's report.
+	holdWait = 5 * time.Second
+)
+
+// lockFile is the lock of one kind of run (key) in one worktree, in the project's run store.
+func (store runStore) lockFile(worktree, key string) string {
+	sum := sha256.Sum256([]byte(worktree + "\n" + key))
+	return filepath.Join(store.folder, "locks", hex.EncodeToString(sum[:12])+".lock")
+}
+
+// holdMain is `jst mcp hold --lock PATH --pid PATH --end PATH -- COMMAND…`.
+func holdMain(args []string, diagnostics io.Writer) int {
+	flags := flag.NewFlagSet("jst mcp hold", flag.ContinueOnError)
+	flags.SetOutput(diagnostics)
+	lock := flags.String("lock", "", "the run's lock file")
+	pidFile := flags.String("pid", "", "where the holder's process id is written")
+	end := flags.String("end", "", "where the command's end is written")
+	if err := flags.Parse(args); err != nil || *lock == "" || *pidFile == "" || *end == "" || flags.NArg() == 0 {
+		fmt.Fprintln(diagnostics, "usage: jst mcp hold --lock PATH --pid PATH --end PATH -- COMMAND...")
+		return 2
+	}
+	report := os.NewFile(3, "report")
+	say := func(word string) {
+		if report != nil {
+			_, _ = fmt.Fprintln(report, word) // a server gone meanwhile reads nothing: the run goes on
+			_ = report.Close()
+			report = nil
+		}
+	}
+	defer say("failed")
+	held, err := flock.TryFile(*lock)
+	if errors.Is(err, flock.ErrBusy) {
+		say(reportBusy)
+		return exitBusy
+	}
+	if err != nil {
+		fmt.Fprintf(diagnostics, "jst mcp hold: %v\n", err)
+		return exitNotRun
+	}
+	defer held.Release()
+	if err := durable.WriteAtomic(*pidFile, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600, 64); err != nil {
+		fmt.Fprintf(diagnostics, "jst mcp hold: %v\n", err)
+		return exitNotRun
+	}
+	say(reportHeld)
+	command := exec.Command(flags.Arg(0), flags.Args()[1:]...) // #nosec G204 -- the server's own jst words
+	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
+	status := exitNotRun
+	if err := command.Run(); err == nil {
+		status = 0
+	} else if failed, ok := errors.AsType[*exec.ExitError](err); ok && failed.ExitCode() >= 0 {
+		status = failed.ExitCode()
+	} else {
+		fmt.Fprintf(diagnostics, "jst mcp hold: %v\n", err)
+	}
+	data, _ := json.Marshal(runEnd{ExitStatus: status, Ended: time.Now().UTC().Format(time.RFC3339)})
+	if err := durable.WriteAtomic(*end, append(data, '\n'), 0o600, recordBytes); err != nil {
+		fmt.Fprintf(diagnostics, "jst mcp hold: %v\n", err)
+	}
+	return status
+}

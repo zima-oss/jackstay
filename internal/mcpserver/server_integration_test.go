@@ -12,9 +12,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/testrepo"
 )
 
@@ -155,6 +157,12 @@ func newHarness(t *testing.T) *harness {
 	t.Setenv("JST_TEST_GO", release)
 	server := NewServer(executable)
 	server.repo = repo.Root
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MCP_TEST_HOLDER", "1")
+	server.holder = []string{self}
 	confirmed := make(chan string, 1)
 	server.confirm = func(args []string, dir string, number int, head string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "plan: merge")
@@ -295,42 +303,134 @@ func TestConfirmRunsTheLandingWithTheApprovedNumber(t *testing.T) {
 	}
 }
 
-// Two servers (two clients) reserving the same operation at once: one starts, the other is busy.
-func TestTwoServersNeverBothReserveOneOperation(t *testing.T) {
-	harness := newHarness(t)
-	place, problem := harness.server.checkout("")
+// TestMain lets this test binary stand for `jst mcp hold`, the holder a launched run lives in.
+func TestMain(m *testing.M) {
+	if os.Getenv("MCP_TEST_HOLDER") == "1" {
+		os.Exit(holdMain(os.Args[1:], os.Stderr))
+	}
+	os.Exit(m.Run())
+}
+
+// startSlow starts x-slow through server as an operation would, without a connection.
+func startSlow(t *testing.T, server *Server) (string, *opError) {
+	t.Helper()
+	place, problem := server.checkout("")
 	if problem != nil {
 		t.Fatal(problem)
 	}
-	servers := []*Server{harness.server, NewServer(harness.server.executable)}
+	answer, _, problem := server.start(place, opTestRun, "test x-slow", []string{"test", "x-slow"}, 0, nil)
+	if problem != nil {
+		return "", problem
+	}
+	return answer.(map[string]any)["run"].(runView).ID, nil
+}
+
+// secondServer is another server of the same checkout and holder: another client.
+func (harness *harness) secondServer() *Server {
+	server := NewServer(harness.server.executable)
+	server.repo, server.holder = harness.server.repo, harness.server.holder
+	return server
+}
+
+// Two servers (two clients) starting the same kind of run at once: one runs, the others are busy.
+func TestTwoServersNeverBothRunOneKindOfRun(t *testing.T) {
+	harness := newHarness(t)
+	servers := []*Server{harness.server, harness.secondServer()}
 	results := make(chan *opError, 2*len(servers))
 	for range 2 {
 		for _, server := range servers {
 			go func() {
-				_, _, problem := server.reserve(place, opLandRun, keyLand, func(runStore, string) ([]string, error) {
-					return []string{"jst", "land"}, nil
-				}, nil)
+				_, problem := startSlow(t, server)
 				results <- problem
 			}()
 		}
 	}
-	reserved, busy := 0, 0
+	running, busy := 0, 0
 	for range 2 * len(servers) {
 		switch problem := <-results; {
 		case problem == nil:
-			reserved++
+			running++
 		case problem.Code == codeBusy:
 			busy++
 		default:
 			t.Fatal(problem)
 		}
 	}
-	if reserved != 1 || busy != 3 {
-		t.Fatalf("%d reserved and %d busy, want 1 and 3", reserved, busy)
+	if running != 1 || busy != 3 {
+		t.Fatalf("%d running and %d busy, want 1 and 3", running, busy)
 	}
+	harness.releaseSlow(t)
 }
 
-// The launcher publishes its process before the command runs, so a run outlives its server's record.
+// The server that started a run is gone (its holder lives on): another client is busy while it
+// runs and runs once it ended; never both.
+func TestARunOutlivesItsServerAndKeepsItsKindBusy(t *testing.T) {
+	harness := newHarness(t)
+	id, problem := startSlow(t, harness.server)
+	if problem != nil {
+		t.Fatal(problem)
+	}
+	other := harness.secondServer()
+	if _, problem := startSlow(t, other); problem == nil || problem.Code != codeBusy {
+		t.Fatalf("a second x-slow from another server: %v", problem)
+	}
+	harness.releaseSlow(t)
+	harness.client.runUntilEnded(id)
+	if _, problem := startSlow(t, other); problem != nil {
+		t.Fatalf("x-slow after the first ended: %v", problem)
+	}
+	harness.releaseSlow(t)
+}
+
+// A holder that dies gives its lock back: the next run of its kind runs, and the dead one is lost.
+func TestAHolderThatDiesReleasesItsKind(t *testing.T) {
+	harness := newHarness(t)
+	id, problem := startSlow(t, harness.server)
+	if problem != nil {
+		t.Fatal(problem)
+	}
+	place, _ := harness.server.checkout("")
+	store, _ := harness.server.store(place)
+	record, _, _ := store.read(id)
+	if err := syscall.Kill(-record.PID, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	limit := time.Now().Add(10 * time.Second)
+	for processAlive(record.PID, 0) && time.Now().Before(limit) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, problem := startSlow(t, harness.server); problem != nil {
+		t.Fatalf("x-slow after its holder died: %v", problem)
+	}
+	if view := store.view(record, 0); view.State != stateLost {
+		t.Fatalf("the killed run: %+v", view)
+	}
+	harness.releaseSlow(t)
+}
+
+// land.confirm takes the landing's lock itself: while another process holds it, it is busy.
+func TestConfirmIsBusyWhileTheLandingsLockIsHeld(t *testing.T) {
+	harness := newHarness(t)
+	place, _ := harness.server.checkout("")
+	store, _ := harness.server.store(place)
+	held, err := flock.TryFile(store.lockFile(place.top, keyLand))
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := strings.Repeat("ab", 20)
+	if code := harness.client.errorCode(opLandConfirm, map[string]any{"change": 7, "head": head}); code != codeBusy {
+		t.Fatalf("code %s", code)
+	}
+	held.Release()
+	started, isError := harness.client.call(opLandConfirm, map[string]any{"change": 7, "head": head})
+	if isError {
+		t.Fatal(started)
+	}
+	<-harness.confirmed
+	harness.client.runUntilEnded(started["run"].(map[string]any)["id"].(string))
+}
+
+// The holder publishes its process before the command runs, so a run outlives its server's record.
 func TestALaunchedRunPublishesItsProcess(t *testing.T) {
 	harness := newHarness(t)
 	started, isError := harness.client.call(opTestRun, map[string]any{"scope": "x-fast"})
@@ -346,12 +446,12 @@ func TestALaunchedRunPublishesItsProcess(t *testing.T) {
 	}
 }
 
-// A launcher that never publishes its process is stopped within the bound; its run is ended, not
-// left reserved, and the key is free again.
-func TestALauncherThatNeverPublishesIsStoppedAndItsRunEnded(t *testing.T) {
+// A holder that never reports is stopped within the bound; its run is ended, and the kind is free.
+func TestAHolderThatNeverReportsIsStoppedAndItsRunEnded(t *testing.T) {
 	harness := newHarness(t)
-	harness.server.script = `sleep 30`
-	harness.server.publishWait = 300 * time.Millisecond
+	holder := harness.server.holder
+	harness.server.holder = []string{"/bin/sh", "-c", "sleep 30", "sh"}
+	harness.server.holdWait = 300 * time.Millisecond
 	if code := harness.client.errorCode(opTestRun, map[string]any{"scope": "x-fast"}); code != codeFailed {
 		t.Fatalf("code %s", code)
 	}
@@ -360,13 +460,37 @@ func TestALauncherThatNeverPublishesIsStoppedAndItsRunEnded(t *testing.T) {
 	if len(list) != 1 {
 		t.Fatalf("runs %v", list)
 	}
-	run := list[0].(map[string]any)
-	if run["state"] != stateEnded || run["exit_status"] != float64(125) {
+	if run := list[0].(map[string]any); run["state"] != stateEnded || run["exit_status"] != float64(exitNotRun) {
 		t.Fatalf("run %v", run)
 	}
-	harness.server.script = endScript
-	harness.server.publishWait = publishWait
+	harness.server.holder, harness.server.holdWait = holder, holdWait
 	if started, isError := harness.client.call(opTestRun, map[string]any{"scope": "x-fast"}); isError {
-		t.Fatalf("the key is still held: %v", started)
+		t.Fatalf("the kind is still held: %v", started)
+	}
+}
+
+// releaseSlow lets every x-slow run end, and waits until every run in the store is over.
+func (harness *harness) releaseSlow(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile(harness.release, []byte("go\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	place, _ := harness.server.checkout("")
+	store, _ := harness.server.store(place)
+	for limit := time.Now().Add(10 * time.Second); ; {
+		ids, _ := store.ids()
+		running := false
+		for _, id := range ids {
+			if record, found, _ := store.read(id); found && store.running(record) {
+				running = true
+			}
+		}
+		if !running {
+			return
+		}
+		if time.Now().After(limit) {
+			t.Fatal("runs still running after x-slow was released")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
