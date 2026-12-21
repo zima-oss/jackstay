@@ -2,6 +2,10 @@ package tidy
 
 import (
 	"context"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/cards"
@@ -15,27 +19,72 @@ import (
 // squash's message are not, since a revert there names a commit that is not on the default branch,
 // so a batch landed by a squash is known by its branch while that is here.
 
-// landedBatches are the slices of the local batch branches that are merged into a default ref or
-// add nothing to it: `SLICE@TIP` → the batch's name. Every local branch is read, whatever the
-// scope.
-func landedBatches(ctx context.Context, judge *judge, here repo, local []string) map[string]string {
-	found := map[string]string{}
+// landedBatches are the slices of the local batch branches that landed: `SLICE@TIP` → the batch's
+// name. A batch branch landed when tidy finds it finished: merged into a default ref, adding
+// nothing to it, or the head of a merged pull request (a batch squashed and then built on, whose
+// lines main has since changed again). Every local branch is read, whatever the scope. The
+// members of a batch only GitHub could show landed, while it cannot be asked, are unknown:
+// `SLICE@TIP` → why, and a note says so.
+func landedBatches(ctx context.Context, judge *judge, here repo, local []string) (found, unknown map[string]string) {
+	found, unknown = map[string]string{}, map[string]string{}
 	if judge.defaultRef == "" {
-		return found
+		return found, unknown
 	}
 	for _, name := range local {
 		if name == judge.defaultShort {
 			continue
 		}
 		commits := here.commits(ctx, judge.defaultRef+"..refs/heads/"+name)
-		if !marked(commits, name) || !batchLanded(ctx, judge, here.tipOf(ctx, name)) {
+		if !marked(commits, name) {
 			continue
 		}
-		for line := range landedMembers(commits, inEffect(commits)) {
-			found[line] = name
+		batch := judge.branch(ctx, name, here.tipOf(ctx, name))
+		hostUnknown := !batch.finished && (judge.hub == nil || batch.why.ID == whyGitHubUnknown || batch.why.ID == whySearchUnknown)
+		if (!batch.finished && !hostUnknown) || (batch.pull > 0 && here.squashUndone(ctx, judge.defaultRef, name, batch.pull)) {
+			continue
+		}
+		members := landedMembers(commits, inEffect(commits))
+		if hostUnknown && len(members) > 0 {
+			judge.say(noteBatchUnknown, "batch %s is neither merged nor adds nothing, and GitHub was not asked or could not say "+
+				"whether a pull request from it was merged: its slices are kept", name)
+		}
+		for line := range members {
+			if hostUnknown {
+				unknown[line] = fmt.Sprintf("a member of batch %s, which only GitHub could show landed (a merged pull "+
+					"request from it), and GitHub was not asked or could not say", name)
+			} else {
+				found[line] = name
+			}
 		}
 	}
-	return found
+	return found, unknown
+}
+
+// squashUndone says whether the squash of pull request number, on ref since the batch branch name
+// (the commit whose subject ends `(#N)`, as the host writes it), was reverted there and not put
+// back: a `This reverts commit H` or `Reverts OWNER/REPO#N` line of a commit in effect.
+func (here repo) squashUndone(ctx context.Context, ref, name string, number int) bool {
+	commits := here.commits(ctx, "refs/heads/"+name+".."+ref)
+	effect := inEffect(commits)
+	for _, commit := range commits {
+		if pullOf(commit) == number {
+			return !effect[commit.Hash]
+		}
+	}
+	return false
+}
+
+// pullNumber is the pull request a host's merge names at the end of its subject, `(#N)`.
+var pullNumber = regexp.MustCompile(`\(#([0-9]+)\)$`)
+
+// pullOf is the pull request number a commit's subject ends with, 0 when none.
+func pullOf(commit cards.Commit) int {
+	match := pullNumber.FindStringSubmatch(subject(commit))
+	if match == nil {
+		return 0
+	}
+	number, _ := strconv.Atoi(match[1])
+	return number
 }
 
 // marked says whether one of a branch's commits is its batch's first commit, `Batch: NAME`.
@@ -51,19 +100,6 @@ func marked(commits []cards.Commit, name string) bool {
 func subject(commit cards.Commit) string {
 	first, _, _ := strings.Cut(commit.Message, "\n")
 	return strings.TrimSpace(first)
-}
-
-// batchLanded says whether a batch at tip is merged into a default ref or adds nothing to it.
-func batchLanded(ctx context.Context, judge *judge, tip string) bool {
-	if tip == "" {
-		return false
-	}
-	for _, ref := range judge.defaults {
-		if count, known := judge.git.ahead(ctx, ref, tip); (known && count == 0) || judge.git.addsNothing(ctx, ref, tip) {
-			return true
-		}
-	}
-	return false
 }
 
 // landedByMerge are the slices of the batches merged into ref since tip that landed with them:
@@ -111,8 +147,9 @@ func (here repo) landedByMerge(ctx context.Context, ref, tip string) map[string]
 }
 
 // inEffect are the commits (a child before its parents, as git log --topo-order lists them) that no
-// later commit in effect reverts (`This reverts commit H`, H whole or a prefix): a slice reverted
-// out of its batch, as `jst batch` advises, is undone, and a revert of that revert puts it back.
+// later commit in effect reverts (`This reverts commit H`, H whole or a prefix; `Reverts
+// OWNER/REPO#N`, the commit whose subject ends `(#N)`): a slice reverted out of its batch, as
+// `jst batch` advises, is undone, and a revert of that revert puts it back.
 func inEffect(commits []cards.Commit) map[string]bool {
 	reverted, found := map[string]bool{}, map[string]bool{}
 	for index, commit := range commits {
@@ -120,12 +157,15 @@ func inEffect(commits []cards.Commit) map[string]bool {
 			continue
 		}
 		found[commit.Hash] = true
-		targets, _ := cards.Reverted(commit.Message)
-		for _, target := range targets {
-			for _, older := range commits[index+1:] {
+		targets, pulls := cards.Reverted(commit.Message)
+		for _, older := range commits[index+1:] {
+			for _, target := range targets {
 				if strings.HasPrefix(older.Hash, target) {
 					reverted[older.Hash] = true
 				}
+			}
+			if number := pullOf(older); number > 0 && slices.Contains(pulls, number) {
+				reverted[older.Hash] = true
 			}
 		}
 	}

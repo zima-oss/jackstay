@@ -219,7 +219,7 @@ func (tidy *tidier) survey(ctx context.Context, wanted scope) (*report, error) {
 
 	// Every local batch is read, whatever the scope, before anything is judged: a sweep that
 	// removes a landed batch has read its members first.
-	judge.landedBatches = landedBatches(ctx, judge, here, local)
+	judge.landedBatches, judge.unknownBatches = landedBatches(ctx, judge, here, local)
 	for line, batch := range tidy.batches {
 		if _, read := judge.landedBatches[line]; !read {
 			judge.landedBatches[line] = batch

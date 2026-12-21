@@ -1148,7 +1148,7 @@ only with `--fix`. An open pull request keeps a branch whatever git says.
 |---|---|
 | every commit is on the default branch, the remote's or the local one (`merged`) | it is the default branch, or checked out in a kept worktree |
 | merging it into the default branch changes no file and takes no work back (`adds-nothing`, the guard's test) | a pull request from it is open (`pr-open`) |
-| a landed batch took it at this very tip: a local batch branch merged into the default branch or adding nothing to it, or a batch merged into the default branch, holds a member commit of it, every one of them in effect, the newest naming its tip (`batch-landed`, section 8.7) | |
+| a landed batch took it at this very tip: a local batch branch that is finished (merged, adding nothing, or the head of a merged pull request whose squash is not reverted), or a batch merged into the default branch, holds a member commit of it, every one of them in effect, the newest naming its tip (`batch-landed`, section 8.7) | only GitHub could show its batch landed, and GitHub was not asked or could not say (`batch-landing-unknown`) |
 | GitHub lists a merged pull request from it whose head is or holds its tip (`pr-merged`) | it has commits after its merged pull request's head |
 | with no pull request of its name, GitHub's search by its tip finds a merged one whose head is or holds it (`pr-merged`) | a pull request that search finds is open |
 | | none of the above can be shown (`own-work`) |
@@ -1350,11 +1350,20 @@ follows the last one). No file, ref or config key of jackstay's records it.
 - **After landing**, a slice that does not overlap another adds nothing to the default branch
   (`adds-nothing`, section 8.4). Slices that touched the same lines, or whose lines a later slice
   rewrote, do not merge cleanly once the batch resolved them, so tidy reads the batch's commits
-  (`batch-landed`, section 8.4), from one of two sources: a local batch branch that is merged into
-  the default branch or adds nothing to it (`DEFAULT..NAME`), or a batch merged into the default
+  (`batch-landed`, section 8.4), from one of two sources: a local batch branch (`DEFAULT..NAME`)
+  that tidy finds finished, or a batch merged into the default
   branch (a merge on its first-parent line since the slice whose other parent's first-parent line
-  reaches `Batch: NAME`). Over the source's commits, child before parent, a commit is in effect
-  unless a later commit in effect reverts it (`This reverts commit H`, H whole or a prefix), so a
+  reaches `Batch: NAME`). A batch branch is finished when it is merged into the default branch,
+  adds nothing to it, or is the head of a merged pull request (`pr-merged`, the same lookup as for
+  any branch, made once): a squashed batch stops adding nothing as soon as the default branch
+  changes the lines it resolved again, and the pull request still says it landed. Then the squash
+  must still be in effect on the default branch: the commit since the batch whose subject ends
+  `(#N)`, as the host writes it, reverted by none in effect (`This reverts commit H`, or the host's
+  `Reverts OWNER/REPO#N`). Without GitHub (`--no-github`, offline, a failed lookup) such a batch's
+  slices are kept (`batch-landing-unknown`) and a note says so. Each batch branch is judged before
+  any slice. Over the source's commits, child before parent, a commit is in effect
+  unless a later commit in effect reverts it (`This reverts commit H`, H whole or a prefix;
+  `Reverts OWNER/REPO#N`, the commit whose subject ends `(#N)`), so a
   revert of a revert restores it; for a merged batch every commit since the slice counts, a revert
   on the default branch too, and the merge itself must be in effect (a revert of the merge, `git
   revert -m 1` or a host's revert button, takes the whole batch back out). A merged batch branch

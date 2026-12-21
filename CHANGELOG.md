@@ -88,8 +88,9 @@ What changed in each jackstay release, newest first. The form follows
   rebase; nothing is stored but git's branches and commits. Once the batch lands, `jst tidy` finds
   its slices finished, overlapping ones too: a slice is `batch-landed` when the batch holds its
   member commits, none reverted, and the newest names its tip. A squash-landed batch's slices are
-  recognised while the batch branch is still here, so sweep with `jst tidy --fix` before deleting
-  it by hand; a batch merged with a merge commit is read from the default branch, and a reverted
+  recognised while the batch branch is still here (through its merged pull request once the
+  default branch has moved on; without GitHub they are kept, `batch-landing-unknown`), so sweep
+  with `jst tidy --fix` before deleting it by hand; a batch merged with a merge commit is read from the default branch, and a reverted
   merge or squash leaves its slices kept.
 - `jst cards new --from-review TASK ROUND --finding ID` makes a card of a review's finding (a
   deferred one, say): the number from `jst id next` of `cards.series`, the file a copy of

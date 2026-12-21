@@ -13,6 +13,7 @@ const (
 	whyMerged          = "merged"
 	whyAddsNothing     = "adds-nothing"
 	whyBatchLanded     = "batch-landed"
+	whyBatchUnknown    = "batch-landing-unknown"
 	whyPullMerged      = "pr-merged"
 	whyDetachedOnMain  = "detached-on-default"
 	whyDetachedHeld    = "detached-held"
@@ -50,6 +51,7 @@ const (
 	noteSearchFailed    = "github-search-failed"
 	noteSearchRefused   = "github-search-refused"
 	noteProcessUnusable = "process-table-unreadable"
+	noteBatchUnknown    = "batch-landing-unknown"
 )
 
 // A reason is a verdict or a reason to keep an item: an identifier and its words.
@@ -103,15 +105,23 @@ type judge struct {
 	defaults []string
 	// remote is the remote the pull requests live on ("" when there is none).
 	remote string
-	// landedBatches are the members of the local batch branches that add nothing to the default
-	// branch: `SLICE@TIP` → the batch's name (read before any branch is judged).
+	// landedBatches are the members of the local batch branches that landed: `SLICE@TIP` → the
+	// batch's name (read before any branch is judged).
 	landedBatches map[string]string
-	notes         []note
+	// unknownBatches are the members of the local batch branches only GitHub could show landed,
+	// when it could not be asked: `SLICE@TIP` → why.
+	unknownBatches map[string]string
+	// verdicts are the verdicts given, by `NAME@TIP`: a batch branch is judged before its slices
+	// and once more in the report, and GitHub is asked once.
+	verdicts map[string]verdict
+	notes    []note
 }
 
 type verdict struct {
 	finished bool
 	why      reason
+	// pull is the merged pull request a pr-merged verdict rests on (0 for the others).
+	pull int
 }
 
 func finished(id, format string, values ...any) verdict {
@@ -131,6 +141,19 @@ func (judge *judge) say(id, format string, values ...any) {
 // first: for pull requests from a branch of its name and, when there is none, for those that hold
 // its tip.
 func (judge *judge) branch(ctx context.Context, name, tip string) verdict {
+	if given, ok := judge.verdicts[name+"@"+tip]; ok {
+		return given
+	}
+	given := judge.decide(ctx, name, tip)
+	if judge.verdicts == nil {
+		judge.verdicts = map[string]verdict{}
+	}
+	judge.verdicts[name+"@"+tip] = given
+	return given
+}
+
+// decide is branch's verdict, asked once.
+func (judge *judge) decide(ctx context.Context, name, tip string) verdict {
 	if name == judge.defaultShort || "refs/heads/"+name == judge.defaultRef {
 		return kept(whyDefault, "the default branch")
 	}
@@ -191,6 +214,9 @@ func (judge *judge) branch(ctx context.Context, name, tip string) verdict {
 	if found, ok := judge.mergedHolding(ctx, tip, held); ok {
 		return found
 	}
+	if why, ok := judge.unknownBatches[name+"@"+tip]; ok {
+		return kept(whyBatchUnknown, "%s", why)
+	}
 	return kept(whyOwnWork, "work of its own that is not on the default branch and not in a merged pull request")
 }
 
@@ -203,7 +229,7 @@ func (judge *judge) branch(ctx context.Context, name, tip string) verdict {
 func (judge *judge) landedInBatch(ctx context.Context, name, tip string) (verdict, bool) {
 	line := name + "@" + tip
 	if batch, ok := judge.landedBatches[line]; ok {
-		return finished(whyBatchLanded, "landed in batch %s (Batch-member: %s), whose branch is merged or adds nothing",
+		return finished(whyBatchLanded, "landed in batch %s (Batch-member: %s), whose branch landed",
 			batch, line), true
 	}
 	for _, ref := range judge.defaults {
@@ -235,12 +261,16 @@ func (judge *judge) mergedHolding(ctx context.Context, tip string, pulls []githu
 			source = " (from " + pull.Head + ")"
 		}
 		if pull.HeadSHA == tip {
-			return finished(whyPullMerged, "pr-merged: #%d%s was merged with this very tip", pull.Number, source), true
+			found := finished(whyPullMerged, "pr-merged: #%d%s was merged with this very tip", pull.Number, source)
+			found.pull = pull.Number
+			return found, true
 		}
 		if judge.git.holds(ctx, pull.HeadSHA, tip) ||
 			(judge.git.fetchPull(ctx, judge.remote, pull.Number, pull.HeadSHA) && judge.git.holds(ctx, pull.HeadSHA, tip)) {
-			return finished(whyPullMerged, "pr-merged: #%d%s was merged at %s, which holds this tip",
-				pull.Number, source, short(pull.HeadSHA)), true
+			found := finished(whyPullMerged, "pr-merged: #%d%s was merged at %s, which holds this tip",
+				pull.Number, source, short(pull.HeadSHA))
+			found.pull = pull.Number
+			return found, true
 		}
 	}
 	return verdict{}, false
