@@ -9,6 +9,12 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
+- `jst stage show STAGE` (`--json`) is a stage's board: each card whose file says `"stage"`,
+  with its state, wave, the branch and worktree that hold it, the batches that take it in, what
+  landed for it and its title, then `next:` (cards `ready`, not blocked, not held, every
+  `depends_on` closed) and `blocked:`. A card's copy is `cards.branch`'s unless a branch bound to
+  it changed it and has not landed: then the branch's copy is shown. A `depends_on` cycle among
+  the stage's cards exits 1. `jst status` gains a line for each stage with open cards.
 - A card is held while a branch bound to it (`jst start --card`) is checked out in a worktree of
   the clone: `jst start --card` refuses a held card (exit 1), naming the branch and worktree that
   hold it, and `jst cards held` (`--json`) lists them. Nothing is stored: once `jst tidy --fix`

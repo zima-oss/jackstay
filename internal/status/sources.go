@@ -18,11 +18,13 @@ import (
 	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/contextbrief"
+	"github.com/zima-oss/jackstay/internal/landed"
 	"github.com/zima-oss/jackstay/internal/procs/background"
 	"github.com/zima-oss/jackstay/internal/project"
 	"github.com/zima-oss/jackstay/internal/receipts"
 	"github.com/zima-oss/jackstay/internal/series"
 	"github.com/zima-oss/jackstay/internal/sessionchat"
+	"github.com/zima-oss/jackstay/internal/stage"
 )
 
 // Source states every source may be in besides its own.
@@ -43,6 +45,24 @@ type CardStatus struct {
 	Status string `json:"status"`
 	Active []Card `json:"active,omitempty"`
 	Error  string `json:"error,omitempty"`
+}
+
+// StageRow is one stage with open cards (not closed, not dropped), read from the board of
+// internal/stage (cards.branch overlaid by the bound branches): the open cards' count and states,
+// the cards to start next and the blocked ones. No title or body is shown.
+type StageRow struct {
+	Stage   string         `json:"stage"`
+	Open    int            `json:"open"`
+	States  map[string]int `json:"states"`
+	Next    []string       `json:"next"`
+	Blocked []string       `json:"blocked"`
+}
+
+// StagesStatus reports the stages with open cards.
+type StagesStatus struct {
+	Status string     `json:"status"`
+	Stages []StageRow `json:"stages,omitempty"`
+	Error  string     `json:"error,omitempty"`
 }
 
 // RunStatus summarizes a recorded gate or receipt and whether it is for the checkout's HEAD.
@@ -127,6 +147,50 @@ func readCards(root string, loaded config.Config) CardStatus {
 		}
 	}
 	sort.Slice(result.Active, func(a, b int) bool { return result.Active[a].ID < result.Active[b].ID })
+	return result
+}
+
+// readStages reads the board of the checkout at root and gives a row for each stage with an open
+// card, by name.
+func readStages(ctx context.Context, root string, loaded config.Config) StagesStatus {
+	if loaded.Section("cards") == nil {
+		return StagesStatus{Status: stateDisabled}
+	}
+	section, err := landed.SectionOf(project.Project{Root: root, Config: loaded})
+	if err != nil {
+		return StagesStatus{Status: stateUnknown, Error: err.Error()}
+	}
+	board, err := stage.Read(ctx, root, section)
+	if err != nil {
+		return StagesStatus{Status: stateUnknown, Error: err.Error()}
+	}
+	result := StagesStatus{Status: stateNone}
+	for _, name := range board.Stages() {
+		chosen := board.Stage(name)
+		row := StageRow{Stage: name, States: map[string]int{}, Next: []string{}, Blocked: []string{}}
+		for _, card := range chosen {
+			if !card.Open() {
+				continue
+			}
+			row.Open++
+			row.States[card.State]++
+			if card.Blocked() {
+				row.Blocked = append(row.Blocked, card.ID)
+			}
+		}
+		if row.Open == 0 {
+			continue
+		}
+		next, err := board.Next(chosen)
+		if err != nil {
+			return StagesStatus{Status: stateUnknown, Error: fmt.Sprintf("stage %s: %v", name, err)}
+		}
+		for _, card := range next {
+			row.Next = append(row.Next, card.ID)
+		}
+		result.Status = "ok"
+		result.Stages = append(result.Stages, row)
+	}
 	return result
 }
 

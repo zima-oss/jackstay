@@ -186,27 +186,10 @@ func cardsCommand(args []string, stdout io.Writer) error {
 	if given.stale {
 		return staleCommand(here, read, ref, given.commitMap, stdout)
 	}
-	entries, disagreements, other, err := here.history(section, ref)
+	entries, disagreements, err := here.landings(section, ref, paths)
 	if err != nil {
 		return err
 	}
-	for _, name := range paths {
-		if section.Snapshots == "" || path.Dir(name) != section.Snapshots || !snapshotName.MatchString(path.Base(name)) {
-			continue
-		}
-		text, err := readFile(proj.Root, name)
-		if err != nil {
-			return project.Fail("%s: %v", name, err)
-		}
-		earlier, _, cardless, err := readSnapshot(text, name)
-		if err != nil {
-			return err
-		}
-		entries = merge(entries, earlier)
-		other.Commits = append(other.Commits, cardless.Commits...)
-		other.Pulls = append(other.Pulls, cardless.Pulls...)
-	}
-	cancel(entries, other)
 	if given.check {
 		found := check(section, read, entries, disagreements)
 		if given.stage != "" {
@@ -243,6 +226,55 @@ func cardsCommand(args []string, stdout io.Writer) error {
 }
 
 func short(hash string) string { return hash[:min(10, len(hash))] }
+
+// landings are what landed for each card on ref: its history joined with the snapshots among paths
+// (the checkout's files) in cards.snapshots, each closing landing a revert names cancelled; and
+// history's disagreements.
+func (here repo) landings(section Section, ref string, paths []string) ([]Entry, []Disagreement, error) {
+	entries, disagreements, other, err := here.history(section, ref)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, name := range paths {
+		if section.Snapshots == "" || path.Dir(name) != section.Snapshots || !snapshotName.MatchString(path.Base(name)) {
+			continue
+		}
+		text, err := readFile(here.git.Dir, name)
+		if err != nil {
+			return nil, nil, project.Fail("%s: %v", name, err)
+		}
+		earlier, _, cardless, err := readSnapshot(text, name)
+		if err != nil {
+			return nil, nil, err
+		}
+		entries = merge(entries, earlier)
+		other.Commits = append(other.Commits, cardless.Commits...)
+		other.Pulls = append(other.Pulls, cardless.Pulls...)
+	}
+	cancel(entries, other)
+	return entries, disagreements, nil
+}
+
+// Landings are what landed for each card on ref in the checkout at root, as `jst cards` reads it:
+// ref's history joined with the checkout's snapshots, a revert cancelling a closing landing.
+func Landings(root string, section Section, ref string) ([]Entry, error) {
+	here := repo{git: gitDir(root)}
+	paths, err := here.workTreePaths()
+	if err != nil {
+		return nil, err
+	}
+	entries, _, err := here.landings(section, ref, paths)
+	return entries, err
+}
+
+// ResolveBranch is the ref cards.branch (branch) is read from in the checkout at root: the
+// remote-tracking copy unless the local branch is ahead of it, as `jst cards` reads it.
+func ResolveBranch(root, branch string) (string, error) {
+	return repo{git: gitDir(root)}.resolveBranch(branch)
+}
+
+// Closing says the entry is a landing that finished its card and no revert cancelled.
+func (entry Entry) Closing() bool { return entry.Kind == "landed" && entry.Closes && !entry.cancelled }
 
 // inStage says whether a card has a file whose `stage` is stage.
 func inStage(read map[string]cardState, card, stage string) bool {

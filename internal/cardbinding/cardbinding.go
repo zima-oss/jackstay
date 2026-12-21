@@ -257,7 +257,7 @@ func Describe(root string, section map[string]any, id string) string {
 			return "Card: " + id
 		}
 		line := "Card: " + id
-		if title := titleOf(matter); title != "" {
+		if title := Title(matter); title != "" {
 			line += " — " + title
 		}
 		if state, _ := matter.Get("state"); state != nil {
@@ -268,8 +268,8 @@ func Describe(root string, section map[string]any, id string) string {
 	return "Card: " + id + " (no card file)"
 }
 
-// titleOf is a card's `title` member, else the text of its body's first `# ` heading.
-func titleOf(matter series.FrontMatter) string {
+// Title is a card's `title` member, else the text of its body's first `# ` heading.
+func Title(matter series.FrontMatter) string {
 	if title, _ := matter.Get("title"); title != nil {
 		if text, ok := title.(string); ok && strings.TrimSpace(text) != "" {
 			return strings.TrimSpace(text)

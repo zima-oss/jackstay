@@ -136,6 +136,20 @@ where it is written:
 - `from_review`: the review finding the card was made from, `{"task", "round", "finding"}`;
   `jst cards new --from-review` writes it.
 
+`jst stage show R2` is the stage's board: each card of stage R2 with its state, wave, the branch
+that holds it, the batches that take it in, what landed for it and its title, then `next:` (the
+cards to start) and `blocked:`. A card's copy is `cards.branch`'s, unless a branch bound to it
+(`jst start --card`) changed the card and has not landed: then the branch's copy is shown, so a
+card an agent marked `blocked` on its branch is blocked on the board before anything lands. A
+card's wave counts the stage's cards before it along `depends_on`; `next:` lists the cards `ready`,
+not `blocked_on` anything, not held, whose `depends_on` are all done, verified or closed by a
+landing. `--json` gives every field. `jst status` shows a line for each stage with open cards.
+
+```sh
+jst stage show R2
+jst stage show R2 --json
+```
+
 A finding a review leaves for later (a rare one, say) can become a card. Name the series the card
 takes its number from and the file it starts as (schema 6; while either is unset the command is
 refused):

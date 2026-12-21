@@ -59,7 +59,7 @@ the installed folder (section 7.1).
 | `receipts`, `baseline` | `jst test -- COMMAND`, `jst test last`, `jst receipts`, `jst baseline` | section 9 |
 | `review` | `jst review` | [review.md](review.md) |
 | `release`, `changes`, `lint`, `delivery` | `jst release`, `jst changes`, `jst lint pr`/`tree`; `delivery`: versioned local checkpoints of `collect` and adoption | [release.md](release.md), section 4 |
-| `cards`, `cardbinding`, `landed`, `ids`, `series`, `records` | the `Card:` rules (shared with the guard), a branch's bound cards (`branch.NAME.jstCard`), `jst cards`, `jst lint range`, `jst id`, numbered series, `jst new`, `jst view` | sections 4, 8.5 |
+| `cards`, `cardbinding`, `landed`, `stage`, `ids`, `series`, `records` | the `Card:` rules (shared with the guard), a branch's bound cards (`branch.NAME.jstCard`), `jst cards`, `jst lint range`, the board of cards (`jst stage show`), `jst id`, numbered series, `jst new`, `jst view` | sections 4, 8.5 |
 | `config`, `check`, `patterns`, `project`, `strictjson` | `jackstay.json` read strictly against one table; `jst check`; `jst patterns`; the project a command runs in; the strict reader of jackstay's JSON | section 3 |
 | `homedir`, `expected` | `~/.jackstay` and its folders, one log line per write; the expected-projects list | sections 3.1, 7.7 |
 | `supervise`, `proctree`, `procs`, `wait`, `flock`, `lock` | starting and stopping processes; `jst bg`, `jst procs`, `jst wait`; the machine-wide lock, `jst lock` | section 5 |
@@ -591,6 +591,49 @@ and subject and no number are one.
 | `<changes.dir>/<slug>.md` (committed) | an entry: [release.md](release.md) section 2 |
 
 `jst cards`, `jst lint`, `jst view` and `jst check` keep no state.
+
+### 4.6 The board: `jst stage show`
+
+The board (`internal/stage`) is every card of the project as the lead's next step needs it, read
+from files and git alone, writing nothing:
+
+- **Which copy.** The card files of `cards.dir` in the tree of `cards.branch`, resolved as
+  `jst cards` resolves it (the remote-tracking copy unless the local branch is ahead). A branch
+  bound to a card (`branch.NAME.jstCard`, section 8.5; a binding whose branch is gone is skipped)
+  overlays the card with its own copy at its tip when that copy differs from `cards.branch`'s and
+  `cards.branch`'s copy is the one at their merge base: the branch changed the card, `cards.branch`
+  has not since. A card file only on such a branch is shown so. A branch merged into
+  `cards.branch` is its own merge base, so its copy never overlays; when both sides changed the
+  file (a squash landing, then a later edit on `cards.branch`), `cards.branch`'s copy stands. Of
+  several bound branches with a copy that overlays, one that holds the card wins, then the first
+  by name. Each row says where its copy was read (`from`: `cards.branch` or the branch).
+- **Held by**: the branches that hold the card (`cardbinding.Held`, section 8.5), with their
+  worktrees.
+- **Batches**: each local branch NAME with a commit past `cards.branch` whose subject is
+  `Batch: NAME` (section 8.7) is a batch; a card is in it when a commit of the batch that carries
+  a `Batch-member:` line names the card on a Card line (`jst batch add` writes the slice's bound
+  cards there).
+- **Landed**: the landings of `jst cards` (section 4.1, snapshots included), counted, and the commit
+  of a closing landing no revert cancelled.
+- **Closed** is `done` or `verified`, or a closing landing; **open** is neither closed nor
+  `dropped`; **blocked** is open and `blocked` or with a `blocked_on`.
+- **Waves**: among the cards shown, 1 for a card that depends on none of them, else one more than
+  the highest wave of those it depends on (the longest path over `depends_on`); a cycle names its
+  cards. **Next**: the cards `ready`, with no `blocked_on`, not held, every card of `depends_on`
+  closed (one without a card file is not), by wave and then ID.
+
+`jst stage show STAGE [--json]` gives the cards whose copy says `"stage": "STAGE"`, one row each
+(ID, state, wave, held by, batches, landings, `from`, title), then `next:` and `blocked:`. Exit 0
+shown; 1 the stage's `depends_on` go round in a cycle (rows shown without waves, no `next:`);
+2 the request, `jackstay.json` without `cards`, a card file or git unusable, or no card of the
+stage (the stages there are named); 5 git output of an unexpected shape.
+
+`jst status` reads the same board for its `stages` source: one row per stage with an open card,
+its open cards counted by state, `next` and `blocked`; a cycle leaves the source `unknown`.
+
+The board's API is what later commands build on: `stage.Read` (the board), `Board.Card`,
+`Board.Stage`, `Board.Stages`, `Board.Ready`, `Board.Next`, `stage.Waves`, and a card's `Closed`,
+`Open`, `Blocked` and its whole front matter (`Card.Matter`).
 
 ## 5. Processes: `jst bg`, `jst procs`, `jst wait`, `jst lock`
 
