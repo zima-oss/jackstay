@@ -27,10 +27,11 @@ moved", never re-checked, and the refusal names what it looked for.
 
   --change N|URL   an existing open change request from this branch
   --title T        the new change request's title
-  --body-file F    its description, from a file (without it, one from the branch's commits,
-                   with the newest Changes: line their bodies hold, one Card line naming every
-                   card their Card lines name, ID (closes) where any closes it, and every
-                   Batch-member: line and line that says what a commit reverts)
+  --body-file F    its description, from a file (without it, one from the branch's commits: one
+                   commit's body or the list of their subjects, without its metadata lines, then
+                   one block read from their whole messages: every line that says what a commit
+                   reverts, the newest Changes: line, one Card line naming every card their Card
+                   lines name, ID (closes) where any closes it, and every Batch-member: line)
   --card ID        the card the change is for (repeatable), or none with --reason; needed only
                    where neither the commits nor --body-file give a Card line (without
                    --body-file, the commits' revert and Batch-member: lines are kept beside

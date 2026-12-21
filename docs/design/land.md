@@ -138,12 +138,14 @@ lands no description.
 7. **Clean up.** Delete the remote branch only under today's lease and checks (merged at that head,
    no other open change on it, push destinations verified). `jst tidy` removes the local branch.
 
-Without `--card` and `--body-file`, a new change's description comes from the branch's commits:
-one commit's body, or the commits' subjects followed by every line that says what a commit reverts
-(`This reverts commit H`, `Reverts OWNER/REPO#N`), the newest `Changes:` line their bodies hold,
-the union of their Card lines (one line naming every card any of them names, `ID (closes)` where
-any closes it; a `Card: none (…)` line only when none names a card) and every `Batch-member:`
-line. With `--card` and no `--body-file`, the description is those revert lines, the given Card
+Without `--card` and `--body-file`, a new change's description comes from the branch's commits,
+one path for one commit or several: the prose (one commit's body, or the list of the commits'
+subjects) with its metadata lines taken out, then one block read from the commits' whole messages,
+never from the prose: every line that says what a commit reverts (`This reverts commit H`,
+`Reverts OWNER/REPO#N`), the newest `Changes:` line, the union of their Card lines (one line
+naming every card any of them names, `ID (closes)` where any closes it; a `Card: none (…)` line
+only when none names a card) and every `Batch-member:` line. Metadata lines are read at the first
+column wherever a message holds them, its subject line included; an indented line is prose. With `--card` and no `--body-file`, the description is those revert lines, the given Card
 line and the `Batch-member:` lines. Whatever its source, a description that lacks a card, a
 `(closes)` or a `Batch-member:` line one of the branch's commits gives is refused with the lines
 to paste (`card-line-incomplete`, [implementation.md](implementation.md) section 4.1). `--closes` writes the `--card` cards `ID (closes)`; each card's file in the

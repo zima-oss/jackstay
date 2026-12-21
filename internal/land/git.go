@@ -215,38 +215,61 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 	return body, nil
 }
 
-// filled is a description from the branch's commits the base lacks: one commit's body, or a list
-// of the commits' subjects with the newest `Changes:` line their bodies hold and the union of
-// their messages' lines (rules' UnionOf): one Card line naming every card any of them names, `(closes)`
-// where any closes it, every `Batch-member:` line, and every line that says what a commit reverts
-// (`This reverts commit H`, `Reverts OWNER/REPO#N`, so that `jst cards --check` sees the revert).
+// filled is a description from the branch's commits the base lacks, one path for one commit or
+// several: the prose (one commit's body, or a list of the commits' subjects) with its metadata
+// lines taken out, then one block of metadata read from the commits' whole messages, never from
+// the prose: every line that says what a commit reverts (`This reverts commit H`,
+// `Reverts OWNER/REPO#N`, so that `jst cards --check` sees the revert), the newest `Changes:` line,
+// and the union of their lines (rules' UnionOf): one Card line naming every card any of them names,
+// `(closes)` where any closes it, and every `Batch-member:` line. Metadata lines are those the
+// readers read: at the first column (a revert line as cards.RevertLines reads it); an indented
+// line is prose and stays.
 func (work *session) filled(rules cards.Rules) string {
 	subjects, bodies, messages := work.branchCommits()
 	if len(subjects) == 0 {
 		return ""
 	}
-	if len(subjects) == 1 {
-		return bodies[0]
+	prose := bodies[0]
+	if len(subjects) > 1 {
+		var list []string
+		for _, subject := range subjects {
+			list = append(list, "- "+subject)
+		}
+		prose = strings.Join(list, "\n")
 	}
-	var list []string
 	changes := ""
-	for index, subject := range subjects {
-		list = append(list, "- "+subject)
-		if line := lastLineWith(bodies[index], "Changes:"); line != "" {
-			changes = line
+	for _, message := range messages {
+		for _, line := range strings.Split(message, "\n") {
+			if strings.HasPrefix(line, "Changes: ") {
+				changes = strings.TrimSpace(line)
+			}
 		}
 	}
 	union := rules.UnionOf(messages)
-	if len(union.Reverts) > 0 {
-		list = append(list, "", strings.Join(union.Reverts, "\n"))
-	}
-	var trailer []string
+	body := withoutMetadata(prose)
+	body = withLine(body, strings.Join(union.Reverts, "\n"))
+	var block []string
 	for _, line := range append([]string{changes, union.Card}, union.BatchMembers...) {
 		if line != "" {
-			trailer = append(trailer, line)
+			block = append(block, line)
 		}
 	}
-	return withLine(strings.Join(list, "\n"), strings.Join(trailer, "\n"))
+	return withLine(body, strings.Join(block, "\n"))
+}
+
+// withoutMetadata is prose with the lines filled reads as metadata taken out (`Card: `,
+// `Batch-member: ` and `Changes: ` at the first column, and revert lines), and the blank lines
+// left around it.
+func withoutMetadata(prose string) string {
+	var kept []string
+	for _, line := range strings.Split(prose, "\n") {
+		if strings.HasPrefix(line, "Card: ") || strings.HasPrefix(line, "Batch-member: ") || strings.HasPrefix(line, "Changes: ") ||
+			len(cards.RevertLines(line)) > 0 {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Trim(strings.Join(kept, "\n"), "\r\n")
 }
 
 // branchCommits are the branch's commits the base lacks, oldest first, read as CommitsBetween

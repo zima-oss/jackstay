@@ -68,17 +68,6 @@ func withoutCardLines(body string) string {
 	return strings.TrimRight(strings.Join(kept, "\n"), "\n \t")
 }
 
-// lastLineWith is a text's last line that starts with prefix, trimmed ("" without one).
-func lastLineWith(text, prefix string) string {
-	found := ""
-	for _, each := range strings.Split(text, "\n") {
-		if each = strings.TrimSpace(each); strings.HasPrefix(each, prefix) {
-			found = each
-		}
-	}
-	return found
-}
-
 // cardsSectionOf is the `cards` section of a jackstay.json (as bytes) when it puts the Card line
 // in the change request's description (`cards.unit` `pr`, the default), else nil.
 func cardsSectionOf(data []byte) map[string]any {

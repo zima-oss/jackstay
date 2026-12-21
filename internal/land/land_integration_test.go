@@ -1318,18 +1318,45 @@ func TestTheCommitsLinesAreReadAsTheRuleReadsThem(t *testing.T) {
 	}
 }
 
-// One commit: its body is the description, indentation kept, so an indented Card line is no Card
-// line and the base's demand for one refuses it.
+// One commit: its body, indentation kept, is the prose, so an indented Card line is no Card line
+// and the base's demand for one refuses it.
 func TestAnIndentedCardLineInTheOnlyCommitIsNoCardLine(t *testing.T) {
 	land := newLandRepo(t, cardSettings, twoCards, nil)
 	land.Git("commit", "-q", "--amend", "--allow-empty", "--cleanup=verbatim", "-m", "feature\n\n  Card: APP-2 (closes)\n")
 	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
 	out := land.expect(1, "refused", "--title", "one step")
 	contains(t, out, "no commit of the branch has one")
-	land.Git("commit", "-q", "--amend", "--allow-empty", "--cleanup=verbatim", "-m", "feature\nCard: APP-2 (closes)\n")
-	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
-	land.expect(0, "landed", "--title", "one step")
-	if len(land.host.opens) != 1 || land.host.opens[0].Body != "Card: APP-2 (closes)" {
-		t.Fatalf("opens %+v", land.host.opens)
+}
+
+// One path for one commit or several: the prose with its metadata lines taken out, then one block
+// of metadata from the whole messages, wherever a message holds it (the subject line, the first
+// paragraph); an indented line stays prose.
+func TestTheMetadataBlockComesFromTheWholeMessages(t *testing.T) {
+	const member = "Batch-member: slice-2@0123456789abcdef0123456789abcdef01234567"
+	for _, tc := range []struct {
+		name     string
+		messages []string // the branch's commits; the first replaces the "feature" commit
+		want     string
+	}{
+		{"the subject is the Card line", []string{"Card: APP-1\n"}, "Card: APP-1\n"},
+		{"the first paragraph of one commit", []string{"feature\nCard: APP-2 (closes)\n" + member + "\n"},
+			"Card: APP-2 (closes)\n" + member + "\n"},
+		{"one commit's body keeps its prose and indented lines", []string{"feature\n\nWhat it does.\n  Card: APP-2 (closes)\nCard: APP-1\n\nMore.\n"},
+			"What it does.\n  Card: APP-2 (closes)\n\nMore.\n\nCard: APP-1\n"},
+		{"several commits", []string{"Card: APP-1\n", "second\n" + member + "\nCard: APP-2 (closes)\n", "third\n\n  Card: APP-3\n"},
+			"- Card: APP-1\n- second\n- third\n\nCard: APP-1, APP-2 (closes)\n" + member + "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			land := newLandRepo(t, cardSettings, twoCards, nil)
+			land.Git("commit", "-q", "--amend", "--allow-empty", "--cleanup=verbatim", "-m", tc.messages[0])
+			for _, message := range tc.messages[1:] {
+				land.Git("commit", "-q", "--allow-empty", "--cleanup=verbatim", "-m", message)
+			}
+			land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+			land.expect(0, "landed", "--title", "a change")
+			if len(land.host.opens) != 1 || land.host.opens[0].Body != tc.want {
+				t.Fatalf("opens %+v, want a description %q", land.host.opens, tc.want)
+			}
+		})
 	}
 }
