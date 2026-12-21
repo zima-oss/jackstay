@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/adopt/templates"
+	projectconfig "github.com/zima-oss/jackstay/internal/config" // `config` is the parameter that holds the file
 	scopes "github.com/zima-oss/jackstay/internal/testing"
 )
 
@@ -155,8 +156,10 @@ func testText(config map[string]any) string {
 		"  (`jst test list` names them and when each is due). Only `passed` is a pass: read the last\n" +
 		"  `jst test:` line. After a failure, `jst test last`, not a rerun (a run not logged names its\n" +
 		"  output file)."
-	if _, gate := scopes["gate"]; gate && !splitsChanges(config) {
-		text += "\n  Before a pull request: `jst test gate --commit HEAD` (on a clean copy of the commit)."
+	// The top scope: the last of `test.selection.order`, else `gate`.
+	top := projectconfig.TopScope(section(config, "test"))
+	if _, declared := scopes[top]; declared && !splitsChanges(config) {
+		text += "\n  Before a pull request: `jst test " + top + " --commit HEAD` (on a clean copy of the commit)."
 	}
 	if section(section(config, "test"), "selection") != nil {
 		text += "\n  Preview path-based selection with `jst test plan changed --base REF`."

@@ -229,11 +229,12 @@ The `plan` lines print the choice, each matching rule, the scope's `when` and th
 nothing. `auto` runs the chosen scope in the working tree; `changed BASE..REV` runs it on a clean
 copy of REV.
 
-- `order` lists declared scopes from least to most strict and ends with `gate`.
+- `order` lists declared scopes from least to most strict, each once; its last entry is the
+  **top scope**, whatever its name. Without `test.selection` the top scope is `gate`.
 - A rule maps repository-relative path globs to a scope. `*` matches within one path segment; `**`
   matches zero or more whole segments.
 - Every path touched by a commit counts, a deleted path and both names of a rename included. The
-  strictest matching rule wins. An unmatched path or an empty range chooses `gate`.
+  strictest matching rule wins. An unmatched path or an empty range chooses the top scope.
 - In the working tree, the committed range through HEAD counts, and so do the uncommitted and
   untracked paths `git status` lists (ignored files do not). With `--commit REV` or `BASE..REV`
   only the committed range counts.

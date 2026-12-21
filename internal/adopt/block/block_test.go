@@ -58,6 +58,15 @@ func TestTheBlockGolden(t *testing.T) {
 			Has: everyCommand},
 		"scopes-no-gate": {Config: map[string]any{"test": map[string]any{"scopes": map[string]any{"quick": map[string]any{}}}},
 			Has: everyCommand},
+		// The top scope is the last of the order, x-all here; no scope is named gate.
+		"selection-top": {Config: map[string]any{"jackstay_schema": 5, "test": map[string]any{
+			"scopes": map[string]any{"x-docs": map[string]any{}, "x-all": map[string]any{}},
+			"selection": map[string]any{"order": []any{"x-docs", "x-all"},
+				"rules": []any{map[string]any{"glob": "docs/**", "scope": "x-docs"}}}}}, Has: everyCommand},
+		// A scope named gate below the top: the advice names the top.
+		"selection-gate-below-top": {Config: map[string]any{"jackstay_schema": 5, "test": map[string]any{
+			"scopes":    map[string]any{"gate": map[string]any{}, "x-all": map[string]any{}},
+			"selection": map[string]any{"order": []any{"gate", "x-all"}}}}, Has: everyCommand},
 		"profile": {Config: everySection, Has: everyCommand,
 			Rules: []string{"`just gate` is the gate.", "Ask before merging."}, LeaveOut: []string{"owner", "review"}},
 	}

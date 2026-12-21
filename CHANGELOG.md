@@ -61,6 +61,22 @@ What changed in each jackstay release, newest first. The form follows
   one commit; an indented body line is never taken for one. The description is the prose (one
   commit's body or the list of subjects) without those lines, then one block of them.
 
+### Changed
+
+- The top scope of `test.selection` is the last entry of its `order`, whatever its name: no scope
+  named `gate` is required, and an unmatched path or an empty range selects the top. Without
+  `test.selection` the top is still `gate`. `jst land`'s local pass counts a pass of the base's top
+  scope beside `jst test changed`.
+
+### Fixed
+
+- The guard refuses deleting the configured default branch (`cards.branch`, `release.base`) of the
+  project a push runs in (`git -C`, a `cd` before it) on the remote, not only `main` and `master`.
+- The AGENTS block's advice before a pull request names the top scope (`jst test x-all --commit
+  HEAD`), also in a project with no scope named `gate`.
+- `jst lint` fetches a missing commit of a pull request from the project's remote
+  (`github.remote`, as other commands pick it), not from `origin` by name.
+
 ## 0.7.3 — 2026-12-16
 
 ### Fixed

@@ -55,7 +55,7 @@ column is the gist of its `Instead`.
 | `git-rm-force` | `git rm -f` | without `-f` (git itself refuses to lose changes); `--cached`; `-n` | `git rm`; `git rm --cached` |
 | `git-push-force` | `git push --force`, `-f`, `+refspec`, `--mirror` | `--force-with-lease` (without `--force` beside it) | `--force-with-lease --force-if-includes` with a plain refspec |
 | `git-push-prune` | `git push --prune` | with `--dry-run` | `--prune --dry-run`; `git push <remote> --delete <name>` for one branch |
-| `git-push-delete-protected` | `git push --delete` / `:branch` of `main` or `master` | any other branch | nothing: `main` and `master` are not deleted from a session |
+| `git-push-delete-protected` | `git push --delete` / `:branch` of `main`, `master`, `cards.branch` or `release.base` | any other branch | nothing: the default branches are not deleted from a session |
 | `git-branch-force-delete` | `git branch -D` (or `-d --force`) | when another branch, tag or remote ref still holds the branch's commits; when the branch adds nothing to the default branch (below); `-D -r`; a warning when the host merged its pull request with this tip (below) | `jst tidy --branch <name>` (section 8.4 of `implementation.md`); `git branch -d`; `git fetch` first after a squash merge; `git tag archive/<name> <name>` first |
 | `git-branch-reset` | `git checkout -B`, `git switch -C`, `git branch -f`, `-M`/`-C` over an existing branch, `git update-ref refs/heads/<name>` | when the branch does not exist yet, or another ref holds its commits | `git tag archive/<name> <name>` first; `-b` / `-c` |
 | `git-stash-drop`, `git-stash-clear` | `git stash drop`, `git stash clear` | `apply`, `pop`, `list`, `branch` | `git stash apply`; `git stash branch <name>` |

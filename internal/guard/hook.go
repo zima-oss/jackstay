@@ -61,14 +61,15 @@ func command(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // A project is what the hook knows of the project a call runs in.
 type project struct {
-	name    string
-	root    string
-	guard   map[string]any
-	classes config.PathClasses
-	cards   map[string]any
-	broken  bool   // it declares `cards` and the section cannot be used
-	problem string // why its jackstay.json cannot be used, or ""
-	stamp   string // the path, size and time of an unusable jackstay.json, "" when it changed while it was read
+	name     string
+	root     string
+	guard    map[string]any
+	classes  config.PathClasses
+	cards    map[string]any
+	broken   bool     // it declares `cards` and the section cannot be used
+	branches []string // its configured default branches, which a push may not delete
+	problem  string   // why its jackstay.json cannot be used, or ""
+	stamp    string   // the path, size and time of an unusable jackstay.json, "" when it changed while it was read
 }
 
 // projectOf reads the project around a folder: a broken section the guard does not read takes
@@ -100,6 +101,27 @@ func projectOf(folder string) project {
 	// A jackstay.json whose classes cannot be established gives none: nothing is deleted by class.
 	found.classes, _, _, _ = config.ClassesAt(folder)
 	found.cards, found.broken = CardsOf(folder)
+	found.branches = branchesIn(found.cards, loaded.Section("release"))
+	return found
+}
+
+// BranchesOf are the configured default branches of the project around a folder (`cards.branch`,
+// `release.base`); none outside a project, and only those of its sections that can be used.
+func BranchesOf(folder string) []string {
+	_, loaded, err := config.Load(folder, []string{})
+	if err != nil {
+		return nil
+	}
+	return branchesIn(loaded.Section("cards"), loaded.Section("release"))
+}
+
+func branchesIn(cards, release map[string]any) []string {
+	var found []string
+	for _, branch := range []any{cards["branch"], release["base"]} {
+		if name, _ := branch.(string); name != "" && !slices.Contains(found, name) {
+			found = append(found, name)
+		}
+	}
 	return found
 }
 
@@ -168,7 +190,7 @@ func environment() map[string]string {
 func (found project) settingsFor(folder string, scratch []string, within budgets) Settings {
 	return Settings{Folder: folder, Environ: environment(), Scratch: scratch, Home: homedir.AccountHome(),
 		ProjectRoot: found.root, Guard: found.guard, Classes: &found.classes, Cards: found.cards, CardsBroken: found.broken, CardsAt: CardsOf,
-		Git: NewGitWithBudget(CardRange, within.question, within.call), TrashKeep: trash.Keeps(folder),
+		Branches: found.branches, BranchesAt: BranchesOf, Git: NewGitWithBudget(CardRange, within.question, within.call), TrashKeep: trash.Keeps(folder),
 		Deadline: within.reading, Merged: MergedOnHost}
 }
 

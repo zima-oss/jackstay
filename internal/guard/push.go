@@ -10,6 +10,8 @@ import (
 	"github.com/zima-oss/jackstay/internal/cards"
 )
 
+// protectedBranches are git's conventional default branches; a project's configured ones
+// (Settings.Branches) are protected as well.
 var protectedBranches = []string{"main", "master"}
 
 var pushSettings = regexp.MustCompile(`(?i)^(?:remote|push|branch|url|include|includeif)\.`)
@@ -41,6 +43,7 @@ func (job *gitJob) pushDeletesProtected(found report) {
 			refs = append(refs, one.value())
 		}
 	}
+	var protected []string // read only for a push that deletes
 	var gone []string
 	for _, ref := range refs {
 		name := ref
@@ -50,13 +53,53 @@ func (job *gitJob) pushDeletesProtected(found report) {
 			}
 			name = ref[1:]
 		}
-		if slices.Contains(protectedBranches, strings.TrimPrefix(name, "refs/heads/")) {
+		if protected == nil {
+			protected = job.protectedBranches()
+		}
+		if slices.Contains(protected, strings.TrimPrefix(name, "refs/heads/")) {
 			gone = append(gone, name)
 		}
 	}
 	if len(gone) > 0 {
 		found("it deletes the branch "+strings.Join(gone, ", ")+" on the remote, for everyone", "")
 	}
+}
+
+// pushRepositories says which repositories a push acts on, for every check of a push: the folders
+// it runs in (the hook's folder, a `cd` before it, each `git -C`), "" for one the guard cannot
+// name; redirected when --git-dir, --work-tree, GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR or
+// core.worktree put the repository elsewhere, so that no folder says which it is.
+func (job *gitJob) pushRepositories() (folders []string, redirected bool) {
+	if job.call.elsewhere || job.redirected {
+		return nil, true
+	}
+	return job.wheres, false
+}
+
+// protectedBranches are main, master and the configured default branches of the project of each
+// repository the push acts on; where a repository is not known, the hook's own project's, so a
+// push the guard cannot place is never less protected than one in the hook's folder.
+func (job *gitJob) protectedBranches() []string {
+	settings := job.reader.settings
+	folders, redirected := job.pushRepositories()
+	var configured []string
+	if redirected {
+		configured = settings.Branches
+	}
+	for _, where := range folders {
+		if where == "" || settings.BranchesAt == nil {
+			configured = append(configured, settings.Branches...)
+		} else {
+			configured = append(configured, settings.BranchesAt(where)...)
+		}
+	}
+	protected := slices.Clone(protectedBranches)
+	for _, name := range configured {
+		if !slices.Contains(protected, name) {
+			protected = append(protected, name)
+		}
+	}
+	return protected
 }
 
 // cardPushRefused and cardPushUnreadable are the two rows of the Card push (docs/design/implementation.md section 4.1): the
@@ -88,7 +131,8 @@ func (reader *reader) cardsAt(folder string) (map[string]any, bool) {
 // cardPush: in a project with a `cards` section, a push that would move `cards.branch` is refused
 // unless every commit it adds has valid `Card:` lines (docs/design/implementation.md section 4.1).
 func (job *gitJob) cardPush(found func(row, why, instead string)) {
-	if job.call.elsewhere || job.redirected {
+	folders, redirected := job.pushRepositories()
+	if redirected {
 		section, broken := job.reader.cardsAt("")
 		if section != nil || broken {
 			found("cards-push", "the repository is named by --git-dir, --work-tree or GIT_DIR, so the "+
@@ -96,7 +140,7 @@ func (job *gitJob) cardPush(found func(row, why, instead string)) {
 		}
 		return
 	}
-	for _, where := range job.wheres {
+	for _, where := range folders {
 		section, broken := job.reader.cardsAt(where)
 		if section == nil && !broken {
 			continue
