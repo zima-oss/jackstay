@@ -32,6 +32,7 @@ const (
 func (tidy *tidier) fix(ctx context.Context, found *report, say func(action)) int {
 	main, failures := found.Repository, 0
 	here := repo{dir: main}
+	tidy.batches = found.batches
 	again := func(wanted scope) (*report, string) {
 		wanted.start = main
 		fresh, err := tidy.survey(ctx, wanted)

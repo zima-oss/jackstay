@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/guard"
 )
@@ -95,6 +96,31 @@ func (here repo) fetchPull(ctx context.Context, remote string, number int, head 
 		return false
 	}
 	return here.succeeds(ctx, "cat-file", "-e", head+"^{commit}")
+}
+
+// commitsSince are the commits on ref that tip lacks (those since their merge base), newest first;
+// none when git cannot say.
+func (here repo) commitsSince(ctx context.Context, ref, tip string) []cards.Commit {
+	return here.commits(ctx, tip+".."+ref)
+}
+
+// commits are the commits of a revision range with their whole messages, newest first; none when
+// git cannot list them.
+func (here repo) commits(ctx context.Context, revisions string) []cards.Commit {
+	if strings.HasPrefix(revisions, "-") {
+		return nil
+	}
+	out, err := here.run(ctx, "log", "-z", "--format=%H%x1f%B", revisions, "--")
+	if err != nil {
+		return nil
+	}
+	var found []cards.Commit
+	for _, record := range strings.Split(string(out), "\x00") {
+		if hash, message, ok := strings.Cut(record, "\x1f"); ok {
+			found = append(found, cards.Commit{Hash: strings.TrimSpace(hash), Message: message})
+		}
+	}
+	return found
 }
 
 // addsNothing is the guard's test (docs/design/guard.md section 0, "A branch that adds nothing"),

@@ -269,3 +269,19 @@ func TestRevertLinesKeepAMergeRevertsContinuation(t *testing.T) {
 		t.Errorf("a continuation alone %q", got)
 	}
 }
+
+func TestBatchMemberSplitsAtTheLastAt(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	for line, want := range map[string][2]string{
+		"Batch-member: fix@" + sha:           {"fix", sha},
+		"Batch-member: user@host/fix@" + sha: {"user@host/fix", sha},
+		"Batch-member: fix@" + sha[:12]:      {},
+		"Batch-member: @" + sha:              {},
+		"Card: fix@" + sha:                   {},
+	} {
+		branch, tip, ok := BatchMember(line)
+		if ok != (want[0] != "") || branch != want[0] || tip != want[1] {
+			t.Errorf("%q: %q %q %v", line, branch, tip, ok)
+		}
+	}
+}

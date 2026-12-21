@@ -232,8 +232,8 @@ func TestMergedAndSquashMergedAreFinishedOwnWorkIsKept(t *testing.T) {
 }
 
 // The slices of a batch squashed into main add nothing to it, so tidy finds them finished; a slice
-// whose line a later slice of the same batch rewrote does not merge cleanly into main, so it is
-// kept, never lost.
+// whose line a later slice of the same batch rewrote does not merge cleanly into main, and is
+// finished because the batch, still here and adding nothing to main, took it at this very tip.
 func TestTheSlicesOfASquashedBatchAreFinished(t *testing.T) {
 	fix := newFixture(t)
 	t.Setenv("HOME", t.TempDir())
@@ -270,8 +270,143 @@ func TestTheSlicesOfASquashedBatchAreFinished(t *testing.T) {
 			t.Errorf("%s: %+v", name, got[name])
 		}
 	}
-	if got["line"].Remove || got["line"].Why.ID != whyOwnWork {
+	if !got["line"].Remove || got["line"].Why.ID != whyBatchLanded {
 		t.Errorf("line: %+v", got["line"])
+	}
+}
+
+// jst runs a jst command in dir and gives its exit status and output.
+func jst(t *testing.T, dir string, words ...string) (int, string) {
+	t.Helper()
+	t.Chdir(dir)
+	command, used, found := cli.Find(words)
+	if !found {
+		t.Fatalf("no jst %v", words)
+	}
+	var out bytes.Buffer
+	code := command.Run(words[used:], nil, &out, &out)
+	return code, out.String()
+}
+
+// overlappingBatch is batch `int` (checked out at the returned path) of the slices `left` and
+// `right`, which both rewrite a.txt from main: the batch resolves their conflict, so neither slice
+// merges cleanly into main once the batch lands. The slices' tips are returned by name.
+func (fix *fixture) overlappingBatch() (string, map[string]string) {
+	t := fix.t
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	batch := filepath.Join(fix.base, "int")
+	if code, out := jst(t, fix.root, "batch", "new", "int", "--no-fetch", "--path", batch); code != 0 {
+		t.Fatalf("jst batch new: exit %d\n%s", code, out)
+	}
+	tips := map[string]string{
+		"left":  fix.branch("left", map[string]string{"a.txt": "left\n", "l.txt": "l\n"}, "main"),
+		"right": fix.branch("right", map[string]string{"a.txt": "right\n", "r.txt": "r\n"}, "main"),
+	}
+	if code, out := jst(t, batch, "batch", "add", "left", "--subject", "left"); code != 0 {
+		t.Fatalf("jst batch add left: exit %d\n%s", code, out)
+	}
+	if code, out := jst(t, batch, "batch", "add", "right", "--subject", "right"); code != 1 || !strings.Contains(out, "conflict") {
+		t.Fatalf("jst batch add right: want a conflict, exit %d\n%s", code, out)
+	}
+	write(t, filepath.Join(batch, "a.txt"), "left and right\n")
+	fix.repo.GitIn(batch, "add", "a.txt")
+	fix.repo.GitIn(batch, "commit", "-q", "--no-edit", "--cleanup=strip")
+	t.Chdir(fix.root)
+	return batch, tips
+}
+
+// landBatch lands batch int on main as one squash commit with message, and pushes it.
+func (fix *fixture) landBatch(message string) {
+	fix.t.Helper()
+	fix.repo.Git("merge", "-q", "--squash", "int")
+	fix.repo.Git("commit", "-qm", message)
+	fix.repo.Git("push", "-q", "origin", "main")
+	if fix.repo.Git("rev-parse", "main^{tree}") != fix.repo.Git("rev-parse", "int^{tree}") {
+		fix.t.Fatal("main's tree is not the batch's")
+	}
+}
+
+// The squash of a batch that `jst land` made keeps the members' lines: a slice at the tip a line
+// names is finished, though its conflict with the other slice keeps it from merging cleanly, and
+// with the batch branch already gone.
+func TestTheOverlappingSlicesOfABatchLandedWithMemberLinesAreFinished(t *testing.T) {
+	fix := newFixture(t)
+	batch, tips := fix.overlappingBatch()
+	fix.landBatch("the batch\n\nBatch-member: left@" + tips["left"] + "\nBatch-member: right@" + tips["right"] + "\n")
+	fix.repo.Git("worktree", "remove", batch)
+	fix.repo.Git("branch", "-D", "int")
+	got := branchVerdicts(fix.plain(scope{}))
+	for _, name := range []string{"left", "right"} {
+		if !got[name].Remove || got[name].Why.ID != whyBatchLanded || !strings.Contains(got[name].Why.Detail, "Batch-member: "+name+"@"+tips[name]) {
+			t.Errorf("%s: %+v", name, got[name])
+		}
+	}
+}
+
+// A batch landed by a squash with no member lines still names its members while its branch is
+// here, adding nothing to main: one sweep finds the slices and the batch finished, whatever the
+// scope. Without the batch branch and the lines, the slices are kept.
+func TestTheSlicesOfALandedBatchBranchAreFinished(t *testing.T) {
+	fix := newFixture(t)
+	batch, tips := fix.overlappingBatch()
+	fix.landBatch("the batch, without its member lines")
+	found := fix.plain(scope{})
+	got := branchVerdicts(found)
+	for _, name := range []string{"left", "right"} {
+		if !got[name].Remove || got[name].Why.ID != whyBatchLanded || !strings.Contains(got[name].Why.Detail, "batch int") ||
+			!strings.Contains(got[name].Why.Detail, tips[name]) {
+			t.Errorf("%s: %+v", name, got[name])
+		}
+	}
+	if tree := treeVerdicts(found)["int"]; !tree.Remove || tree.Why.ID != whyAddsNothing {
+		t.Errorf("the batch: %+v", tree)
+	}
+	if scoped := branchVerdicts(fix.plain(scope{branches: []string{"left"}})); !scoped["left"].Remove {
+		t.Errorf("left, scoped: %+v", scoped["left"])
+	}
+	if failures, done := fix.fix(found); failures != 0 {
+		t.Fatalf("failures %d: %+v", failures, done)
+	}
+	if left := heads(fix); slices.Contains(left, "left") || slices.Contains(left, "right") || slices.Contains(left, "int") {
+		t.Errorf("left after --fix: %v", left)
+	}
+	if _, err := os.Stat(batch); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the batch's worktree: %v", err)
+	}
+
+	again := newFixture(t)
+	batch, _ = again.overlappingBatch()
+	again.landBatch("the batch, without its member lines")
+	again.repo.Git("worktree", "remove", batch)
+	again.repo.Git("branch", "-D", "int")
+	for name, item := range branchVerdicts(again.plain(scope{})) {
+		if item.Remove || item.Why.ID != whyOwnWork {
+			t.Errorf("%s without the batch or its lines: %+v", name, item)
+		}
+	}
+}
+
+// A slice with a commit past the tip its member line names is kept, and so is one whose worktree
+// has edits.
+func TestASliceMovedOnOrDirtyAfterItsBatchLandedIsKept(t *testing.T) {
+	fix := newFixture(t)
+	_, tips := fix.overlappingBatch()
+	fix.landBatch("the batch\n\nBatch-member: left@" + tips["left"] + "\nBatch-member: right@" + tips["right"] + "\n")
+	fix.commitOn("left", "more-left", map[string]string{"later.txt": "later\n"})
+	right := filepath.Join(fix.base, "wt-right")
+	fix.repo.Git("worktree", "add", "-q", right, "right")
+	write(t, filepath.Join(right, "r.txt"), "edited\n")
+	found := fix.plain(scope{})
+	if left := branchVerdicts(found)["left"]; left.Remove || left.Why.ID != whyOwnWork {
+		t.Errorf("left: %+v", left)
+	}
+	tree := treeVerdicts(found)["wt-right"]
+	if tree.Remove || tree.Why.ID != whyBatchLanded || !slices.ContainsFunc(tree.Keep, func(one reason) bool { return one.ID == whyUncommitted }) {
+		t.Errorf("right's worktree: %+v", tree)
+	}
+	if item := branchVerdicts(found)["right"]; item.Remove {
+		t.Errorf("right: %+v", item)
 	}
 }
 

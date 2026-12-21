@@ -1148,6 +1148,7 @@ only with `--fix`. An open pull request keeps a branch whatever git says.
 |---|---|
 | every commit is on the default branch, the remote's or the local one (`merged`) | it is the default branch, or checked out in a kept worktree |
 | merging it into the default branch changes no file and takes no work back (`adds-nothing`, the guard's test) | a pull request from it is open (`pr-open`) |
+| its tip is exactly a `Batch-member: NAME@TIP` of a landed batch: in a commit of the default branch it lacks, or in a local batch branch that is merged or adds nothing (`batch-landed`, section 8.7) | |
 | GitHub lists a merged pull request from it whose head is or holds its tip (`pr-merged`) | it has commits after its merged pull request's head |
 | with no pull request of its name, GitHub's search by its tip finds a merged one whose head is or holds it (`pr-merged`) | a pull request that search finds is open |
 | | none of the above can be shown (`own-work`) |
@@ -1347,9 +1348,15 @@ follows the last one). No file, ref or config key of jackstay's records it.
   lines, the commits, and the open change request from the branch (`OpenChanges`; any error is a
   line, exit 0).
 - **After landing**, the default branch's squash commit carries every member and Card line (land's
-  union, section 4.1). A slice then adds nothing to the default branch and `jst tidy` removes it
-  (`adds-nothing`, section 8.4); a slice whose lines a later slice rewrote does not merge cleanly,
-  so tidy keeps it.
+  union, section 4.1). A slice that does not overlap another then adds nothing to the default
+  branch (`adds-nothing`, section 8.4). Slices that touched the same lines, or whose lines a later
+  slice rewrote, do not merge cleanly once the batch resolved them, so tidy reads the member lines
+  instead (`batch-landed`, section 8.4): a slice whose tip is exactly a recorded `SLICE@TIP` is
+  finished when that line is in a commit of the default branch the slice lacks (the squash
+  `jst land` made), or in a local batch branch that is merged into the default branch or adds
+  nothing to it (a batch landed without the lines, while its branch is here). Tidy reads every
+  local batch before it judges anything, and `--fix` keeps what it read when it removes the batch.
+  A slice with commits past its recorded tip is kept.
 
 Exit: 0 done or nothing to add; 1 refused (`land.alone`, a rewritten slice, nothing of its own), a
 conflict, or git refused; 2 the request; 5 git answered in an unexpected shape.

@@ -33,7 +33,7 @@ const (
 	batchShowUsage = "usage: jst batch show [NAME] [--json]"
 	// batchPrefix begins a batch's first commit, `Batch: NAME`, and the subject of a re-add,
 	// `Batch: update SLICE`.
-	batchPrefix  = "Batch: "
+	batchPrefix  = cards.BatchMarker
 	memberPrefix = "Batch-member: "
 )
 
@@ -119,13 +119,10 @@ func (here repo) readBatch(name, base string) (batchState, error) {
 		subject, _, _ := strings.Cut(commit.Message, "\n")
 		marked = marked || strings.TrimSpace(subject) == batchPrefix+name
 		for _, line := range cards.BatchMembers(commit.Message) {
-			// A branch name may hold `@` (not `@{`): the commit follows the last one.
-			value := strings.TrimPrefix(line, memberPrefix)
-			split := strings.LastIndex(value, "@")
-			if split <= 0 || !treeID.MatchString(value[split+1:]) {
+			slice, tip, ok := cards.BatchMember(line)
+			if !ok {
 				return batchState{}, unexpected("commit %s has a `Batch-member:` line of another shape: %q (BRANCH@COMMIT)", short(commit.Hash), line)
 			}
-			slice, tip := value[:split], value[split+1:]
 			if index := slices.IndexFunc(state.members, func(each member) bool { return each.branch == slice }); index >= 0 {
 				state.members[index].tip, state.members[index].recordedBy = tip, commit.Hash
 			} else {
