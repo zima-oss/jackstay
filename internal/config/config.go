@@ -1212,6 +1212,26 @@ var (
 )
 
 // insideRepo: a path written from the repository's root that stays inside it.
+// cardsIDReadsSeries says the card ID pattern id reads the IDs series hands out (`NAME-` and the
+// number padded to width), tried at numbers of one to seven digits; an unusable pattern is
+// reported elsewhere and counts as reading them.
+func cardsIDReadsSeries(id, name string, width any) bool {
+	compiled, err := regexp.Compile(`^(?:` + id + `)$`)
+	if id == "" || err != nil {
+		return true
+	}
+	digits := 1
+	if value, ok := numberOf(width); ok && value >= 1 && value <= 9 {
+		digits = int(value)
+	}
+	for number := 1; number <= 1_000_000; number *= 10 {
+		if compiled.MatchString(fmt.Sprintf("%s-%0*d", name, digits, number)) {
+			return true
+		}
+	}
+	return false
+}
+
 func insideRepo(repoPath string) bool {
 	if filepath.IsAbs(repoPath) || strings.Trim(repoPath, "/ ") == "" {
 		return false
@@ -1269,8 +1289,19 @@ func stage1Problems(config Config) []sectionProblem {
 		if template, ok := cards["template"].(string); ok && !insideRepo(template) {
 			add("cards", "`cards.template` must be a file inside the repository, written from its root: %q", template)
 		}
-		if name, ok := cards["series"].(string); ok && !has(objectOf(config["ids"]), name) {
-			add("cards", "`cards.series` (%q) has no `ids.%s` entry: a card made from a review takes its number from the counter", name, name)
+		if name, ok := cards["series"].(string); ok {
+			entry, known := objectOf(config["ids"])[name].(map[string]any)
+			files, _ := entry["files"].(string)
+			want := strings.Trim(stringAt(cards, "dir"), "/") + "/" + name + "-{n}-*.md"
+			switch {
+			case !known:
+				add("cards", "`cards.series` (%q) has no `ids.%s` entry: a card made from a review takes its number from the counter", name, name)
+			case has(cards, "dir") && files != want:
+				add("cards", "`ids.%s.files` must be `%s`, the cards `jst cards new` writes, so the counter counts them (it is %s)", name, want, files)
+			}
+			if known && !cardsIDReadsSeries(stringAt(cards, "id"), name, entry["width"]) {
+				add("cards", "`cards.id` does not read the IDs of `ids.%s` (%s-NUMBER): a card made from a review would have no card ID", name, name)
+			}
 		}
 	}
 	ids := objectOf(config["ids"])

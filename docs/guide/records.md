@@ -149,9 +149,12 @@ refused):
 jst cards new --from-review fix-login 2 --finding r2-codex-F3
 ```
 
-It takes the next number from `jst id next T`, copies the template into `cards.dir` with `id` and
-`from_review` set, quotes the finding (its place, ratings, title and detail, as
-`jst review show fix-login 2` gives them) after the template's text, and prints the file's path.
+Every finding's id is in `jst review show fix-login 2 --json`, as `outcome.ledger[].id` (the
+report leaves out the id of a rare finding that is not severe). The command takes the next number
+from `jst id next T`, copies the template into `cards.dir` with `id` and `from_review` set, quotes
+the finding (its place, ratings, title and detail) after the template's text, and prints the
+file's path. The counter must count the cards: `ids.T.files` is `<cards.dir>/T-{n}-*.md` and
+`cards.id` reads `T-` and the number, or the file is refused at load.
 The file name's words come from the finding's title unless `--slug` names them.
 
 Before a history rewrite that collapses commits, `jst cards snapshot --write` and commit the file;

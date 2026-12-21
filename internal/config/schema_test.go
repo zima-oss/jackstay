@@ -213,6 +213,20 @@ func TestCardsSeriesAndTemplateNeedSchema6(t *testing.T) {
 		!strings.Contains(strings.Join(problems, "\n"), "`cards.series` (\"X\") has no `ids.X` entry") {
 		t.Fatalf("a series not in ids, a template outside: %v", problems)
 	}
+	// The counter must count the cards the command writes: their folder and their IDs.
+	for _, mismatch := range []struct{ from, to, want string }{
+		{`"docs/tasks/T-{n}-*.md"`, `"tasks/T-{n}-*.md"`, "`ids.T.files` must be `docs/tasks/T-{n}-*.md`, the cards `jst cards new` writes"},
+		{`"T-[0-9]+"`, `"APP-[0-9]+"`, "`cards.id` does not read the IDs of `ids.T` (T-NUMBER)"},
+	} {
+		text := strings.Replace(`{"jackstay_schema":6,`+fmt.Sprintf(cards, "T", "docs/t/card.md"), mismatch.from, mismatch.to, 1)
+		parsed, err = Parse([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if problems := SectionProblems(parsed).Of("cards"); len(problems) != 1 || !strings.Contains(problems[0], mismatch.want) {
+			t.Errorf("%s: %v", mismatch.to, problems)
+		}
+	}
 }
 
 // `adopt.skills` is schema 6's, and names only skills jackstay ships: a schema-5 file with it is
