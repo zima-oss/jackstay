@@ -1,0 +1,304 @@
+package mcpserver
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestArgumentsAreCheckedAgainstTheOperation(t *testing.T) {
+	testRun, _ := operationNamed(opTestRun)
+	cases := []struct {
+		name, raw, code string
+	}{
+		{"its own", `{"scope":"x-docs","commit":"HEAD"}`, ""},
+		{"none where one is needed", `{}`, codeInvalidArgument},
+		{"another operation's", `{"scope":"x-docs","task":"t"}`, codeInvalidArgument},
+		{"the wrong type", `{"scope":7}`, codeInvalidArgument},
+		{"not an object", `["scope"]`, codeInvalidArgument},
+		{"a member twice", `{"scope":"a","scope":"b"}`, codeInvalidArgument},
+		{"a string past its length", `{"scope":"` + strings.Repeat("x", 300) + `"}`, codeInvalidArgument},
+	}
+	for _, each := range cases {
+		t.Run(each.name, func(t *testing.T) {
+			_, problem := readArguments(testRun, json.RawMessage(each.raw))
+			switch {
+			case each.code == "" && problem != nil:
+				t.Fatalf("refused: %v", problem)
+			case each.code != "" && (problem == nil || problem.Code != each.code):
+				t.Fatalf("got %v, want %s", problem, each.code)
+			}
+		})
+	}
+}
+
+func TestTheConfirmOperationIsMarkedAMergeAndTheReadersReadOnly(t *testing.T) {
+	annotations := map[string]map[string]any{}
+	for _, tool := range definitions() {
+		annotations[tool["name"].(string)] = tool["annotations"].(map[string]any)
+		if tool["outputSchema"] == nil || tool["inputSchema"] == nil {
+			t.Fatalf("%s lacks a schema", tool["name"])
+		}
+	}
+	want := map[string][4]bool{ // readOnly, destructive, idempotent, openWorld
+		opLandConfirm:      {false, true, false, true},
+		opLandRun:          {false, true, false, true},
+		opStatusRepository: {true, false, true, false},
+		opRunsStatus:       {true, false, true, false},
+		opChecksStatus:     {true, false, true, true},
+		opTestRun:          {false, false, false, true},
+	}
+	for name, hints := range want {
+		got := annotations[name]
+		if got["readOnlyHint"] != hints[0] || got["destructiveHint"] != hints[1] || got["idempotentHint"] != hints[2] || got["openWorldHint"] != hints[3] {
+			t.Errorf("%s: %v, want %v", name, got, hints)
+		}
+	}
+	confirm, _ := operationNamed(opLandConfirm)
+	if !strings.Contains(confirm.description, "MERGES THE CHANGE REQUEST ON THE HOST") || !strings.Contains(confirm.description, "a person approved") {
+		t.Fatalf("land.confirm does not say it merges and needs a person: %q", confirm.description)
+	}
+	if len(annotations) != len(operations) {
+		t.Fatalf("%d tools for %d operations", len(annotations), len(operations))
+	}
+}
+
+func TestTheOutcomeIsTheLineTheCommandEndedWith(t *testing.T) {
+	zero, one, three := 0, 1, 3
+	cases := []struct {
+		operation string
+		status    *int
+		tail      []string
+		line, out string
+	}{
+		{opTestRun, &zero, []string{"jst bg: 1-2 started", "step x", "jst test: outcome=passed scope=x-docs", "jst bg: 1-2 ended"},
+			"jst test: outcome=passed scope=x-docs", "passed"},
+		{opTestRun, &one, []string{"jst test: outcome=failed scope=x-go"}, "jst test: outcome=failed scope=x-go", "failed"},
+		{opTestRun, nil, []string{"compiling"}, "", ""},
+		// A pass counts only with exit 0 recorded: a gate stopped after a passing node is not passed.
+		{opTestRun, nil, []string{"jst test: outcome=passed scope=x-check"}, "jst test: outcome=passed scope=x-check", ""},
+		{opTestRun, &one, []string{"jst test: outcome=passed scope=x-check", "killed"}, "jst test: outcome=passed scope=x-check", "exit 1"},
+		{opLandConfirm, &one, []string{"jst land: landed"}, "jst land: landed", "exit 1"},
+		{opLandRun, nil, []string{"plan:", "jst land: ready for a person"}, "jst land: ready for a person", "ready for a person"},
+		{opLandConfirm, &zero, []string{"jst land: landed"}, "jst land: landed", "landed"},
+		{opChecksWait, &three, []string{"checks pending", "jst bg: done"}, "checks pending", "pending"},
+		{opReviewRun, &one, []string{"round 2 blocks"}, "round 2 blocks", "blocks"},
+	}
+	for _, each := range cases {
+		line := outcomeLine(each.operation, each.tail)
+		if line != each.line {
+			t.Errorf("%s %v: line %q, want %q", each.operation, each.tail, line, each.line)
+		}
+		if out := outcomeOf(each.operation, each.status, line); out != each.out {
+			t.Errorf("%s %v: outcome %q, want %q", each.operation, each.tail, out, each.out)
+		}
+	}
+}
+
+func TestValuesThatWouldReadAsFlagsAreRefused(t *testing.T) {
+	for _, bad := range []string{"main", "-x..HEAD", "main..--exec", "main...HEAD", "a..b..c"} {
+		if checkRange(bad) == nil {
+			t.Errorf("range %q was taken", bad)
+		}
+	}
+	if problem := checkRange("origin/main..HEAD"); problem != nil {
+		t.Errorf("origin/main..HEAD: %v", problem)
+	}
+	for _, input := range []arguments{{Title: "--confirm"}, {Reason: "-x"}, {Cards: []string{"--closes"}}, {Title: "two\nlines"}} {
+		if _, problem := landWords(input); problem == nil || problem.Code != codeInvalidArgument {
+			t.Errorf("%+v: %v", input, problem)
+		}
+	}
+	words, problem := landWords(arguments{Title: "Fix the parser", Cards: []string{"T-1"}, Closes: true, Change: 7})
+	want := []string{"--change", "7", "--title", "Fix the parser", "--card", "T-1", "--closes"}
+	if problem != nil || !slices.Equal(words, want) {
+		t.Fatalf("words %q (%v), want %q", words, problem, want)
+	}
+	if slices.Contains(words, "--confirm") {
+		t.Fatal("land.run's words hold --confirm")
+	}
+}
+
+func TestTheStoreKeepsTheNewestRunsAndTheRunningOnes(t *testing.T) {
+	folder := t.TempDir()
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	store := runStore{folder: folder, now: func() time.Time { return now }}
+	write := func(id string, running bool) {
+		record := runRecord{ID: id, Operation: opTestRun, Key: "test x", Worktree: "/w"}
+		if err := store.write(record); err != nil {
+			t.Fatal(err)
+		}
+		if running {
+			held, err := takeLock(store.lockFile(record.Worktree, record.Key))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(held.Release)
+			if err := nameHolder(held, id); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := store.writeEnd(id, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("20261101T000000-aaaaaa", true)  // old, but running
+	write("20261102T000000-bbbbbb", false) // old and ended
+	for index := range runsKept + 2 {
+		write(now.Add(-time.Duration(runsKept+2-index)*time.Minute).Format("20060102T150405")+"-cccccc", false)
+	}
+	store.prune()
+	ids, err := store.ids()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(ids, "20261101T000000-aaaaaa") || slices.Contains(ids, "20261102T000000-bbbbbb") {
+		t.Fatalf("the running run went or the old ended one stayed: %v", ids[:3])
+	}
+	if len(ids) != runsKept {
+		t.Fatalf("%d runs kept, want %d", len(ids), runsKept)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "20261102T000000-bbbbbb.end.json")); !os.IsNotExist(err) {
+		t.Fatalf("a removed run's end stayed: %v", err)
+	}
+}
+
+func TestARunWithoutAnEndWhoseProcessIsGoneIsLost(t *testing.T) {
+	store := runStore{folder: t.TempDir(), now: time.Now}
+	record := runRecord{ID: "20261221T120000-abcdef", Operation: opTestRun, Command: []string{"jst", "test", "x"}}
+	if err := os.WriteFile(store.logPath(record.ID), []byte("\x1b[1mstep\x1b[0m\njst test: outcome=passed scope=x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	view := store.view(record, 40)
+	// The diagnostic line stays; a lost run is never passed.
+	if view.State != stateLost || view.Outcome != stateLost || view.OutcomeLine != "jst test: outcome=passed scope=x" ||
+		view.ExitStatus != nil || view.Lines[0] != "step" {
+		t.Fatalf("view %+v", view)
+	}
+	if view := store.view(record, -1); len(view.Lines) != 0 {
+		t.Fatalf("lines -1: %v", view.Lines)
+	}
+	if _, found, err := store.read("../../etc/passwd"); found || err != nil {
+		t.Fatalf("a path was read as an id: %v %v", found, err)
+	}
+}
+
+func TestValuesOutsideTheirAdvertisedSchemaAreRefused(t *testing.T) {
+	cases := []struct{ operation, raw string }{
+		{opRunsStatus, `{"id":"x","lines":-1}`},
+		{opRunsStatus, `{"id":"x","lines":201}`},
+		{opLandConfirm, `{"change":-3,"head":"` + strings.Repeat("a", 40) + `"}`},
+		{opLandConfirm, `{"change":0,"head":"` + strings.Repeat("a", 40) + `"}`},
+		{opLandConfirm, `{"change":7,"head":"` + strings.Repeat("a", 40) + `","timeout":0}`},
+		{opLandRun, `{"change":-1}`},
+		{opChecksWait, `{"timeout":99999999}`},
+		{opRunsList, `{"limit":1.5}`},
+		{opReviewRun, `{"range":"a..b","task":"t","reviewers":[]}`},
+		// Wrong types and null, refused before decoding.
+		{opLandConfirm, `{"change":null,"head":"` + strings.Repeat("a", 40) + `"}`},
+		{opLandConfirm, `{"change":"7","head":"` + strings.Repeat("a", 40) + `"}`},
+		{opLandConfirm, `{"change":7,"head":null}`},
+		{opLandRun, `{"prepare":"yes"}`},
+		{opLandRun, `{"prepare":null}`},
+		{opLandRun, `{"cards":"I-1"}`},
+		{opLandRun, `{"cards":[7]}`},
+		{opLandRun, `{"cards":["-x"]}`},
+		{opReviewRun, `{"range":"a..b","task":"t","reviewers":["someone"]}`},
+		{opRunsStatus, `{"id":["x"]}`},
+		{opRunsStatus, `{"id":"x","lines":1e3}`},
+	}
+	for _, each := range cases {
+		operation, _ := operationNamed(each.operation)
+		if _, problem := readArguments(operation, json.RawMessage(each.raw)); problem == nil || problem.Code != codeInvalidArgument {
+			t.Errorf("%s %s: %v", each.operation, each.raw, problem)
+		}
+	}
+	confirm, _ := operationNamed(opLandConfirm)
+	if _, problem := readArguments(confirm, json.RawMessage(`{"change":7}`)); problem == nil {
+		t.Error("land.confirm without the approved head was taken")
+	}
+}
+
+// A run runs while its kind's lock is held and names it; with the lock free, or held for
+// another run, and no end, it is lost at once: there is no grace window and no process guessed at.
+func TestARunIsRunningWhileItsLockIsHeldForIt(t *testing.T) {
+	store := runStore{folder: t.TempDir(), now: time.Now}
+	record := runRecord{ID: "20261221T120000-abcdef", Operation: opLandRun, Key: keyLand, Worktree: "/w"}
+	if store.running(record) || store.view(record, 0).State != stateLost {
+		t.Fatal("a run whose lock was never taken is not lost")
+	}
+	held, err := takeLock(store.lockFile(record.Worktree, record.Key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := nameHolder(held, record.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !store.running(record) || store.view(record, 0).State != stateRunning {
+		t.Fatal("a run whose lock is held for it is not running")
+	}
+	other := record
+	other.ID = "20261221T120001-abcdef"
+	if store.running(other) {
+		t.Fatal("a run is running on another run's lock")
+	}
+	held.Release()
+	if store.running(record) || store.view(record, 0).State != stateLost {
+		t.Fatal("a run whose lock is free is not lost")
+	}
+}
+
+// The schema a client reads and the check a call meets are one table: every allowed example passes.
+func TestTheAdvertisedSchemaAndTheCheckAgree(t *testing.T) {
+	cases := []struct{ operation, raw string }{
+		{opLandConfirm, `{"change":2147483647,"head":"` + strings.Repeat("a", 64) + `"}`},
+		{opLandRun, `{"cards":["I-1","none"],"prepare":false,"timeout":21600}`},
+		{opReviewRun, `{"range":"main..HEAD","task":"t","reviewers":["codex","claude-code"]}`},
+		{opRunsStatus, `{"id":"x","lines":0}`},
+	}
+	for _, each := range cases {
+		operation, _ := operationNamed(each.operation)
+		if _, problem := readArguments(operation, json.RawMessage(each.raw)); problem != nil {
+			t.Errorf("%s %s: %v", each.operation, each.raw, problem)
+		}
+	}
+	for _, tool := range definitions() {
+		operation, _ := operationNamed(tool["name"].(string))
+		properties := tool["inputSchema"].(map[string]any)["properties"].(map[string]any)
+		for name, input := range operation.properties {
+			if properties[name].(map[string]any)["type"] != input.kind {
+				t.Errorf("%s.%s: the schema and the check differ", operation.name, name)
+			}
+		}
+	}
+}
+
+// A run that records its end and lets its lock go between the first look at its end and the look
+// at its lock is ended, never lost.
+func TestARunEndingWhileItIsReadIsEndedNotLost(t *testing.T) {
+	store := runStore{folder: t.TempDir(), now: time.Now}
+	record := runRecord{ID: "20261221T120000-abcdef", Operation: opTestRun, Key: "test x", Worktree: "/w"}
+	if err := os.WriteFile(store.logPath(record.ID), []byte("jst test: outcome=passed scope=x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lock := store.lockFile(record.Worktree, record.Key)
+	if err := os.MkdirAll(filepath.Dir(lock), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lock, []byte(record.ID+"\n"), 0o600); err != nil { // its holder named it
+		t.Fatal(err)
+	}
+	store.held = func(string) bool {
+		if err := store.writeEnd(record.ID, 0); err != nil { // the run ends right now
+			t.Fatal(err)
+		}
+		return false
+	}
+	view := store.view(record, 0)
+	if view.State != stateEnded || view.ExitStatus == nil || *view.ExitStatus != 0 || view.Outcome != "passed" {
+		t.Fatalf("view %+v", view)
+	}
+}

@@ -1,0 +1,565 @@
+//go:build integration
+
+package mcpserver
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/zima-oss/jackstay/internal/cli"
+	"github.com/zima-oss/jackstay/internal/flock"
+	_ "github.com/zima-oss/jackstay/internal/procs/background" // the real jst bg
+	"github.com/zima-oss/jackstay/internal/testrepo"
+)
+
+// fakeJst stands for the jst binary: `bg ... -- COMMAND` runs COMMAND, and each command the test
+// asks for prints what the real one would end with.
+const fakeJst = `#!/bin/sh
+if [ "$1" = bg ]; then
+	while [ "$1" != -- ]; do shift; done
+	shift
+	echo "jst bg: 1-2 (mcp) started"
+	"$@"
+	exit $?
+fi
+case "$*" in
+	"test list") echo "scopes: x-fast" ;;
+	"test x-fast") echo "step one"; echo "jst test: outcome=passed scope=x-fast" >&2 ;;
+	"test x-slow") echo "step one"; while [ ! -s "$JST_TEST_GO" ]; do sleep 0.05; done; echo "jst test: outcome=failed scope=x-slow" >&2; exit 1 ;;
+	"status --json") echo '{"schema":1,"kind":"repository"}' ;;
+	"checks status") echo "1 check pending"; exit 3 ;;
+	*) echo "unexpected: $*" >&2; exit 64 ;;
+esac
+`
+
+// client drives one in-process connection of the server.
+type client struct {
+	t       *testing.T
+	input   *io.PipeWriter
+	answers *bufio.Scanner
+	next    int
+	ended   chan int
+}
+
+func connect(t *testing.T, server *Server) *client {
+	t.Helper()
+	inputReader, inputWriter := io.Pipe()
+	outputReader, outputWriter := io.Pipe()
+	ended := make(chan int, 1)
+	go func() {
+		ended <- server.Serve(inputReader, outputWriter, io.Discard)
+		_ = outputWriter.Close()
+	}()
+	answers := bufio.NewScanner(outputReader)
+	answers.Buffer(make([]byte, 0, 1<<20), 2<<20)
+	connection := &client{t: t, input: inputWriter, answers: answers, ended: ended}
+	t.Cleanup(func() {
+		_ = inputWriter.Close()
+		<-ended
+	})
+	return connection
+}
+
+func (connection *client) request(method string, params any) map[string]any {
+	connection.t.Helper()
+	connection.next++
+	data, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": connection.next, "method": method, "params": params})
+	if err != nil {
+		connection.t.Fatal(err)
+	}
+	if _, err := connection.input.Write(append(data, '\n')); err != nil {
+		connection.t.Fatal(err)
+	}
+	if !connection.answers.Scan() {
+		connection.t.Fatalf("%s: no answer", method)
+	}
+	var answer map[string]any
+	if err := json.Unmarshal(connection.answers.Bytes(), &answer); err != nil {
+		connection.t.Fatal(err)
+	}
+	if answer["error"] != nil {
+		connection.t.Fatalf("%s: %v", method, answer["error"])
+	}
+	return answer["result"].(map[string]any)
+}
+
+// call is a tools/call's structured content, and whether it is an error.
+func (connection *client) call(name string, arguments map[string]any) (map[string]any, bool) {
+	connection.t.Helper()
+	result := connection.request("tools/call", map[string]any{"name": name, "arguments": arguments})
+	structured, _ := result["structuredContent"].(map[string]any)
+	content, _ := result["content"].([]any)
+	if structured == nil || len(content) == 0 {
+		connection.t.Fatalf("%s: no structured content and text: %v", name, result)
+	}
+	return structured, result["isError"] == true
+}
+
+// errorCode is a refused call's code.
+func (connection *client) errorCode(name string, arguments map[string]any) string {
+	connection.t.Helper()
+	structured, isError := connection.call(name, arguments)
+	if !isError {
+		connection.t.Fatalf("%s %v was not refused: %v", name, arguments, structured)
+	}
+	return structured["error"].(map[string]any)["code"].(string)
+}
+
+// runUntilEnded reads a run until it is no longer running.
+func (connection *client) runUntilEnded(id string) map[string]any {
+	connection.t.Helper()
+	limit := time.Now().Add(2 * time.Minute)
+	for {
+		structured, isError := connection.call(opRunsStatus, map[string]any{"id": id})
+		if isError {
+			connection.t.Fatalf("runs.status: %v", structured)
+		}
+		run := structured["run"].(map[string]any)
+		if run["state"] != stateRunning {
+			return run
+		}
+		if time.Now().After(limit) {
+			connection.t.Fatalf("run %s still running: %v", id, run)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+type harness struct {
+	repo   *testrepo.Repo
+	server *Server
+	client *client
+	// release lets the x-slow scope end.
+	release string
+	// confirmed are the calls of land --confirm.
+	confirmed chan string
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	repo := testrepo.New(t, map[string]string{"jackstay.json": `{"jackstay_schema": 6, "project": "fixture", "test": {"scopes": {` +
+		`"x-fast": {"run": ["true"]}, "x-slow": {"run": ["true"]}}}}`})
+	bin := t.TempDir()
+	executable := filepath.Join(bin, "jst")
+	if err := os.WriteFile(executable, []byte(fakeJst), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	release := filepath.Join(bin, "go")
+	t.Setenv("JST_TEST_GO", release)
+	// A test that fails before it lets x-slow end leaves none waiting.
+	t.Cleanup(func() { _ = os.WriteFile(release, []byte("go\n"), 0o600) })
+	server := NewServer(executable)
+	server.repo = repo.Root
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MCP_TEST_HOLDER", "1")
+	t.Setenv("MCP_TEST_FAKE_JST", executable)
+	server.holder = []string{self}
+	confirmed := make(chan string, 1)
+	server.confirm = func(args []string, dir string, number int, head string, stdout, stderr io.Writer) int {
+		fmt.Fprintln(stdout, "plan: merge")
+		fmt.Fprintln(stderr, "jst land: landed")
+		confirmed <- fmt.Sprintf("%s %d %s %s", strings.Join(args, " "), number, head, dir)
+		return 0
+	}
+	harness := &harness{repo: repo, server: server, release: release, confirmed: confirmed}
+	harness.client = connect(t, server)
+	harness.client.request("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "test", "version": "1"}})
+	return harness
+}
+
+func TestAClientListsTheOperationsAndRunsAScopeToItsOutcome(t *testing.T) {
+	harness := newHarness(t)
+	listed := harness.client.request("tools/list", map[string]any{})["tools"].([]any)
+	var names []string
+	for _, tool := range listed {
+		names = append(names, tool.(map[string]any)["name"].(string))
+	}
+	for _, name := range []string{opTestRun, opRunsStatus, opLandConfirm, opStatusRepository, opChecksStatus} {
+		if !slices.Contains(names, name) {
+			t.Fatalf("tools/list lacks %s: %v", name, names)
+		}
+	}
+
+	status, isError := harness.client.call(opStatusRepository, map[string]any{})
+	if isError || status["exit_status"] != 0.0 || status["outcome"] != "complete" || status["report"].(map[string]any)["kind"] != "repository" {
+		t.Fatalf("status.repository: %v", status)
+	}
+	checks, isError := harness.client.call(opChecksStatus, map[string]any{})
+	if isError || checks["exit_status"] != 3.0 || checks["outcome"] != "pending" || !strings.Contains(checks["stdout"].(string), "pending") {
+		t.Fatalf("checks.status: %v", checks)
+	}
+	scopes, _ := harness.client.call(opTestList, map[string]any{})
+	if fmt.Sprint(scopes["scopes"]) != "[x-fast x-slow]" {
+		t.Fatalf("test.list: %v", scopes)
+	}
+
+	started, isError := harness.client.call(opTestRun, map[string]any{"scope": "x-fast"})
+	if isError {
+		t.Fatalf("test.run: %v", started)
+	}
+	run := started["run"].(map[string]any)
+	if run["command"] != "jst test x-fast" || run["id"] == "" {
+		t.Fatalf("the run: %v", run)
+	}
+	ended := harness.client.runUntilEnded(run["id"].(string))
+	if ended["state"] != stateEnded || ended["exit_status"] != 0.0 || ended["outcome"] != "passed" ||
+		ended["outcome_line"] != "jst test: outcome=passed scope=x-fast" {
+		t.Fatalf("the ended run: %v", ended)
+	}
+	listedRuns, _ := harness.client.call(opRunsList, map[string]any{})
+	if runs := listedRuns["runs"].([]any); len(runs) != 1 || runs[0].(map[string]any)["id"] != run["id"] {
+		t.Fatalf("runs.list: %v", listedRuns)
+	}
+}
+
+func TestARunningScopeIsBusyUntilItEndsAndIsReadByAnotherConnection(t *testing.T) {
+	harness := newHarness(t)
+	started, isError := harness.client.call(opTestRun, map[string]any{"scope": "x-slow"})
+	if isError {
+		t.Fatalf("test.run: %v", started)
+	}
+	id := started["run"].(map[string]any)["id"].(string)
+	if code := harness.client.errorCode(opTestRun, map[string]any{"scope": "x-slow"}); code != codeBusy {
+		t.Fatalf("a second x-slow: %s", code)
+	}
+	running, _ := harness.client.call(opRunsStatus, map[string]any{"id": id})
+	if running["run"].(map[string]any)["state"] != stateRunning {
+		t.Fatalf("not running: %v", running)
+	}
+	if err := os.WriteFile(harness.release, []byte("go\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := connect(t, harness.server)
+	other.request("initialize", map[string]any{"protocolVersion": "2025-11-25"})
+	ended := other.runUntilEnded(id)
+	if ended["exit_status"] != 1.0 || ended["outcome"] != "failed" {
+		t.Fatalf("the ended run: %v", ended)
+	}
+}
+
+func TestRefusalsCarryTheirCodes(t *testing.T) {
+	harness := newHarness(t)
+	notAProject := t.TempDir()
+	cases := []struct {
+		name      string
+		arguments map[string]any
+		code      string
+	}{
+		{opTestRun, map[string]any{"scope": "x-none"}, codeUnknownScope},
+		{opTestRun, map[string]any{"scope": "x-fast", "repo": notAProject}, codeNotACheckout},
+		{opTestRun, map[string]any{"scope": "x-fast", "repo": "relative/path"}, codeNotACheckout},
+		{opTestRun, map[string]any{"scope": "x-fast", "range": "main..HEAD"}, codeInvalidArgument},
+		{opRunsStatus, map[string]any{"id": "20261221T120000-abcdef"}, codeRunNotFound},
+		{opReviewRun, map[string]any{"range": "--exec..HEAD", "task": "t"}, codeInvalidArgument},
+		{"land.merge", map[string]any{}, codeUnknownOperation},
+		{opLandConfirm, map[string]any{}, codeInvalidArgument},
+		{opLandConfirm, map[string]any{"change": 7, "head": "HEAD"}, codeInvalidArgument},
+		{opLandConfirm, map[string]any{"change": -7, "head": strings.Repeat("a", 40)}, codeInvalidArgument},
+		{opRunsStatus, map[string]any{"id": "20261221T120000-abcdef", "lines": -1}, codeInvalidArgument},
+	}
+	for _, each := range cases {
+		if code := harness.client.errorCode(each.name, each.arguments); code != each.code {
+			t.Errorf("%s %v: %s, want %s", each.name, each.arguments, code, each.code)
+		}
+	}
+}
+
+func TestConfirmRunsTheLandingWithTheApprovedNumber(t *testing.T) {
+	harness := newHarness(t)
+	head := strings.Repeat("ab", 20)
+	started, isError := harness.client.call(opLandConfirm, map[string]any{"change": 7, "head": head})
+	if isError {
+		t.Fatalf("land.confirm: %v", started)
+	}
+	run := started["run"].(map[string]any)
+	if run["command"] != "jst land --confirm --change 7" {
+		t.Fatalf("the run: %v", run)
+	}
+	if got, want := <-harness.confirmed, "--change 7 7 "+head+" "+harness.repo.Root; got != want {
+		t.Fatalf("confirmed %q, want %q", got, want)
+	}
+	ended := harness.client.runUntilEnded(run["id"].(string))
+	if ended["outcome"] != "landed" || ended["outcome_line"] != "jst land: landed" {
+		t.Fatalf("the ended run: %v", ended)
+	}
+	var log bytes.Buffer
+	data, err := os.ReadFile(ended["log"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log.Write(data)
+	if !strings.Contains(log.String(), "plan: merge") {
+		t.Fatalf("the log: %q", log.String())
+	}
+}
+
+// TestMain lets this test binary stand for `jst mcp hold`, the holder a launched run lives in,
+// and, given as the server's jst, for the real `jst bg` with the fake for every other command.
+func TestMain(m *testing.M) {
+	if os.Getenv("MCP_TEST_HOLDER") == "1" {
+		switch {
+		case len(os.Args) > 1 && os.Args[1] == "bg":
+			os.Exit(cli.Dispatch(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+		case len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "--"):
+			os.Exit(holdMain(os.Args[1:], os.Stderr))
+		default:
+			fake := os.Getenv("MCP_TEST_FAKE_JST")
+			err := syscall.Exec("/bin/sh", append([]string{"sh", fake}, os.Args[1:]...), os.Environ()) // #nosec G204 -- the test's fake
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(127)
+		}
+	}
+	os.Exit(m.Run())
+}
+
+// startSlow starts x-slow through server as an operation would, without a connection.
+func startSlow(t *testing.T, server *Server) (string, *opError) {
+	t.Helper()
+	place, problem := server.checkout("")
+	if problem != nil {
+		t.Fatal(problem)
+	}
+	answer, _, problem := server.start(place, opTestRun, "test x-slow", []string{"test", "x-slow"}, 0, nil)
+	if problem != nil {
+		return "", problem
+	}
+	return answer.(map[string]any)["run"].(runView).ID, nil
+}
+
+// secondServer is another server of the same checkout and holder: another client.
+func (harness *harness) secondServer() *Server {
+	server := NewServer(harness.server.executable)
+	server.repo, server.holder = harness.server.repo, harness.server.holder
+	return server
+}
+
+// Two servers (two clients) starting the same kind of run at once: one runs, the others are busy.
+func TestTwoServersNeverBothRunOneKindOfRun(t *testing.T) {
+	harness := newHarness(t)
+	servers := []*Server{harness.server, harness.secondServer()}
+	results := make(chan *opError, 2*len(servers))
+	for range 2 {
+		for _, server := range servers {
+			go func() {
+				_, problem := startSlow(t, server)
+				results <- problem
+			}()
+		}
+	}
+	running, busy := 0, 0
+	for range 2 * len(servers) {
+		switch problem := <-results; {
+		case problem == nil:
+			running++
+		case problem.Code == codeBusy:
+			busy++
+		default:
+			t.Fatal(problem)
+		}
+	}
+	if running != 1 || busy != 3 {
+		t.Fatalf("%d running and %d busy, want 1 and 3", running, busy)
+	}
+	harness.releaseSlow(t)
+}
+
+// The server that started a run is gone (its holder lives on): another client is busy while it
+// runs and runs once it ended; never both.
+func TestARunOutlivesItsServerAndKeepsItsKindBusy(t *testing.T) {
+	harness := newHarness(t)
+	id, problem := startSlow(t, harness.server)
+	if problem != nil {
+		t.Fatal(problem)
+	}
+	other := harness.secondServer()
+	if _, problem := startSlow(t, other); problem == nil || problem.Code != codeBusy {
+		t.Fatalf("a second x-slow from another server: %v", problem)
+	}
+	harness.releaseSlow(t)
+	harness.client.runUntilEnded(id)
+	if _, problem := startSlow(t, other); problem != nil {
+		t.Fatalf("x-slow after the first ended: %v", problem)
+	}
+	harness.releaseSlow(t)
+}
+
+// A holder that dies gives its lock back: the next run of its kind runs, and the dead one is lost.
+func TestAHolderThatDiesReleasesItsKind(t *testing.T) {
+	harness := newHarness(t)
+	id, problem := startSlow(t, harness.server)
+	if problem != nil {
+		t.Fatal(problem)
+	}
+	place, _ := harness.server.checkout("")
+	store, _ := harness.server.store(place)
+	record, _, _ := store.read(id)
+	if err := syscall.Kill(-record.PID, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	limit := time.Now().Add(10 * time.Second)
+	for store.running(record) && time.Now().Before(limit) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, problem := startSlow(t, harness.server); problem != nil {
+		t.Fatalf("x-slow after its holder died: %v", problem)
+	}
+	if view := store.view(record, 0); view.State != stateLost {
+		t.Fatalf("the killed run: %+v", view)
+	}
+	harness.releaseSlow(t)
+}
+
+// land.confirm takes the landing's lock itself: while another process holds it, it is busy.
+func TestConfirmIsBusyWhileTheLandingsLockIsHeld(t *testing.T) {
+	harness := newHarness(t)
+	place, _ := harness.server.checkout("")
+	store, _ := harness.server.store(place)
+	held, err := flock.TryFile(store.lockFile(place.top, keyLand))
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := strings.Repeat("ab", 20)
+	if code := harness.client.errorCode(opLandConfirm, map[string]any{"change": 7, "head": head}); code != codeBusy {
+		t.Fatalf("code %s", code)
+	}
+	held.Release()
+	started, isError := harness.client.call(opLandConfirm, map[string]any{"change": 7, "head": head})
+	if isError {
+		t.Fatal(started)
+	}
+	<-harness.confirmed
+	harness.client.runUntilEnded(started["run"].(map[string]any)["id"].(string))
+}
+
+// A holder that never reports is stopped within the bound; its run is ended, and the kind is free.
+func TestAHolderThatNeverReportsIsStoppedAndItsRunEnded(t *testing.T) {
+	harness := newHarness(t)
+	holder := harness.server.holder
+	harness.server.holder = []string{"/bin/sh", "-c", "sleep 30", "sh"}
+	harness.server.holdWait = 300 * time.Millisecond
+	if code := harness.client.errorCode(opTestRun, map[string]any{"scope": "x-fast"}); code != codeFailed {
+		t.Fatalf("code %s", code)
+	}
+	runs, _ := harness.client.call(opRunsList, map[string]any{})
+	list := runs["runs"].([]any)
+	if len(list) != 1 {
+		t.Fatalf("runs %v", list)
+	}
+	if run := list[0].(map[string]any); run["state"] != stateEnded || run["exit_status"] != float64(exitNotRun) {
+		t.Fatalf("run %v", run)
+	}
+	harness.server.holder, harness.server.holdWait = holder, holdWait
+	started, isError := harness.client.call(opTestRun, map[string]any{"scope": "x-fast"})
+	if isError {
+		t.Fatalf("the kind is still held: %v", started)
+	}
+	harness.client.runUntilEnded(started["run"].(map[string]any)["id"].(string))
+}
+
+// releaseSlow lets every x-slow run end, and waits until every run in the store is over.
+func (harness *harness) releaseSlow(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile(harness.release, []byte("go\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	place, _ := harness.server.checkout("")
+	store, _ := harness.server.store(place)
+	for limit := time.Now().Add(10 * time.Second); ; {
+		ids, _ := store.ids()
+		running := false
+		for _, id := range ids {
+			if record, found, _ := store.read(id); found && store.running(record) {
+				running = true
+			}
+		}
+		if !running {
+			return
+		}
+		if time.Now().After(limit) {
+			t.Fatal("runs still running after x-slow was released")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// The lock outlives the holder: the real `jst bg` and the command it starts in a session of its
+// own inherit the locked file, so killing the holder after the command started leaves its kind
+// busy until the command ends, and free after.
+func TestKillingTheHolderLeavesTheKindBusyUntilTheCommandEnds(t *testing.T) {
+	harness := newHarness(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness.server.executable = self // the real jst bg; the fake for the test commands
+	id, problem := startSlow(t, harness.server)
+	if problem != nil {
+		t.Fatal(problem)
+	}
+	place, _ := harness.server.checkout("")
+	store, _ := harness.server.store(place)
+	for limit := time.Now().Add(10 * time.Second); ; {
+		if data, _ := os.ReadFile(store.logPath(id)); strings.Contains(string(data), "step one") {
+			break
+		}
+		if time.Now().After(limit) {
+			data, _ := os.ReadFile(store.logPath(id))
+			t.Fatalf("the command did not start:\n%s", data)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	record, _, _ := store.read(id)
+	if err := syscall.Kill(record.PID, syscall.SIGKILL); err != nil { // the holder alone
+		t.Fatal(err)
+	}
+	for limit := time.Now().Add(10 * time.Second); syscall.Kill(record.PID, 0) == nil; {
+		if time.Now().After(limit) {
+			t.Fatal("the holder did not end")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, problem := startSlow(t, harness.server); problem == nil || problem.Code != codeBusy {
+		t.Fatalf("x-slow with the first command still running: %v", problem)
+	}
+	if view := store.view(record, 0); view.State != stateRunning {
+		t.Fatalf("the run whose command still runs: %+v", view)
+	}
+	if err := os.WriteFile(harness.release, []byte("go\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for limit := time.Now().Add(15 * time.Second); store.running(record); {
+		if time.Now().After(limit) {
+			t.Fatal("the run still runs after its command was released")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if view := store.view(record, 0); view.State != stateLost || view.ExitStatus != nil {
+		t.Fatalf("the run whose holder died, after its command ended: %+v", view)
+	}
+	for limit := time.Now().Add(15 * time.Second); ; {
+		second, problem := startSlow(t, harness.server)
+		if problem == nil {
+			harness.client.runUntilEnded(second)
+			return
+		}
+		if problem.Code != codeBusy || time.Now().After(limit) {
+			t.Fatalf("x-slow after the first command ended: %v", problem)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}

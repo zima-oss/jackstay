@@ -24,6 +24,8 @@
 
 - **When the guard refuses** a command, run what it names instead, never a workaround. Read a
   `jst guard let this command run, with a warning` line before going on.
+- **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a
+  long one answers with a run id: read it with `runs.status` until it is not running.
 - **After a surprising failure**, read `jst log --session ID` (or `--trace ID`) and
   `jst stats REPORT` before asking.
 - **What is going on here**: `jst status` shows worktrees, agent sessions, recent events, chat,

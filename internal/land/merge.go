@@ -30,6 +30,7 @@ func (work *session) finish(landing ready, deadline time.Time) (int, error) {
 		}
 		work.say("\n#%d is ready for a person: merge it on the host's page, or run `jst land --confirm` at a terminal "+
 			"and type its number", landing.change.Number)
+		work.say("head %s", landing.change.HeadSHA)
 		return exitForPerson, nil
 	}
 	body, err := work.localChecks(landing)
@@ -127,6 +128,9 @@ func (work *session) recheck(landing ready) (hosting.Change, error) {
 // write is step 6, then step 7: one merge or enqueue at the rechecked head.
 func (work *session) write(landing ready, change hosting.Change, body string, deadline time.Time) (int, error) {
 	headSHA := change.HeadSHA
+	if approved := work.deps.ApprovedHead; work.deps.Approval != "" && headSHA != approved {
+		return 0, movedError(hosting.Change{Number: change.Number, HeadSHA: approved}, change)
+	}
 	queued := landing.rules.QueueRead && landing.rules.Queue
 	var answer hosting.Merged
 	var asked error

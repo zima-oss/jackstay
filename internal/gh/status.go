@@ -63,6 +63,7 @@ func runLandStatus(work *session, args []string) (int, error) {
 		draft = " DRAFT"
 	}
 	work.say("pr      #%d %s%s — %s", pull.Number, strings.ToUpper(state), draft, pull.Title)
+	work.say("head    %s", pull.HeadSHA)
 	return work.ciStatus(pull.Number)
 }
 

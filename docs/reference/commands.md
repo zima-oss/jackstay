@@ -939,6 +939,7 @@ example: jst review show parser-fix 2
 | [`jst chat codex-bridge`](#jst-chat-codex-bridge) | not in jackstay 0.6: the Codex bridge returns in jackstay 1 |
 | [`jst chat push`](#jst-chat-push) | ring the chat's native doorbells |
 | [`jst chat serve`](#jst-chat-serve) | serve the agent chat to one session over MCP |
+| [`jst mcp`](#jst-mcp) | serve jackstay's commands to an agent over MCP |
 | [`jst hook claude`](#jst-hook-claude) | the Claude Code hook for the agent chat |
 | [`jst brief claude-hook`](#jst-brief-claude-hook) | restore a brief after Claude Code compaction |
 | [`jst brief clear`](#jst-brief-clear) | clear this worktree's brief while preserving its revision |
@@ -1009,6 +1010,24 @@ jackstay.json.
 exit: 0 end of input; 2 invalid configuration, arguments or transport.
 
 example: jst chat serve
+```
+
+### jst mcp
+
+Serve jackstay's commands to an agent over MCP.
+
+```text
+usage: jst mcp [--repo PATH]
+
+Serve jackstay's commands to an agent over stdio MCP (docs/guide/mcp.md): tests, checks, review,
+status, doctor and landing, each run as the CLI runs it in the checkout. A long operation returns
+a run id at once and runs.status reads it. land.confirm merges on the host: the client must have a
+person approve each call.
+  --repo PATH   the checkout a call uses when it names none (default: the working folder)
+
+exit: 0 end of input; 2 invalid arguments, a --repo that is not a checkout, or a broken transport.
+
+example: jst mcp --repo /home/you/src/my-service
 ```
 
 ### jst hook claude

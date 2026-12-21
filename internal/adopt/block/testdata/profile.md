@@ -41,6 +41,9 @@
   `--confirm`.
   It merges only after a passing `jst test changed`, run from a clean tree after the last commit;
   when it says `base moved`, fetch and run `jst test changed` again.
+- **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a
+  long one answers with a run id: read it with `runs.status` until it is not running.
+  `land.confirm` merges on the host: call it only after a person approved that change and its head.
 - **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`; check with
   `jst lint range origin/trunk..HEAD` before pushing; `jst cards ID` shows what landed per card.
   A new card keeps `"commits": []`: its commits are the `Card:` lines, never written into the card.

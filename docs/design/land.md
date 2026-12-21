@@ -183,7 +183,14 @@ the change's number. A person's change still goes through steps 1 to 5 before th
 handed over with its checks passed and its description judged (a failing one is refused, not
 handed over); `--confirm` always asks for the number, repeats steps 2 to 5
 after it is typed, then merges (or queues). `--confirm` is refused without a terminal and with
-`--prepare`.
+`--prepare`. `jst mcp`'s `land.confirm` is the same step run inside the server, with the number a
+person approved in the MCP client in place of the number typed
+([W-153](../decisions/W-153-mcp-server.md)), bound to the head the person saw (the `head` line of
+the hand-over and of `jst land status`). It takes its own path, which changes nothing before the
+merge: another head, commits not pushed, or a branch behind a base that must be up to date are
+refused (no push, no branch update, no description rewritten), the policy and the required checks
+are judged at that head, and the merge names it as the expected head. It is offered to every client, and the client decides
+who may call it.
 
 Three things keep that true for an agent:
 - **`jst lint pr`** judges a pull request by the base's file and checks that a changed

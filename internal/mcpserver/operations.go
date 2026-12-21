@@ -1,0 +1,599 @@
+package mcpserver
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/zima-oss/jackstay/internal/review"
+)
+
+// The operations' names: stable, `group.verb` (docs/reference/mcp.md).
+const (
+	opStatusRepository = "status.repository"
+	opStatusDoctor     = "status.doctor"
+	opTestList         = "test.list"
+	opTestLast         = "test.last"
+	opTestRun          = "test.run"
+	opChecksStatus     = "checks.status"
+	opChecksWait       = "checks.wait"
+	opReviewRun        = "review.run"
+	opReviewCheck      = "review.check"
+	opLandStatus       = "land.status"
+	opLandPlan         = "land.plan"
+	opLandRun          = "land.run"
+	opLandConfirm      = "land.confirm"
+	opRunsStatus       = "runs.status"
+	opRunsList         = "runs.list"
+)
+
+// keyLand is the busy key of every landing: one at a time in a worktree.
+const keyLand = "land"
+
+// arguments are every operation's arguments; an operation reads its own.
+type arguments struct {
+	Repo      string   `json:"repo"`
+	ID        string   `json:"id"`
+	Lines     int      `json:"lines"`
+	Limit     int      `json:"limit"`
+	Since     string   `json:"since"`
+	Scope     string   `json:"scope"`
+	Range     string   `json:"range"`
+	Commit    string   `json:"commit"`
+	Base      string   `json:"base"`
+	Change    int      `json:"change"`
+	Timeout   int      `json:"timeout"`
+	Task      string   `json:"task"`
+	Reviewers []string `json:"reviewers"`
+	Focus     string   `json:"focus"`
+	Title     string   `json:"title"`
+	Body      string   `json:"body"`
+	Cards     []string `json:"cards"`
+	Closes    bool     `json:"closes"`
+	Reason    string   `json:"reason"`
+	Prepare   bool     `json:"prepare"`
+	Head      string   `json:"head"`
+}
+
+// operation is one tool.
+type operation struct {
+	name, title, description string
+	properties               map[string]field
+	required                 []string
+	// output are the result's properties besides error.
+	output                                       map[string]any
+	readOnly, destructive, idempotent, openWorld bool
+	handle                                       func(server *Server, input arguments) (any, string, *opError)
+}
+
+// Input patterns: a value never starts with "-", so it is never read as a flag.
+var (
+	namePattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+	revisionPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/@^~{}-]{0,199}$`)
+	durationPattern = regexp.MustCompile(`^[0-9][0-9.hms]{0,15}$`)
+	// fullCommitPattern is a full commit id, SHA-1 or SHA-256.
+	fullCommitPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+)
+
+var (
+	repoField   = stringField("the checkout's absolute path (default: the server's --repo, else its working folder)", 4096)
+	changeField = integerField("the change request's number (default: the one open from this branch)", 1, math.MaxInt32)
+	rangeField  = field{kind: "string", pattern: regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/@^~{}-]*\.\.[A-Za-z0-9_][A-Za-z0-9._/@^~{}-]*$`),
+		maxLength: 401, description: "BASE..REV"}
+	taskField    = patternField("the task the review rounds belong to", namePattern)
+	timeoutField = integerField("seconds to wait for the checks (default github.wait.timeout_seconds, else 1800)", 1, 6*3600)
+)
+
+// The result schemas.
+var (
+	errorSchema = map[string]any{"type": "object", "description": "why the operation was refused (isError is true)",
+		"properties": map[string]any{
+			"code":    map[string]any{"type": "string", "enum": errorCodes},
+			"message": map[string]any{"type": "string"}},
+		"required": []string{"code", "message"}}
+	commandOutput = map[string]any{
+		"command":     map[string]any{"type": "string", "description": "the jst command that ran"},
+		"exit_status": map[string]any{"type": "integer", "description": "its exit status, as the CLI documents it"},
+		"outcome":     map[string]any{"type": "string", "description": "the exit status as a word"},
+		"stdout":      map[string]any{"type": "string", "description": "the end of its standard output (when it is no report)"},
+		"stderr":      map[string]any{"type": "string", "description": "the end of its standard error"},
+		"truncated":   map[string]any{"type": "boolean", "description": "some output was left out"},
+		"report":      map[string]any{"description": "its --json report"},
+	}
+	runSchema = map[string]any{"type": "object", "properties": map[string]any{
+		"id":           map[string]any{"type": "string"},
+		"operation":    map[string]any{"type": "string"},
+		"worktree":     map[string]any{"type": "string"},
+		"command":      map[string]any{"type": "string"},
+		"state":        map[string]any{"type": "string", "enum": []string{stateRunning, stateEnded, stateLost}},
+		"started":      map[string]any{"type": "string"},
+		"ended":        map[string]any{"type": "string"},
+		"exit_status":  map[string]any{"type": "integer"},
+		"outcome":      map[string]any{"type": "string"},
+		"outcome_line": map[string]any{"type": "string"},
+		"lines":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"log":          map[string]any{"type": "string"},
+	}, "required": []string{"id", "operation", "worktree", "command", "state", "started", "log"}}
+	runOutput = map[string]any{"run": runSchema}
+)
+
+func withOutput(more map[string]any) map[string]any {
+	merged := map[string]any{}
+	for name, schema := range commandOutput {
+		merged[name] = schema
+	}
+	for name, schema := range more {
+		merged[name] = schema
+	}
+	return merged
+}
+
+// operations are the tools, in the order tools/list gives them.
+var operations = []operation{
+	{name: opStatusRepository, title: "Repository status",
+		description: "`jst status --json`: this repository's worktrees, agent sessions, recent events, chat counts, brief, background jobs, last gate and receipt. Reads local state only.",
+		properties:  map[string]field{"repo": repoField, "since": patternField("the window, back from now, as a Go duration (default 24h, at most 720h)", durationPattern), "limit": integerField("the newest events kept (default 20)", 1, 1000)},
+		output:      commandOutput, readOnly: true, idempotent: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			words := []string{"status", "--json"}
+			if input.Since != "" {
+				if _, err := time.ParseDuration(input.Since); err != nil || !durationPattern.MatchString(input.Since) {
+					return nil, "", refuse(codeInvalidArgument, "since %q is not a duration", input.Since)
+				}
+				words = append(words, "--since", input.Since)
+			}
+			if input.Limit > 0 {
+				words = append(words, "--limit", strconv.Itoa(input.Limit))
+			}
+			return server.run(input, opStatusRepository, words, true)
+		}},
+	{name: opStatusDoctor, title: "jackstay health",
+		description: "`jst doctor --json`: is jackstay alive on this machine and in this project; with a land section it asks the host for the branch rules. Never fixes anything.",
+		properties:  map[string]field{"repo": repoField},
+		output:      commandOutput, readOnly: true, idempotent: true, openWorld: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			return server.run(input, opStatusDoctor, []string{"doctor", "--json"}, true)
+		}},
+	{name: opTestList, title: "Test scopes",
+		description: "`jst test list`: the project's test scopes, what each runs and when it is due; scopes holds their names.",
+		properties:  map[string]field{"repo": repoField},
+		output:      withOutput(map[string]any{"scopes": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}),
+		readOnly:    true, idempotent: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			place, problem := server.checkout(input.Repo)
+			if problem != nil {
+				return nil, "", problem
+			}
+			result, text, problem := server.command(place, opTestList, []string{"test", "list"}, false)
+			if problem != nil {
+				return nil, "", problem
+			}
+			result.Scopes = scopesOf(place)
+			return result, text, nil
+		}},
+	{name: opTestLast, title: "Last test run",
+		description: "`jst test last --json`: the project's last run (or scope's): its outcome, what went wrong, where its output is. Runs nothing.",
+		properties:  map[string]field{"repo": repoField, "scope": patternField("only this scope's last run", namePattern)},
+		output:      commandOutput, readOnly: true, idempotent: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			words := []string{"test", "last", "--json"}
+			if input.Scope != "" {
+				words = append(words, "--scope", input.Scope)
+			}
+			return server.runScoped(input, opTestLast, words, true)
+		}},
+	{name: opTestRun, title: "Run a test scope",
+		description: "Start `jst test SCOPE` (or `jst test changed [RANGE]`, `jst test uncovered`) as a run and answer with its id at once; runs.status gives its lines and, at the end, the `jst test: outcome=...` line. Only outcome passed is a pass.",
+		properties: map[string]field{"repo": repoField, "scope": patternField("a scope test.list names, changed, or uncovered", namePattern),
+			"range":  rangeField,
+			"commit": patternField("run on a clean copy of this commit", revisionPattern),
+			"base":   patternField("the scope's {base}, or the base for automatic selection", revisionPattern)},
+		required: []string{"scope"}, output: runOutput, openWorld: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			place, problem := server.checkout(input.Repo)
+			if problem != nil {
+				return nil, "", problem
+			}
+			if problem := knownScope(place, input.Scope, true); problem != nil {
+				return nil, "", problem
+			}
+			words := []string{"test", input.Scope}
+			if input.Scope == "uncovered" {
+				if input.Range != "" || input.Base != "" {
+					return nil, "", refuse(codeInvalidArgument, "uncovered takes only commit")
+				}
+			} else if input.Range != "" {
+				if input.Scope != "changed" {
+					return nil, "", refuse(codeInvalidArgument, "range is for scope changed")
+				}
+				if problem := checkRange(input.Range); problem != nil {
+					return nil, "", problem
+				}
+				words = append(words, input.Range)
+			}
+			for _, option := range [][2]string{{"--commit", input.Commit}, {"--base", input.Base}} {
+				if option[1] != "" {
+					if !revisionPattern.MatchString(option[1]) || strings.Contains(option[1], "..") {
+						return nil, "", refuse(codeInvalidArgument, "%s %q is not a revision", option[0], option[1])
+					}
+					words = append(words, option[0], option[1])
+				}
+			}
+			return server.start(place, opTestRun, "test "+input.Scope, words, 0, nil)
+		}},
+	{name: opChecksStatus, title: "Checks now",
+		description: "`jst checks status`: a pull request's checks as they are now on the host (default: this branch's); nothing is waited for.",
+		properties:  map[string]field{"repo": repoField, "change": changeField},
+		output:      commandOutput, readOnly: true, idempotent: true, openWorld: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			return server.run(input, opChecksStatus, append([]string{"checks", "status"}, changeWords(input.Change, false)...), false)
+		}},
+	{name: opChecksWait, title: "Wait for checks",
+		description: "Start `jst checks wait` as a run: wait until a pull request's checks settle (default: this branch's). Answers with the run's id at once; runs.status reads it.",
+		properties:  map[string]field{"repo": repoField, "change": changeField, "timeout": timeoutField},
+		output:      runOutput, openWorld: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			place, problem := server.checkout(input.Repo)
+			if problem != nil {
+				return nil, "", problem
+			}
+			words := append([]string{"checks", "wait"}, changeWords(input.Change, false)...)
+			if input.Timeout > 0 {
+				words = append(words, "--timeout", strconv.Itoa(input.Timeout))
+			}
+			return server.start(place, opChecksWait, "checks "+strconv.Itoa(input.Change), words, waitMinutes(place, input.Timeout), nil)
+		}},
+	{name: opReviewRun, title: "Review a change",
+		description: "Start `jst review BASE..REV --task TASK` as a run: a cold review round by the project's reviewers (or those named), recorded. Answers with the run's id at once; runs.status gives the outcome (clear, blocks, ...).",
+		properties: map[string]field{"repo": repoField, "range": rangeField, "task": taskField,
+			"reviewers": arrayField("the reviewers (default: review.use)", field{kind: "string", enum: []string{"codex", "claude-code"}}, 1, 2),
+			"focus":     stringField("where to look hardest (it never narrows the round)", 500)},
+		required: []string{"range", "task"}, output: runOutput, openWorld: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			place, problem := server.checkout(input.Repo)
+			if problem != nil {
+				return nil, "", problem
+			}
+			if problem := checkReview(input); problem != nil {
+				return nil, "", problem
+			}
+			words := []string{"review", input.Range, "--task", input.Task}
+			if len(input.Reviewers) > 0 {
+				for _, name := range input.Reviewers {
+					if name != "codex" && name != "claude-code" {
+						return nil, "", refuse(codeInvalidArgument, "no reviewer %q: codex or claude-code", name)
+					}
+				}
+				words = append(words, "--reviewer", strings.Join(input.Reviewers, ","))
+			}
+			if input.Focus != "" {
+				if problem := checkText("focus", input.Focus); problem != nil {
+					return nil, "", problem
+				}
+				words = append(words, "--focus", input.Focus)
+			}
+			minutes := 0
+			if settings, problems := review.SettingsOf(place.config); len(problems) == 0 {
+				names := input.Reviewers
+				if len(names) == 0 {
+					names = settings.Use
+				}
+				minutes = settings.Budget(names) + 1
+			}
+			return server.start(place, opReviewRun, "review "+input.Task, words, minutes, nil)
+		}},
+	{name: opReviewCheck, title: "Is the change reviewed",
+		description: "`jst review check --task TASK BASE..REV`: is this change reviewed and clear; each reason named when not.",
+		properties:  map[string]field{"repo": repoField, "range": rangeField, "task": taskField},
+		required:    []string{"range", "task"}, output: commandOutput, readOnly: true, idempotent: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			if problem := checkReview(input); problem != nil {
+				return nil, "", problem
+			}
+			return server.run(input, opReviewCheck, []string{"review", "check", "--task", input.Task, input.Range}, false)
+		}},
+	{name: opLandStatus, title: "Landing status",
+		description: "`jst land status`: where this branch and its change request stand on the host, with the change's `head` commit.",
+		properties:  map[string]field{"repo": repoField, "change": changeField},
+		output:      commandOutput, readOnly: true, idempotent: true, openWorld: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			return server.run(input, opLandStatus, append([]string{"land", "status"}, changeWords(input.Change, true)...), false)
+		}},
+	{name: opLandPlan, title: "Landing plan",
+		description: "`jst land --plan`: what land.run would do with these arguments (push, open, wait, merge or stop for a person), printed and stopped before any push.",
+		properties:  landProperties(), output: commandOutput, readOnly: true, idempotent: true, openWorld: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			if input.Body != "" {
+				return nil, "", refuse(codeInvalidArgument, "land.plan takes no body")
+			}
+			words, problem := landWords(input)
+			if problem != nil {
+				return nil, "", problem
+			}
+			return server.run(input, opLandPlan, append(append([]string{"land"}, words...), "--plan"), false)
+		}},
+	{name: opLandRun, title: "Land the change",
+		description: "Start `jst land` as a run: push the branch, open the change request, wait for its required checks, and merge only when the project's policy lets the agent (land.autonomy, no land.human_paths touched); otherwise it stops at `jst land: ready for a person`, which is where an agent stops, with the `head SHA` line a person approves land.confirm at. Answers with the run's id at once; runs.status gives the `jst land: STATE` line.",
+		properties:  landProperties(), output: runOutput, destructive: true, openWorld: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			place, problem := server.checkout(input.Repo)
+			if problem != nil {
+				return nil, "", problem
+			}
+			words, problem := landWords(input)
+			if problem != nil {
+				return nil, "", problem
+			}
+			var prepare func(store runStore, id string) ([]string, error)
+			if input.Body != "" {
+				prepare = func(store runStore, id string) ([]string, error) {
+					return []string{"--body-file", store.bodyPath(id)}, os.WriteFile(store.bodyPath(id), []byte(input.Body), 0o600)
+				}
+			}
+			return server.start(place, opLandRun, keyLand, append([]string{"land"}, words...), waitMinutes(place, input.Timeout), prepare)
+		}},
+	{name: opLandConfirm, title: "Merge the change (a person's approval)",
+		description: "MERGES THE CHANGE REQUEST ON THE HOST. This is `jst land --confirm`: the merge a person makes for a change that stopped ready for a person (land.human_paths, land.autonomy). Call it only after a person approved merging this change at this head: show them the change number and the head commit that land.run's hand-over (`head SHA`) or land.status (`head    SHA`) reported. The client's approval stands for the number typed at a terminal. jackstay refuses unless the change is open at exactly that head and this branch is at it (it never pushes), judges the policy and checks again, merges at that head and deletes the remote branch. Answers with a run id at once; runs.status gives the `jst land: STATE` line. It runs inside this server: closing the connection stops it.",
+		properties: map[string]field{"repo": repoField, "change": integerField("the number of the change request the person approved merging", 1, math.MaxInt32),
+			"head":    patternField("the full commit id of the head the person approved", fullCommitPattern),
+			"timeout": timeoutField},
+		required: []string{"change", "head"}, output: runOutput, destructive: true, openWorld: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			place, problem := server.checkout(input.Repo)
+			if problem != nil {
+				return nil, "", problem
+			}
+			if !fullCommitPattern.MatchString(input.Head) {
+				return nil, "", refuse(codeInvalidArgument, "head %q is not a full commit id", input.Head)
+			}
+			args := []string{"--change", strconv.Itoa(input.Change)}
+			if input.Timeout > 0 {
+				args = append(args, "--timeout", strconv.Itoa(input.Timeout))
+			}
+			return server.startConfirm(place, input.Change, input.Head, args)
+		}},
+	{name: opRunsStatus, title: "A run's state",
+		description: "A run's state (running, ended, lost), its last output lines and, once it ended, its exit status, outcome and the outcome line its command ended with. running: its kind's lock is held for it; lost: no end was recorded and the lock is no longer held for it.",
+		properties:  map[string]field{"repo": repoField, "id": stringField("the run's id", 64), "lines": integerField("how many of its last lines (default 40)", 0, 200)},
+		required:    []string{"id"}, output: runOutput, readOnly: true, idempotent: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			place, problem := server.checkout(input.Repo)
+			if problem != nil {
+				return nil, "", problem
+			}
+			store, problem := server.store(place)
+			if problem != nil {
+				return nil, "", problem
+			}
+			record, found, err := store.read(input.ID)
+			if err != nil {
+				return nil, "", refuse(codeFailed, "%v", err)
+			}
+			if !found {
+				return nil, "", refuse(codeRunNotFound, "no run %q in %s's runs (kept: the newest %d, for %d days)", input.ID, place.name, runsKept, int(runsMaxAge.Hours()/24))
+			}
+			lines := input.Lines
+			if lines == 0 {
+				lines = 40
+			}
+			view := store.view(record, lines)
+			text := fmt.Sprintf("run %s: %s", view.ID, view.State)
+			if view.OutcomeLine != "" {
+				text += "\n" + view.OutcomeLine
+			} else if len(view.Lines) > 0 {
+				text += "\n" + view.Lines[len(view.Lines)-1]
+			}
+			return map[string]any{"run": view}, text, nil
+		}},
+	{name: opRunsList, title: "Recent runs",
+		description: "The project's recent runs, newest first, without their lines.",
+		properties:  map[string]field{"repo": repoField, "limit": integerField("how many (default 20)", 1, runsKept)},
+		output:      map[string]any{"runs": map[string]any{"type": "array", "items": runSchema}}, readOnly: true, idempotent: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			place, problem := server.checkout(input.Repo)
+			if problem != nil {
+				return nil, "", problem
+			}
+			store, problem := server.store(place)
+			if problem != nil {
+				return nil, "", problem
+			}
+			ids, err := store.ids()
+			if err != nil {
+				return nil, "", refuse(codeFailed, "the run store cannot be read: %v", err)
+			}
+			limit := input.Limit
+			if limit == 0 {
+				limit = 20
+			}
+			views := []runView{}
+			var text []string
+			for index := len(ids) - 1; index >= 0 && len(views) < limit; index-- {
+				if record, found, err := store.read(ids[index]); err == nil && found {
+					view := store.view(record, 0)
+					views = append(views, view)
+					text = append(text, fmt.Sprintf("%s %s %s %s", view.ID, view.State, view.Outcome, view.Command))
+				}
+			}
+			return map[string]any{"runs": views}, fmt.Sprintf("%d runs\n%s", len(views), strings.Join(text, "\n")), nil
+		}},
+}
+
+func operationNamed(name string) (operation, bool) {
+	index := slices.IndexFunc(operations, func(each operation) bool { return each.name == name })
+	if index < 0 {
+		return operation{}, false
+	}
+	return operations[index], true
+}
+
+// definitions are the tools/list answer.
+func definitions() []map[string]any {
+	tools := make([]map[string]any, 0, len(operations))
+	for _, each := range operations {
+		properties := map[string]any{}
+		for name, input := range each.properties {
+			properties[name] = input.schema()
+		}
+		input := map[string]any{"type": "object", "properties": properties, "additionalProperties": false}
+		if len(each.required) > 0 {
+			input["required"] = each.required
+		}
+		output := map[string]any{}
+		for name, schema := range each.output {
+			output[name] = schema
+		}
+		output["error"] = errorSchema
+		tools = append(tools, map[string]any{"name": each.name, "title": each.title, "description": each.description,
+			"inputSchema": input, "outputSchema": map[string]any{"type": "object", "properties": output},
+			"annotations": map[string]any{"title": each.title, "readOnlyHint": each.readOnly, "destructiveHint": each.destructive,
+				"idempotentHint": each.idempotent, "openWorldHint": each.openWorld}})
+	}
+	return tools
+}
+
+// run is an operation that answers in the call, in the checkout input names.
+func (server *Server) run(input arguments, operation string, words []string, report bool) (any, string, *opError) {
+	place, problem := server.checkout(input.Repo)
+	if problem != nil {
+		return nil, "", problem
+	}
+	return server.command(place, operation, words, report)
+}
+
+// runScoped is run with input's scope, when given, one the project knows.
+func (server *Server) runScoped(input arguments, operation string, words []string, report bool) (any, string, *opError) {
+	place, problem := server.checkout(input.Repo)
+	if problem != nil {
+		return nil, "", problem
+	}
+	if input.Scope != "" {
+		if problem := knownScope(place, input.Scope, false); problem != nil {
+			return nil, "", problem
+		}
+	}
+	return server.command(place, operation, words, report)
+}
+
+// scopesOf are the scopes of the checkout's jackstay.json, by name.
+func scopesOf(place checkout) []string {
+	scopes, _ := place.config.Section("test")["scopes"].(map[string]any)
+	names := make([]string, 0, len(scopes))
+	for name := range scopes {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// knownScope refuses a scope the project does not declare; changed and uncovered (with
+// subcommands, for a run) are jst test's own.
+func knownScope(place checkout, scope string, run bool) *opError {
+	if !namePattern.MatchString(scope) {
+		return refuse(codeInvalidArgument, "scope %q is not a scope name", scope)
+	}
+	scopes := scopesOf(place)
+	if slices.Contains(scopes, scope) || scope == "changed" || (run && scope == "uncovered") {
+		return nil
+	}
+	return refuse(codeUnknownScope, "%q is not a scope of %s; its scopes: %s", scope, place.name, strings.Join(scopes, ", "))
+}
+
+func checkRange(text string) *opError {
+	base, revision, found := strings.Cut(text, "..")
+	if !found || !revisionPattern.MatchString(base) || !revisionPattern.MatchString(revision) || strings.Contains(revision, "..") ||
+		strings.HasPrefix(revision, ".") {
+		return refuse(codeInvalidArgument, "range %q is not BASE..REV", text)
+	}
+	return nil
+}
+
+func checkReview(input arguments) *opError {
+	if problem := checkRange(input.Range); problem != nil {
+		return problem
+	}
+	if !namePattern.MatchString(input.Task) {
+		return refuse(codeInvalidArgument, "task %q is not a task name", input.Task)
+	}
+	return nil
+}
+
+// checkText refuses free text that would read as a flag or holds a control character.
+func checkText(name, text string) *opError {
+	if strings.HasPrefix(text, "-") || strings.ContainsFunc(text, func(letter rune) bool { return letter < ' ' || letter == 0x7f }) {
+		return refuse(codeInvalidArgument, "%s may not start with - or hold a control character", name)
+	}
+	return nil
+}
+
+// changeWords are the words naming a change request, none for the branch's own.
+func changeWords(change int, flag bool) []string {
+	switch {
+	case change == 0:
+		return nil
+	case flag:
+		return []string{"--change", strconv.Itoa(change)}
+	}
+	return []string{strconv.Itoa(change)}
+}
+
+// waitMinutes is the deadline of a run that waits for checks: their wait and five minutes.
+func waitMinutes(place checkout, timeout int) int {
+	seconds := 1800
+	if settings, found := place.config.GitHub(); found && settings.Wait.TimeoutSeconds > 0 {
+		seconds = int(settings.Wait.TimeoutSeconds)
+	}
+	if timeout > 0 {
+		seconds = timeout
+	}
+	return (seconds+59)/60 + 5
+}
+
+func landProperties() map[string]field {
+	return map[string]field{"repo": repoField, "change": integerField("an existing open change request from this branch", 1, math.MaxInt32),
+		"title":   stringField("the new change request's title", 200),
+		"body":    stringField("its description (default: one from the branch's commits)", 64<<10),
+		"cards":   arrayField("the cards the change is for", patternField("a card id, or none with reason", namePattern), 0, 16),
+		"closes":  booleanField("the change finishes the cards"),
+		"reason":  stringField("why the change is no card's work (with cards [none])", 500),
+		"prepare": booleanField("stop ready for a person, whatever land.autonomy says"),
+		"timeout": timeoutField}
+}
+
+// landWords are `jst land`'s flags for input (no --body-file: a run writes it).
+func landWords(input arguments) ([]string, *opError) {
+	var words []string
+	if input.Change > 0 {
+		words = append(words, "--change", strconv.Itoa(input.Change))
+	}
+	for _, text := range [][2]string{{"title", input.Title}, {"reason", input.Reason}} {
+		if text[1] == "" {
+			continue
+		}
+		if problem := checkText(text[0], text[1]); problem != nil {
+			return nil, problem
+		}
+		words = append(words, "--"+text[0], text[1])
+	}
+	for _, card := range input.Cards {
+		if !namePattern.MatchString(card) {
+			return nil, refuse(codeInvalidArgument, "card %q is not a card id", card)
+		}
+		words = append(words, "--card", card)
+	}
+	if input.Closes {
+		words = append(words, "--closes")
+	}
+	if input.Prepare {
+		words = append(words, "--prepare")
+	}
+	if input.Timeout > 0 {
+		words = append(words, "--timeout", strconv.Itoa(input.Timeout))
+	}
+	return words, nil
+}

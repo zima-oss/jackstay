@@ -37,7 +37,7 @@ the same rules hold.
   identifiers and private pilot repository references out of tracked files and commit metadata.
   The one exception is `github.account` in `jackstay.json`: the login jackstay itself acts as.
 
-<!-- jackstay-adopt: begin agents-block sha256:1dabc0381b33 — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
+<!-- jackstay-adopt: begin agents-block sha256:b131917155d4 — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
 ## jst: the tools for working on this project
 
 `jst` is installed here; use it before a hand-written shell loop. `jst help` lists the commands,
@@ -84,6 +84,9 @@ the same rules hold.
   `--background` returns at once and the result comes as a chat
   event; `jst review check BASE..REV --task NAME` says if it is clear.
   Before calling a finding a blocker, check its rating: an unusual one blocks only with an ordinary-work path.
+- **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a
+  long one answers with a run id: read it with `runs.status` until it is not running.
+  `land.confirm` merges on the host: call it only after a person approved that change and its head.
 - **Numbers** come from `jst id next SERIES`, never by hand.
 - **After a surprising failure**, read `jst log --session ID` (or `--trace ID`) and
   `jst stats REPORT` before asking.

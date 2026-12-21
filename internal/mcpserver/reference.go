@@ -1,0 +1,146 @@
+package mcpserver
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// errorMeanings say when each error code is given.
+var errorMeanings = map[string]string{
+	codeInvalidArgument:  "an argument is not the operation's, is missing, has the wrong type, or would read as a flag",
+	codeUnknownOperation: "no operation of that name",
+	codeNotACheckout:     "the repository is not an absolute path to a folder in a git checkout with a `jackstay.json` inside it",
+	codeUnknownScope:     "the scope is not one of the project's (`test.list`), nor `changed` (nor `uncovered`, for `test.run`)",
+	codeRunNotFound:      "no run of that id in the project's runs (removed past the newest 50 or 7 days, or never made)",
+	codeBusy:             "a run of the same kind runs in this worktree (the same scope, task or change; any landing), or the server runs 8",
+	codeTimeout:          "an operation that answers in the call did not end within 50 seconds; its command was stopped",
+	codeFailed:           "the command could not start, or the run store cannot be written or read",
+}
+
+// Reference is docs/reference/mcp.md: every operation of `jst mcp`, its inputs, result, errors and
+// annotations, as the code defines them.
+func Reference() string {
+	var page strings.Builder
+	page.WriteString(`# MCP operations
+
+Every operation ` + "`jst mcp`" + ` offers, with its inputs, result, error codes and annotations. This page
+is generated from the code by ` + "`just reference`" + `; [The MCP server](../guide/mcp-server.md) says how
+to connect a client and run a long operation.
+
+Each operation runs the ` + "`jst`" + ` command named in its description, in the checkout ` + "`repo`" + ` names
+(default: the server's ` + "`--repo`" + `, else its working folder). A command that runs and exits
+non-zero is a result, not an error: read its ` + "`exit_status`" + ` and ` + "`outcome`" + `. An error is a
+refusal before anything ran, with ` + "`isError`" + ` true and a code below.
+
+| Operation | Answers | Read-only | Destructive | Idempotent | Open world |
+|---|---|---|---|---|---|
+`)
+	for _, each := range operations {
+		answers := "in the call"
+		if _, run := each.output["run"]; run && each.name != opRunsStatus {
+			answers = "a run id"
+		}
+		fmt.Fprintf(&page, "| `%s` | %s | %s | %s | %s | %s |\n", each.name, answers, yes(each.readOnly), yes(each.destructive),
+			yes(each.idempotent), yes(each.openWorld))
+	}
+	for _, each := range operations {
+		fmt.Fprintf(&page, "\n## %s\n\n%s\n\n", each.name, each.description)
+		page.WriteString("| Input | Type | Required | Meaning |\n|---|---|---|---|\n")
+		for _, name := range sortedNames(each.properties) {
+			schema := each.properties[name].schema()
+			description, _ := schema["description"].(string)
+			fmt.Fprintf(&page, "| `%s` | %s | %s | %s |\n", name, typeOf(schema), yes(slices.Contains(each.required, name)), description)
+		}
+		switch {
+		case each.name == opRunsList:
+			page.WriteString("\nResult: `runs`, a list of [runs](#a-run), newest first.\n")
+		case each.output["run"] != nil:
+			page.WriteString("\nResult: `run`, [a run](#a-run).\n")
+		case each.output["scopes"] != nil:
+			page.WriteString("\nResult: [a command's result](#a-commands-result), with `scopes`, the scopes' names.\n")
+		default:
+			page.WriteString("\nResult: [a command's result](#a-commands-result).\n")
+		}
+	}
+	page.WriteString(`
+## A command's result
+
+| Field | Meaning |
+|---|---|
+`)
+	for _, name := range sortedNames(commandOutput) {
+		schema, _ := commandOutput[name].(map[string]any)
+		fmt.Fprintf(&page, "| `%s` | %s |\n", name, schema["description"])
+	}
+	page.WriteString(`
+## A run
+
+A long operation answers at once with its run. Read it with ` + "`runs.status`" + ` until ` + "`state`" + ` is not
+` + "`running`" + `. A run is kept in ` + "`~/.jackstay/PROJECT/mcp-runs/`" + ` (under ` + "`JACKSTAY_HOME`" + ` when set): the
+newest 50 of a project, for 7 days; a running one is never removed.
+
+| Field | Meaning |
+|---|---|
+| ` + "`id`" + ` | the run's id, for ` + "`runs.status`" + ` |
+| ` + "`operation`" + `, ` + "`command`" + ` | the operation and the jst command it runs |
+| ` + "`worktree`" + ` | the checkout it runs in |
+| ` + "`state`" + ` | ` + "`running`" + `; ` + "`ended`" + `; ` + "`lost`" + `: no end was recorded and its lock is no longer held for it |
+| ` + "`started`" + `, ` + "`ended`" + ` | when, in UTC |
+| ` + "`exit_status`" + ` | the command's exit status, once ended |
+| ` + "`outcome_line`" + ` | the line the command ended with (` + "`jst test: outcome=…`" + `, ` + "`jst land: STATE`" + `), once not running |
+| ` + "`outcome`" + ` | that line's outcome word, or the exit status as a word |
+| ` + "`lines`" + ` | the last lines of its output (` + "`runs.status`" + `'s ` + "`lines`" + `, default 40) |
+| ` + "`log`" + ` | the file its whole output is in |
+
+## Error codes
+
+| Code | Given when |
+|---|---|
+`)
+	for _, code := range errorCodes {
+		fmt.Fprintf(&page, "| `%s` | %s |\n", code, errorMeanings[code])
+	}
+	return page.String()
+}
+
+func yes(value bool) string {
+	if value {
+		return "yes"
+	}
+	return "no"
+}
+
+func sortedNames[Value any](properties map[string]Value) []string {
+	names := make([]string, 0, len(properties))
+	for name := range properties {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// typeOf is a schema's type as the reference writes it.
+func typeOf(schema map[string]any) string {
+	kind, _ := schema["type"].(string)
+	switch kind {
+	case "integer":
+		return fmt.Sprintf("integer, %v to %v", schema["minimum"], schema["maximum"])
+	case "array":
+		items, _ := schema["items"].(map[string]any)
+		text := "list of " + typeOf(items)
+		if maximum, found := schema["maxItems"]; found {
+			text += fmt.Sprintf(", at most %v", maximum)
+		}
+		return text
+	case "string":
+		if values, found := schema["enum"].([]string); found {
+			return "one of " + strings.Join(values, ", ")
+		}
+		if maximum, found := schema["maxLength"]; found && schema["pattern"] == nil {
+			return fmt.Sprintf("string, at most %v characters", maximum)
+		}
+		return "string"
+	}
+	return kind
+}

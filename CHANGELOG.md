@@ -51,6 +51,18 @@ What changed in each jackstay release, newest first. The form follows
   with an event, `--pr`, or `--base` and `--head`; with `--body-file` alone it notes that it
   does not.
 ### Changed
+- `jst mcp`, a stdio MCP server that gives an agent jackstay's commands as operations with typed
+  inputs and structured results: `status.repository`, `status.doctor`, `test.list`, `test.last`,
+  `test.run`, `checks.status`, `checks.wait`, `review.run`, `review.check`, `land.status`,
+  `land.plan`, `land.run`, `land.confirm`, `runs.status` and `runs.list`. Each runs the `jst`
+  command in the checkout. A long one answers with a run id at once and runs under `jst bg`;
+  `runs.status` reads its lines and, at the end, the line the command ended with. Runs are kept in
+  `~/.jackstay/PROJECT/mcp-runs/` (the newest 50 of a project, for 7 days). `land.confirm` is
+  `jst land --confirm` with a person's approval of the change and its head in the client in place
+  of the number typed at a terminal; it never pushes, refuses another head, and is marked as a merge
+  that needs that approval (W-153). `jst land`'s hand-over to a person and `jst land status` now
+  print the change's head. `jst land --confirm` in a
+  terminal is unchanged. `jst chat serve` now shares its MCP transport with it.
 
 - The top scope of `test.selection` is the last entry of its `order`, whatever its name: no scope
   named `gate` is required, and an unmatched path or an empty range selects the top. Without

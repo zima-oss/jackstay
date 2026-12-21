@@ -1,0 +1,125 @@
+# The MCP server
+
+`jst mcp` gives an agent jackstay's commands as MCP tools: run a test scope, read the checks, ask
+for a review, read the repository's status and land a change, each with a typed input and a
+structured result. The tools run the same `jst` commands you run in a terminal, in the same
+checkout, so every rule of the project holds as it does there. Every operation, its inputs, results
+and error codes: [MCP operations](../reference/mcp.md).
+
+## Connect a client
+
+Register `jst mcp` as a local stdio MCP server from the project:
+
+```sh
+claude mcp add --scope local jackstay -- jst mcp
+codex mcp add jackstay -- jst mcp
+```
+
+The client starts one `jst mcp` process per session, in the folder it starts it in; that folder is
+the checkout a call uses when it names none. `--repo PATH` names another. A call can name its own
+with `repo`, an absolute path. A path that is not a folder of a git checkout with a `jackstay.json`
+inside it is refused with `not_a_checkout`, and nothing runs.
+
+## What it offers
+
+| Group | Operations |
+|---|---|
+| Status | `status.repository` (`jst status`), `status.doctor` (`jst doctor`) |
+| Tests | `test.list`, `test.last`, `test.run` (a scope, `changed` or `uncovered`) |
+| Checks | `checks.status`, `checks.wait` |
+| Review | `review.run`, `review.check` |
+| Landing | `land.status`, `land.plan`, `land.run`, `land.confirm` |
+| Runs | `runs.status`, `runs.list` |
+
+A command that runs and fails is a result: its `exit_status`, its `outcome` (`passed`, `pending`,
+`ready for a person`) and the end of its output. An error is a refusal before anything ran, with a
+stable code such as `unknown_scope` or `busy`.
+
+## Long operations
+
+`test.run`, `checks.wait`, `review.run`, `land.run` and `land.confirm` answer at once with a run:
+
+```json
+{"run": {"id": "20261221T101500-3fa9c2", "command": "jst test gate", "state": "running", "...": "..."}}
+```
+
+Call `runs.status` with that `id` until `state` is no longer `running`. While it runs, `lines`
+holds the end of its output. Once it ended, `exit_status` is the command's exit status and
+`outcome_line` the line the command ended with, the one you would read in a terminal:
+
+```text
+jst test: outcome=passed scope=gate ...
+```
+
+A run does not depend on the call that started it: a client's 60-second call timeout ends the
+call, never the run. It runs under `jst bg`, so it is listed in `jst procs --all` and
+`jst status`, ends at its deadline (`procs.default_minutes`; a wait for checks gets its timeout and
+five minutes, a review its reviewers' budget), and is stopped when the client's session is gone.
+Its record and output stay in `~/.jackstay/PROJECT/mcp-runs/`, the newest 50 of a project for 7
+days, so another connection can read it by id. A run is `running` while its kind's lock (below)
+is held for it; once the lock is free and no end was recorded, it is `lost`, and its
+`outcome_line` is still read from its output.
+
+One run of a kind runs in a worktree at a time: the same scope, the same review task, the same
+change's checks, or any landing. Each run lives in a small holder process that takes the kind's
+lock (a file lock under `mcp-runs/locks/`) before anything runs. The locked file is inherited by
+`jst bg` and the command, so the lock is held until the command and everything it started have
+ended, even when the holder is gone; `land.confirm` holds the landing's lock inside the server. A second run of the kind is
+refused with `busy` and runs nothing, whichever client or server asks. The system gives the lock
+back however its holder ends, so a crashed run never keeps its kind busy. `runs.list` names the
+run that is still going. One server runs at most 8 runs at once.
+
+## Landing and the person's merge
+
+`land.run` is `jst land`: it pushes, opens the change request, waits for the required checks and
+merges only where the project's policy lets the agent (`land.autonomy` is `merge-when-green` and no
+path `land.human_paths` lists is touched). Any other change ends with
+`jst land: ready for a person`. That is where an agent stops.
+
+`land.confirm` is `jst land --confirm`, the merge a person makes. It takes the change's number and
+its head commit, and merges that change request on the host. The head is the one `land.run`
+reported with `jst land: ready for a person` (its `head SHA` line) or `land.status` shows: the
+client shows the person that number and that head, and the person approves merging exactly them.
+The person's approval in the client stands for the number typed at a terminal: jackstay offers the operation to every client and does not decide who calls
+it. Its annotations mark it destructive, not read-only, not idempotent and open-world, and its
+description says it merges and needs a person's approval. Give each call to a person to approve:
+in Claude Code, leave `land.confirm` out of the tools you allow without asking.
+
+jackstay still judges the change before the merge: it refuses a number that is not this branch's
+change request, a change whose head is not the approved one, and a branch with commits not pushed
+(an approved merge never pushes), and a branch behind a base that must be up to date (it is never
+updated: update it with `land.run`, then ask the person again). It judges the policy and the
+required checks at the approved head, asks the host to merge with that head as the expected one, so
+a head that moves in between is refused by the host, and deletes the remote branch. It refuses a
+dirty work tree and the default branch, as every landing does, before it asks the host anything.
+`land.confirm` runs inside the server process, so closing the connection stops it. In a terminal
+nothing changes: `jst land --confirm` needs a person typing at a terminal, and an agent's shell is
+refused.
+
+When the host updated the branch after the approval (someone merged the base in on the host's
+page), this checkout is behind the approved head, and `land.confirm` refuses with a fast-forward
+step: run `git merge --ff-only SHA` on the branch, with the approved head's full commit id that
+the refusal names (jackstay has fetched it), then call `land.confirm` again with the same change
+and head. When this checkout has commits after the approved head, they are not pushed: land them
+with `land.run`, and ask the person to approve the new head.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| a request | 128 KiB |
+| an answer | 1 MiB; a structured result 512 KiB |
+| a command's output in an answer | the last 32 KiB of each stream; a `--json` report up to 256 KiB |
+| an operation that answers in the call | 50 seconds, then its command is stopped (`timeout`) |
+| runs kept | the newest 50 of a project, for 7 days; a running one is never removed |
+
+No operation prints the environment, a token or a Keychain value; a command's output is what that
+command prints in a terminal. The server passes its environment to the commands, less the chat
+session's token.
+
+## Why one stdio process per client
+
+A `jst mcp` process serves one client in that client's checkout, as `jst chat serve` does. It
+needs no port, no daemon and no login of its own: the commands run as the account that started the
+client, with its files, its `gh` login and its sandbox, as they would in its terminal. Runs are
+kept in files, so they outlive a connection without a server between sessions.

@@ -87,6 +87,10 @@ type Deps struct {
 	Clock   Clock
 	// Terminal says whether standard input is a terminal a person types at.
 	Terminal func() bool
+	// Approval is the change's number a person approved in an MCP client (`jst mcp`'s land.confirm),
+	// and ApprovedHead the head commit they were shown: the merge takes its own path (approved.go),
+	// which changes nothing before the merge. "" asks at the terminal.
+	Approval, ApprovedHead string
 	// Records are the run log's records, where a `jst test changed` pass is looked for (nil: the
 	// run log of this machine).
 	Records func() []receipts.Record
@@ -112,6 +116,18 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		Connect:  connectGitHub,
 		Clock:    realClock{},
 		Terminal: stdinIsTerminal})
+}
+
+// RunApproved is `jst land --confirm` with args, run in dir, where a person approved merging change
+// number at head in an MCP client instead of typing the number at a terminal (docs/design/land.md
+// section 3.3): the approved merge (approved.go), which pushes and updates nothing.
+func RunApproved(args []string, dir string, number int, head string, stdout, stderr io.Writer) int {
+	return Main(append([]string{"--confirm"}, args...), Deps{Stdin: strings.NewReader(""), Stdout: stdout, Stderr: stderr, Dir: dir,
+		Git:      func(dir string) Git { return gitcli.Git{Dir: dir} },
+		Connect:  connectGitHub,
+		Clock:    realClock{},
+		Terminal: func() bool { return false },
+		Approval: strconv.Itoa(number), ApprovedHead: head})
 }
 
 func connectGitHub(ctx context.Context, settings config.GitHub, repository string) (hosting.Host, string, error) {
@@ -280,12 +296,19 @@ func run(args []string, deps Deps) (int, error) {
 	if land.Host != "" && land.Host != "github" {
 		return 0, failf(exitInvalid, "`land.host` is %q: this jackstay lands on github only", land.Host)
 	}
-	if chosen.confirm && (deps.Terminal == nil || !deps.Terminal()) {
+	approved := deps.Approval != ""
+	if approved && (!chosen.confirm || chosen.plan || !fullCommit.MatchString(deps.ApprovedHead)) {
+		return 0, failf(exitInvalid, "a person's approval in an MCP client is a --confirm naming the head they saw, as a full commit id")
+	}
+	if chosen.confirm && !approved && (deps.Terminal == nil || !deps.Terminal()) {
 		return 0, failf(exitInvalid, "--confirm is a person's answer at a terminal, and standard input is not one")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), commandBound)
 	defer cancel()
 	work := &session{deps: deps, ctx: ctx, git: deps.Git(deps.Dir), config: loaded, settings: settings, policy: land, options: chosen}
+	if approved {
+		return work.runApproved()
+	}
 	return work.run()
 }
 
@@ -333,22 +356,8 @@ func (work *session) run() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if work.branch, err = work.currentBranch(); err != nil {
+	if err := work.openCheckout(); err != nil {
 		return 0, err
-	}
-	if clean, err := work.clean(); err != nil {
-		return 0, err
-	} else if !clean {
-		return 0, failf(exitInvalid, "the work tree is dirty: commit first, or the uncommitted changes are left behind")
-	}
-	if err := work.connect(); err != nil {
-		return 0, err
-	}
-	if work.base, err = work.host.DefaultBranch(work.ctx); err != nil {
-		return 0, fmt.Errorf("the default branch of %s: %w", work.repository, err)
-	}
-	if work.branch == work.base {
-		return 0, failf(exitInvalid, "on %s: a landing needs a feature branch", work.branch)
 	}
 	change, open, err := work.selectChange()
 	if err != nil {
@@ -473,6 +482,31 @@ func (work *session) run() (int, error) {
 		}
 	}
 	return work.finish(ready, deadline)
+}
+
+// openCheckout is what every landing, an approved merge included, starts with: this branch, a
+// clean work tree (nothing left behind), the host, and a branch that is not the default one. It
+// reads only.
+func (work *session) openCheckout() error {
+	var err error
+	if work.branch, err = work.currentBranch(); err != nil {
+		return err
+	}
+	if clean, err := work.clean(); err != nil {
+		return err
+	} else if !clean {
+		return failf(exitInvalid, "the work tree is dirty: commit first, or the uncommitted changes are left behind")
+	}
+	if err := work.connect(); err != nil {
+		return err
+	}
+	if work.base, err = work.host.DefaultBranch(work.ctx); err != nil {
+		return fmt.Errorf("the default branch of %s: %w", work.repository, err)
+	}
+	if work.branch == work.base {
+		return failf(exitInvalid, "on %s: a landing needs a feature branch", work.branch)
+	}
+	return nil
 }
 
 // awaitPushedHead is the open change once the host shows it at pushed, the head this call pushed

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,6 +60,8 @@ type landRepo struct {
 	// terminal is what Deps.Terminal answers; stdin is what the person types.
 	terminal bool
 	stdin    string
+	// approval and approvedHead are the number and head a person approved in an MCP client.
+	approval, approvedHead string
 	// records are the run log jst land reads for a `jst test changed` pass.
 	records []receipts.Record
 }
@@ -121,7 +124,8 @@ func (land *landRepo) run(args ...string) (int, string, string) {
 		},
 		Clock:    land.clock,
 		Terminal: func() bool { return land.terminal },
-		Records:  func() []receipts.Record { return land.records }})
+		Approval: land.approval, ApprovedHead: land.approvedHead,
+		Records: func() []receipts.Record { return land.records }})
 	return code, stdout.String(), stderr.String()
 }
 
@@ -336,6 +340,7 @@ func TestPrepareFlagIsReadyForAPerson(t *testing.T) {
 	land := newLandRepo(t, greenSettings, nil, nil)
 	out := land.expect(6, "ready for a person", "--prepare", "--title", "a feature")
 	contains(t, out, "for a person: --prepare")
+	contains(t, out, "head "+land.Git("rev-parse", "feat")) // the head a person approves in an MCP client
 	land.noMerge()
 }
 
@@ -370,6 +375,162 @@ func TestConfirmWithTheWrongNumberTypedIsRefused(t *testing.T) {
 	out := land.expect(1, "refused", "--confirm", "--title", "a feature")
 	contains(t, out, "not merging")
 	land.noMerge()
+}
+
+// openedAndPushed is a landRepo whose change #7 is open with feat pushed: what a person approves.
+func openedAndPushed(t *testing.T) *landRepo {
+	t.Helper()
+	land := newLandRepo(t, deploySettings, nil, map[string]string{"deploy/x": "x\n"})
+	land.Git("push", "-q", "-u", "origin", "feat")
+	land.host.change = land.host.template
+	land.host.opened = true
+	return land
+}
+
+// writesBeforeTheMerge are the host's writes other than the merge: an approved merge makes none.
+func (land *landRepo) writesBeforeTheMerge() []string {
+	var writes []string
+	for _, call := range land.host.calls {
+		for _, write := range []string{"open ", "update-branch", "set-description", "enqueue"} {
+			if strings.HasPrefix(call, write) {
+				writes = append(writes, call)
+			}
+		}
+	}
+	return writes
+}
+
+// A person's approval in an MCP client stands for the number typed at a terminal: no terminal is
+// needed, nothing is pushed or rewritten, and the host merges at the approved head only.
+func TestConfirmWithTheNumberAndHeadApprovedInAClientMergesWithoutAPush(t *testing.T) {
+	land := openedAndPushed(t)
+	land.host.change.Body = "rewritten by nobody\n"
+	head := land.Git("rev-parse", "feat")
+	land.approval, land.approvedHead = "7", head
+	out := land.expect(0, "landed", "--confirm", "--title", "another title")
+	contains(t, out, "a person approved merging #7 at "+head+" in the MCP client")
+	if strings.Contains(out, "pushed feat") || len(land.writesBeforeTheMerge()) != 0 {
+		t.Fatalf("an approved merge wrote before the merge: %v\n%s", land.writesBeforeTheMerge(), out)
+	}
+	land.mergedOnceAt(head)
+}
+
+// A branch behind a base that must be up to date is not updated: that would be a head the person
+// did not see.
+func TestConfirmApprovedOnABranchBehindItsBaseIsRefusedAndUpdatesNothing(t *testing.T) {
+	land := openedAndPushed(t)
+	fresh := requiresTest
+	fresh.UpToDate = true
+	land.host.rules = []hosting.Rules{fresh}
+	land.host.change.BaseSHA = land.advanceMain("c.txt")
+	land.host.change.Behind = true
+	land.approval, land.approvedHead = "7", land.Git("rev-parse", "feat")
+	out := land.expect(1, "refused", "--confirm")
+	contains(t, out, "update with `jst land`, then ask the person again")
+	if len(land.host.updates) != 0 || len(land.writesBeforeTheMerge()) != 0 {
+		t.Fatalf("an approved merge updated the branch: %v", land.host.calls)
+	}
+	land.noMerge()
+}
+
+// A head that moves after the last read is refused by the host: the merge names the approved head.
+func TestConfirmApprovedWhoseHeadMovesAtTheMergeIsNotMerged(t *testing.T) {
+	land := openedAndPushed(t)
+	head := land.Git("rev-parse", "feat")
+	land.approval, land.approvedHead = "7", head
+	land.host.mergeAnswer = func(host *fakeHost, request hosting.MergeRequest) (hosting.Merged, error) {
+		host.change.HeadSHA = land.Git("rev-parse", "main") // someone pushed just now
+		return hosting.Merged{}, fmt.Errorf("head moved: %s is not the head", short(request.ExpectedHead, 8))
+	}
+	out := land.expect(5, "unexpected", "--confirm")
+	contains(t, out, "the host did not merge #7")
+	if merges := land.host.merges; len(merges) != 1 || merges[0].ExpectedHead != head {
+		t.Fatalf("merges %+v, want one asked at %s", merges, head)
+	}
+	if land.host.change.Merged() {
+		t.Fatal("merged at a head nobody approved")
+	}
+}
+
+func TestConfirmWithAnotherNumberApprovedIsRefused(t *testing.T) {
+	land := openedAndPushed(t)
+	land.approval, land.approvedHead = "8", land.Git("rev-parse", "feat")
+	out := land.expect(1, "refused", "--confirm")
+	contains(t, out, "#8 was approved, but the change from feat is #7: not merging")
+	land.noMerge()
+}
+
+// The person approved the head they were shown: a change at another head is a move, not merged.
+func TestConfirmWithAnotherHeadApprovedIsAMove(t *testing.T) {
+	land := openedAndPushed(t)
+	land.approval, land.approvedHead = "7", land.Git("rev-parse", "main")
+	out := land.expect(4, "moved", "--confirm")
+	contains(t, out, "which the person approved: show them the new head")
+	land.noMerge()
+}
+
+// A commit made after the approval is not pushed and merged with it.
+func TestConfirmWithACommitNotPushedIsRefusedAndPushesNothing(t *testing.T) {
+	land := openedAndPushed(t)
+	pushed := land.Git("rev-parse", "feat")
+	land.approval, land.approvedHead = "7", pushed
+	land.Commit("more after the approval", map[string]string{"c.txt": "three\n"})
+	out := land.expect(1, "refused", "--confirm")
+	contains(t, out, "with commits after")
+	contains(t, out, "not pushed")
+	if land.remoteBranch("feat") != pushed {
+		t.Fatal("an approved merge pushed")
+	}
+	land.noMerge()
+}
+
+// The host updated the branch (a base merged in on its page): the approved head is ahead of this
+// branch, which is fast-forwarded, not pushed over.
+func TestConfirmWithTheBranchBehindTheApprovedHeadSaysFastForward(t *testing.T) {
+	land := openedAndPushed(t)
+	local := land.Git("rev-parse", "feat")
+	place := land.side()
+	land.GitIn(place, "fetch", "-q", "origin")
+	land.GitIn(place, "checkout", "-q", "-B", "feat", "origin/feat")
+	land.GitIn(place, "commit", "-q", "--allow-empty", "-m", "updated on the host")
+	land.GitIn(place, "push", "-q", "origin", "feat")
+	updated := land.remoteBranch("feat")
+	land.host.change.HeadSHA = updated
+	land.approval, land.approvedHead = "7", updated
+	out := land.expect(1, "refused", "--confirm")
+	contains(t, out, "fast-forward it with `git merge --ff-only "+updated+"`")
+	if land.Git("rev-parse", "feat") != local || len(land.writesBeforeTheMerge()) != 0 {
+		t.Fatal("an approved merge changed the branch")
+	}
+	land.noMerge()
+}
+
+// An approved merge keeps the refusals every landing starts with, before the host is written to.
+func TestConfirmApprovedInADirtyTreeOrOnTheDefaultBranchIsInvalid(t *testing.T) {
+	land := openedAndPushed(t)
+	land.approval, land.approvedHead = "7", land.Git("rev-parse", "feat")
+	if err := os.WriteFile(filepath.Join(land.Root, "dirty.txt"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, land.expect(2, "invalid", "--confirm"), "the work tree is dirty")
+	if err := os.Remove(filepath.Join(land.Root, "dirty.txt")); err != nil {
+		t.Fatal(err)
+	}
+	land.Git("checkout", "-q", "main")
+	contains(t, land.expect(2, "invalid", "--confirm"), "a landing needs a feature branch")
+	if len(land.writesBeforeTheMerge()) != 0 {
+		t.Fatalf("the host was written to: %v", land.host.calls)
+	}
+	land.noMerge()
+}
+
+func TestConfirmWithAnApprovalButNoHeadIsInvalid(t *testing.T) {
+	land := newLandRepo(t, deploySettings, nil, nil)
+	land.approval = "7"
+	land.expect(2, "invalid", "--confirm", "--title", "a feature")
+	if len(land.host.calls) != 0 {
+		t.Fatalf("the host was asked: %v", land.host.calls)
+	}
 }
 
 // --confirm always asks, even for a change the agent could merge on its own.
