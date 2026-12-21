@@ -95,7 +95,7 @@ var items = []item{
 			"  event; `jst review check BASE..REV --task NAME` says if it is clear.\n" +
 			"  Before calling a finding a blocker, check its rating: an unusual one blocks only with an ordinary-work path.")},
 	{id: "mcp", commands: []string{"mcp"}, wanted: always, text: mcpText},
-	{id: "cards", commands: []string{"lint range", "cards"}, wanted: hasSection("cards"), text: cardsText},
+	{id: "cards", commands: []string{"lint range", "cards", "start"}, wanted: hasSection("cards"), text: cardsText},
 	{id: "ids", commands: []string{"id"}, wanted: hasSection("ids"), text: idsText},
 	{id: "changes", commands: []string{"changes new", "changes check"}, wanted: hasSection("changes"), text: fixed(
 		"- **A user-facing change** gets a changelog entry: `jst changes new --slug S`; `jst changes check`.")},
@@ -362,9 +362,21 @@ func cardsText(config map[string]any) string {
 	if branch == "" {
 		branch = "main"
 	}
-	return "- **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`; check with\n" +
+	text := "- **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`; check with\n" +
 		"  `jst lint range origin/" + branch + "..HEAD` before pushing; `jst cards ID` shows what landed per card.\n" +
-		"  A new card keeps `\"commits\": []`: its commits are the `Card:` lines, never written into the card."
+		"  A new card keeps `\"commits\": []`: its commits are the `Card:` lines, never written into the card.\n" +
+		"- **Work for a card** starts with `jst start NAME --card ID`, which binds the branch to the card"
+	var uses []string
+	if section(config, "land") != nil {
+		uses = append(uses, "`jst land` names it without `--card` (`--closes` when the change finishes it)")
+	}
+	if section(config, "review") != nil {
+		uses = append(uses, "`jst review` without `--task` files the rounds under it when the branch has one card")
+	}
+	if len(uses) == 0 {
+		return text + "."
+	}
+	return text + ":\n  " + strings.Join(uses, ";\n  ") + "."
 }
 
 func idsText(config map[string]any) string {
