@@ -33,6 +33,10 @@ const (
 // batchMemberPrefix starts the line a batch's commit carries for each slice it took in.
 const batchMemberPrefix = "Batch-member: "
 
+// BatchMarker begins a batch's first commit, `Batch: NAME` (docs/design/implementation.md section
+// 8.7): `jst batch` writes it, and `jst tidy` reads it to know a batch branch.
+const BatchMarker = "Batch: "
+
 // Closed says whether a card's `state` is a finished one: `done` or `verified`.
 func Closed(state any) bool { return state == "done" || state == "verified" }
 
@@ -272,6 +276,21 @@ func BatchMembers(message string) []string {
 		}
 	}
 	return found
+}
+
+// fullCommit is a whole commit name: SHA-1 or SHA-256.
+var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}(?:[0-9a-f]{24})?$`)
+
+// BatchMember splits a `Batch-member: BRANCH@SHA` line (as BatchMembers gives it) into the slice's
+// branch and the whole commit name of its tip; false for a line of another shape. A branch name
+// may hold `@` (not `@{`): the commit follows the last one.
+func BatchMember(line string) (branch, tip string, ok bool) {
+	value, found := strings.CutPrefix(strings.TrimSpace(line), batchMemberPrefix)
+	split := strings.LastIndex(value, "@")
+	if !found || split <= 0 || !fullCommit.MatchString(value[split+1:]) {
+		return "", "", false
+	}
+	return value[:split], value[split+1:], true
 }
 
 // Union is what the lines of several messages (a branch's commits) add up to.

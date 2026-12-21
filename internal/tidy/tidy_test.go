@@ -36,6 +36,8 @@ func (fake fakeAncestry) aheadOf(ref string) int {
 
 type ancestryAdapter struct{ fake fakeAncestry }
 
+func (ancestryAdapter) landedByMerge(context.Context, string, string) map[string]string { return nil }
+
 func (adapter ancestryAdapter) ahead(_ context.Context, ref, _ string) (int, bool) {
 	return adapter.fake.aheadOf(ref), true
 }

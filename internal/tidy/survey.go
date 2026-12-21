@@ -60,6 +60,10 @@ type report struct {
 	Prunable   []string     `json:"prunable"`
 	Done       []action     `json:"done,omitempty"`
 	Failures   *int         `json:"failures,omitempty"`
+
+	// batches are the members of the landed batches the survey read (landedBatches): --fix judges
+	// each item again with them, after the batch branch itself may be gone.
+	batches map[string]string
 }
 
 // waiting is how many finished items the report lists.
@@ -111,6 +115,9 @@ type tidier struct {
 	connected bool
 	hub       *hub
 	hubNotes  []note
+	// batches are the landed batches' members this run has read: a later survey of the run (--fix
+	// judging an item again) keeps them when it has removed the batch branch.
+	batches map[string]string
 }
 
 // scope is what one survey looks at.
@@ -209,6 +216,16 @@ func (tidy *tidier) survey(ctx context.Context, wanted scope) (*report, error) {
 	if len(missing) > 0 {
 		return nil, project.Fail("no such local branch: %s", strings.Join(missing, ", "))
 	}
+
+	// Every local batch is read, whatever the scope, before anything is judged: a sweep that
+	// removes a landed batch has read its members first.
+	judge.landedBatches = landedBatches(ctx, judge, here, local)
+	for line, batch := range tidy.batches {
+		if _, read := judge.landedBatches[line]; !read {
+			judge.landedBatches[line] = batch
+		}
+	}
+	found.batches = judge.landedBatches
 
 	how := classingOf(main)
 	var chosen []tree

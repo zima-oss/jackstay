@@ -109,9 +109,16 @@ its commits; nothing else is stored.
   commits each slice has), the cards and whether the batch closes them, its commits, how far it is
   ahead of and behind the default branch, and its open pull request when the host can be asked.
 
-Once the batch's change request is squashed into the default branch, each slice adds nothing to
-it, so `jst tidy` removes the slice branches. A slice whose lines a later slice of the same batch
-rewrote would not merge cleanly, so tidy keeps it: remove it by hand once you have checked it.
+Once the batch's change request is squashed into the default branch, `jst tidy` removes the slice
+branches. A slice that does not overlap another adds nothing to the default branch. Slices that
+changed the same lines, resolved in the batch, would not merge cleanly, so tidy reads the batch's
+commits: a slice is finished when the batch holds its member commits, none of them reverted, and
+the newest names the slice's tip. After a squash, tidy knows the batch by its branch only, so run
+`jst tidy --fix` before deleting the batch branch by hand: one sweep removes the batch and its
+slices together. A batch merged with a merge commit is read from the default branch; if that merge was reverted
+there, its slices are kept. A slice with
+commits after the tip the batch took is kept, and so is one reverted out of the batch (until a
+revert of that revert puts it back).
 Every flag and exit status: `jst batch add --help`.
 
 ## Remove what is finished: `jst tidy`

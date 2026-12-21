@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/guard"
 )
@@ -95,6 +96,26 @@ func (here repo) fetchPull(ctx context.Context, remote string, number int, head 
 		return false
 	}
 	return here.succeeds(ctx, "cat-file", "-e", head+"^{commit}")
+}
+
+// commits are the commits of a revision range (git log's options before it) with their whole
+// messages, a child before its parents; none when git cannot list them.
+func (here repo) commits(ctx context.Context, revisions string, options ...string) []cards.Commit {
+	if strings.HasPrefix(revisions, "-") {
+		return nil
+	}
+	arguments := append(append([]string{"log", "-z", "--topo-order", "--format=%H%x1f%B"}, options...), revisions, "--")
+	out, err := here.run(ctx, arguments...)
+	if err != nil {
+		return nil
+	}
+	var found []cards.Commit
+	for _, record := range strings.Split(string(out), "\x00") {
+		if hash, message, ok := strings.Cut(record, "\x1f"); ok {
+			found = append(found, cards.Commit{Hash: strings.TrimSpace(hash), Message: message})
+		}
+	}
+	return found
 }
 
 // addsNothing is the guard's test (docs/design/guard.md section 0, "A branch that adds nothing"),

@@ -1148,6 +1148,7 @@ only with `--fix`. An open pull request keeps a branch whatever git says.
 |---|---|
 | every commit is on the default branch, the remote's or the local one (`merged`) | it is the default branch, or checked out in a kept worktree |
 | merging it into the default branch changes no file and takes no work back (`adds-nothing`, the guard's test) | a pull request from it is open (`pr-open`) |
+| a landed batch took it at this very tip: a local batch branch merged into the default branch or adding nothing to it, or a batch merged into the default branch, holds a member commit of it, every one of them in effect, the newest naming its tip (`batch-landed`, section 8.7) | |
 | GitHub lists a merged pull request from it whose head is or holds its tip (`pr-merged`) | it has commits after its merged pull request's head |
 | with no pull request of its name, GitHub's search by its tip finds a merged one whose head is or holds it (`pr-merged`) | a pull request that search finds is open |
 | | none of the above can be shown (`own-work`) |
@@ -1346,10 +1347,27 @@ follows the last one). No file, ref or config key of jackstay's records it.
   counted), the union of the commits' Card
   lines, the commits, and the open change request from the branch (`OpenChanges`; any error is a
   line, exit 0).
-- **After landing**, the default branch's squash commit carries every member and Card line (land's
-  union, section 4.1). A slice then adds nothing to the default branch and `jst tidy` removes it
-  (`adds-nothing`, section 8.4); a slice whose lines a later slice rewrote does not merge cleanly,
-  so tidy keeps it.
+- **After landing**, a slice that does not overlap another adds nothing to the default branch
+  (`adds-nothing`, section 8.4). Slices that touched the same lines, or whose lines a later slice
+  rewrote, do not merge cleanly once the batch resolved them, so tidy reads the batch's commits
+  (`batch-landed`, section 8.4), from one of two sources: a local batch branch that is merged into
+  the default branch or adds nothing to it (`DEFAULT..NAME`), or a batch merged into the default
+  branch (a merge on its first-parent line since the slice whose other parent's first-parent line
+  reaches `Batch: NAME`). Over the source's commits, child before parent, a commit is in effect
+  unless a later commit in effect reverts it (`This reverts commit H`, H whole or a prefix), so a
+  revert of a revert restores it; for a merged batch every commit since the slice counts, a revert
+  on the default branch too, and the merge itself must be in effect (a revert of the merge, `git
+  revert -m 1` or a host's revert button, takes the whole batch back out). A merged batch branch
+  has no commits over the default branch, so it is read only as a merged batch, whether its
+  branch is here or gone; a squash reverted on the default branch makes the batch branch add
+  something again, so it is no source. A slice is finished when the source has at least one member commit of
+  it, every one is in effect, and the newest names exactly its tip. The member lines of a squash's
+  message are never read: a revert there names a commit that is not on the default branch, so it
+  cannot be judged. A batch landed by a squash is known by its branch while that is here: tidy reads
+  every local batch before it judges anything, and `--fix` keeps what it read when it removes the
+  batch, so one sweep removes the batch and its slices; a batch branch deleted by hand first leaves
+  its slices kept. A slice with commits past its recorded tip, or one a member commit of which was
+  reverted, is kept: the safe direction, the branch stays for a person to judge.
 
 Exit: 0 done or nothing to add; 1 refused (`land.alone`, a rewritten slice, nothing of its own), a
 conflict, or git refused; 2 the request; 5 git answered in an unexpected shape.

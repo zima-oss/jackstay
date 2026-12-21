@@ -12,6 +12,7 @@ import (
 const (
 	whyMerged          = "merged"
 	whyAddsNothing     = "adds-nothing"
+	whyBatchLanded     = "batch-landed"
 	whyPullMerged      = "pr-merged"
 	whyDetachedOnMain  = "detached-on-default"
 	whyDetachedHeld    = "detached-held"
@@ -85,6 +86,9 @@ type ancestry interface {
 	// (a head GitHub moved on, by a conflict fix or an update of the branch there, and nobody
 	// fetched); it says whether head is here afterwards.
 	fetchPull(ctx context.Context, remote string, number int, head string) bool
+	// landedByMerge are the slices of the batches merged into ref since tip that landed with
+	// them: `SLICE@TIP` → the batch's name (landedByMerge in batches.go).
+	landedByMerge(ctx context.Context, ref, tip string) map[string]string
 }
 
 // judge decides whether a branch is finished (docs/design/implementation.md section 8.4, the first table).
@@ -99,7 +103,10 @@ type judge struct {
 	defaults []string
 	// remote is the remote the pull requests live on ("" when there is none).
 	remote string
-	notes  []note
+	// landedBatches are the members of the local batch branches that add nothing to the default
+	// branch: `SLICE@TIP` → the batch's name (read before any branch is judged).
+	landedBatches map[string]string
+	notes         []note
 }
 
 type verdict struct {
@@ -169,6 +176,9 @@ func (judge *judge) branch(ctx context.Context, name, tip string) verdict {
 			return finished(whyAddsNothing, "adds nothing: merging it into %s would change no file", ref)
 		}
 	}
+	if found, ok := judge.landedInBatch(ctx, name, tip); ok {
+		return found
+	}
 	if found, ok := judge.mergedHolding(ctx, tip, pulls); ok {
 		return found
 	}
@@ -182,6 +192,26 @@ func (judge *judge) branch(ctx context.Context, name, tip string) verdict {
 		return found
 	}
 	return kept(whyOwnWork, "work of its own that is not on the default branch and not in a merged pull request")
+}
+
+// landedInBatch is the batch-landed verdict when a batch that landed took this branch at this very
+// tip (docs/design/implementation.md section 8.7): a local batch branch merged into a default ref
+// or adding nothing to it (landedBatches), or a batch merged into a default ref (landedByMerge).
+// Overlapping slices whose conflicts the batch resolved do not merge cleanly into the default
+// branch, so adds-nothing cannot find them finished. Only commits are read, never the member lines
+// of a squash's message: a revert there names no commit that can be judged.
+func (judge *judge) landedInBatch(ctx context.Context, name, tip string) (verdict, bool) {
+	line := name + "@" + tip
+	if batch, ok := judge.landedBatches[line]; ok {
+		return finished(whyBatchLanded, "landed in batch %s (Batch-member: %s), whose branch is merged or adds nothing",
+			batch, line), true
+	}
+	for _, ref := range judge.defaults {
+		if batch, ok := judge.git.landedByMerge(ctx, ref, tip)[line]; ok {
+			return finished(whyBatchLanded, "landed in batch %s, merged into %s (Batch-member: %s)", batch, ref, line), true
+		}
+	}
+	return verdict{}, false
 }
 
 func firstOpen(pulls []githubapi.PullRequest) (githubapi.PullRequest, bool) {
