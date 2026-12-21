@@ -1225,15 +1225,17 @@ neither `jst start` nor `jst tidy --fix` ever sees the other half done. `jst sta
    branch has the name, and this start holds it);
 4. makes the branch alone (`git branch --no-track NAME COMMIT`);
 5. with `--card`, writes the binding, the whole list in one `git config --replace-all`;
-6. gives the lock back and adds the worktree (`git worktree add PATH NAME`). A failure there, a
+6. adds the worktree (`git worktree add PATH NAME`), then gives the lock back. A failure there, a
    failing `post-checkout` hook included, keeps the branch and its binding: `jst start` names the
    branch, the worktree that remains, and `jst tidy --fix --branch NAME`, and exits 1.
 
 A start stopped between steps 4 and 5 leaves a branch with no binding: an absent binding, never
 part of one and never an older branch's. Starting it again is refused for the existing branch;
-tidy the branch and start again. `jst tidy --fix` takes the same lock, deletes the ref
-(`git update-ref -d` at the tip judged, which leaves the branch's config behind) and unsets the
-binding, then gives it back. The reader is strict: a key with more than one value, an empty item or
+tidy the branch and start again. `jst tidy --fix` takes the same lock before its last look at a
+branch, judges it again under the lock (checked out anywhere? still finished at the tip judged?),
+deletes the ref only if it still is (`git update-ref -d` at that tip, which leaves the branch's
+config behind) and unsets the binding, then gives the lock back. So tidy never judges a branch a
+start has made and not yet checked out: it waits, then finds it checked out and keeps it. The reader is strict: a key with more than one value, an empty item or
 an item with a space is an error, never read as a binding. A branch is never re-bound.
 `internal/cardbinding` reads and writes it; a lookup that fails is said, never taken for no binding (a detached HEAD is no binding).
 Its readers:

@@ -127,9 +127,17 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		return refused("%s is already there", path)
 	}
-	// The branch and its binding are made holding the name's clone-wide lock, which `jst tidy --fix`
-	// holds while it deletes a branch and unsets its binding: neither sees the other half done.
-	if err := makeBranch(main, request, pinned); err != nil {
+	// The branch, its binding and its worktree are made holding the name's clone-wide lock, which
+	// `jst tidy --fix` holds from its last look at a branch to its deletion and the binding's: tidy
+	// never judges a branch this start has made and not yet checked out.
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	held, err := lockName(ctx, main.git, request.name)
+	if err != nil {
+		return failed("%v", err)
+	}
+	defer held.Release()
+	if err := makeBranch(ctx, main, request, pinned); err != nil {
 		return err
 	}
 	short, _ := main.line("rev-parse", "--short", pinned)
@@ -137,8 +145,9 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	if len(request.cards) > 0 {
 		fmt.Fprintf(stdout, "branch %s is work for %s (jst land, jst review and jst brief read it)\n", request.name, strings.Join(request.cards, ", "))
 	}
-	// 3. The worktree on the branch. A failure (a post-checkout hook's included) keeps the branch and
-	//    its binding, and says what is there.
+	bound(request.name)
+	// The worktree on the branch, still holding the lock. A failure (a post-checkout hook's
+	// included) keeps the branch and its binding, and says what is there.
 	if _, err := main.run("worktree", "add", "--quiet", path, request.name); err != nil {
 		left := "no worktree was made"
 		if _, statErr := os.Lstat(path); statErr == nil {
@@ -153,8 +162,8 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	return nil
 }
 
-// makeBranch makes the branch at commit and writes its binding, holding the name's lock
-// (cardbinding.Lock) and giving it back before the worktree is made:
+// makeBranch makes the branch at commit and writes its binding; the caller holds the name's lock
+// (cardbinding.Lock):
 //  1. a branch of the name already there (made by another start) is refused, nothing written;
 //  2. a binding a deleted branch of the name left (a tidy stopped between the two) is unset: no
 //     branch has the name, and this start holds it;
@@ -162,14 +171,7 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 //  4. with --card, the whole list in one write.
 //
 // Stopped between 3 and 4, the branch has no binding, never part of one or another's.
-func makeBranch(main repo, request startRequest, commit string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
-	defer cancel()
-	held, err := lockName(ctx, main.git, request.name)
-	if err != nil {
-		return failed("%v", err)
-	}
-	defer held.Release()
+func makeBranch(ctx context.Context, main repo, request startRequest, commit string) error {
 	if main.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+request.name) {
 		return refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", request.name, request.name)
 	}
@@ -187,6 +189,9 @@ func makeBranch(main repo, request startRequest, commit string) error {
 	}
 	return nil
 }
+
+// bound runs between the binding and the worktree, under the lock (a test runs a tidy there).
+var bound = func(string) {}
 
 // lockName is cardbinding.Lock (a test runs another start before it).
 var lockName = cardbinding.Lock

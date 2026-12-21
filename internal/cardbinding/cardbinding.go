@@ -78,12 +78,20 @@ func Lock(ctx context.Context, git Git, branch string) (*flock.File, error) {
 	}
 	sum := sha256.Sum256([]byte(branch))
 	place := filepath.Join(strings.TrimSpace(string(out)), "jackstay", "locks", "branch-"+hex.EncodeToString(sum[:12])+".lock")
-	held, err := flock.WaitFile(ctx, place)
+	held, err := flock.TryFile(place)
+	if errors.Is(err, flock.ErrBusy) {
+		LockWaiting(branch)
+		held, err = flock.WaitFile(ctx, place)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("the lock of branch %s (%s) cannot be taken: %w", branch, place, err)
 	}
 	return held, nil
 }
+
+// LockWaiting is called when Lock finds the name's lock held and is about to wait for it: tests
+// of start and tidy learn from it, with no clock, that one is waiting for the other.
+var LockWaiting = func(branch string) {}
 
 // Set makes ids (an ID given twice once) the cards branch is bound to, in one git operation
 // (`git config --replace-all` writes the whole list or nothing); none unbinds it. A branch deleted

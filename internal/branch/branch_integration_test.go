@@ -13,9 +13,11 @@ import (
 	"testing"
 
 	"github.com/zima-oss/jackstay/internal/cardbinding"
+	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/homedir"
+	_ "github.com/zima-oss/jackstay/internal/tidy" // jst tidy, which waits for a start's lock of a name
 )
 
 // fixture is a working clone (remote named remoteName) of a bare repository, and another clone
@@ -782,6 +784,52 @@ func TestTwoStartsOfOneNameLeaveTheWinnersBinding(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(fix.base, "loser")); err == nil {
 		t.Fatal("the losing start made a worktree")
+	}
+}
+
+// A tidy of a name a start is making waits for the start's lock, and judges the branch only once it
+// is checked out: the start is paused between its binding and its worktree, a tidy of the name
+// must wait there, and it then keeps the branch and its binding.
+func TestATidyWaitsForAStartAndKeepsItsBranch(t *testing.T) {
+	fix := cardsFixture(t)
+	tidy, _, found := cli.Find([]string{"tidy"})
+	if !found {
+		t.Fatal("no jst tidy")
+	}
+	saved, savedWaiting := bound, cardbinding.LockWaiting
+	t.Cleanup(func() { bound, cardbinding.LockWaiting = saved, savedWaiting })
+	waiting := make(chan string, 1)
+	cardbinding.LockWaiting = func(name string) {
+		select {
+		case waiting <- name:
+		default:
+		}
+	}
+	tidied := make(chan outcome, 1)
+	bound = func(name string) {
+		go func() {
+			var stdout, stderr bytes.Buffer
+			code := tidy.Run([]string{"--fix", "--branch", name, "--no-fetch", "--no-github"}, nil, &stdout, &stderr)
+			tidied <- outcome{code: code, stdout: stdout.String(), stderr: stderr.String()}
+		}()
+		select {
+		case name := <-waiting:
+			if name != "fresh" {
+				t.Errorf("a tidy waited for %q", name)
+			}
+		case got := <-tidied:
+			t.Errorf("the tidy did not wait for the start's lock: %+v", got)
+			tidied <- got
+		}
+	}
+	fix.start("fresh", "--no-fetch", "--card", "T-1").want(t, 0, "work for T-1")
+	got := <-tidied
+	if got.code != 1 || !strings.Contains(got.stdout, "kept branch fresh: it changed since the survey (it is checked out in") {
+		t.Fatalf("the tidy: %+v", got)
+	}
+	fix.git(fix.root, "rev-parse", "--verify", "refs/heads/fresh")
+	if binding := fix.git(fix.root, "config", "--get-all", "branch.fresh.jstCard"); binding != "T-1" {
+		t.Fatalf("binding %q after the tidy: %+v", binding, got)
 	}
 }
 

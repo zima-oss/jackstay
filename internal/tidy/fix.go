@@ -110,59 +110,59 @@ func (tidy *tidier) fix(ctx context.Context, found *report, say func(action)) in
 		if !item.Remove || (item.WithWorktree != "" && !gone[item.WithWorktree]) {
 			continue
 		}
-		fresh, whyNot := again(scope{branches: []string{item.Name}})
-		var now *branchItem
-		if fresh != nil {
-			for index := range fresh.Branches {
-				if fresh.Branches[index].Name == item.Name {
-					now = &fresh.Branches[index]
-				}
-			}
-		}
-		switch {
-		case whyNot != "":
-		case now == nil:
-			whyNot = "not found again"
-		case now.Why.ID == whyCheckedOut:
-			whyNot = "it is " + now.Why.Detail + " now"
-		case now.WithWorktree != "" && !gone[now.WithWorktree]:
-			whyNot = "it is checked out in " + now.WithWorktree + " now"
-		case !now.Remove || item.Tip == "" || now.Tip != item.Tip:
-			whyNot = "its tip moved or it is no longer finished"
-		}
-		if whyNot != "" {
+		id, detail := fixBranch(ctx, here, item, gone, again)
+		if id != didDeleteBranch {
 			failures++
-			say(action{ID: didKeepBranch, Target: item.Name, Detail: "it changed since the survey (" + whyNot + ")"})
-			continue
 		}
-		if failed := deleteBranch(ctx, here, item.Name, item.Tip); failed != "" {
-			failures++
-			say(action{ID: didFailBranch, Target: item.Name, Detail: failed})
-			continue
-		}
-		say(action{ID: didDeleteBranch, Target: item.Name, Detail: item.Why.Detail})
+		say(action{ID: id, Target: item.Name, Detail: detail})
 	}
 	return failures
 }
 
-// deleteBranch deletes the branch at tip and unsets its card binding (update-ref leaves the
-// branch's config, and a new branch of the name would be bound to the old cards), holding the
-// name's clone-wide lock, which `jst start` holds while it makes a branch and binds it: a start of
-// the name waits, and its binding is never the one unset. What failed, or "".
-func deleteBranch(ctx context.Context, here repo, name, tip string) string {
-	held, err := cardbinding.Lock(ctx, here.git(), name)
+// fixBranch deletes a finished branch and unsets its card binding (update-ref leaves the branch's
+// config, and a new branch of the name would be bound to the old cards), holding the name's
+// clone-wide lock from its last look at the branch: `jst start` holds the lock from making a
+// branch to checking it out, so a branch a start has made is judged only once it is checked out,
+// and a start of the name waits until the old binding is gone. The branch is judged again under
+// the lock (without fetching) and deleted only at the tip that was judged (`git update-ref -d`,
+// which git refuses when the branch has moved). What was done, and its detail.
+func fixBranch(ctx context.Context, here repo, item branchItem, gone map[string]bool, again func(scope) (*report, string)) (string, string) {
+	held, err := cardbinding.Lock(ctx, here.git(), item.Name)
 	if err != nil {
-		return err.Error()
+		return didFailBranch, err.Error()
 	}
 	defer held.Release()
-	if _, err := here.run(ctx, "update-ref", "-d", "refs/heads/"+name, tip); err != nil {
-		return gitSaid(err, 300)
+	fresh, whyNot := again(scope{branches: []string{item.Name}})
+	var now *branchItem
+	if fresh != nil {
+		for index := range fresh.Branches {
+			if fresh.Branches[index].Name == item.Name {
+				now = &fresh.Branches[index]
+			}
+		}
 	}
-	refDeleted(name)
-	if err := cardbinding.Set(ctx, here.git(), name, nil); err != nil {
-		return "deleted, and its card binding stays: " + err.Error()
+	switch {
+	case whyNot != "":
+	case now == nil:
+		whyNot = "not found again"
+	case now.Why.ID == whyCheckedOut:
+		whyNot = "it is " + now.Why.Detail + " now"
+	case now.WithWorktree != "" && !gone[now.WithWorktree]:
+		whyNot = "it is checked out in " + now.WithWorktree + " now"
+	case !now.Remove || item.Tip == "" || now.Tip != item.Tip:
+		whyNot = "its tip moved or it is no longer finished"
 	}
-	return ""
+	if whyNot != "" {
+		return didKeepBranch, "it changed since the survey (" + whyNot + ")"
+	}
+	if _, err := here.run(ctx, "update-ref", "-d", "refs/heads/"+item.Name, item.Tip); err != nil {
+		return didFailBranch, gitSaid(err, 300)
+	}
+	refDeleted(item.Name)
+	if err := cardbinding.Set(ctx, here.git(), item.Name, nil); err != nil {
+		return didFailBranch, "deleted, and its card binding stays: " + err.Error()
+	}
+	return didDeleteBranch, item.Why.Detail
 }
 
 // refDeleted runs between the ref's deletion and the binding's (a test starts the name there).

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	_ "github.com/zima-oss/jackstay/internal/branch" // jst start, which waits for tidy's lock of a name
+	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/githubapi"
@@ -313,8 +314,15 @@ func TestAStartOfTheNameWaitsForTidyAndKeepsItsBinding(t *testing.T) {
 	if !found {
 		t.Fatal("no jst start")
 	}
-	saved := refDeleted
-	t.Cleanup(func() { refDeleted = saved })
+	saved, savedWaiting := refDeleted, cardbinding.LockWaiting
+	t.Cleanup(func() { refDeleted, cardbinding.LockWaiting = saved, savedWaiting })
+	waiting := make(chan string, 1)
+	cardbinding.LockWaiting = func(name string) {
+		select {
+		case waiting <- name:
+		default:
+		}
+	}
 	started := make(chan string, 1)
 	refDeleted = func(name string) {
 		go func() {
@@ -322,11 +330,16 @@ func TestAStartOfTheNameWaitsForTidyAndKeepsItsBinding(t *testing.T) {
 			code := start.Run([]string{name, "--no-fetch", "--card", "T-9", "--path", filepath.Join(fix.base, "again")}, nil, &out, &out)
 			started <- strconv.Itoa(code) + " " + out.String()
 		}()
+		// Tidy goes on only once the start waits for the lock it holds; a start that got past the
+		// lock (none) would end first.
 		select {
+		case name := <-waiting:
+			if name != "landed" {
+				t.Errorf("a start waited for %q", name)
+			}
 		case got := <-started:
 			t.Errorf("the start did not wait for tidy's lock: %s", got)
 			started <- got
-		case <-time.After(2 * time.Second):
 		}
 	}
 	tidy := fix.tidier(fix.hub(map[string][]githubapi.PullRequest{"landed": {merged(7, tip, "")}}, nil, nil), nobody)
