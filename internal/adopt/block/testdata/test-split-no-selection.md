@@ -12,7 +12,8 @@
   Before a pull request: `jst test gate --commit HEAD` (on a clean copy of the commit). No scope fits: `jst test -- COMMAND`.
   `jst test` records evidence the agent sandbox may only read: run it outside the sandbox.
 - **Where tests run**: CI runs x-build, x-docs, x-go on Linux; x-ui on macOS and Linux and is the
-  gate. Before an install or a tag: `jst test uncovered`.
+  gate. `jst test pre-pr` runs only what CI covers on no system. Before an install or a tag:
+  `jst test uncovered`.
 - **Instead of `sleep N`**, run `jst wait … --timeout S`: until a process ends, a file appears or a
   log line matches.
 - **Instead of `git worktree add` or `remove`**, run `jst start NAME` and, once it is merged,

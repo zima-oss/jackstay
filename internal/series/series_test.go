@@ -60,6 +60,14 @@ func TestFormatNumberMentions(t *testing.T) {
 	if _, _, ok := NumberOf("APP-"); ok {
 		t.Error("no number")
 	}
+	if prefix, number, ok := NumberOf("R2-04a"); !ok || prefix != "R2-" || number != 4 {
+		t.Error("suffix id", prefix, number, ok)
+	}
+	for _, id := range []string{"R2-04ab", "R2-04A", "a"} {
+		if _, _, ok := NumberOf(id); ok {
+			t.Error("not a suffix id:", id)
+		}
+	}
 	got, _ := Mentions("CHK", "| CHK-3 | x-CHK-9 | CHK-12a | CHK-40x | ALC-5 | CHK-77 |")
 	if !reflect.DeepEqual(got, []int{3, 12, 40, 77}) {
 		t.Error(got)

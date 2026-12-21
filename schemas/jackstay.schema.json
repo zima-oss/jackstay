@@ -1132,6 +1132,21 @@
           },
           "type": "array"
         },
+        "pre_pr": {
+          "additionalProperties": false,
+          "description": "Shapes `jst test pre-pr`: the scopes CI covers on no system, run before a pull request (schema 6).",
+          "properties": {
+            "skip": {
+              "description": "Names scopes a pull request does not need, such as benchmarks or builds: `jst test pre-pr` leaves them out.",
+              "items": {
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
         "scopes": {
           "additionalProperties": {
             "additionalProperties": false,

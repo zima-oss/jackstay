@@ -49,6 +49,9 @@ type graph struct {
 	// withoutBase leaves out every node that needs a --base, as `jst test uncovered`, which takes
 	// none, does: such a node is not eligible, so neither is a node with `run` over it.
 	withoutBase bool
+	// skipped are names the walk neither lists nor goes through, as `jst test pre-pr` does with
+	// `test.pre_pr.skip`.
+	skipped []string
 	// settled is each node's eligibility on the system, once known.
 	settled map[string]bool
 }
@@ -109,7 +112,7 @@ func (nodes *graph) walk(asked []string) []string {
 	listed := map[string]bool{}
 	var visit func(name string)
 	visit = func(name string) {
-		if listed[name] {
+		if listed[name] || slices.Contains(nodes.skipped, name) {
 			return
 		}
 		listed[name] = true
