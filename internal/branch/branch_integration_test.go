@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/cli"
@@ -737,6 +738,8 @@ func TestStartBindsTheBranchToItsCards(t *testing.T) {
 	if got, err := fix.gitMay(fix.root, "config", "--get-all", "branch.stale.jstCard"); err == nil {
 		t.Fatalf("a new branch took an old binding: %q", got)
 	}
+	// T-1 is held while bound's worktree is there (TestAHeldCardIsRefusedUntilItsWorktreeIsTidied).
+	fix.git(fix.root, "worktree", "remove", filepath.Join(fix.base, "work-worktrees", "bound"))
 	fix.git(fix.root, "config", "--add", "branch.restarted.jstCard", "T-2")
 	fix.start("restarted", "--no-fetch", "--card", "T-1").want(t, 0)
 	if got := fix.git(fix.root, "config", "--get-all", "branch.restarted.jstCard"); got != "T-1" {
@@ -951,4 +954,197 @@ func TestAFailingPostCheckoutHookKeepsTheBranchAndItsBinding(t *testing.T) {
 func TestStartARelativePath(t *testing.T) {
 	fix := newFixture(t, "origin")
 	fix.start("rel", "--no-fetch", "--path", "../made-here").want(t, 0, filepath.Join(fix.base, "made-here"))
+}
+
+// tidyFix runs `jst tidy --fix --branch name` offline.
+func (fix *fixture) tidyFix(name string) outcome {
+	fix.t.Helper()
+	tidy, _, found := cli.Find([]string{"tidy"})
+	if !found {
+		fix.t.Fatal("no jst tidy")
+	}
+	var stdout, stderr bytes.Buffer
+	code := tidy.Run([]string{"--fix", "--branch", name, "--no-fetch", "--no-github"}, nil, &stdout, &stderr)
+	return outcome{code: code, stdout: stdout.String(), stderr: stderr.String()}
+}
+
+// cardsHeld runs `jst cards held` in dir.
+func (fix *fixture) cardsHeld(dir string, args ...string) outcome {
+	fix.t.Helper()
+	fix.t.Chdir(dir)
+	var stdout, stderr bytes.Buffer
+	code := runHeld(args, nil, &stdout, &stderr)
+	return outcome{code: code, stdout: stdout.String(), stderr: stderr.String()}
+}
+
+// A card is held while a branch bound to it is checked out in a worktree of this clone: a start of
+// it from another worktree is exit 1 naming that branch and worktree, and makes nothing; once tidy
+// removes the worktree the card is free. A binding on a branch with no worktree holds nothing, and
+// `jst cards held` lists what is held from any worktree of the clone.
+func TestAHeldCardIsRefusedUntilItsWorktreeIsTidied(t *testing.T) {
+	fix := cardsFixture(t)
+	first := filepath.Join(fix.base, "first")
+	fix.start("first", "--no-fetch", "--card", "T-1", "--path", first).want(t, 0, "work for T-1")
+	fix.cardsHeld(fix.root).want(t, 0, "T-1\tbranch first\t"+first)
+	fix.cardsHeld(first, "--json").want(t, 0, `"card": "T-1"`, `"branch": "first"`, `"worktree": "`+first+`"`)
+
+	t.Chdir(first)
+	fix.start("second", "--no-fetch", "--card", "T-2", "--card", "T-1", "--path", filepath.Join(fix.base, "second")).
+		want(t, 1, "card T-1 is held by branch first, checked out in "+first, "jst tidy --fix")
+	if _, err := fix.gitMay(fix.root, "rev-parse", "--verify", "--quiet", "refs/heads/second"); err == nil {
+		t.Fatal("a branch was made for a held card")
+	}
+	if _, err := os.Stat(filepath.Join(fix.base, "second")); err == nil {
+		t.Fatal("a worktree was made for a held card")
+	}
+
+	// A bound branch that is not checked out holds nothing.
+	fix.git(fix.root, "branch", "parked")
+	fix.git(fix.root, "config", "branch.parked.jstCard", "T-2")
+	if got := fix.cardsHeld(fix.root); got.code != 0 || strings.Contains(got.stdout, "T-2") {
+		t.Fatalf("a branch with no worktree holds: %s", got.stdout)
+	}
+
+	t.Chdir(fix.root)
+	fix.tidyFix("first").want(t, 0)
+	fix.cardsHeld(fix.root).want(t, 0, "no card is held in this clone")
+	fix.cardsHeld(fix.root, "--json").want(t, 0, "[]")
+	fix.start("second", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "second")).want(t, 0, "work for T-1")
+
+	// The main checkout on a bound branch holds its card too.
+	fix.git(fix.root, "switch", "-q", "parked")
+	fix.cardsHeld(fix.root).want(t, 0, "T-2\tbranch parked\t"+fix.root)
+	fix.start("third", "--no-fetch", "--card", "T-2").want(t, 1, "card T-2 is held by branch parked, checked out in "+fix.root)
+}
+
+// Two starts of one card under different names: the second waits for the card's lock, held by the
+// first from its look at the held cards to its worktree, and then finds the card held. Paused
+// between its binding and its worktree add, the first has a bound branch no worktree has checked
+// out yet: without the lock the second would find the card free.
+func TestTwoStartsOfOneCardUnderTwoNamesHoldItOnce(t *testing.T) {
+	fix := cardsFixture(t)
+	saved, savedWaiting := bound, cardbinding.CardLockWaiting
+	t.Cleanup(func() { bound, cardbinding.CardLockWaiting = saved, savedWaiting })
+	waiting := make(chan string, 1)
+	cardbinding.CardLockWaiting = func(id string) {
+		select {
+		case waiting <- id:
+		default:
+		}
+	}
+	other := make(chan outcome, 1)
+	bound = func(string) {
+		bound = saved
+		go func() {
+			other <- fix.start("later", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "later"))
+		}()
+		select {
+		case id := <-waiting:
+			if id != "T-1" {
+				t.Errorf("a start waited for card %q", id)
+			}
+		case got := <-other:
+			t.Errorf("the other start did not wait for the card's lock: %+v", got)
+			other <- got
+		}
+	}
+	fix.start("sooner", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "sooner")).want(t, 0, "work for T-1")
+	(<-other).want(t, 1, "card T-1 is held by branch sooner")
+	if _, err := fix.gitMay(fix.root, "rev-parse", "--verify", "--quiet", "refs/heads/later"); err == nil {
+		t.Fatal("the later start made its branch")
+	}
+}
+
+// TestStartChild runs `jst start` in a process of its own , for a test to kill it.
+func TestStartChild(t *testing.T) {
+	words, ok := os.LookupEnv("JACKSTAY_START_CHILD")
+	if !ok {
+		t.Skip("run by TestAStartKilledDuringItsWorktreeAddLeavesItsLocksToGit")
+	}
+	os.Exit(runStart(strings.Split(words, "\x1f"), nil, os.Stdout, os.Stderr))
+}
+
+// waitForFile waits for a file a child process makes; the bound only ends a broken test.
+func waitForFile(t *testing.T, place string) {
+	t.Helper()
+	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(place); err == nil {
+			return
+		}
+	}
+	t.Fatalf("no %s", place)
+}
+
+// A start killed while its `git worktree add` runs (git is in a group of its own and goes on) leaves
+// the name's and the cards' locks to git, which inherited them: until git ends, another start of the
+// card waits, and then finds it held by the branch git checked out. Here git's post-checkout hook
+// says it has begun and waits for the test's word, and the start is killed meanwhile.
+func TestAStartKilledDuringItsWorktreeAddLeavesItsLocksToGit(t *testing.T) {
+	fix := cardsFixture(t)
+	began, proceed := filepath.Join(fix.base, "hook-began"), filepath.Join(fix.base, "hook-may-end")
+	hook := filepath.Join(fix.root, ".git", "hooks", "post-checkout")
+	// The hook ends at the test's word, or once the fixture's folder is gone: a test that fails
+	// before its word leaves no process behind (the cleanup gives the word first).
+	fix.write(fix.root, ".git/hooks/post-checkout", "#!/bin/sh\n: > '"+began+"'\n"+
+		"while [ ! -e '"+proceed+"' ] && [ -d '"+fix.base+"' ]; do sleep 0.05; done\n")
+	if err := os.Chmod(hook, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.WriteFile(proceed, nil, 0o600) })
+	child := exec.Command(os.Args[0], "-test.run=^TestStartChild$") // #nosec G204 -- this test's own binary
+	child.Dir = fix.root
+	child.Env = append(os.Environ(), "JACKSTAY_START_CHILD="+strings.Join([]string{"killed", "--no-fetch", "--card", "T-1",
+		"--path", filepath.Join(fix.base, "killed")}, "\x1f"))
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitForFile(t, began)
+	if err := child.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = child.Wait()
+
+	// The start is gone and git is not: the locks are still held, so a start of T-1 would wait.
+	saved, savedWaiting := cardbinding.CardLockWaiting, cardbinding.LockWaiting
+	t.Cleanup(func() { cardbinding.CardLockWaiting, cardbinding.LockWaiting = saved, savedWaiting })
+	git := at(fix.root).git
+	for _, take := range []func(context.Context) error{
+		func(ctx context.Context) error {
+			taken, err := cardbinding.LockCards(ctx, git, []string{"T-1"})
+			for _, one := range taken {
+				one.Release()
+			}
+			return err
+		},
+		func(ctx context.Context) error {
+			held, err := cardbinding.Lock(ctx, git, "killed")
+			held.Release()
+			return err
+		},
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		cardbinding.CardLockWaiting = func(string) { cancel() }
+		cardbinding.LockWaiting = func(string) { cancel() }
+		if err := take(ctx); err == nil {
+			t.Fatal("a lock was free while the killed start's git still ran")
+		}
+		cancel()
+	}
+	cardbinding.CardLockWaiting, cardbinding.LockWaiting = saved, savedWaiting
+
+	fix.write(fix.base, "hook-may-end", "")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	taken, err := cardbinding.LockCards(ctx, git, []string{"T-1"}) // given back once git has ended
+	if err != nil {
+		t.Fatalf("the card's lock after git ended: %v", err)
+	}
+	for _, one := range taken {
+		one.Release()
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	fix.start("later", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "later")).
+		want(t, 1, "card T-1 is held by branch killed, checked out in "+filepath.Join(fix.base, "killed"))
 }

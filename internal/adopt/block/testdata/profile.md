@@ -50,6 +50,7 @@
 - **Work for a card** starts with `jst start NAME --card ID`, which binds the branch to the card:
   `jst land` names it without `--card` (`--closes` when the change finishes it);
   `jst review` without `--task` files the rounds under it when the branch has one card.
+  A card held by another worktree's branch is refused; `jst cards held` lists them: work there instead.
 - **A review finding left for later** becomes a card: `jst cards new --from-review TASK ROUND --finding ID`
   (the ids are in `jst review show TASK ROUND --json`, `outcome.ledger`); never number a card by hand.
 - **Numbers** come from `jst id next SERIES`, never by hand; `jst new SERIES --slug S` makes a

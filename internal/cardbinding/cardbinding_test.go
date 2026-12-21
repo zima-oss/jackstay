@@ -137,3 +137,71 @@ func TestDescribe(t *testing.T) {
 		t.Errorf("no cards section: %q", got)
 	}
 }
+
+// A card is held by a branch bound to it that a worktree has checked out (the main checkout's
+// included); a bound branch with no worktree holds nothing; a binding jackstay did not write is an
+// error.
+func TestHeld(t *testing.T) {
+	ctx := context.Background()
+	root, err := filepath.EvalSymlinks(newRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := gitcli.Git{Dir: root}
+	if found, err := Held(ctx, git); err != nil || len(found) != 0 {
+		t.Fatalf("none bound: %v %v", found, err)
+	}
+	tree := filepath.Join(t.TempDir(), "tree")
+	for _, arguments := range [][]string{{"branch", "parked"}, {"worktree", "add", "--quiet", "-b", "work", tree}} {
+		if _, err := git.Run(ctx, arguments...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tree, _ = filepath.EvalSymlinks(tree)
+	for branch, ids := range map[string][]string{"feat": {"T-2"}, "work": {"T-3", "T-1"}, "parked": {"T-4"}} {
+		if err := Set(ctx, git, branch, ids); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []Holding{{"T-1", "work", tree}, {"T-2", "feat", root}, {"T-3", "work", tree}}
+	if found, err := Held(ctx, gitcli.Git{Dir: tree}); err != nil || !slices.Equal(found, want) {
+		t.Fatalf("held %v %v, want %v", found, err, want)
+	}
+	if _, err := git.Run(ctx, "config", "--add", "branch.work.jstCard", "T-5"); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := Held(ctx, git); err == nil {
+		t.Fatalf("a binding with two values read as %v", found)
+	}
+}
+
+// LockCards takes each card's lock once, in sorted order, and gives them all back; a card's lock
+// held elsewhere is waited for.
+func TestLockCards(t *testing.T) {
+	ctx := context.Background()
+	git := gitcli.Git{Dir: newRepo(t)}
+	taken, err := LockCards(ctx, git, []string{"T-2", "T-1", "T-2"})
+	if err != nil || len(taken) != 2 {
+		t.Fatalf("%d locks taken, %v", len(taken), err)
+	}
+	saved := CardLockWaiting
+	t.Cleanup(func() { CardLockWaiting = saved })
+	waited := make(chan string, 1)
+	CardLockWaiting = func(id string) { waited <- id }
+	timed, cancel := context.WithCancel(ctx)
+	go func() { <-waited; cancel() }()
+	if _, err := LockCards(timed, git, []string{"T-3", "T-1"}); err == nil {
+		t.Fatal("a held card's lock was taken")
+	}
+	for _, held := range taken {
+		held.Release()
+	}
+	CardLockWaiting = saved
+	again, err := LockCards(ctx, git, []string{"T-1", "T-2", "T-3"})
+	if err != nil {
+		t.Fatalf("after the release: %v", err)
+	}
+	for _, held := range again {
+		held.Release()
+	}
+}

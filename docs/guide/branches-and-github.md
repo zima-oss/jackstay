@@ -33,6 +33,14 @@ without `--card`. A start stopped between the branch and its binding leaves the 
 binding, never part of one: run `jst tidy --fix --branch NAME` and start again. When the worktree
 fails after them (a `post-checkout` hook, say), the branch and its binding stay, and `jst start`
 says what is left.
+
+A card has one branch at a time in a clone. It is held while a branch bound to it is checked out in
+a worktree of the clone (the main checkout included): `jst start --card` refuses a held card
+(exit 1), naming the branch and worktree that hold it, and `jst cards held` (`--json`) lists them.
+Nothing is stored: once the branch has landed and `jst tidy --fix` removes its worktree, the card
+is free. Two starts of one card at once take turns, and the second finds it held. Other clones of
+the repository are not seen.
+
 Three commands take the binding as their default:
 
 - `jst land` without `--card` names the bound cards in a new change request's description, beside

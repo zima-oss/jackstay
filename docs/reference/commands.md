@@ -622,16 +622,17 @@ usage: jst start NAME [--card ID]... [--from REF] [--path DIR] [--no-fetch]
   --card ID     the card the branch is work for (repeatable): written to git config as
                 branch.NAME.jstCard (the IDs joined by commas, in one write, by the start that
                 made the branch); jst land, jst review and jst brief take it as their default. The card
-                needs a file in cards.dir at the start commit, by jackstay.json there; jst tidy
-                --fix removes the binding with the branch
+                needs a file in cards.dir at the start commit, by jackstay.json there, and must not
+                be held: bound to a branch checked out in a worktree of this clone (jst cards
+                held); jst tidy --fix removes the binding with the branch
   --from REF    start from REF instead of the default branch
   --path DIR    the worktree's folder (default worktrees.dir/NAME when jackstay.json sets it,
                 relative to the main checkout; else .claude/worktrees/NAME when git ignores it
                 there, else a folder beside the checkout, CHECKOUT-worktrees/NAME)
   --no-fetch    do not fetch the remote first
 
-exit: 0 made; 1 git refused; 2 the request (a taken name or folder, a REF that is not a commit, a
-card with no card file).
+exit: 0 made; 1 git refused, or a card is held (the branch and worktree holding it named); 2 the
+request (a taken name or folder, a REF that is not a commit, a card with no card file).
 
 example: jst start fix-parser --card T-140
 ```
@@ -1526,6 +1527,7 @@ example: jst help test last
 | [`jst release publish`](#jst-release-publish) | the release workflow's step: make, tag and publish a landed release |
 | [`jst release yank`](#jst-release-yank) | mark a release yanked, as an entry for a pull request |
 | [`jst cards`](#jst-cards) | what landed per card, read from history |
+| [`jst cards held`](#jst-cards-held) | the cards a branch checked out in this clone is bound to |
 | [`jst cards new`](#jst-cards-new) | a card made from a review's finding |
 | [`jst lint pr`](#jst-lint-pr) | a pull request's Card lines, its changelog entry and the tree's rules |
 | [`jst lint range`](#jst-lint-range) | every commit in A..B has valid Card lines |
@@ -1739,6 +1741,24 @@ jackstay.json, the cards folder, git or a file cannot be used; 5 git log gave a 
 shape.
 
 example: jst cards W-012 W-013
+```
+
+### jst cards held
+
+The cards a branch checked out in this clone is bound to.
+
+```text
+usage: jst cards held [--json]
+
+The cards held in this clone, one line each: card, branch, worktree. A card is held while a branch
+bound to it (jst start --card) is checked out in a worktree of this clone, the main checkout
+included; jst start --card refuses a held card. Nothing is stored: once jst tidy --fix removes the
+worktree, the card is free. Other clones of the repository are not seen.
+  --json   as JSON: a list of {"card", "branch", "worktree"}
+
+exit: 0 listed (none too); 2 the request, git, or a binding jst start did not write.
+
+example: jst cards held --json
 ```
 
 ### jst cards new

@@ -1220,9 +1220,11 @@ a comma or a space, which the binding cannot hold.
 Only its holder makes or deletes the branch of that name, or writes or unsets its binding, so
 neither `jst start` nor `jst tidy --fix` ever sees the other half done. `jst start`:
 
-1. takes the lock (waiting for a tidy or another start that holds it);
+1. takes the lock (waiting for a tidy or another start that holds it), then, with `--card`, each
+   card's lock (below);
 2. refuses (exit 2) a branch of the name that is already there, writing nothing: of two starts of
-   one name the second finds the first one's branch;
+   one name the second finds the first one's branch; then refuses (exit 1) a card that is held,
+   naming the branch and the worktree that hold it;
 3. unsets a binding the name still has (a tidy stopped between the ref and the binding left it: no
    branch has the name, and this start holds it);
 4. makes the branch alone (`git branch --no-track NAME COMMIT`);
@@ -1232,6 +1234,25 @@ neither `jst start` nor `jst tidy --fix` ever sees the other half done. `jst sta
    failing `post-checkout` hook included, keeps the branch and its binding: `jst start` names the
    branch, the worktree that remains, and `jst tidy --fix --branch NAME`, and exits 1. A branch
    deleted by hand since step 4 is said to be gone, and its binding is unset.
+
+**Held cards.** A card is held while a branch whose binding names it is checked out in a worktree
+of this clone, as `git worktree list --porcelain` gives them (the main checkout included, and a
+worktree whose folder is gone until `git worktree prune`, as git still counts its branch checked
+out). Nothing is stored and nothing expires: the lease is derived each time from the binding and
+the worktree list (`cardbinding.Held`), so removing the worktree (`jst tidy --fix`) frees the card,
+and a bound branch with no worktree holds nothing. Other clones have their own config and worktrees
+and are not seen: two clones can each start one card. `jst cards held [--json]` lists what is held.
+A card has a clone-wide lock beside the names' (`card-<hash of the ID>.lock`,
+`cardbinding.LockCards`): `jst start --card` takes its cards' after the name's, in sorted order,
+and holds them from its look at the held cards to its worktree, so of two starts of one card under
+two names the second waits, then finds the card held by the first. Whatever takes more than one of
+these locks takes the name's first and the cards' in sorted order, so none waits while holding a
+lock its waiter holds; `jst tidy --fix` takes no card lock (removing a worktree only frees a card).
+`git worktree add` runs in a process group of its own and inherits the name's and the cards' locks
+(`gitcli.Git.Inherit`, the files as its descriptors 3 and up): a start that ends while git goes on
+leaves them held until git and its hooks have ended, so no other start finds the card free before
+the worktree that holds it is there. A known limit: a process a hook leaves running after a
+successful start inherits the locks too, and holds the name and its cards until it ends.
 
 A start stopped between steps 4 and 5 leaves a branch with no binding: an absent binding, never
 part of one and never an older branch's. Starting it again is refused for the existing branch;

@@ -95,7 +95,7 @@ var items = []item{
 			"  event; `jst review check BASE..REV --task NAME` says if it is clear.\n" +
 			"  Before calling a finding a blocker, check its rating: an unusual one blocks only with an ordinary-work path.")},
 	{id: "mcp", commands: []string{"mcp"}, wanted: always, text: mcpText},
-	{id: "cards", commands: []string{"lint range", "cards", "start"}, wanted: hasSection("cards"), text: cardsText},
+	{id: "cards", commands: []string{"lint range", "cards", "start", "cards held"}, wanted: hasSection("cards"), text: cardsText},
 	{id: "cards-from-review", commands: []string{"cards new"}, wanted: func(config map[string]any) bool {
 		series, _ := section(config, "cards")["series"].(string)
 		template, _ := section(config, "cards")["template"].(string)
@@ -385,10 +385,11 @@ func cardsText(config map[string]any) string {
 	if section(config, "review") != nil {
 		uses = append(uses, "`jst review` without `--task` files the rounds under it when the branch has one card")
 	}
+	held := "\n  A card held by another worktree's branch is refused; `jst cards held` lists them: work there instead."
 	if len(uses) == 0 {
-		return text + "."
+		return text + "." + held
 	}
-	return text + ":\n  " + strings.Join(uses, ";\n  ") + "."
+	return text + ":\n  " + strings.Join(uses, ";\n  ") + "." + held
 }
 
 func idsText(config map[string]any) string {

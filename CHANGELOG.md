@@ -9,6 +9,11 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
+- A card is held while a branch bound to it (`jst start --card`) is checked out in a worktree of
+  the clone: `jst start --card` refuses a held card (exit 1), naming the branch and worktree that
+  hold it, and `jst cards held` (`--json`) lists them. Nothing is stored: once `jst tidy --fix`
+  removes the worktree, the card is free. Two starts of one card at once take turns on a
+  clone-wide lock of the card, and the second finds it held. Other clones are not seen.
 - Release candidates: a tag `vX.Y.Z-rc.N` publishes a GitHub prerelease, signed, notarised and
   attested as a release, never the latest release and without the documentation site;
   `install.sh` installs one only when `JACKSTAY_VERSION` names it. A candidate counts as its

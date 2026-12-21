@@ -1,5 +1,6 @@
-// Package branch is `jst sync` (this branch brought up to date with the default branch, merge only)
-// and `jst start` (a new branch and worktree on the default branch as fetched):
+// Package branch is `jst sync` (this branch brought up to date with the default branch, merge only),
+// `jst start` (a new branch and worktree on the default branch as fetched) and `jst cards held`
+// (the cards bound to a branch checked out in this clone):
 // docs/design/implementation.md section 8.5. Exit 0 done or nothing to do; 1 a
 // conflict (the files named, the merge left to resolve or abort), branches moved apart, git
 // refused; 2 the request (uncommitted work, a detached HEAD, a merge under way, a taken name).
@@ -30,6 +31,7 @@ func init() {
 	cli.Register(
 		cli.Command{Name: "sync", Summary: "bring this branch up to date with the default branch", Usage: syncHelp, Run: runSync},
 		cli.Command{Name: "start", Summary: "a new branch and its worktree on the default branch as fetched", Usage: startHelp, Run: runStart},
+		cli.Command{Name: "cards held", Summary: "the cards a branch checked out in this clone is bound to", Usage: heldHelp, Run: runHeld},
 	)
 }
 
