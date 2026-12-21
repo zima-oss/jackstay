@@ -14,6 +14,7 @@ const (
 	whyAddsNothing     = "adds-nothing"
 	whyBatchLanded     = "batch-landed"
 	whyBatchUnknown    = "batch-landing-unknown"
+	whyBatchUndone     = "batch-landing-undone"
 	whyPullMerged      = "pr-merged"
 	whyDetachedOnMain  = "detached-on-default"
 	whyDetachedHeld    = "detached-held"
@@ -150,6 +151,15 @@ func (judge *judge) branch(ctx context.Context, name, tip string) verdict {
 	}
 	judge.verdicts[name+"@"+tip] = given
 	return given
+}
+
+// keep sets the verdict on branch name at tip, before it is judged: a batch branch whose landing is
+// undone or unknown stays, whatever git or GitHub would say of it.
+func (judge *judge) keep(name, tip, id, format string, values ...any) {
+	if judge.verdicts == nil {
+		judge.verdicts = map[string]verdict{}
+	}
+	judge.verdicts[name+"@"+tip] = kept(id, format, values...)
 }
 
 // decide is branch's verdict, asked once.

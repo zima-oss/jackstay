@@ -412,7 +412,14 @@ func TestTheSlicesOfABatchWhoseMergeWasRevertedAreKept(t *testing.T) {
 				fix.repo.Git("revert", "--no-edit", "HEAD")
 			}
 			fix.repo.Git("push", "-q", "origin", "main")
-			got := branchVerdicts(fix.plain(scope{}))
+			found := fix.plain(scope{})
+			got := branchVerdicts(found)
+			if landing == mergeCommitWithBatch {
+				tree := treeVerdicts(found)["int"]
+				if (reverts == 1 && (tree.Remove || tree.Why.ID != whyBatchUndone)) || (reverts == 2 && !tree.Remove) {
+					t.Errorf("%d reverts, the batch: %+v", reverts, tree)
+				}
+			}
 			for _, name := range []string{"left", "right"} {
 				landed := got[name].Remove && got[name].Why.ID == whyBatchLanded
 				kept := !got[name].Remove && got[name].Why.ID == whyOwnWork
@@ -430,7 +437,7 @@ func TestTheSlicesOfABatchWhoseMergeWasRevertedAreKept(t *testing.T) {
 func TestTheSlicesOfASquashRevertedOnMainAreKept(t *testing.T) {
 	fix := newFixture(t)
 	fix.overlappingBatch()
-	fix.landBatch("the batch (#7)")
+	fix.landBatch(squashed7)
 	fix.repo.Git("revert", "--no-edit", "HEAD")
 	fix.repo.Git("push", "-q", "origin", "main")
 	found := fix.plain(scope{})
@@ -451,7 +458,56 @@ func TestTheSlicesOfASquashRevertedOnMainAreKept(t *testing.T) {
 			t.Errorf("%s with GitHub: %+v", name, got[name])
 		}
 	}
+	if tree := treeVerdicts(found)["int"]; tree.Remove || tree.Why.ID != whyBatchUndone || !strings.Contains(tree.Why.Detail, "#7") {
+		t.Errorf("the batch with GitHub: %+v", tree)
+	}
 }
+
+// A batch whose pull request was merged but whose landed commit is not on main (a rebase landing,
+// an edited title) cannot be told landed: its slices and the batch are kept, and the reason says
+// the landed commit of #7 was not found.
+func TestABatchWhoseLandedCommitIsNotFoundIsKept(t *testing.T) {
+	fix := newFixture(t)
+	fix.overlappingBatch()
+	fix.landBatch("the batch, its title edited\n\n* Batch: int\n")
+	fix.repo.Commit("main moves on", map[string]string{"a.txt": "main moved on\n"})
+	fix.repo.Git("push", "-q", "origin", "main")
+	github := fix.hub(map[string][]githubapi.PullRequest{"int": {merged(7, fix.repo.Git("rev-parse", "int"), "int")}}, nil, nil)
+	found := fix.survey(fix.tidier(github, nobody), scope{fetch: true})
+	got := branchVerdicts(found)
+	for _, name := range []string{"left", "right"} {
+		if got[name].Remove || got[name].Why.ID != whyBatchUnknown || !strings.Contains(got[name].Why.Detail, "(#7)") {
+			t.Errorf("%s: %+v", name, got[name])
+		}
+	}
+	if tree := treeVerdicts(found)["int"]; tree.Remove || tree.Why.ID != whyBatchUnknown || !strings.Contains(tree.Why.Detail, "#7") {
+		t.Errorf("the batch: %+v", tree)
+	}
+}
+
+// Without GitHub, a batch nothing on main names (no `Batch: NAME`, no member line) is no more
+// likely landed than any branch: its slices are work of their own, and no note is written.
+func TestABatchNothingOnMainNamesIsNotAskedAbout(t *testing.T) {
+	fix := newFixture(t)
+	fix.overlappingBatch()
+	fix.landBatch("something else (#7)")
+	fix.repo.Commit("main moves on", map[string]string{"a.txt": "main moved on\n"})
+	fix.repo.Git("push", "-q", "origin", "main")
+	found := fix.plain(scope{})
+	got := branchVerdicts(found)
+	for _, name := range []string{"left", "right"} {
+		if got[name].Remove || got[name].Why.ID != whyOwnWork {
+			t.Errorf("%s: %+v", name, got[name])
+		}
+	}
+	if slices.ContainsFunc(found.Notes, func(one note) bool { return one.ID == noteBatchUnknown }) {
+		t.Errorf("notes: %+v", found.Notes)
+	}
+}
+
+// squashed7 is the message a host writes for the squash of batch int's pull request #7: the title,
+// then the batch's commit subjects as a list.
+const squashed7 = "the batch (#7)\n\n* Batch: int\n* left\n* right\n"
 
 // squashedThenBuiltOn is batch int squashed into main as pull request #7 (right's member commit
 // reverted on the batch first, with revertRight), then main changing the lines the batch resolved:
@@ -463,7 +519,7 @@ func squashedThenBuiltOn(t *testing.T, revertRight bool) (*fixture, string) {
 		member := fix.repo.Git("log", "-1", "--format=%H", "--fixed-strings", "--grep=Batch-member: right@", "int")
 		fix.repo.GitIn(batch, "revert", "--no-edit", member)
 	}
-	fix.landBatch("the batch (#7)")
+	fix.landBatch(squashed7)
 	fix.repo.Commit("main moves on", map[string]string{"a.txt": "main moved on\n"})
 	fix.repo.Git("push", "-q", "origin", "main")
 	return fix, batch

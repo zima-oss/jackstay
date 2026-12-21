@@ -117,8 +117,10 @@ the newest names the slice's tip. After a squash, tidy knows the batch by its br
 `jst tidy --fix` before deleting the batch branch by hand: one sweep removes the batch and its
 slices together. Once the default branch changes the lines the batch resolved, the batch branch no
 longer adds nothing, and tidy asks GitHub whether its pull request was merged (and that its squash
-was not reverted since); with `--no-github` or offline the slices are kept, and the plan says
-GitHub could not be asked. A batch merged with a merge commit is read from the default branch; if that merge was reverted
+was not reverted since). If that squash cannot be found (a rebase landing, an edited title), the
+slices are kept, and the plan names the pull request. With `--no-github` or offline, the slices of
+a batch the default branch names are kept, and the plan says GitHub could not be asked. A batch
+whose landing was reverted, or cannot be told, is kept with its slices. A batch merged with a merge commit is read from the default branch; if that merge was reverted
 there, its slices are kept. A slice with
 commits after the tip the batch took is kept, and so is one reverted out of the batch (until a
 revert of that revert puts it back).

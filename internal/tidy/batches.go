@@ -22,9 +22,12 @@ import (
 // landedBatches are the slices of the local batch branches that landed: `SLICE@TIP` → the batch's
 // name. A batch branch landed when tidy finds it finished: merged into a default ref, adding
 // nothing to it, or the head of a merged pull request (a batch squashed and then built on, whose
-// lines main has since changed again). Every local branch is read, whatever the scope. The
-// members of a batch only GitHub could show landed, while it cannot be asked, are unknown:
-// `SLICE@TIP` → why, and a note says so.
+// lines main has since changed again) whose squash is on the default branch and in effect. Every
+// local branch is read, whatever the scope. The members of a batch whose landing cannot be told
+// are unknown (`SLICE@TIP` → why, and a note says so): GitHub could not be asked while something on
+// the default branch names the batch, or its pull request was merged and its squash is not found.
+// A batch whose landing is undone or unknown is kept, whatever its own verdict: its branch is the
+// only record of its members.
 func landedBatches(ctx context.Context, judge *judge, here repo, local []string) (found, unknown map[string]string) {
 	found, unknown = map[string]string{}, map[string]string{}
 	if judge.defaultRef == "" {
@@ -34,24 +37,46 @@ func landedBatches(ctx context.Context, judge *judge, here repo, local []string)
 		if name == judge.defaultShort {
 			continue
 		}
+		tip := here.tipOf(ctx, name)
 		commits := here.commits(ctx, judge.defaultRef+"..refs/heads/"+name)
 		if !marked(commits, name) {
-			continue
-		}
-		batch := judge.branch(ctx, name, here.tipOf(ctx, name))
-		hostUnknown := !batch.finished && (judge.hub == nil || batch.why.ID == whyGitHubUnknown || batch.why.ID == whySearchUnknown)
-		if (!batch.finished && !hostUnknown) || (batch.pull > 0 && here.squashUndone(ctx, judge.defaultRef, name, batch.pull)) {
+			if why := here.revertedMerge(ctx, judge, name, tip); why != "" {
+				judge.keep(name, tip, whyBatchUndone, "%s", why)
+			}
 			continue
 		}
 		members := landedMembers(commits, inEffect(commits))
-		if hostUnknown && len(members) > 0 {
-			judge.say(noteBatchUnknown, "batch %s is neither merged nor adds nothing, and GitHub was not asked or could not say "+
-				"whether a pull request from it was merged: its slices are kept", name)
+		batch := judge.branch(ctx, name, tip)
+		hostUnknown := !batch.finished && (judge.hub == nil || batch.why.ID == whyGitHubUnknown || batch.why.ID == whySearchUnknown)
+		var why string
+		switch {
+		case batch.finished && batch.pull > 0:
+			squash, ok, undone := here.squashOf(ctx, judge.defaultRef, name, batch.pull)
+			switch {
+			case !ok:
+				why = fmt.Sprintf("a member of batch %s: #%d was merged, but no commit of %s since the batch ends "+
+					"`(#%d)` (a rebase landing, an edited title), so whether it landed cannot be told", name, batch.pull,
+					judge.defaultRef, batch.pull)
+				judge.keep(name, tip, whyBatchUnknown, "#%d was merged, but its landed commit was not found on %s: "+
+					"the batch branch is the only record of its members", batch.pull, judge.defaultRef)
+			case undone:
+				judge.keep(name, tip, whyBatchUndone, "#%d was merged, but its squash %s on %s is reverted: the batch "+
+					"branch is the only record of its members", batch.pull, short(squash), judge.defaultRef)
+				continue
+			}
+		case batch.finished:
+		case hostUnknown && here.namedSince(ctx, judge.defaultRef, name, commits):
+			why = fmt.Sprintf("a member of batch %s, which only GitHub could show landed (a merged pull request from "+
+				"it), and GitHub was not asked or could not say", name)
+		default:
+			continue
+		}
+		if why != "" && len(members) > 0 {
+			judge.say(noteBatchUnknown, "whether batch %s landed cannot be told: its slices are kept (%s)", name, why)
 		}
 		for line := range members {
-			if hostUnknown {
-				unknown[line] = fmt.Sprintf("a member of batch %s, which only GitHub could show landed (a merged pull "+
-					"request from it), and GitHub was not asked or could not say", name)
+			if why != "" {
+				unknown[line] = why
 			} else {
 				found[line] = name
 			}
@@ -60,18 +85,69 @@ func landedBatches(ctx context.Context, judge *judge, here repo, local []string)
 	return found, unknown
 }
 
-// squashUndone says whether the squash of pull request number, on ref since the batch branch name
-// (the commit whose subject ends `(#N)`, as the host writes it), was reverted there and not put
-// back: a `This reverts commit H` or `Reverts OWNER/REPO#N` line of a commit in effect.
-func (here repo) squashUndone(ctx context.Context, ref, name string, number int) bool {
+// squashOf is the squash of pull request number on ref since the batch branch name (the commit whose
+// subject ends `(#N)`, as the host writes it): its hash, whether it was found, and whether it was
+// reverted there and not put back (a `This reverts commit H` or `Reverts OWNER/REPO#N` line of a
+// commit in effect).
+func (here repo) squashOf(ctx context.Context, ref, name string, number int) (hash string, found, undone bool) {
 	commits := here.commits(ctx, "refs/heads/"+name+".."+ref)
 	effect := inEffect(commits)
 	for _, commit := range commits {
 		if pullOf(commit) == number {
-			return !effect[commit.Hash]
+			return commit.Hash, true, !effect[commit.Hash]
+		}
+	}
+	return "", false, false
+}
+
+// namedSince says whether a commit of ref since the batch branch name names the batch: a line
+// `Batch: NAME` (a list item of a squash's message included) or one of its member lines. Without
+// it, a batch GitHub could not be asked about is no more likely landed than any other branch.
+func (here repo) namedSince(ctx context.Context, ref, name string, batch []cards.Commit) bool {
+	lines := map[string]bool{cards.BatchMarker + name: true}
+	for _, commit := range batch {
+		for _, member := range cards.BatchMembers(commit.Message) {
+			lines[member] = true
+		}
+	}
+	for _, commit := range here.commits(ctx, "refs/heads/"+name+".."+ref) {
+		for _, line := range strings.Split(commit.Message, "\n") {
+			if lines[strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "-*"))] {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// revertedMerge is why a batch branch merged into the default ref must stay: the merge that brought
+// it in (a merge on the default ref's first-parent line whose other parent is its tip, its
+// first-parent line reaching `Batch: NAME`) is reverted there and not put back; "" otherwise.
+func (here repo) revertedMerge(ctx context.Context, judge *judge, name, tip string) string {
+	ref := judge.defaultRef
+	if tip == "" || strings.HasPrefix(ref, "-") {
+		return ""
+	}
+	if count, known := judge.git.ahead(ctx, ref, tip); !known || count != 0 {
+		return ""
+	}
+	merges, err := here.run(ctx, "rev-list", "--first-parent", "--merges", "--parents", tip+".."+ref, "--")
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(merges)), "\n") {
+		parents := strings.Fields(line)
+		if len(parents) < 3 || !slices.Contains(parents[2:], tip) ||
+			!marked(here.commits(ctx, parents[1]+".."+tip, "--first-parent"), name) {
+			continue
+		}
+		if !inEffect(here.commits(ctx, tip+".."+ref))[parents[0]] {
+			return fmt.Sprintf("its merge %s into %s is reverted: the batch branch is the only record of its members",
+				short(parents[0]), ref)
+		}
+		return ""
+	}
+	return ""
 }
 
 // pullNumber is the pull request a host's merge names at the end of its subject, `(#N)`.
