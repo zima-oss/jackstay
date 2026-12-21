@@ -156,10 +156,10 @@ func newHarness(t *testing.T) *harness {
 	server := NewServer(executable)
 	server.repo = repo.Root
 	confirmed := make(chan string, 1)
-	server.confirm = func(args []string, dir string, number int, stdout, stderr io.Writer) int {
+	server.confirm = func(args []string, dir string, number int, head string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "plan: merge")
 		fmt.Fprintln(stderr, "jst land: landed")
-		confirmed <- fmt.Sprintf("%s %d %s", strings.Join(args, " "), number, dir)
+		confirmed <- fmt.Sprintf("%s %d %s %s", strings.Join(args, " "), number, head, dir)
 		return 0
 	}
 	harness := &harness{repo: repo, server: server, release: release, confirmed: confirmed}
@@ -255,6 +255,9 @@ func TestRefusalsCarryTheirCodes(t *testing.T) {
 		{opReviewRun, map[string]any{"range": "--exec..HEAD", "task": "t"}, codeInvalidArgument},
 		{"land.merge", map[string]any{}, codeUnknownOperation},
 		{opLandConfirm, map[string]any{}, codeInvalidArgument},
+		{opLandConfirm, map[string]any{"change": 7, "head": "HEAD"}, codeInvalidArgument},
+		{opLandConfirm, map[string]any{"change": -7, "head": strings.Repeat("a", 40)}, codeInvalidArgument},
+		{opRunsStatus, map[string]any{"id": "20261221T120000-abcdef", "lines": -1}, codeInvalidArgument},
 	}
 	for _, each := range cases {
 		if code := harness.client.errorCode(each.name, each.arguments); code != each.code {
@@ -265,7 +268,8 @@ func TestRefusalsCarryTheirCodes(t *testing.T) {
 
 func TestConfirmRunsTheLandingWithTheApprovedNumber(t *testing.T) {
 	harness := newHarness(t)
-	started, isError := harness.client.call(opLandConfirm, map[string]any{"change": 7})
+	head := strings.Repeat("ab", 20)
+	started, isError := harness.client.call(opLandConfirm, map[string]any{"change": 7, "head": head})
 	if isError {
 		t.Fatalf("land.confirm: %v", started)
 	}
@@ -273,7 +277,7 @@ func TestConfirmRunsTheLandingWithTheApprovedNumber(t *testing.T) {
 	if run["command"] != "jst land --confirm --change 7" {
 		t.Fatalf("the run: %v", run)
 	}
-	if got, want := <-harness.confirmed, "--change 7 7 "+harness.repo.Root; got != want {
+	if got, want := <-harness.confirmed, "--change 7 7 "+head+" "+harness.repo.Root; got != want {
 		t.Fatalf("confirmed %q, want %q", got, want)
 	}
 	ended := harness.client.runUntilEnded(run["id"].(string))
@@ -288,5 +292,56 @@ func TestConfirmRunsTheLandingWithTheApprovedNumber(t *testing.T) {
 	log.Write(data)
 	if !strings.Contains(log.String(), "plan: merge") {
 		t.Fatalf("the log: %q", log.String())
+	}
+}
+
+// Two servers (two clients) reserving the same operation at once: one starts, the other is busy.
+func TestTwoServersNeverBothReserveOneOperation(t *testing.T) {
+	harness := newHarness(t)
+	place, problem := harness.server.checkout("")
+	if problem != nil {
+		t.Fatal(problem)
+	}
+	servers := []*Server{harness.server, NewServer(harness.server.executable)}
+	results := make(chan *opError, 2*len(servers))
+	for range 2 {
+		for _, server := range servers {
+			go func() {
+				_, _, problem := server.reserve(place, opLandRun, keyLand, func(runStore, string) ([]string, error) {
+					return []string{"jst", "land"}, nil
+				})
+				results <- problem
+			}()
+		}
+	}
+	reserved, busy := 0, 0
+	for range 2 * len(servers) {
+		switch problem := <-results; {
+		case problem == nil:
+			reserved++
+		case problem.Code == codeBusy:
+			busy++
+		default:
+			t.Fatal(problem)
+		}
+	}
+	if reserved != 1 || busy != 3 {
+		t.Fatalf("%d reserved and %d busy, want 1 and 3", reserved, busy)
+	}
+}
+
+// The launcher publishes its process before the command runs, so a run outlives its server's record.
+func TestALaunchedRunPublishesItsProcess(t *testing.T) {
+	harness := newHarness(t)
+	started, isError := harness.client.call(opTestRun, map[string]any{"scope": "x-fast"})
+	if isError {
+		t.Fatal(started)
+	}
+	id := started["run"].(map[string]any)["id"].(string)
+	harness.client.runUntilEnded(id)
+	place, _ := harness.server.checkout("")
+	store, _ := harness.server.store(place)
+	if data, err := os.ReadFile(store.pidPath(id)); err != nil || strings.TrimSpace(string(data)) == "" {
+		t.Fatalf("no process published: %q %v", data, err)
 	}
 }

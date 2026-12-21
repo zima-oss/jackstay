@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +22,7 @@ func TestArgumentsAreCheckedAgainstTheOperation(t *testing.T) {
 		{"the wrong type", `{"scope":7}`, codeInvalidArgument},
 		{"not an object", `["scope"]`, codeInvalidArgument},
 		{"a member twice", `{"scope":"a","scope":"b"}`, codeInvalidArgument},
+		{"a string past its length", `{"scope":"` + strings.Repeat("x", 300) + `"}`, codeInvalidArgument},
 	}
 	for _, each := range cases {
 		t.Run(each.name, func(t *testing.T) {
@@ -78,6 +80,10 @@ func TestTheOutcomeIsTheLineTheCommandEndedWith(t *testing.T) {
 			"jst test: outcome=passed scope=x-docs", "passed"},
 		{opTestRun, &one, []string{"jst test: outcome=failed scope=x-go"}, "jst test: outcome=failed scope=x-go", "failed"},
 		{opTestRun, nil, []string{"compiling"}, "", ""},
+		// A pass counts only with exit 0 recorded: a gate stopped after a passing node is not passed.
+		{opTestRun, nil, []string{"jst test: outcome=passed scope=x-check"}, "jst test: outcome=passed scope=x-check", ""},
+		{opTestRun, &one, []string{"jst test: outcome=passed scope=x-check", "killed"}, "jst test: outcome=passed scope=x-check", "exit 1"},
+		{opLandConfirm, &one, []string{"jst land: landed"}, "jst land: landed", "exit 1"},
 		{opLandRun, nil, []string{"plan:", "jst land: ready for a person"}, "jst land: ready for a person", "ready for a person"},
 		{opLandConfirm, &zero, []string{"jst land: landed"}, "jst land: landed", "landed"},
 		{opChecksWait, &three, []string{"checks pending", "jst bg: done"}, "checks pending", "pending"},
@@ -160,10 +166,60 @@ func TestARunWithoutAnEndWhoseProcessIsGoneIsLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	view := store.view(record, 40)
-	if view.State != stateLost || view.Outcome != "passed" || view.ExitStatus != nil || view.Lines[0] != "step" {
+	// The diagnostic line stays; a lost run is never passed.
+	if view.State != stateLost || view.Outcome != stateLost || view.OutcomeLine != "jst test: outcome=passed scope=x" ||
+		view.ExitStatus != nil || view.Lines[0] != "step" {
 		t.Fatalf("view %+v", view)
+	}
+	if view := store.view(record, -1); len(view.Lines) != 0 {
+		t.Fatalf("lines -1: %v", view.Lines)
 	}
 	if _, found, err := store.read("../../etc/passwd"); found || err != nil {
 		t.Fatalf("a path was read as an id: %v %v", found, err)
+	}
+}
+
+func TestNumbersOutsideTheirAdvertisedBoundsAreRefused(t *testing.T) {
+	cases := []struct{ operation, raw string }{
+		{opRunsStatus, `{"id":"x","lines":-1}`},
+		{opRunsStatus, `{"id":"x","lines":201}`},
+		{opLandConfirm, `{"change":-3,"head":"` + strings.Repeat("a", 40) + `"}`},
+		{opLandConfirm, `{"change":0,"head":"` + strings.Repeat("a", 40) + `"}`},
+		{opLandConfirm, `{"change":7,"head":"` + strings.Repeat("a", 40) + `","timeout":0}`},
+		{opLandRun, `{"change":-1}`},
+		{opChecksWait, `{"timeout":99999999}`},
+		{opRunsList, `{"limit":1.5}`},
+		{opReviewRun, `{"range":"a..b","task":"t","reviewers":[]}`},
+	}
+	for _, each := range cases {
+		operation, _ := operationNamed(each.operation)
+		if _, problem := readArguments(operation, json.RawMessage(each.raw)); problem == nil || problem.Code != codeInvalidArgument {
+			t.Errorf("%s %s: %v", each.operation, each.raw, problem)
+		}
+	}
+	confirm, _ := operationNamed(opLandConfirm)
+	if _, problem := readArguments(confirm, json.RawMessage(`{"change":7}`)); problem == nil {
+		t.Error("land.confirm without the approved head was taken")
+	}
+}
+
+// A run is recorded before its command can start: while it starts it is running (and keeps its
+// key busy); a reservation whose process never came is lost, never invisible.
+func TestAReservedRunIsRunningWhileItStartsAndLostIfItNeverDid(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	store := runStore{folder: t.TempDir(), now: func() time.Time { return now }}
+	record := runRecord{ID: "20261221T120000-abcdef", Operation: opLandRun, Started: now.Add(-10 * time.Second).Format(time.RFC3339)}
+	if !store.running(record) || store.view(record, 0).State != stateRunning {
+		t.Fatal("a run reserved 10 s ago is not running")
+	}
+	record.Started = now.Add(-2 * startGrace).Format(time.RFC3339)
+	if store.running(record) || store.view(record, 0).State != stateLost {
+		t.Fatal("a reservation whose process never came is not lost")
+	}
+	if err := os.WriteFile(store.pidPath(record.ID), []byte(fmt.Sprintln(os.Getpid())), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !store.running(record) {
+		t.Fatal("the process its launcher published is not read")
 	}
 }

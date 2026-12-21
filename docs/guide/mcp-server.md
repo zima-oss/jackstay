@@ -71,15 +71,18 @@ path `land.human_paths` lists is touched). Any other change ends with
 `jst land: ready for a person`. That is where an agent stops.
 
 `land.confirm` is `jst land --confirm`, the merge a person makes. It takes the change's number and
-merges that change request on the host. The person's approval in the client stands for the number
-typed at a terminal: jackstay offers the operation to every client and does not decide who calls
+its head commit, and merges that change request on the host. The head is the one `land.run`
+reported with `jst land: ready for a person` (its `head SHA` line) or `land.status` shows: the
+client shows the person that number and that head, and the person approves merging exactly them.
+The person's approval in the client stands for the number typed at a terminal: jackstay offers the operation to every client and does not decide who calls
 it. Its annotations mark it destructive, not read-only, not idempotent and open-world, and its
 description says it merges and needs a person's approval. Give each call to a person to approve:
 in Claude Code, leave `land.confirm` out of the tools you allow without asking.
 
-jackstay still judges the change before the merge: it reads the policy and the checks again,
-refuses a number that is not this branch's change request, merges at the head it checked, and
-deletes the remote branch. `land.confirm` runs inside the server process, so closing the
+jackstay still judges the change before the merge: it refuses a number that is not this branch's
+change request, a change whose head is not the approved one, and a branch with commits not pushed
+(an approved merge never pushes); it reads the policy and the checks again, merges at the approved
+head, and deletes the remote branch. `land.confirm` runs inside the server process, so closing the
 connection stops it. In a terminal nothing changes: `jst land --confirm` needs a person typing at
 a terminal, and an agent's shell is refused.
 

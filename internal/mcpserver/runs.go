@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -27,6 +28,9 @@ const (
 	runsKept = 50
 	// runsMaxAge is how long an ended run is kept.
 	runsMaxAge = 7 * 24 * time.Hour
+	// startGrace is how long a reserved run may go without its process published before it is
+	// lost: the launch of its shell, well within it.
+	startGrace = time.Minute
 	// runsRunning is how many runs one server may have running at once.
 	runsRunning = 8
 	// tailBytes is how much of a run's log is read for its lines.
@@ -78,6 +82,17 @@ func (store runStore) recordPath(id string) string { return filepath.Join(store.
 func (store runStore) endPath(id string) string    { return filepath.Join(store.folder, id+".end.json") }
 func (store runStore) logPath(id string) string    { return filepath.Join(store.folder, id+".log") }
 func (store runStore) bodyPath(id string) string   { return filepath.Join(store.folder, id+".body") }
+func (store runStore) pidPath(id string) string    { return filepath.Join(store.folder, id+".pid") }
+
+// lockPath is the file whose lock serialises reservations across servers (durable.Lock).
+func (store runStore) lockPath() string { return filepath.Join(store.folder, "runs") }
+
+// remove deletes a run's files.
+func (store runStore) remove(id string) {
+	for _, path := range []string{store.recordPath(id), store.endPath(id), store.logPath(id), store.bodyPath(id), store.pidPath(id)} {
+		_ = os.Remove(path)
+	}
+}
 
 func (store runStore) newID() (string, error) {
 	random := make([]byte, 3)
@@ -168,17 +183,23 @@ func (store runStore) view(record runRecord, lines int) runView {
 		view.State, view.Ended = stateEnded, end.Ended
 		status := end.ExitStatus
 		view.ExitStatus = &status
-	case processAlive(record.PID, record.Start):
+	case store.alive(record):
 		view.State = stateRunning
 	default:
 		view.State = stateLost
 	}
 	tail := logTail(store.logPath(record.ID))
-	if view.State != stateRunning {
+	switch view.State {
+	case stateEnded:
 		// While it runs, a step's own line (a dep of a gate) is not the run's outcome.
 		view.OutcomeLine = outcomeLine(record.Operation, tail)
 		view.Outcome = outcomeOf(record.Operation, view.ExitStatus, view.OutcomeLine)
+	case stateLost:
+		// Its last line is a diagnostic, never its outcome: a gate stopped after a passing node
+		// has said passed once already.
+		view.OutcomeLine, view.Outcome = outcomeLine(record.Operation, tail), stateLost
 	}
+	lines = max(lines, 0)
 	if len(tail) > lines {
 		tail = tail[len(tail)-lines:]
 	}
@@ -203,7 +224,21 @@ func (store runStore) running(record runRecord) bool {
 	if _, ended := store.readEnd(record.ID); ended {
 		return false
 	}
-	return processAlive(record.PID, record.Start)
+	return store.alive(record)
+}
+
+// alive says whether a run with no end still runs: its process as recorded, else as its launcher
+// published it (<id>.pid), else, while young, a run reserved and starting.
+func (store runStore) alive(record runRecord) bool {
+	if record.PID > 0 {
+		return processAlive(record.PID, record.Start)
+	}
+	if data, err := durable.ReadLimited(store.pidPath(record.ID), 64); err == nil {
+		pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+		return err == nil && processAlive(pid, 0)
+	}
+	started, err := time.Parse(time.RFC3339, record.Started)
+	return err == nil && store.now().Sub(started) < startGrace
 }
 
 // processAlive says whether the process of that id and start runs; a table that cannot be read
@@ -235,9 +270,7 @@ func (store runStore) prune() {
 		if err == nil && found && store.running(record) {
 			continue
 		}
-		for _, path := range []string{store.recordPath(id), store.endPath(id), store.logPath(id), store.bodyPath(id)} {
-			_ = os.Remove(path)
-		}
+		store.remove(id)
 		excess--
 	}
 }
@@ -277,9 +310,12 @@ func logTail(path string) []string {
 	return lines
 }
 
-// endScript runs the command after its first word (the end file) and records its exit status
-// there, so a run's end is kept when the server that started it has gone.
-const endScript = `end=$1; shift; "$@"; status=$?; ` +
+// endScript publishes its own process id in its second word's file (the run's process, read when
+// the server that started it has gone), runs the command after them, and records its exit status in
+// its first word's file, so a run's end is kept without that server.
+const endScript = `end=$1; pid=$2; shift 2; ` +
+	`printf '%s\n' "$$" > "$pid.tmp" && mv -f "$pid.tmp" "$pid" || exit 125; ` +
+	`"$@"; status=$?; ` +
 	`printf '{"exit_status":%d,"ended":"%s"}\n' "$status" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$end.tmp" && mv -f "$end.tmp" "$end"; ` +
 	`exit "$status"`
 
@@ -296,7 +332,7 @@ func (store runStore) launch(id string, argv []string, dir string, env []string)
 		return 0, 0, err
 	}
 	defer func() { _ = output.Close() }()
-	words := append([]string{"/bin/sh", "-c", endScript, "sh", store.endPath(id)}, argv...)
+	words := append([]string{"/bin/sh", "-c", endScript, "sh", store.endPath(id), store.pidPath(id)}, argv...)
 	process, err := os.StartProcess("/bin/sh", words, &os.ProcAttr{Dir: dir, Env: env, // #nosec G204 -- jst's own words, checked per operation
 		Files: []*os.File{input, output, output}, Sys: &syscall.SysProcAttr{Setsid: true}})
 	if err != nil {

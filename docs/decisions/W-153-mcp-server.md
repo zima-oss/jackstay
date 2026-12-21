@@ -19,6 +19,9 @@ that stopped ready for a person, needs a terminal; an agent's shell never has on
   not decide who may call it: the client does, by asking a person before each call. Its
   description and annotations say that it merges on the host and needs a person's approval
   (destructive, not read-only, not idempotent, open-world).
+- The approval names the change and its head commit, which `land.run` and `land.status` report and
+  the client shows the person. jackstay refuses when the change's head differs or this branch has
+  commits not pushed, and an approved merge never pushes: what is merged is what the person saw.
 - In a terminal nothing changes: `jst land --confirm` still needs a person typing at a terminal,
   and an agent's shell is refused.
 

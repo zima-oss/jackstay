@@ -179,7 +179,9 @@ handed over); `--confirm` always asks for the number, repeats steps 2 to 5
 after it is typed, then merges (or queues). `--confirm` is refused without a terminal and with
 `--prepare`. `jst mcp`'s `land.confirm` is the same step run inside the server, with the number a
 person approved in the MCP client in place of the number typed
-([W-153](../decisions/W-153-mcp-server.md)): it is offered to every client, and the client decides
+([W-153](../decisions/W-153-mcp-server.md)), bound to the head the person saw (the `head` line of
+the hand-over and of `jst land status`): another head, or commits not pushed, are refused, and it
+never pushes. It is offered to every client, and the client decides
 who may call it.
 
 Three things keep that true for an agent:

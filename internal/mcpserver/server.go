@@ -13,12 +13,15 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
@@ -71,7 +74,7 @@ type Server struct {
 	// executable is the jst binary the operations run.
 	executable string
 	// confirm runs `jst land --confirm` with a person's approval (land.RunApproved; tests replace it).
-	confirm func(args []string, dir string, number int, stdout, stderr io.Writer) int
+	confirm func(args []string, dir string, number int, head string, stdout, stderr io.Writer) int
 	// bound is syncBound unless a test gave its own.
 	bound time.Duration
 	now   func() time.Time
@@ -211,8 +214,12 @@ func readArguments(operation operation, raw json.RawMessage) (arguments, *opErro
 	}
 	given := map[string]bool{}
 	for _, member := range members {
-		if _, known := operation.properties[member.Name]; !known {
+		schema, known := operation.properties[member.Name].(map[string]any)
+		if !known {
 			return input, refuse(codeInvalidArgument, "%s takes no argument %q", operation.name, member.Name)
+		}
+		if problem := withinBounds(member.Name, schema, member.Value); problem != nil {
+			return input, problem
 		}
 		given[member.Name] = true
 	}
@@ -225,6 +232,49 @@ func readArguments(operation operation, raw json.RawMessage) (arguments, *opErro
 		return input, refuse(codeInvalidArgument, "an argument has the wrong type: %v", err)
 	}
 	return input, nil
+}
+
+// withinBounds refuses a value outside the bounds its schema advertises: an integer's minimum and
+// maximum, a string's length and pattern, a list's length.
+func withinBounds(name string, schema map[string]any, value []byte) *opError {
+	var decoded any
+	if err := json.Unmarshal(value, &decoded); err != nil {
+		return refuse(codeInvalidArgument, "%s cannot be read", name)
+	}
+	bound := func(key string) (float64, bool) {
+		number, found := schema[key].(int)
+		return float64(number), found
+	}
+	switch typed := decoded.(type) {
+	case float64:
+		if schema["type"] != "integer" {
+			break
+		}
+		if typed != math.Trunc(typed) {
+			return refuse(codeInvalidArgument, "%s must be a whole number", name)
+		}
+		if minimum, found := bound("minimum"); found && typed < minimum {
+			return refuse(codeInvalidArgument, "%s must be at least %v", name, minimum)
+		}
+		if maximum, found := bound("maximum"); found && typed > maximum {
+			return refuse(codeInvalidArgument, "%s must be at most %v", name, maximum)
+		}
+	case string:
+		if maximum, found := bound("maxLength"); found && float64(utf8.RuneCountInString(typed)) > maximum {
+			return refuse(codeInvalidArgument, "%s must be at most %v characters", name, maximum)
+		}
+		if pattern, found := schema["pattern"].(string); found && !regexp.MustCompile(pattern).MatchString(typed) {
+			return refuse(codeInvalidArgument, "%s %q does not match %s", name, typed, pattern)
+		}
+	case []any:
+		if minimum, found := bound("minItems"); found && float64(len(typed)) < minimum {
+			return refuse(codeInvalidArgument, "%s needs at least %v items", name, minimum)
+		}
+		if maximum, found := bound("maxItems"); found && float64(len(typed)) > maximum {
+			return refuse(codeInvalidArgument, "%s takes at most %v items", name, maximum)
+		}
+	}
+	return nil
 }
 
 // checkout is the repository a call runs in.
@@ -369,109 +419,131 @@ func lastLine(text string) string {
 }
 
 // start begins `jst WORDS` in the checkout as a run under `jst bg` (minutes its deadline; 0 is
-// jst bg's default) and answers with the run. prepare, when not nil, writes what the words need
-// before they run (a description file), given the run's store and id.
+// jst bg's default) and answers with the run. The run is recorded before its command can start;
+// prepare, when not nil, writes what the words need (a description file) and gives more words.
 func (server *Server) start(place checkout, operation, key string, words []string, minutes int,
 	prepare func(store runStore, id string) ([]string, error)) (any, string, *opError) {
-	store, id, problem := server.claim(place, key)
+	store, record, problem := server.reserve(place, operation, key, func(store runStore, id string) ([]string, error) {
+		command := append([]string{"jst"}, words...)
+		if prepare == nil {
+			return command, nil
+		}
+		more, err := prepare(store, id)
+		return append(command, more...), err
+	})
 	if problem != nil {
 		return nil, "", problem
-	}
-	if prepare != nil {
-		more, err := prepare(store, id)
-		if err != nil {
-			return nil, "", refuse(codeFailed, "the run cannot be prepared: %v", err)
-		}
-		words = append(words, more...)
 	}
 	argv := []string{server.executable, "bg"}
 	if minutes > 0 {
 		argv = append(argv, "--for", fmt.Sprint(minutes))
 	}
-	argv = append(append(argv, "--name", "mcp-"+id, "--", server.executable), words...)
-	pid, begun, err := store.launch(id, argv, place.dir, environment())
+	argv = append(append(argv, "--name", "mcp-"+record.ID, "--", server.executable), record.Command[1:]...)
+	pid, begun, err := store.launch(record.ID, argv, place.dir, environment())
 	if err != nil {
+		store.remove(record.ID) // nothing ran
 		return nil, "", refuse(codeFailed, "the run could not start: %v", err)
 	}
-	return server.record(store, runRecord{ID: id, Operation: operation, Key: key, Worktree: place.top,
-		Command: append([]string{"jst"}, words...), PID: pid, Start: begun})
+	// The launcher's shell also published its id (<id>.pid): this adds its start, best effort.
+	record.PID, record.Start = pid, begun
+	_ = store.write(record)
+	return server.answerRun(store, record)
 }
 
-// claim checks that the run may start, prunes the store, and gives the new run's id: busy while a
-// run of the same key runs in the worktree, or while this server runs runsRunning.
-func (server *Server) claim(place checkout, key string) (runStore, string, *opError) {
+// reserve records a new run before anything runs, under the store's lock shared by every server
+// of the account, so two clients never both start one: busy while a run of the same key runs (or
+// is starting) in the worktree, or while this server runs runsRunning. command gives the run's
+// words once its id is known.
+func (server *Server) reserve(place checkout, operation, key string,
+	command func(store runStore, id string) ([]string, error)) (runStore, runRecord, *opError) {
 	store, problem := server.store(place)
 	if problem != nil {
-		return runStore{}, "", problem
+		return runStore{}, runRecord{}, problem
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), server.bound)
+	defer cancel()
+	held, err := durable.Lock(ctx, store.lockPath())
+	if err != nil {
+		return runStore{}, runRecord{}, refuse(codeFailed, "the run store's lock cannot be taken: %v", err)
+	}
+	defer held.Release()
 	store.prune()
 	ids, err := store.ids()
 	if err != nil {
-		return runStore{}, "", refuse(codeFailed, "the run store cannot be read: %v", err)
+		return runStore{}, runRecord{}, refuse(codeFailed, "the run store cannot be read: %v", err)
 	}
 	for _, id := range ids {
 		record, found, err := store.read(id)
 		if err == nil && found && record.Worktree == place.top && record.Key == key && store.running(record) {
-			return runStore{}, "", refuse(codeBusy, "run %s (%s) is still running in this worktree; read it with runs.status", id, record.Operation)
+			return runStore{}, runRecord{}, refuse(codeBusy, "run %s (%s) is still running in this worktree; read it with runs.status", id, record.Operation)
 		}
 	}
 	server.mutex.Lock()
 	defer server.mutex.Unlock()
-	running := 0
+	running := server.started[:0]
 	for _, each := range server.started {
 		if record, found, err := each.store.read(each.id); err == nil && found && each.store.running(record) {
-			running++
+			running = append(running, each)
 		}
 	}
-	if running >= runsRunning {
-		return runStore{}, "", refuse(codeBusy, "this server has %d runs running, the most it starts at once", running)
+	server.started = running
+	if len(running) >= runsRunning {
+		return runStore{}, runRecord{}, refuse(codeBusy, "this server has %d runs running, the most it starts at once", len(running))
 	}
 	id, err := store.newID()
 	if err != nil {
-		return runStore{}, "", refuse(codeFailed, "a run id cannot be made: %v", err)
+		return runStore{}, runRecord{}, refuse(codeFailed, "a run id cannot be made: %v", err)
+	}
+	words, err := command(store, id)
+	if err != nil {
+		store.remove(id)
+		return runStore{}, runRecord{}, refuse(codeFailed, "the run cannot be prepared: %v", err)
+	}
+	record := runRecord{ID: id, Operation: operation, Key: key, Worktree: place.top, Command: words,
+		Started: server.now().UTC().Format(time.RFC3339)}
+	if err := store.write(record); err != nil {
+		store.remove(id)
+		return runStore{}, runRecord{}, refuse(codeFailed, "the run cannot be recorded: %v", err)
 	}
 	server.started = append(server.started, startedRun{store: store, id: id})
-	return store, id, nil
+	return store, record, nil
 }
 
-// record keeps a started run and answers with it.
-func (server *Server) record(store runStore, record runRecord) (any, string, *opError) {
-	record.Started = server.now().UTC().Format(time.RFC3339)
-	if err := store.write(record); err != nil {
-		return nil, "", refuse(codeFailed, "the run started but cannot be recorded: %v", err)
-	}
+// answerRun is a started run as the operation's answer.
+func (server *Server) answerRun(store runStore, record runRecord) (any, string, *opError) {
 	view := store.view(record, 0)
 	text := fmt.Sprintf("run %s started: %s\ncall runs.status with id %q until its state is not running", record.ID, view.Command, record.ID)
 	return map[string]any{"run": view}, text, nil
 }
 
-// startConfirm runs `jst land --confirm` inside the server with the number a person approved, as a
-// run read like any other; it lives as long as the server.
-func (server *Server) startConfirm(place checkout, number int, args []string) (any, string, *opError) {
-	store, id, problem := server.claim(place, keyLand)
-	if problem != nil {
-		return nil, "", problem
-	}
-	log, err := os.OpenFile(store.logPath(id), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) // #nosec G304 -- the run's own log
-	if err != nil {
-		return nil, "", refuse(codeFailed, "the run's log cannot be written: %v", err)
-	}
+// startConfirm runs `jst land --confirm` inside the server with the number and head a person
+// approved, as a run read like any other; it lives as long as the server.
+func (server *Server) startConfirm(place checkout, number int, head string, args []string) (any, string, *opError) {
 	self := os.Getpid()
 	var begun int64
 	if row, found, err := procs.Row(self); err == nil && found {
 		begun = row.StartMicros
 	}
-	record := runRecord{ID: id, Operation: opLandConfirm, Key: keyLand, Worktree: place.top,
-		Command: append([]string{"jst", "land", "--confirm"}, args...), PID: self, Start: begun}
-	result, text, problem := server.record(store, record)
+	store, record, problem := server.reserve(place, opLandConfirm, keyLand, func(runStore, string) ([]string, error) {
+		return append([]string{"jst", "land", "--confirm"}, args...), nil
+	})
 	if problem != nil {
-		_ = log.Close()
 		return nil, "", problem
+	}
+	record.PID, record.Start = self, begun
+	if err := store.write(record); err != nil {
+		store.remove(record.ID)
+		return nil, "", refuse(codeFailed, "the run cannot be recorded: %v", err)
+	}
+	log, err := os.OpenFile(store.logPath(record.ID), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) // #nosec G304 -- the run's own log
+	if err != nil {
+		_ = store.writeEnd(record.ID, 2)
+		return nil, "", refuse(codeFailed, "the run's log cannot be written: %v", err)
 	}
 	go func() {
 		defer func() { _ = log.Close() }()
-		status := server.confirm(args, place.dir, number, log, log)
-		_ = store.writeEnd(id, status)
+		status := server.confirm(args, place.dir, number, head, log, log)
+		_ = store.writeEnd(record.ID, status)
 	}()
-	return result, text, nil
+	return server.answerRun(store, record)
 }

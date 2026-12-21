@@ -27,6 +27,9 @@
 - **Land a change**: `jst land --title T` pushes, opens the change request and waits for the
   required checks; a person merges. At `jst land: ready for a person`, say so and stop; never merge
   on the host (`gh pr merge` is refused), never run `--confirm`.
+- **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a
+  long one answers with a run id: read it with `runs.status` until it is not running.
+  `land.confirm` merges on the host: call it only after a person approved that change and its head.
 - **After a surprising failure**, read `jst log --session ID` (or `--trace ID`) and
   `jst stats REPORT` before asking.
 - **What is going on here**: `jst status` shows worktrees, agent sessions, recent events, chat,

@@ -59,8 +59,8 @@ type landRepo struct {
 	// terminal is what Deps.Terminal answers; stdin is what the person types.
 	terminal bool
 	stdin    string
-	// approval is the number a person approved in an MCP client (Deps.Approval).
-	approval string
+	// approval and approvedHead are the number and head a person approved in an MCP client.
+	approval, approvedHead string
 	// records are the run log jst land reads for a `jst test changed` pass.
 	records []receipts.Record
 }
@@ -123,8 +123,8 @@ func (land *landRepo) run(args ...string) (int, string, string) {
 		},
 		Clock:    land.clock,
 		Terminal: func() bool { return land.terminal },
-		Approval: land.approval,
-		Records:  func() []receipts.Record { return land.records }})
+		Approval: land.approval, ApprovedHead: land.approvedHead,
+		Records: func() []receipts.Record { return land.records }})
 	return code, stdout.String(), stderr.String()
 }
 
@@ -339,6 +339,7 @@ func TestPrepareFlagIsReadyForAPerson(t *testing.T) {
 	land := newLandRepo(t, greenSettings, nil, nil)
 	out := land.expect(6, "ready for a person", "--prepare", "--title", "a feature")
 	contains(t, out, "for a person: --prepare")
+	contains(t, out, "head "+land.Git("rev-parse", "feat")) // the head a person approves in an MCP client
 	land.noMerge()
 }
 
@@ -376,23 +377,68 @@ func TestConfirmWithTheWrongNumberTypedIsRefused(t *testing.T) {
 }
 
 // A person's approval in an MCP client stands for the number typed at a terminal: no terminal is
-// needed, and the change is judged again before the merge.
-func TestConfirmWithTheNumberApprovedInAClientMergesWithoutATerminal(t *testing.T) {
+// needed, nothing is pushed, and the change is judged again at the approved head before the merge.
+// openedAndPushed is a landRepo whose change #7 is open with feat pushed: what a person approves.
+func openedAndPushed(t *testing.T) *landRepo {
+	t.Helper()
 	land := newLandRepo(t, deploySettings, nil, map[string]string{"deploy/x": "x\n"})
-	land.approval = "7"
+	land.Git("push", "-q", "-u", "origin", "feat")
+	land.host.change = land.host.template
+	land.host.opened = true
+	return land
+}
+
+func TestConfirmWithTheNumberAndHeadApprovedInAClientMergesWithoutAPush(t *testing.T) {
+	land := openedAndPushed(t)
 	head := land.Git("rev-parse", "feat")
-	out := land.expect(0, "landed", "--confirm", "--title", "a feature")
+	land.approval, land.approvedHead = "7", head
+	out := land.expect(0, "landed", "--confirm")
 	contains(t, out, "a person approved merging #7 in the MCP client")
 	contains(t, out, "take the number a person approved in the MCP client")
+	if strings.Contains(out, "pushed feat") {
+		t.Fatalf("an approved merge pushed:\n%s", out)
+	}
 	land.mergedOnceAt(head)
 }
 
 func TestConfirmWithAnotherNumberApprovedIsRefused(t *testing.T) {
-	land := newLandRepo(t, deploySettings, nil, map[string]string{"deploy/x": "x\n"})
-	land.approval = "8"
-	out := land.expect(1, "refused", "--confirm", "--title", "a feature")
-	contains(t, out, `"8" is not #7: not merging`)
+	land := openedAndPushed(t)
+	land.approval, land.approvedHead = "8", land.Git("rev-parse", "feat")
+	out := land.expect(1, "refused", "--confirm")
+	contains(t, out, "#8 was approved, but the change from feat is #7: not merging")
 	land.noMerge()
+}
+
+// The person approved the head they were shown: a change at another head is a move, not merged.
+func TestConfirmWithAnotherHeadApprovedIsAMove(t *testing.T) {
+	land := openedAndPushed(t)
+	land.approval, land.approvedHead = "7", land.Git("rev-parse", "main")
+	out := land.expect(4, "moved", "--confirm")
+	contains(t, out, "which the person approved: show them the new head")
+	land.noMerge()
+}
+
+// A commit made after the approval is not pushed and merged with it.
+func TestConfirmWithACommitNotPushedIsRefusedAndPushesNothing(t *testing.T) {
+	land := openedAndPushed(t)
+	pushed := land.Git("rev-parse", "feat")
+	land.approval, land.approvedHead = "7", pushed
+	land.Commit("more after the approval", map[string]string{"c.txt": "three\n"})
+	out := land.expect(1, "refused", "--confirm")
+	contains(t, out, "a push is outstanding")
+	if land.remoteBranch("feat") != pushed {
+		t.Fatal("an approved merge pushed")
+	}
+	land.noMerge()
+}
+
+func TestConfirmWithAnApprovalButNoHeadIsInvalid(t *testing.T) {
+	land := newLandRepo(t, deploySettings, nil, nil)
+	land.approval = "7"
+	land.expect(2, "invalid", "--confirm", "--title", "a feature")
+	if len(land.host.calls) != 0 {
+		t.Fatalf("the host was asked: %v", land.host.calls)
+	}
 }
 
 // --confirm always asks, even for a change the agent could merge on its own.

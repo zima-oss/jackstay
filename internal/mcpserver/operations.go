@@ -57,6 +57,7 @@ type arguments struct {
 	Closes    bool     `json:"closes"`
 	Reason    string   `json:"reason"`
 	Prepare   bool     `json:"prepare"`
+	Head      string   `json:"head"`
 }
 
 // operation is one tool.
@@ -75,6 +76,8 @@ var (
 	namePattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 	revisionPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/@^~{}-]{0,199}$`)
 	durationPattern = regexp.MustCompile(`^[0-9][0-9.hms]{0,15}$`)
+	// fullCommitPattern is a full commit id, SHA-1 or SHA-256.
+	fullCommitPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 )
 
 func stringField(description string, maximum int) map[string]any {
@@ -312,7 +315,7 @@ var operations = []operation{
 			return server.run(input, opReviewCheck, []string{"review", "check", "--task", input.Task, input.Range}, false)
 		}},
 	{name: opLandStatus, title: "Landing status",
-		description: "`jst land status`: where this branch and its change request stand on the host.",
+		description: "`jst land status`: where this branch and its change request stand on the host, with the change's `head` commit.",
 		properties:  map[string]any{"repo": repoField, "change": changeField},
 		output:      commandOutput, readOnly: true, idempotent: true, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
@@ -332,7 +335,7 @@ var operations = []operation{
 			return server.run(input, opLandPlan, append(append([]string{"land"}, words...), "--plan"), false)
 		}},
 	{name: opLandRun, title: "Land the change",
-		description: "Start `jst land` as a run: push the branch, open the change request, wait for its required checks, and merge only when the project's policy lets the agent (land.autonomy, no land.human_paths touched); otherwise it stops at `jst land: ready for a person`, which is where an agent stops. Answers with the run's id at once; runs.status gives the `jst land: STATE` line.",
+		description: "Start `jst land` as a run: push the branch, open the change request, wait for its required checks, and merge only when the project's policy lets the agent (land.autonomy, no land.human_paths touched); otherwise it stops at `jst land: ready for a person`, which is where an agent stops, with the `head SHA` line a person approves land.confirm at. Answers with the run's id at once; runs.status gives the `jst land: STATE` line.",
 		properties:  landProperties(), output: runOutput, destructive: true, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			place, problem := server.checkout(input.Repo)
@@ -352,19 +355,24 @@ var operations = []operation{
 			return server.start(place, opLandRun, keyLand, append([]string{"land"}, words...), waitMinutes(place, input.Timeout), prepare)
 		}},
 	{name: opLandConfirm, title: "Merge the change (a person's approval)",
-		description: "MERGES THE CHANGE REQUEST ON THE HOST. This is `jst land --confirm`: the merge a person makes for a change that stopped ready for a person (land.human_paths, land.autonomy). Call it only after a person approved merging this change number; the client's approval stands for the number typed at a terminal. jackstay judges the policy and checks again before merging, refuses a number that is not this branch's change, and deletes the remote branch once merged. Answers with a run id at once; runs.status gives the `jst land: STATE` line. It runs inside this server: closing the connection stops it.",
-		properties:  map[string]any{"repo": repoField, "change": integerField("the number of the change request the person approved merging", 1, math.MaxInt32), "timeout": timeoutField},
-		required:    []string{"change"}, output: runOutput, destructive: true, openWorld: true,
+		description: "MERGES THE CHANGE REQUEST ON THE HOST. This is `jst land --confirm`: the merge a person makes for a change that stopped ready for a person (land.human_paths, land.autonomy). Call it only after a person approved merging this change at this head: show them the change number and the head commit that land.run's hand-over (`head SHA`) or land.status (`head    SHA`) reported. The client's approval stands for the number typed at a terminal. jackstay refuses unless the change is open at exactly that head and this branch is at it (it never pushes), judges the policy and checks again, merges at that head and deletes the remote branch. Answers with a run id at once; runs.status gives the `jst land: STATE` line. It runs inside this server: closing the connection stops it.",
+		properties: map[string]any{"repo": repoField, "change": integerField("the number of the change request the person approved merging", 1, math.MaxInt32),
+			"head":    patternField("the full commit id of the head the person approved", fullCommitPattern),
+			"timeout": timeoutField},
+		required: []string{"change", "head"}, output: runOutput, destructive: true, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			place, problem := server.checkout(input.Repo)
 			if problem != nil {
 				return nil, "", problem
 			}
+			if !fullCommitPattern.MatchString(input.Head) {
+				return nil, "", refuse(codeInvalidArgument, "head %q is not a full commit id", input.Head)
+			}
 			args := []string{"--change", strconv.Itoa(input.Change)}
 			if input.Timeout > 0 {
 				args = append(args, "--timeout", strconv.Itoa(input.Timeout))
 			}
-			return server.startConfirm(place, input.Change, args)
+			return server.startConfirm(place, input.Change, input.Head, args)
 		}},
 	{name: opRunsStatus, title: "A run's state",
 		description: "A run's state (running, ended, lost), its last output lines and, once it ended, its exit status, outcome and the outcome line its command ended with. lost: no end was recorded and its process is gone.",

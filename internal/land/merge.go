@@ -30,6 +30,7 @@ func (work *session) finish(landing ready, deadline time.Time) (int, error) {
 		}
 		work.say("\n#%d is ready for a person: merge it on the host's page, or run `jst land --confirm` at a terminal "+
 			"and type its number", landing.change.Number)
+		work.say("head %s", landing.change.HeadSHA)
 		return exitForPerson, nil
 	}
 	body, err := work.localChecks(landing)

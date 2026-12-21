@@ -14,6 +14,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -90,6 +91,10 @@ type Deps struct {
 	// Approval is the change's number a person approved in an MCP client (`jst mcp`'s land.confirm),
 	// taken with --confirm in place of the number typed at a terminal; "" asks at the terminal.
 	Approval string
+	// ApprovedHead is the head commit the person saw when approving (with Approval): the change
+	// must be open at exactly that head, and this checkout's branch must be at it, so nothing is
+	// pushed and nothing the person did not see is merged.
+	ApprovedHead string
 	// Records are the run log's records, where a `jst test changed` pass is looked for (nil: the
 	// run log of this machine).
 	Records func() []receipts.Record
@@ -118,16 +123,16 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 // RunApproved is `jst land --confirm` with args, run in dir, where a person approved merging change
-// number in an MCP client instead of typing it at a terminal (docs/design/land.md section 3.3). The
-// policy and checks are judged before and after the approval, as at a terminal; a number that is not
-// the change's is refused.
-func RunApproved(args []string, dir string, number int, stdout, stderr io.Writer) int {
+// number at head in an MCP client instead of typing the number at a terminal (docs/design/land.md
+// section 3.3). The change must be open at that head and the branch at it: nothing is pushed. The
+// policy and checks are judged before and after, as at a terminal; another number or head is refused.
+func RunApproved(args []string, dir string, number int, head string, stdout, stderr io.Writer) int {
 	return Main(append([]string{"--confirm"}, args...), Deps{Stdin: strings.NewReader(""), Stdout: stdout, Stderr: stderr, Dir: dir,
 		Git:      func(dir string) Git { return gitcli.Git{Dir: dir} },
 		Connect:  connectGitHub,
 		Clock:    realClock{},
 		Terminal: func() bool { return false },
-		Approval: strconv.Itoa(number)})
+		Approval: strconv.Itoa(number), ApprovedHead: head})
 }
 
 func connectGitHub(ctx context.Context, settings config.GitHub, repository string) (hosting.Host, string, error) {
@@ -296,6 +301,9 @@ func run(args []string, deps Deps) (int, error) {
 	if land.Host != "" && land.Host != "github" {
 		return 0, failf(exitInvalid, "`land.host` is %q: this jackstay lands on github only", land.Host)
 	}
+	if chosen.confirm && deps.Approval != "" && !fullCommit.MatchString(deps.ApprovedHead) {
+		return 0, failf(exitInvalid, "a person's approval in an MCP client names the head they saw, as a full commit id")
+	}
 	if chosen.confirm && deps.Approval == "" && (deps.Terminal == nil || !deps.Terminal()) {
 		return 0, failf(exitInvalid, "--confirm is a person's answer at a terminal, and standard input is not one")
 	}
@@ -383,6 +391,12 @@ func (work *session) run() (int, error) {
 		return 0, err
 	}
 	ahead := work.ahead()
+	if work.options.confirm && work.deps.Approval != "" {
+		if err := work.matchApproval(change, open); err != nil {
+			return 0, err
+		}
+		ahead = 0 // the host already holds the approved head: nothing is pushed
+	}
 	rules, err := work.host.Rules(work.ctx, work.base)
 	if err != nil {
 		return 0, fmt.Errorf("the rules of %s: %w", work.base, err)
@@ -432,7 +446,7 @@ func (work *session) run() (int, error) {
 
 	// Step 1: push and open.
 	pushed := ""
-	if ahead != 0 {
+	if ahead != 0 && work.deps.Approval == "" {
 		if pushed, err = work.gitLine("rev-parse", "refs/heads/"+work.branch); err != nil {
 			return 0, failf(exitRefused, "%s cannot be read: %v", work.branch, err)
 		}
@@ -451,7 +465,7 @@ func (work *session) run() (int, error) {
 				return 0, err
 			}
 		}
-		if body != "" && body != change.Body {
+		if body != "" && body != change.Body && work.deps.Approval == "" {
 			if err := work.host.SetDescription(work.ctx, change, body); err != nil {
 				return 0, fmt.Errorf("the description of #%d could not be updated: %w", change.Number, err)
 			}
@@ -524,6 +538,34 @@ func (work *session) awaitPushedHead(before hosting.Change, pushed string) (host
 				before.Number, short(pushed, 8), humanSeconds(mergeableWait))
 		}
 	}
+}
+
+// fullCommit is a full commit id (SHA-1 or SHA-256).
+var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
+// matchApproval refuses an approval the change and this checkout do not match: the change must be
+// open at exactly the head the person saw, and this branch at that head, so no push is outstanding.
+func (work *session) matchApproval(change hosting.Change, open bool) error {
+	approved := strings.ToLower(work.deps.ApprovedHead)
+	if !open {
+		return failf(exitRefused, "no change request is open from %s: a person approves an open one", work.branch)
+	}
+	if strconv.Itoa(change.Number) != work.deps.Approval {
+		return failf(exitRefused, "#%s was approved, but the change from %s is #%d: not merging", work.deps.Approval, work.branch, change.Number)
+	}
+	if !strings.EqualFold(change.HeadSHA, approved) {
+		return failf(exitMoved, "the head of #%d is %s, not %s, which the person approved: show them the new head", change.Number,
+			short(change.HeadSHA, 8), short(approved, 8))
+	}
+	local, err := work.gitLine("rev-parse", "refs/heads/"+work.branch)
+	if err != nil {
+		return failf(exitRefused, "%s cannot be read: %v", work.branch, err)
+	}
+	if local != approved {
+		return failf(exitRefused, "%s is at %s, not %s, which the person approved: a push is outstanding, and an approved "+
+			"merge never pushes; land it with land.run and have the new head approved", work.branch, short(local, 8), short(approved, 8))
+	}
+	return nil
 }
 
 // askPerson asks the person at the terminal to type the change's number, or takes the number a

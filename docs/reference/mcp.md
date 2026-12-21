@@ -135,7 +135,7 @@ Result: [a command's result](#a-commands-result).
 
 ## land.status
 
-`jst land status`: where this branch and its change request stand on the host.
+`jst land status`: where this branch and its change request stand on the host, with the change's `head` commit.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
@@ -164,7 +164,7 @@ Result: [a command's result](#a-commands-result).
 
 ## land.run
 
-Start `jst land` as a run: push the branch, open the change request, wait for its required checks, and merge only when the project's policy lets the agent (land.autonomy, no land.human_paths touched); otherwise it stops at `jst land: ready for a person`, which is where an agent stops. Answers with the run's id at once; runs.status gives the `jst land: STATE` line.
+Start `jst land` as a run: push the branch, open the change request, wait for its required checks, and merge only when the project's policy lets the agent (land.autonomy, no land.human_paths touched); otherwise it stops at `jst land: ready for a person`, which is where an agent stops, with the `head SHA` line a person approves land.confirm at. Answers with the run's id at once; runs.status gives the `jst land: STATE` line.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
@@ -182,11 +182,12 @@ Result: `run`, [a run](#a-run).
 
 ## land.confirm
 
-MERGES THE CHANGE REQUEST ON THE HOST. This is `jst land --confirm`: the merge a person makes for a change that stopped ready for a person (land.human_paths, land.autonomy). Call it only after a person approved merging this change number; the client's approval stands for the number typed at a terminal. jackstay judges the policy and checks again before merging, refuses a number that is not this branch's change, and deletes the remote branch once merged. Answers with a run id at once; runs.status gives the `jst land: STATE` line. It runs inside this server: closing the connection stops it.
+MERGES THE CHANGE REQUEST ON THE HOST. This is `jst land --confirm`: the merge a person makes for a change that stopped ready for a person (land.human_paths, land.autonomy). Call it only after a person approved merging this change at this head: show them the change number and the head commit that land.run's hand-over (`head SHA`) or land.status (`head    SHA`) reported. The client's approval stands for the number typed at a terminal. jackstay refuses unless the change is open at exactly that head and this branch is at it (it never pushes), judges the policy and checks again, merges at that head and deletes the remote branch. Answers with a run id at once; runs.status gives the `jst land: STATE` line. It runs inside this server: closing the connection stops it.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
 | `change` | integer, 1 to 2147483647 | yes | the number of the change request the person approved merging |
+| `head` | string | yes | the full commit id of the head the person approved |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
 | `timeout` | integer, 1 to 21600 | no | seconds to wait for the checks (default github.wait.timeout_seconds, else 1800) |
 

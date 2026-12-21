@@ -32,6 +32,9 @@ func outcomeLine(operation string, tail []string) string {
 
 var testOutcome = regexp.MustCompile(`\boutcome=(\S+)`)
 
+// successWords are the outcomes that say a command succeeded.
+var successWords = map[string]bool{"passed": true, "reused": true, "left-to-ci": true, "exited-0": true, "landed": true, "planned": true}
+
 // The words for the exit statuses of the commands whose last line names no state.
 var (
 	checksWords = map[int]string{0: "green", 1: "not green", 2: "invalid", 3: "pending", 4: "moved", 5: "unexpected"}
@@ -45,17 +48,21 @@ var (
 // outcomeOf is the one word (or few) for how an operation's command ended: from its last line
 // where the CLI names it there, else from its exit status.
 func outcomeOf(operation string, status *int, line string) string {
+	said := ""
 	switch operation {
 	case opTestRun:
 		if found := testOutcome.FindStringSubmatch(line); found != nil {
-			return found[1]
+			said = found[1]
 		}
 	case opLandRun, opLandConfirm:
-		if state, ok := strings.CutPrefix(line, "jst land: "); ok {
-			return state
-		}
+		said, _ = strings.CutPrefix(line, "jst land: ")
 	}
-	if status == nil {
+	succeeded := status != nil && *status == 0
+	switch {
+	case said != "" && (succeeded || !successWords[said]):
+		// A word of success counts only with the exit status 0 recorded beside it.
+		return said
+	case status == nil:
 		return ""
 	}
 	words := map[string]map[int]string{opChecksWait: checksWords, opChecksStatus: checksWords, opStatusRepository: statusWords,

@@ -88,6 +88,7 @@ var items = []item{
 			"  `--background` returns at once and the result comes as a chat\n" +
 			"  event; `jst review check BASE..REV --task NAME` says if it is clear.\n" +
 			"  Before calling a finding a blocker, check its rating: an unusual one blocks only with an ordinary-work path.")},
+	{id: "mcp", commands: []string{"mcp"}, wanted: always, text: mcpText},
 	{id: "cards", commands: []string{"lint range", "cards"}, wanted: hasSection("cards"), text: cardsText},
 	{id: "ids", commands: []string{"id"}, wanted: hasSection("ids"), text: idsText},
 	{id: "changes", commands: []string{"changes new", "changes check"}, wanted: hasSection("changes"), text: fixed(
@@ -127,6 +128,17 @@ var items = []item{
 	{id: "doctor", commands: []string{"doctor", "check", "adopt", "setup"}, wanted: always, text: fixed(
 		"- **Is jackstay healthy here**: `jst doctor`; `jst check` (is `jackstay.json` usable); `jst adopt --plan` (is\n" +
 			"  this project up to date with jackstay). For machine PATH repairs, preview `jst setup --plan`.")},
+}
+
+// mcpText says what `jst mcp` is; where the project lands changes, that land.confirm is a person's
+// merge (W-153).
+func mcpText(config map[string]any) string {
+	text := "- **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a\n" +
+		"  long one answers with a run id: read it with `runs.status` until it is not running."
+	if section(config, "land") != nil {
+		text += "\n  `land.confirm` merges on the host: call it only after a person approved that change and its head."
+	}
+	return text
 }
 
 // discardText follows `trash.keep`: an undo only when the project keeps what is dropped (W-107).

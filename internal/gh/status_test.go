@@ -35,6 +35,7 @@ func TestLandStatus(t *testing.T) {
 	stdout, _ = bench.expect(exitPending, "land-status")
 	contains(t, stdout, "ahead   0 commit(s) unpushed")
 	contains(t, stdout, "pr      #7 BLOCKED — t")
+	contains(t, stdout, "head    "+shaA) // the head a person approves in an MCP client
 	if bench.clock.slept() != time.Duration(0) || len(bench.hub.Merges()) != 0 {
 		t.Fatal("land status only reads, once")
 	}
