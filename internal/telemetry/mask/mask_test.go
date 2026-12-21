@@ -154,7 +154,7 @@ func TestText(t *testing.T) {
 // jst's free-text options are content in every jst command, spaced or with `=`, its own argv and
 // a parent's; --body-file's path stays.
 func TestJstFreeTextOptionsAreContent(t *testing.T) {
-	for _, option := range []string{"--title", "--body", "--reason", "--focus"} {
+	for _, option := range []string{"--title", "--body", "--reason", "--focus", "--subject"} {
 		for _, argv := range [][]string{
 			{"jst", "land", option, "a secret title"},
 			{"jst", "land", option + "=a secret title"},

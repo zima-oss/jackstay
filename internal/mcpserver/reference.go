@@ -13,7 +13,7 @@ var errorMeanings = map[string]string{
 	codeNotACheckout:     "the repository is not an absolute path to a folder in a git checkout with a `jackstay.json` inside it",
 	codeUnknownScope:     "the scope is not one of the project's (`test.list`), nor `changed` (nor `uncovered`, for `test.run`)",
 	codeRunNotFound:      "no run of that id in the project's runs (removed past the newest 50 or 7 days, or never made)",
-	codeBusy:             "a run of the same kind runs in this worktree (the same scope, task, change or branch to start; any landing), or the server runs 8",
+	codeBusy:             "a run of the same kind runs in this worktree (the same scope, task, change, branch to start or batch to add to; any landing), or the server runs 8",
 	codeTimeout:          "an operation that answers in the call did not end within 50 seconds; its command was stopped",
 	codeFailed:           "the command could not start, or the run store cannot be written or read",
 }
@@ -59,6 +59,8 @@ refusal before anything ran, with ` + "`isError`" + ` true and a code below.
 			page.WriteString("\nResult: `run`, [a run](#a-run).\n")
 		case each.output["path"] != nil:
 			page.WriteString("\nResult: [a command's result](#a-commands-result), with the new card's `id` and `path` (from the repository's root), once it is written.\n")
+		case each.output["held"] != nil:
+			page.WriteString("\nResult: [a command's result](#a-commands-result), with `held`, the held cards (`card`, `branch`, `worktree`; empty: none), once listed.\n")
 		case each.output["scopes"] != nil:
 			page.WriteString("\nResult: [a command's result](#a-commands-result), with `scopes`, the scopes' names.\n")
 		default:
@@ -94,7 +96,8 @@ newest 50 of a project, for 7 days; a running one is never removed.
 | ` + "`outcome`" + ` | that line's outcome word, or the exit status as a word |
 | ` + "`lines`" + ` | the last lines of its output (` + "`runs.status`" + `'s ` + "`lines`" + `, default 40) |
 | ` + "`log`" + ` | the file its whole output is in |
-| ` + "`start`" + ` | a ` + "`branch.start`" + ` run's ` + "`branch`" + `, ` + "`worktree`" + ` (its absolute path) and ` + "`cards`" + ` (the cards it is bound to; empty: none), once it ended with exit status 0 |
+| ` + "`start`" + ` | a ` + "`branch.start`" + ` or ` + "`batch.new`" + ` run's ` + "`branch`" + `, ` + "`worktree`" + ` (its absolute path) and ` + "`cards`" + ` (the cards it is bound to; empty: none), once it ended with exit status 0 |
+| ` + "`batch_add`" + ` | a ` + "`batch.add`" + ` run's ` + "`outcome`" + ` (` + "`added`" + `, ` + "`nothing to add`" + `, ` + "`conflict`" + `, ` + "`not added`" + `, ` + "`refused`" + `, ` + "`unexpected`" + `), once it ended; on a ` + "`conflict`" + `, ` + "`conflict`" + `: the ` + "`files`" + ` still unmerged in the mid-squash checkout and ` + "`next`" + `, what to run |
 
 ## Error codes
 

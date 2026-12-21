@@ -101,16 +101,22 @@ What changed in each jackstay release, newest first. The form follows
 - `jst mcp`, a stdio MCP server that gives an agent jackstay's commands as operations with typed
   inputs and structured results: `status.repository`, `status.doctor`, `test.list`, `test.last`,
   `test.run`, `checks.status`, `checks.wait`, `review.run`, `review.check`, `branch.start`,
-  `cards.new_from_review`, `land.status`, `land.plan`, `land.run`, `land.confirm`, `runs.status`
-  and `runs.list`. Each runs the `jst` command in the checkout. `branch.start` is
+  `cards.new_from_review`, `cards.held`, `batch.new`, `batch.add`, `batch.show`, `land.status`,
+  `land.plan`, `land.run`, `land.confirm`, `runs.status` and `runs.list`. Each runs the `jst`
+  command in the checkout. `branch.start` is
   `jst start NAME --card ID` and answers with the branch, its worktree and the cards bound;
+  `cards.held` lists the held cards (`card`, `branch`, `worktree`); `batch.new` is a run like
+  `branch.start`; `batch.add` is a run too, one per batch at a time, and `runs.status` of an ended
+  add gives `batch_add`: its outcome (`added`, `nothing to add`, `not added`, `refused`, or
+  `conflict` with the files still unmerged and what to run when a first add left the checkout
+  mid-squash); `batch.show` gives `jst batch show --json`;
   `cards.new_from_review` answers with the new card's id and path; `land.plan` and `land.run` take
   `closes_all` (every card) or `closes`, the cards finished (`--closes ID`), and refuse a card that
   is not among the change's or the branch's cards (W-154). Each call is an `mcp.call` span in the
   journal with its operation, outcome, refusal code, exit status or run id and its arguments that
   are names or numbers, masked; the commands it runs are recorded under it. No span of a call
-  holds free text: the journal keeps only the size of the value of `--title`, `--body`, `--reason`
-  and `--focus` in every `jst` command's words, run from MCP or a shell. A long one answers with a run id at once and runs under `jst bg`;
+  holds free text: the journal keeps only the size of the value of `--title`, `--body`, `--reason`,
+  `--focus` and `--subject` in every `jst` command's words, run from MCP or a shell. A long one answers with a run id at once and runs under `jst bg`;
   `runs.status` reads its lines and, at the end, the line the command ended with. Runs are kept in
   `~/.jackstay/PROJECT/mcp-runs/` (the newest 50 of a project, for 7 days). `land.confirm` is
   `jst land --confirm` with a person's approval of the change and its head in the client in place

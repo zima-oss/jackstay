@@ -53,6 +53,10 @@ func TestTheConfirmOperationIsMarkedAMergeAndTheReadersReadOnly(t *testing.T) {
 		opTestRun:          {false, false, false, true},
 		opBranchStart:      {false, false, false, true},
 		opCardsFromReview:  {false, false, false, false},
+		opCardsHeld:        {true, false, true, false},
+		opBatchShow:        {true, false, true, true},
+		opBatchNew:         {false, false, false, true},
+		opBatchAdd:         {false, false, false, false},
 	}
 	for name, hints := range want {
 		got := annotations[name]
@@ -222,6 +226,20 @@ func TestValuesOutsideTheirAdvertisedSchemaAreRefused(t *testing.T) {
 		{opCardsFromReview, `{"task":"t","round":0,"finding":"r1-codex-F1"}`},
 		{opCardsFromReview, `{"task":"t","round":1}`},
 		{opCardsFromReview, `{"task":"t","round":1,"finding":"r1-codex-F1","slug":"Not A Slug"}`},
+		{opCardsHeld, `{"name":"x"}`},
+		{opBatchShow, `{"name":"-x"}`},
+		{opBatchShow, `{"name":"a b"}`},
+		{opBatchNew, `{}`},
+		{opBatchNew, `{"name":"-x"}`},
+		{opBatchNew, `{"name":"a","from":"--exec"}`},
+		{opBatchNew, `{"name":"a","no_fetch":"yes"}`},
+		{opBatchNew, `{"name":"a","cards":["T-1"]}`},
+		{opBatchAdd, `{}`},
+		{opBatchAdd, `{"slice":"-x"}`},
+		{opBatchAdd, `{"slice":"a","closes":true}`},
+		{opBatchAdd, `{"slice":"a","closes_all":"yes"}`},
+		{opBatchAdd, `{"slice":"a","subject":7}`},
+		{opBatchAdd, `{"slice":"a","subject":"` + strings.Repeat("x", 201) + `"}`},
 	}
 	for _, each := range cases {
 		operation, _ := operationNamed(each.operation)
@@ -275,6 +293,10 @@ func TestTheAdvertisedSchemaAndTheCheckAgree(t *testing.T) {
 		{opLandPlan, `{"closes_all":true}`},
 		{opBranchStart, `{"name":"feat/new-thing","cards":["T-1","T-2"],"from":"origin/main"}`},
 		{opCardsFromReview, `{"task":"fix-login","round":2,"finding":"r2-codex-F3","slug":"login-after-update"}`},
+		{opCardsHeld, `{}`},
+		{opBatchShow, `{"name":"r2/int"}`},
+		{opBatchNew, `{"name":"r2-int","from":"origin/main","no_fetch":true}`},
+		{opBatchAdd, `{"slice":"feat/parser","closes_all":true,"subject":"parser: read the header and the body"}`},
 	}
 	for _, each := range cases {
 		operation, _ := operationNamed(each.operation)
@@ -351,6 +373,65 @@ func TestStartWordsAreJstStartsFlags(t *testing.T) {
 	for _, input := range []arguments{{Name: "-x"}, {Name: "a", Cards: []string{"none"}}, {Name: "a", From: "a..b"}} {
 		if _, problem := startWords(input); problem == nil || problem.Code != codeInvalidArgument {
 			t.Errorf("%+v: %v", input, problem)
+		}
+	}
+}
+
+func TestBatchWordsAreJstBatchsFlags(t *testing.T) {
+	words, problem := batchNewWords(arguments{Name: "r2-int", From: "origin/main", NoFetch: true})
+	if want := []string{"batch", "new", "r2-int", "--from", "origin/main", "--no-fetch"}; problem != nil || !slices.Equal(words, want) {
+		t.Fatalf("batch new words %q (%v), want %q", words, problem, want)
+	}
+	words, problem = batchAddWords(arguments{Slice: "feat/x", ClosesAll: true, Subject: "x: do the thing"})
+	if want := []string{"batch", "add", "feat/x", "--closes", "--subject", "x: do the thing"}; problem != nil || !slices.Equal(words, want) {
+		t.Fatalf("batch add words %q (%v), want %q", words, problem, want)
+	}
+	for _, input := range []arguments{{Name: "-x"}, {Name: "a", From: "a..b"}, {Name: "a", From: "--exec"}} {
+		if _, problem := batchNewWords(input); problem == nil || problem.Code != codeInvalidArgument {
+			t.Errorf("batch new %+v: %v", input, problem)
+		}
+	}
+	for _, input := range []arguments{{Slice: "-x"}, {Slice: "a", Subject: "--closes"}, {Slice: "a", Subject: "two\nlines"}, {Slice: "a", Subject: "a\x7f"}} {
+		if _, problem := batchAddWords(input); problem == nil || problem.Code != codeInvalidArgument {
+			t.Errorf("batch add %+v: %v", input, problem)
+		}
+	}
+	one, two, five := 1, 2, 5
+	for _, each := range []struct {
+		operation string
+		status    *int
+		want      string
+	}{{opBatchAdd, &one, "not added"}, {opBatchAdd, &two, "refused"}, {opBatchShow, &five, "unexpected"}, {opBatchNew, &two, "refused"}, {opCardsHeld, &two, "invalid"}} {
+		if got := outcomeOf(each.operation, each.status, ""); got != each.want {
+			t.Errorf("%s exit %d: %q, want %q", each.operation, *each.status, got, each.want)
+		}
+	}
+}
+
+// An ended batch.add run says what it did: from its exit status, its `nothing to add` line, and the
+// line of a squash stopped at a conflict (a re-add's conflict changed nothing: not added).
+func TestABatchAddRunSaysWhatItDid(t *testing.T) {
+	folder := t.TempDir() // no checkout: git names no unmerged file
+	cases := []struct {
+		status   int
+		lines    []string
+		outcome  string
+		conflict bool
+	}{
+		{0, []string{"jst bg: 1-2 started", "one at abc added to batch int as def: one: x\n"}, "added", false},
+		{0, []string{"one is in batch int at abc already: nothing to add\n", "jst bg: 1-2 ended"}, "nothing to add", false},
+		{1, []string{"jst batch add: the squash of three stopped at a conflict in: shared.txt. Resolve, `git add` them\n"}, "conflict", true},
+		{1, []string{"jst batch add: the commits of three since abc conflict with the batch in: shared.txt; nothing changed.\n"}, "not added", false},
+		{2, []string{"jst batch add: there is no branch x here\n"}, "refused", false},
+		{5, nil, "unexpected", false},
+	}
+	for _, each := range cases {
+		added := addedBy(folder, each.status, each.lines)
+		if added.Outcome != each.outcome || (added.Conflict != nil) != each.conflict {
+			t.Errorf("exit %d %q: %+v, want %s", each.status, each.lines, added, each.outcome)
+		}
+		if added.Conflict != nil && (added.Conflict.Files == nil || added.Conflict.Next != squashNext) {
+			t.Errorf("the conflict %+v", added.Conflict)
 		}
 	}
 }

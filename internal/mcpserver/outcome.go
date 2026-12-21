@@ -45,6 +45,9 @@ var (
 	checkWords  = map[int]string{0: "clear", 1: "not clear", 2: "invalid"}
 	branchWords = map[int]string{0: "started", 1: "failed", 2: "refused"}
 	cardWords   = map[int]string{0: "written", 2: "refused"}
+	showWords   = map[int]string{0: "shown", 1: "failed", 2: "refused", 5: "unexpected"}
+	// addWords are batch.add's; its handler tells `nothing to add` and `conflict` apart.
+	addWords = map[int]string{0: "added", 1: "not added", 2: "refused", 5: "unexpected"}
 )
 
 // outcomeOf is the one word (or few) for how an operation's command ended: from its last line
@@ -69,7 +72,8 @@ func outcomeOf(operation string, status *int, line string) string {
 	}
 	words := map[string]map[int]string{opChecksWait: checksWords, opChecksStatus: checksWords, opStatusRepository: statusWords,
 		opStatusDoctor: doctorWords, opTestList: listWords, opTestLast: lastWords, opReviewCheck: checkWords,
-		opBranchStart: branchWords, opCardsFromReview: cardWords}[operation]
+		opBranchStart: branchWords, opCardsFromReview: cardWords, opCardsHeld: listWords, opBatchNew: branchWords,
+		opBatchAdd: addWords, opBatchShow: showWords}[operation]
 	if operation == opReviewRun {
 		return review.OutcomeWord(*status)
 	}

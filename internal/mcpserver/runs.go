@@ -167,8 +167,35 @@ type runView struct {
 	OutcomeLine string   `json:"outcome_line,omitempty"`
 	Lines       []string `json:"lines,omitempty"`
 	Log         string   `json:"log"`
-	// Start is what a branch.start run made, once it ended with exit status 0.
+	// Start is what a branch.start or batch.new run made, once it ended with exit status 0.
 	Start *startMade `json:"start,omitempty"`
+	// BatchAdd is how a batch.add run ended, once it ended.
+	BatchAdd *batchAdded `json:"batch_add,omitempty"`
+}
+
+// batchAdded is how `jst batch add` ended: its outcome word and, when a first add stopped at a
+// conflict, the checkout's unmerged files and what to run.
+type batchAdded struct {
+	Outcome  string          `json:"outcome"`
+	Conflict *squashConflict `json:"conflict,omitempty"`
+}
+
+// addedBy reads how a batch add in worktree ended from its exit status and its lines: `nothing to
+// add` from its own line, `conflict` from the line of a squash stopped at a conflict, with the
+// files still unmerged in the checkout.
+func addedBy(worktree string, status int, lines []string) *batchAdded {
+	added := &batchAdded{Outcome: outcomeOf(opBatchAdd, &status, "")}
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		switch {
+		case status == 0 && strings.HasSuffix(line, ": nothing to add"):
+			added.Outcome = "nothing to add"
+		case status == 1 && strings.HasPrefix(line, "jst batch add: the squash of ") && strings.Contains(line, " stopped at a conflict in: "):
+			added.Outcome = "conflict"
+			added.Conflict = &squashConflict{Files: unmergedFiles(worktree), Next: squashNext}
+		}
+	}
+	return added
 }
 
 // startMade is what `jst start` made, read from its output: the branch, its worktree's absolute
@@ -233,8 +260,12 @@ func (store runStore) view(record runRecord, lines int) runView {
 		// has said passed once already.
 		view.OutcomeLine, view.Outcome = outcomeLine(record.Operation, tail), stateLost
 	}
-	if record.Operation == opBranchStart && view.ExitStatus != nil && *view.ExitStatus == 0 {
+	if (record.Operation == opBranchStart || record.Operation == opBatchNew) && view.ExitStatus != nil && *view.ExitStatus == 0 {
 		view.Start = madeBy(tail)
+	}
+	if record.Operation == opBatchAdd && view.ExitStatus != nil {
+		view.BatchAdd = addedBy(record.Worktree, *view.ExitStatus, tail)
+		view.Outcome = view.BatchAdd.Outcome
 	}
 	lines = max(lines, 0)
 	if len(tail) > lines {
