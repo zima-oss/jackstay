@@ -32,8 +32,8 @@ What changed in each jackstay release, newest first. The form follows
   `jst out -- COMMAND`, with no permission decision. `jst out` keeps the whole output, prints its
   head and tail within the limit with their line ends, and ends with the command's status; the line
   that says what was cut names `jst out show ID --lines A-B`, which prints it, and `jst out last`
-  prints the newest. An output is published only once its command ended and all of it was read. The journal records hints, rewrites and re-reads; `jst check` says the key is
-  experimental.
+  prints the newest. An output that was not read to its end is not printed, only warned of. The
+  journal records hints, rewrites and re-reads; `jst check` says the key is experimental.
 
 ## 0.7.3 — 2026-12-16
 

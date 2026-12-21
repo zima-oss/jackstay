@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/zima-oss/jackstay/internal/receipts"
 )
 
 func numbered(count int) string {
@@ -83,6 +86,17 @@ func TestPrintLinesStreamsARange(t *testing.T) {
 	}
 }
 
+// An unterminated last line of exactly the reader's buffer size is counted (r2-codex-F3).
+func TestPrintLinesCountsALastLineOnABufferBoundary(t *testing.T) {
+	for _, content := range []string{strings.Repeat("z", 4096), "a\n" + strings.Repeat("z", 8192)} {
+		var printed bytes.Buffer
+		count, err := printLines(written(t, content), 1, 1<<30, &printed)
+		if err != nil || printed.String() != content || count != strings.Count(content, "\n")+1 {
+			t.Errorf("%d bytes: %d %v", len(content), count, err)
+		}
+	}
+}
+
 func boolInt(value bool) int {
 	if value {
 		return 1
@@ -100,54 +114,99 @@ func TestLineRange(t *testing.T) {
 	}
 }
 
-// A capture is written as ID.part, published as ID.log when whole and ID.partial when not; only the
-// newest captures are kept, whatever their state.
-func TestCapturesArePublishedWhole(t *testing.T) {
-	folder := t.TempDir()
-	for index := range keep + 5 {
-		suffix := []string{suffixComplete, suffixRunning, suffixPartial}[index%3]
-		if err := os.WriteFile(filepath.Join(folder, fmt.Sprintf("%016x-1%s", index, suffix)), nil, 0o600); err != nil {
+// writeCapture puts a capture of content in the store, with an end ("" for none).
+func writeCapture(t *testing.T, kept store, id, content, end string) {
+	t.Helper()
+	if err := os.MkdirAll(kept.folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(kept.path(id, logSuffix), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if end != "" {
+		if err := os.WriteFile(kept.path(id, endSuffix), []byte(end+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-	}
-	file, err := keepFile(folder, "ffffffffffffffff-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = file.Close()
-	names := keptNames(folder, suffixComplete, suffixRunning, suffixPartial)
-	if len(names) != keep || names[len(names)-1] != "ffffffffffffffff-1.part" {
-		t.Fatalf("kept %v", names)
-	}
-	if place, err := publish(folder, "ffffffffffffffff-1", true); err != nil || filepath.Base(place) != "ffffffffffffffff-1.log" {
-		t.Fatalf("whole: %s %v", place, err)
-	}
-	if _, err := keepFile(folder, "fffffffffffffffe-1"); err != nil {
-		t.Fatal(err)
-	}
-	if place, err := publish(folder, "fffffffffffffffe-1", false); err != nil || filepath.Base(place) != "fffffffffffffffe-1.partial" {
-		t.Fatalf("not whole: %s %v", place, err)
 	}
 }
 
-// show and last print only a published capture: an unfinished or incomplete one is named, never
-// shown as an output (r1-codex-F1), and show reads one run by its id (r1-codex-F2).
-func TestShowAndLastReadOnlyCompleteCaptures(t *testing.T) {
-	t.Setenv("JACKSTAY_HOME", t.TempDir())
-	t.Chdir(t.TempDir())
-	folder, _, err := folderOf()
+// A capture still being written survives any number of newer ones; ended ones beyond the newest
+// 30 go with their end, and an abandoned one goes after a week (r2-codex-F1).
+func TestPruningNeverTouchesAnOpenCapture(t *testing.T) {
+	kept := store{folder: t.TempDir()}
+	now := time.Now()
+	open, file, err := kept.start(now.Add(-time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(folder, 0o700); err != nil {
+	defer func() { _ = file.Close() }()
+	writeCapture(t, kept, "0000000000000001-1", "old", "")
+	old := now.Add(-receipts.KeepUnfinished - time.Hour)
+	if err := os.Chtimes(kept.path("0000000000000001-1", logSuffix), old, old); err != nil {
 		t.Fatal(err)
 	}
-	for name, content := range map[string]string{"a-1.log": "first\nsecond\n", "b-1.log": "newest\n", "c-1.part": "half",
-		"d-1.partial": "broken"} {
-		if err := os.WriteFile(filepath.Join(folder, name), []byte(content), 0o600); err != nil {
+	for index := range receipts.KeepOutputs + 5 {
+		id, newer, err := kept.start(now.Add(time.Duration(index) * time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = newer.Close()
+		if err := kept.finish(id, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if state, _ := kept.state(open); state != stateUnfinished {
+		t.Fatalf("the open capture: %s", state)
+	}
+	if state, _ := kept.state("0000000000000001-1"); state != stateMissing {
+		t.Errorf("the abandoned capture: %s", state)
+	}
+	ends, _ := filepath.Glob(filepath.Join(kept.folder, "*"+endSuffix))
+	logs, _ := filepath.Glob(filepath.Join(kept.folder, "*"+logSuffix))
+	// The newest 30, all ended, and the open one beside them.
+	if len(logs) != receipts.KeepOutputs+1 || len(ends) != receipts.KeepOutputs {
+		t.Errorf("%d logs, %d ends", len(logs), len(ends))
+	}
+}
+
+// A capture that is not whole is not printed and offers no reread (r2-codex-F2); show refuses it.
+func TestAnIncompleteCaptureIsNotPrinted(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+	kept, _, err := storeOf()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCapture(t, kept, "a-1", numbered(1000), "")
+	var stdout, stderr bytes.Buffer
+	conclude(kept, "a-1", "the output was not read to its end", 1024, &stdout, &stderr)
+	if stdout.Len() != 0 || !strings.Contains(stderr.String(), "run a-1 is not whole") || strings.Contains(stderr.String(), "show") {
+		t.Fatalf("printed %q, said %q", stdout.String(), stderr.String())
+	}
+	if code := show([]string{"a-1"}, nil, &stdout, &stderr); code != 1 || stdout.Len() != 0 {
+		t.Fatalf("show: %d %q", code, stdout.String())
+	}
+	writeCapture(t, kept, "b-1", numbered(1000), "")
+	stderr.Reset()
+	conclude(kept, "b-1", "", 1024, &stdout, &stderr)
+	if !strings.Contains(stdout.String(), "jst out show b-1 --lines ") || stderr.Len() != 0 {
+		t.Fatalf("whole: %q %q", stdout.String(), stderr.String())
+	}
+}
+
+// show and last print only a complete capture: an unfinished or incomplete one is named, never
+// shown as an output, and show reads one run by its id.
+func TestShowAndLastReadOnlyCompleteCaptures(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+	kept, _, err := storeOf()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCapture(t, kept, "a-1", "first\nsecond\n", endComplete)
+	writeCapture(t, kept, "b-1", "newest\n", endComplete)
+	writeCapture(t, kept, "c-1", "half", "")
+	writeCapture(t, kept, "d-1", "broken", "incomplete: unread")
 	call := func(run func([]string, io.Reader, io.Writer, io.Writer) int, args ...string) (int, string, string) {
 		var stdout, stderr bytes.Buffer
 		code := run(args, nil, &stdout, &stderr)
@@ -162,7 +221,7 @@ func TestShowAndLastReadOnlyCompleteCaptures(t *testing.T) {
 		{[]string{"a-1", "--lines", "2-2"}, 0, "second\n", ""},
 		{[]string{"a-1"}, 0, "first\nsecond\n", ""},
 		{[]string{"c-1"}, 1, "", "has not finished"},
-		{[]string{"d-1"}, 1, "", "without its whole output kept"},
+		{[]string{"d-1"}, 1, "", "without its whole output kept (unread)"},
 		{[]string{"e-1"}, 1, "", "no output of run e-1"},
 		{[]string{"../a-1"}, 2, "", showUsage},
 		{[]string{"a-1", "--lines", "3-1"}, 2, "", showUsage},

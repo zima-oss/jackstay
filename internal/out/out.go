@@ -4,10 +4,8 @@
 // with a line that names the run and the lines cut. The guard's hook runs a command so in
 // `guard.output` mode rewrite.
 //
-// A capture is written as ID.part while its command runs. Read to its end, it is published as
-// ID.log by a rename; one that was not (its output not read to the end, a write that failed) becomes
-// ID.partial. A .part file left behind is a run still going or one that was killed. Only a .log is
-// ever printed as an output.
+// The captures are kept in a store on the rules of jst test's kept outputs (store.go). Only a
+// capture whose end is recorded complete is printed, and only it is reread.
 package out
 
 import (
@@ -21,7 +19,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -51,25 +48,15 @@ const (
 	statusCannotStart = 127
 )
 
-// keep is how many outputs jst out keeps for a project, the newest.
-const keep = 30
-
-// The suffixes of a capture: complete, being written (or killed), and ended without being whole.
-const (
-	suffixComplete = ".log"
-	suffixRunning  = ".part"
-	suffixPartial  = ".partial"
-)
-
 // runIDPattern is a run id as receipts.RunID makes it.
 var runIDPattern = regexp.MustCompile(`^[0-9a-f]+-[0-9]+$`)
 
-// folderOf is the folder jst out keeps outputs in for the project at the working folder, and the
-// project's output limit in bytes.
-func folderOf() (string, int, error) {
+// storeOf is the store of the project at the working folder, and the project's output limit in
+// bytes.
+func storeOf() (store, int, error) {
 	working, err := os.Getwd()
 	if err != nil {
-		return "", 0, err
+		return store{}, 0, err
 	}
 	root, loaded, err := config.Load(working, []string{"guard"})
 	if err != nil {
@@ -82,9 +69,9 @@ func folderOf() (string, int, error) {
 	}
 	outputs, err := receipts.OutputsFolder(config.ProjectName(root, loaded, working))
 	if err != nil {
-		return "", 0, err
+		return store{}, 0, err
 	}
-	return filepath.Join(outputs, "out"), limit, nil
+	return store{folder: filepath.Join(outputs, "out")}, limit, nil
 }
 
 func command(args []string, _ io.Reader, stdout, stderr io.Writer) int {
@@ -92,40 +79,46 @@ func command(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, usage)
 		return statusRequest
 	}
-	folder, limit, err := folderOf()
+	kept, limit, err := storeOf()
 	if err != nil {
 		fmt.Fprintln(stderr, "jst out:", err)
 		return statusRequest
 	}
-	id := receipts.RunID(time.Now(), os.Getpid())
-	kept, err := keepFile(folder, id)
+	id, file, err := kept.start(time.Now())
 	if err != nil {
 		fmt.Fprintf(stderr, "jst out: the output cannot be kept (%v), so it is printed whole\n", err)
 		status, _ := run(args[1:], stdout, stderr, stderr)
 		return status
 	}
-	writer := &lockedWriter{file: kept}
-	status, unread := run(args[1:], writer, writer, stderr)
-	problem := unread
-	if err := kept.Close(); err != nil && problem == "" {
+	writer := &lockedWriter{file: file}
+	status, problem := run(args[1:], writer, writer, stderr)
+	if err := file.Close(); err != nil && problem == "" {
 		problem = err.Error()
 	}
 	if writer.err != nil && problem == "" {
 		problem = writer.err.Error()
 	}
-	place, err := publish(folder, id, problem == "")
-	if err != nil {
-		fmt.Fprintf(stderr, "jst out: %v\n", err)
+	conclude(kept, id, problem, limit, stdout, stderr)
+	return status
+}
+
+// conclude records a finished run's end and prints its capture shortened, when it is whole. One
+// that is not whole (problem says why), or whose end cannot be recorded, is not printed, cut or
+// offered for a reread: only a warning says so.
+func conclude(kept store, id, problem string, limit int, stdout, stderr io.Writer) {
+	if err := kept.finish(id, problem); err != nil && problem == "" {
+		problem = "its end could not be recorded: " + err.Error()
 	}
 	if problem != "" {
-		fmt.Fprintf(stderr, "jst out: the kept output is not whole (%s): run %s is kept as incomplete\n", problem, id)
+		fmt.Fprintf(stderr, "jst out: the output of run %s is not whole (%s), so none of it is printed\n", id, problem)
+		telemetry.Note(telemetry.EventOutRun, attribute.String(telemetry.AttrReason, problem))
+		return
 	}
-	lines, cut, err := printShort(place, id, limit, stdout)
+	lines, cut, err := printShort(kept.path(id, logSuffix), id, limit, stdout)
 	if err != nil {
 		fmt.Fprintf(stderr, "jst out: %v\n", err)
 	}
 	telemetry.Note(telemetry.EventOutRun, attribute.Int(telemetry.AttrOutLines, lines), attribute.Int(telemetry.AttrOutCut, cut))
-	return status
 }
 
 // run runs the command in its own group, its output to the writers, and gives its status as a
@@ -167,58 +160,6 @@ func (locked *lockedWriter) Write(data []byte) (int, error) {
 		locked.err = err
 	}
 	return written, err
-}
-
-// keepFile makes the file a run's output is written to while it runs, and removes the oldest
-// captures beyond keep.
-func keepFile(folder, id string) (*os.File, error) {
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		return nil, err
-	}
-	file, err := os.OpenFile(filepath.Join(folder, id+suffixRunning), // #nosec G304 -- jackstay's own folder
-		os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	names := keptNames(folder, suffixComplete, suffixRunning, suffixPartial)
-	for _, name := range names[:max(0, len(names)-keep)] {
-		_ = os.Remove(filepath.Join(folder, name))
-	}
-	return file, nil
-}
-
-// publish renames a finished run's capture: to ID.log when it is whole, else to ID.partial. It
-// gives the capture's path.
-func publish(folder, id string, whole bool) (string, error) {
-	from := filepath.Join(folder, id+suffixRunning)
-	suffix := suffixComplete
-	if !whole {
-		suffix = suffixPartial
-	}
-	published := filepath.Join(folder, id+suffix)
-	if err := os.Rename(from, published); err != nil {
-		return from, err
-	}
-	return published, nil
-}
-
-// keptNames are the captures in folder with one of the suffixes, oldest first (a run id begins
-// with its start time).
-func keptNames(folder string, suffixes ...string) []string {
-	entries, err := os.ReadDir(folder)
-	if err != nil {
-		return nil
-	}
-	var names []string
-	for _, entry := range entries {
-		if entry.Type().IsRegular() && slices.ContainsFunc(suffixes, func(suffix string) bool {
-			return strings.HasSuffix(entry.Name(), suffix)
-		}) {
-			names = append(names, entry.Name())
-		}
-	}
-	slices.Sort(names)
-	return names
 }
 
 // summary is what one pass over a capture says: its size and its number of lines (a last line
@@ -343,23 +284,30 @@ func printLines(place string, first, final int, stdout io.Writer) (int, error) {
 	defer func() { _ = file.Close() }()
 	reader := bufio.NewReader(file)
 	line, printed := 1, 0
+	pending := false // the current line has bytes and no terminator yet
 	for line <= final {
 		piece, err := reader.ReadSlice('\n')
-		if len(piece) > 0 && line >= first {
-			if _, writeErr := stdout.Write(piece); writeErr != nil {
-				return printed, writeErr
-			}
-		}
-		ended := len(piece) > 0 && piece[len(piece)-1] == '\n'
-		if ended || (errors.Is(err, io.EOF) && len(piece) > 0) {
+		if len(piece) > 0 {
+			pending = true
 			if line >= first {
-				printed++
+				if _, writeErr := stdout.Write(piece); writeErr != nil {
+					return printed, writeErr
+				}
 			}
-			line++
+			if piece[len(piece)-1] == '\n' {
+				if line >= first {
+					printed++
+				}
+				line++
+				pending = false
+			}
 		}
 		switch {
 		case errors.Is(err, bufio.ErrBufferFull):
 		case errors.Is(err, io.EOF):
+			if pending && line >= first {
+				printed++ // an unterminated last line, however its bytes came
+			}
 			return printed, nil
 		case err != nil:
 			return printed, err
@@ -394,25 +342,23 @@ func show(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, showUsage)
 		return statusRequest
 	}
-	folder, _, err := folderOf()
+	kept, _, err := storeOf()
 	if err != nil {
 		fmt.Fprintln(stderr, "jst out show:", err)
 		return statusRequest
 	}
 	id := args[0]
-	place := filepath.Join(folder, id+suffixComplete)
-	if _, err := os.Stat(place); err != nil {
-		switch {
-		case fileThere(filepath.Join(folder, id+suffixRunning)):
-			fmt.Fprintf(stderr, "jst out show: run %s has not finished: it is still running, or it was stopped\n", id)
-		case fileThere(filepath.Join(folder, id+suffixPartial)):
-			fmt.Fprintf(stderr, "jst out show: run %s ended without its whole output kept: it is not shown as an output\n", id)
-		default:
-			fmt.Fprintf(stderr, "jst out show: no output of run %s is kept for this project\n", id)
-		}
-		return 1
+	switch state, why := kept.state(id); state {
+	case stateComplete:
+		return reread("show", kept.path(id, logSuffix), args[1:], stdout, stderr)
+	case stateUnfinished:
+		fmt.Fprintf(stderr, "jst out show: run %s has not finished: it is still running, or it was stopped\n", id)
+	case stateIncomplete:
+		fmt.Fprintf(stderr, "jst out show: run %s ended without its whole output kept (%s): it is not shown\n", id, why)
+	default:
+		fmt.Fprintf(stderr, "jst out show: no output of run %s is kept for this project\n", id)
 	}
-	return reread("show", place, args[1:], stdout, stderr)
+	return 1
 }
 
 // last is `jst out last [--lines A-B]`: the newest complete capture.
@@ -421,19 +367,18 @@ func last(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, lastUsage)
 		return statusRequest
 	}
-	folder, _, err := folderOf()
+	kept, _, err := storeOf()
 	if err != nil {
 		fmt.Fprintln(stderr, "jst out last:", err)
 		return statusRequest
 	}
-	names := keptNames(folder, suffixComplete)
-	if len(names) == 0 {
+	id := kept.newestComplete()
+	if id == "" {
 		fmt.Fprintln(stderr, "jst out last: jst out has kept no complete output for this project")
 		return 1
 	}
-	newest := names[len(names)-1]
-	fmt.Fprintf(stderr, "jst out last: run %s\n", strings.TrimSuffix(newest, suffixComplete))
-	return reread("last", filepath.Join(folder, newest), args, stdout, stderr)
+	fmt.Fprintf(stderr, "jst out last: run %s\n", id)
+	return reread("last", kept.path(id, logSuffix), args, stdout, stderr)
 }
 
 // rangeArgs reads nothing or `--lines A-B`.
@@ -446,8 +391,6 @@ func rangeArgs(args []string) (int, int, bool) {
 	}
 	return 0, 0, false
 }
-
-func fileThere(place string) bool { _, err := os.Stat(place); return err == nil }
 
 // lineRange reads A-B: 1 <= A <= B.
 func lineRange(text string) (int, int, bool) {

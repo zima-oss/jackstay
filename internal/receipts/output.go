@@ -20,8 +20,8 @@ import (
 const (
 	// KeepOutputs is how many outputs each project keeps, the newest by run id.
 	KeepOutputs = 30
-	// keepUnfinished is how long the output of a run with no end in the record is kept.
-	keepUnfinished = 7 * 24 * time.Hour
+	// KeepUnfinished is how long the output of a run with no end in the record is kept.
+	KeepUnfinished = 7 * 24 * time.Hour
 	// NotableMax is how many lines of what went wrong are shown.
 	NotableMax = 40
 )
@@ -65,6 +65,22 @@ func KeepOutput(project, runID string, logPaths []string, now time.Time) (*Kept,
 }
 
 func pruneOutputs(folder, own string, logPaths []string, now time.Time) {
+	PruneKept(folder, own, func([]string) map[string]bool {
+		ended := map[string]bool{}
+		for _, record := range ReadRecords(logPaths) {
+			if record.Text("event") == EventRun {
+				ended[record.Text("run_id")] = true
+			}
+		}
+		return ended
+	}, now)
+}
+
+// PruneKept removes the oldest outputs (RUN_ID.log) in folder beyond KeepOutputs, own aside: an
+// output is removed only when its run has ended (ended says so, asked only of the surplus) or when
+// it has had no end for KeepUnfinished; one still being written is never removed. A removed
+// output's other files (RUN_ID.*) go with it.
+func PruneKept(folder, own string, ended func(runIDs []string) map[string]bool, now time.Time) {
 	entries, err := os.ReadDir(folder)
 	if err != nil {
 		return
@@ -80,20 +96,23 @@ func pruneOutputs(folder, own string, logPaths []string, now time.Time) {
 	if len(surplus) == 0 {
 		return
 	}
-	ended := map[string]bool{}
-	for _, record := range ReadRecords(logPaths) {
-		if record.Text("event") == EventRun {
-			ended[record.Text("run_id")] = true
-		}
-	}
+	runIDs := make([]string, 0, len(surplus))
 	for _, name := range surplus {
-		place := filepath.Join(folder, name)
+		runIDs = append(runIDs, strings.TrimSuffix(name, ".log"))
+	}
+	done := ended(runIDs)
+	for _, runID := range runIDs {
+		place := filepath.Join(folder, runID+".log")
 		status, err := os.Stat(place)
 		if err != nil {
 			continue
 		}
-		if ended[strings.TrimSuffix(name, ".log")] || now.Sub(status.ModTime()) > keepUnfinished {
+		if done[runID] || now.Sub(status.ModTime()) > KeepUnfinished {
 			_ = os.Remove(place)
+			others, _ := filepath.Glob(filepath.Join(folder, runID+".*"))
+			for _, other := range others {
+				_ = os.Remove(other)
+			}
 		}
 	}
 }

@@ -108,8 +108,11 @@ outputs folder (the newest 30), prints at most the limit of it, the first lines 
 their line ends as they were and `jst out: N lines cut (A to B of T); jst out show ID --lines A-B`
 between them, and ends with the command's status. That `jst out show` line prints the lines that
 were cut, of that run by its id, whatever runs since; `jst out last` prints the newest output. An
-output is published only once its command ended and all of it was read: one still being written,
-stopped, or not read to its end is never shown as an output. The rewrite adds no
+output counts only once its command ended and all of it was read: one that was not read to its
+end prints nothing but a warning (the exit status is the command's), and one still being written,
+stopped, or incomplete is never shown as an output. Outputs are kept as `jst test` keeps its own:
+the newest 30, one still being written never removed, one abandoned removed after a week. The
+rewrite adds no
 permission decision: the person's own permission rules judge the rewritten command (in auto mode
 Claude Code may deny a call whose input a hook changed; the agent can then run it again). The
 journal records each hint (a `warned` decision with `large-output`), each rewrite

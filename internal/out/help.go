@@ -8,9 +8,10 @@ Runs the command (output shortening, experimental): both its streams are kept wh
 project's outputs folder, and at most the project's output limit (` + "`guard.output.limit_kb`" + `,
 default 8 KiB) is printed: the first lines and the last, and between them the line
 ` + "`jst out: N lines cut (A to B of T); jst out show ID --lines A-B`" + `, ID being the run's. The
-newest 30 outputs are kept; an output is published only once the command ended and all of it was
-read (one that was not is kept apart, and never shown as an output). With ` + "`guard.output`" + ` mode rewrite the guard's hook runs a command likely to print
-much this way.
+newest 30 outputs are kept, as jst test keeps its own (one still being written is never removed). An
+output counts only once the command ended and all of it was read: one that was not is not printed,
+only a warning on standard error says so, and jst out show refuses it. With ` + "`guard.output`" + `
+mode rewrite the guard's hook runs a command likely to print much this way.
 
 exit: the command's own status (128 and the signal when a signal ended it); 2 the request is
 wrong; 127 the command could not be started.
