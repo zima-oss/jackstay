@@ -19,6 +19,9 @@ import (
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/flock"
 	_ "github.com/zima-oss/jackstay/internal/procs/background" // the real jst bg
+	"github.com/zima-oss/jackstay/internal/telemetry"
+	"github.com/zima-oss/jackstay/internal/telemetry/journal"
+	"github.com/zima-oss/jackstay/internal/telemetry/telemetrytest"
 	"github.com/zima-oss/jackstay/internal/testrepo"
 )
 
@@ -29,6 +32,7 @@ if [ "$1" = bg ]; then
 	while [ "$1" != -- ]; do shift; done
 	shift
 	echo "jst bg: 1-2 (mcp) started"
+	echo "jst bg: traceparent $TRACEPARENT"
 	"$@"
 	exit $?
 fi
@@ -37,7 +41,7 @@ case "$*" in
 	"test x-fast") echo "step one"; echo "jst test: outcome=passed scope=x-fast" >&2 ;;
 	"test x-slow") echo "step one"; while [ ! -s "$JST_TEST_GO" ]; do sleep 0.05; done; echo "jst test: outcome=failed scope=x-slow" >&2; exit 1 ;;
 	"status --json") echo '{"schema":1,"kind":"repository"}' ;;
-	"checks status") echo "1 check pending"; exit 3 ;;
+	"checks status"|"checks status 7") echo "1 check pending"; exit 3 ;;
 	"start feat/x --card T-1") echo "branch feat/x on origin/main (abc1234)"; echo "branch feat/x is work for T-1 (jst land, jst review and jst brief read it)"; echo "worktree /w/feat-x"; echo "cd /w/feat-x" ;;
 	"start feat/x --card T-404") echo "jst start: card T-404 has no file" >&2; exit 2 ;;
 	"cards new --from-review t 2 --finding r2-codex-F1 --json") echo '{"id":"T-7","path":"cards/T-7-a-finding.md","from_review":{"task":"t","round":2,"finding":"r2-codex-F1"}}' ;;
@@ -613,5 +617,78 @@ func TestClosesIsCheckedAgainstTheCards(t *testing.T) {
 	runs, _ := harness.client.call(opRunsList, map[string]any{})
 	if list := runs["runs"].([]any); len(list) != 0 {
 		t.Fatalf("a refused landing ran: %v", list)
+	}
+}
+
+// Each tools/call is an mcp.call span: a refusal before anything ran carries its code, and what a
+// call runs (a command's exec span, a run's processes through TRACEPARENT) goes under it.
+func TestEachCallIsASpanAndWhatItRunsGoesUnderIt(t *testing.T) {
+	harness := newHarness(t)
+	home := telemetrytest.Begin(t, "mcp", nil, nil)
+	if code := harness.client.errorCode(opTestRun, map[string]any{"scope": "x-none"}); code != codeUnknownScope {
+		t.Fatalf("code %s", code)
+	}
+	harness.client.call(opChecksStatus, map[string]any{"change": 7})
+	started, isError := harness.client.call(opTestRun, map[string]any{"scope": "x-fast"})
+	if isError {
+		t.Fatal(started)
+	}
+	run := harness.client.runUntilEnded(started["run"].(map[string]any)["id"].(string))
+	harness.client.call(opLandPlan, map[string]any{"title": "a secret title", "cards": []string{"T-1"}, "closes": []string{"T-9"}})
+	telemetry.Finish(0)
+	spans := telemetrytest.Spans(t, home)
+	calls := telemetrytest.Named(spans, "mcp.call")
+	attribute := func(span journal.Span, name string) string { return fmt.Sprint(span.Attributes[name]) }
+	byOperation := map[string]journal.Span{}
+	for _, call := range calls {
+		if _, seen := byOperation[attribute(call, telemetry.AttrMCPOperation)]; !seen {
+			byOperation[attribute(call, telemetry.AttrMCPOperation)] = call
+		}
+	}
+	refused := byOperation[opTestRun]
+	if attribute(refused, telemetry.AttrOutcome) != "refused" || attribute(refused, telemetry.AttrMCPErrorCode) != codeUnknownScope ||
+		attribute(refused, telemetry.AttrMCPScope) != "x-none" || refused.StatusCode == 2 {
+		t.Fatalf("the refused call: %+v", refused)
+	}
+	checks := byOperation[opChecksStatus]
+	if attribute(checks, telemetry.AttrOutcome) != "ok" || attribute(checks, telemetry.AttrExitCode) != "3" ||
+		attribute(checks, telemetry.AttrMCPChange) != "7" {
+		t.Fatalf("the checks call: %+v", checks)
+	}
+	var children []string
+	for _, span := range spans {
+		if span.ParentID == refused.SpanID {
+			t.Fatalf("a refused call ran %s", span.Name)
+		}
+		if span.ParentID == checks.SpanID {
+			children = append(children, span.Name)
+		}
+	}
+	if !slices.Equal(children, []string{"exec jst"}) {
+		t.Fatalf("under the checks call: %v", children)
+	}
+	var startCall journal.Span
+	for _, call := range calls {
+		if attribute(call, telemetry.AttrMCPRunID) == run["id"] && attribute(call, telemetry.AttrMCPOperation) == opTestRun {
+			startCall = call
+		}
+	}
+	data, err := os.ReadFile(run["log"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if startCall.SpanID == "" || !strings.Contains(string(data), "traceparent 00-"+startCall.TraceID+"-"+startCall.SpanID+"-") {
+		t.Fatalf("the run's TRACEPARENT is not its call's span %+v:\n%s", startCall, data)
+	}
+	plan := byOperation[opLandPlan]
+	if attribute(plan, telemetry.AttrMCPErrorCode) != codeInvalidArgument || attribute(plan, telemetry.AttrMCPCards) != "[T-1 T-9]" {
+		t.Fatalf("the land.plan call: %+v", plan)
+	}
+	for _, span := range calls {
+		for name, value := range span.Attributes {
+			if strings.Contains(fmt.Sprint(value), "secret") {
+				t.Fatalf("%s carries free text: %s=%v", span.Name, name, value)
+			}
+		}
 	}
 }

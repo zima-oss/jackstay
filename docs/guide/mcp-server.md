@@ -134,6 +134,12 @@ with `land.run`, and ask the person to approve the new head.
 | an operation that answers in the call | 50 seconds, then its command is stopped (`timeout`) |
 | runs kept | the newest 50 of a project, for 7 days; a running one is never removed |
 
+Each call is recorded in jackstay's journal as an `mcp.call` span (`jst log`, `jst stats`): the
+operation, its outcome (`ok`, `refused` with its code, `failed`), the exit status of a command it
+ran or the id of the run it started, and only the arguments that are names or numbers (the
+checkout, the scope, the change, the task, the card ids), never a title, a description, a reason
+or a focus. The commands a call runs, and a run's processes, are recorded under its span.
+
 No operation prints the environment, a token or a Keychain value; a command's output is what that
 command prints in a terminal. The server passes its environment to the commands, less the chat
 session's token.

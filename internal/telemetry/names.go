@@ -106,6 +106,17 @@ const (
 	AttrGuardMillis      = "jackstay.guard.answer_ms"
 	AttrGuardConfigError = "jackstay.guard.config_error"
 
+	// `jst mcp`'s span of a tools/call (mcp.call): the operation, the safe arguments (never free
+	// text), the run it started or read, the stable code of a refusal.
+	AttrMCPOperation = "jackstay.mcp.operation"
+	AttrMCPRepo      = "jackstay.mcp.repo"
+	AttrMCPScope     = "jackstay.mcp.scope"
+	AttrMCPChange    = "jackstay.mcp.change"
+	AttrMCPTask      = "jackstay.mcp.task"
+	AttrMCPCards     = "jackstay.mcp.cards"
+	AttrMCPRunID     = "jackstay.mcp.run_id"
+	AttrMCPErrorCode = "jackstay.mcp.error_code"
+
 	// Output shortening (experimental): the lines a command printed, those `jst out` cut, those
 	// `jst out show` or `jst out last` printed again.
 	AttrOutLines = "jackstay.out.lines"
@@ -162,6 +173,8 @@ var kinds = map[string]Kind{
 	AttrGuardOutcome: Plain, AttrGuardRules: Plain, AttrGuardWarnings: Plain, AttrGuardCommand: Command,
 	AttrGuardCommandID: Identity, AttrGuardTool: Plain, AttrGuardMillis: Plain, AttrGuardConfigError: Plain,
 	AttrOutLines: Plain, AttrOutCut: Plain,
+	AttrMCPOperation: Plain, AttrMCPRepo: Plain, AttrMCPScope: Plain, AttrMCPChange: Identity, AttrMCPTask: Identity,
+	AttrMCPCards: Plain, AttrMCPRunID: Identity, AttrMCPErrorCode: Plain,
 	AttrServiceName: Plain, AttrServiceVersion: Plain, AttrProcessPID: Identity, AttrProcessParentPID: Identity,
 	AttrErrorType: Plain, AttrExceptionType: Plain, AttrExceptionMessage: FreeText, AttrExceptionStack: FreeText,
 }

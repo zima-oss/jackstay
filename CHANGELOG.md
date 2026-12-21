@@ -82,7 +82,9 @@ What changed in each jackstay release, newest first. The form follows
   `jst start NAME --card ID` and answers with the branch, its worktree and the cards bound;
   `cards.new_from_review` answers with the new card's id and path; `land.plan` and `land.run` take
   `closes_all` (every card) or `closes`, the cards finished (`--closes ID`), and refuse a card that
-  is not among the change's or the branch's cards (W-154). A long one answers with a run id at once and runs under `jst bg`;
+  is not among the change's or the branch's cards (W-154). Each call is an `mcp.call` span in the
+  journal with its operation, outcome, refusal code, exit status or run id and its arguments that
+  are names or numbers, never free text; what it runs is recorded under it. A long one answers with a run id at once and runs under `jst bg`;
   `runs.status` reads its lines and, at the end, the line the command ended with. Runs are kept in
   `~/.jackstay/PROJECT/mcp-runs/` (the newest 50 of a project, for 7 days). `land.confirm` is
   `jst land --confirm` with a person's approval of the change and its head in the client in place

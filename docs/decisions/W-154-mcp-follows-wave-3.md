@@ -21,10 +21,17 @@ was a yes or no for every card).
   change finishes. Giving both, naming a card that is not among the change's cards (those given,
   else those the branch is bound to), or closing with no cards at all is refused with
   `invalid_argument` before anything runs.
+- Each call is recorded in jackstay's journal as an `mcp.call` span: the operation, its outcome
+  (`ok`, `refused` with the stable code, `failed`), the exit status of a command it ran or the run it
+  started, and only the arguments that are names or numbers. Free text (a title, a description, a
+  reason), the environment and tokens are never recorded. The commands a call runs, and a run's
+  processes, are recorded under its span.
 - This came with the release's other work, before its first candidate.
 
 ## Consequences
 
 - A client can start a branch for its cards, file a finding as a card and land a change that
   finishes some of its cards without a shell.
+- `jst log` and `jst stats` see what an MCP client asked for, what was refused and why, and which
+  commands each call ran.
 - `closes` changed from a boolean to a list in an unreleased version; no released client used it.

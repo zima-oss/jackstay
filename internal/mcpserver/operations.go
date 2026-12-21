@@ -15,6 +15,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/review"
+	"github.com/zima-oss/jackstay/internal/telemetry"
 )
 
 // The operations' names: stable, `group.verb` (docs/reference/mcp.md).
@@ -70,6 +71,8 @@ type arguments struct {
 	Round     int      `json:"round"`
 	Finding   string   `json:"finding"`
 	Slug      string   `json:"slug"`
+	// span is the call's (mcp.call): what the call runs goes under it.
+	span *telemetry.Span
 }
 
 // operation is one tool.
@@ -182,7 +185,7 @@ var operations = []operation{
 		output:      withOutput(map[string]any{"scopes": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}),
 		readOnly:    true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			place, problem := server.checkout(input.Repo)
+			place, problem := server.place(input)
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -212,7 +215,7 @@ var operations = []operation{
 			"base":   patternField("the scope's {base}, or the base for automatic selection", revisionPattern)},
 		required: []string{"scope"}, output: runOutput, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			place, problem := server.checkout(input.Repo)
+			place, problem := server.place(input)
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -255,7 +258,7 @@ var operations = []operation{
 		properties:  map[string]field{"repo": repoField, "change": changeField, "timeout": timeoutField},
 		output:      runOutput, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			place, problem := server.checkout(input.Repo)
+			place, problem := server.place(input)
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -272,7 +275,7 @@ var operations = []operation{
 			"focus":     stringField("where to look hardest (it never narrows the round)", 500)},
 		required: []string{"range", "task"}, output: runOutput, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			place, problem := server.checkout(input.Repo)
+			place, problem := server.place(input)
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -326,7 +329,7 @@ var operations = []operation{
 			"cards":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the cards it is bound to"}}),
 		openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			place, problem := server.checkout(input.Repo)
+			place, problem := server.place(input)
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -369,7 +372,7 @@ var operations = []operation{
 				}
 				words = append(words, "--slug", input.Slug)
 			}
-			place, problem := server.checkout(input.Repo)
+			place, problem := server.place(input)
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -400,7 +403,7 @@ var operations = []operation{
 			if input.Body != "" {
 				return nil, "", refuse(codeInvalidArgument, "land.plan takes no body")
 			}
-			place, problem := server.checkout(input.Repo)
+			place, problem := server.place(input)
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -417,7 +420,7 @@ var operations = []operation{
 		description: "Start `jst land` as a run: push the branch, open the change request, wait for its required checks, and merge only when the project's policy lets the agent (land.autonomy, no land.human_paths touched); otherwise it stops at `jst land: ready for a person`, which is where an agent stops, with the `head SHA` line a person approves land.confirm at. Answers with the run's id at once; runs.status gives the `jst land: STATE` line.",
 		properties:  landProperties(), output: runOutput, destructive: true, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			place, problem := server.checkout(input.Repo)
+			place, problem := server.place(input)
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -443,7 +446,7 @@ var operations = []operation{
 			"timeout": timeoutField},
 		required: []string{"change", "head"}, output: runOutput, destructive: true, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			place, problem := server.checkout(input.Repo)
+			place, problem := server.place(input)
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -461,7 +464,7 @@ var operations = []operation{
 		properties:  map[string]field{"repo": repoField, "id": stringField("the run's id", 64), "lines": integerField("how many of its last lines (default 40)", 0, 200)},
 		required:    []string{"id"}, output: runOutput, readOnly: true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			place, problem := server.checkout(input.Repo)
+			place, problem := server.place(input)
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -494,7 +497,7 @@ var operations = []operation{
 		properties:  map[string]field{"repo": repoField, "limit": integerField("how many (default 20)", 1, runsKept)},
 		output:      map[string]any{"runs": map[string]any{"type": "array", "items": runSchema}}, readOnly: true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			place, problem := server.checkout(input.Repo)
+			place, problem := server.place(input)
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -558,7 +561,7 @@ func definitions() []map[string]any {
 
 // run is an operation that answers in the call, in the checkout input names.
 func (server *Server) run(input arguments, operation string, words []string, report bool) (any, string, *opError) {
-	place, problem := server.checkout(input.Repo)
+	place, problem := server.place(input)
 	if problem != nil {
 		return nil, "", problem
 	}
@@ -567,7 +570,7 @@ func (server *Server) run(input arguments, operation string, words []string, rep
 
 // runScoped is run with input's scope, when given, one the project knows.
 func (server *Server) runScoped(input arguments, operation string, words []string, report bool) (any, string, *opError) {
-	place, problem := server.checkout(input.Repo)
+	place, problem := server.place(input)
 	if problem != nil {
 		return nil, "", problem
 	}
