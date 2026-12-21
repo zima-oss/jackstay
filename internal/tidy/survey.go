@@ -173,10 +173,7 @@ func (tidy *tidier) survey(ctx context.Context, wanted scope) (*report, error) {
 	if named, err := remote.DefaultBranch(ctx, here.git(), remoteName); err == nil {
 		judge.defaultRef, judge.defaultShort = named.Ref, named.Short
 		found.Default = named.Ref
-		judge.defaults = []string{named.Ref}
-		if local := "refs/heads/" + named.Short; local != named.Ref && here.succeeds(ctx, "rev-parse", "--verify", "--quiet", local+"^{commit}") {
-			judge.defaults = append(judge.defaults, local)
-		}
+		judge.defaults = here.defaultRefs(ctx, named)
 	} else {
 		found.Notes = append(found.Notes, note{ID: noteNoDefault,
 			Detail: err.Error() + ": merged and adds-nothing not tried"})

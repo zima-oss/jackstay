@@ -21,7 +21,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/flock"
 )
 
-const startUsage = "usage: jst start NAME [--card ID]... [--from REF] [--path DIR] [--no-fetch]"
+const startUsage = "usage: jst start NAME [--card ID]... [--from REF] [--path DIR | --here] [--no-fetch]"
 
 // notInSlug is what a branch name loses in its worktree folder's name.
 var notInSlug = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -30,6 +30,11 @@ var notInSlug = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 type startRequest struct {
 	name, from, path string
 	noFetch          bool
+	// here moves the checkout the command runs in to the new branch, in place of a new worktree
+	// (startHere).
+	here bool
+	// reuse is the checkout --here moves: a card held only by its branch is not held elsewhere.
+	reuse string
 	// cards are the cards the new branch is work for: its binding (internal/cardbinding).
 	cards []string
 	// marker, when set, is the message of an empty commit the branch starts with, on the start
@@ -39,7 +44,7 @@ type startRequest struct {
 
 func runStart(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	var request startRequest
-	positional, err := parseArgs(args, map[string]*bool{"--no-fetch": &request.noFetch},
+	positional, err := parseArgs(args, map[string]*bool{"--no-fetch": &request.noFetch, "--here": &request.here},
 		map[string]*string{"--from": &request.from, "--path": &request.path}, map[string]*[]string{"--card": &request.cards})
 	switch {
 	case errors.Is(err, errHelp):
@@ -47,6 +52,8 @@ func runStart(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	case err == nil && len(positional) != 1:
 		err = fmt.Errorf("one branch name, not %d", len(positional))
+	case err == nil && request.here && request.path != "":
+		err = errors.New("--here keeps this checkout, so it takes no --path")
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "jst start: %v\n%s\n", err, startUsage)
@@ -107,6 +114,9 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 		if err := knownCards(main, pinned, request.cards); err != nil {
 			return err
 		}
+	}
+	if request.here {
+		return startHere(where, main, request, base, pinned, stdout)
 	}
 	commit := pinned
 	if request.marker != "" {
@@ -228,7 +238,7 @@ func makeBranch(ctx context.Context, main repo, request startRequest, commit str
 	if main.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+request.name) {
 		return refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", request.name, request.name)
 	}
-	if err := cardsFree(ctx, main, request.cards); err != nil {
+	if err := cardsFree(ctx, main, request.cards, request.reuse); err != nil {
 		return err
 	}
 	if err := cardbinding.Set(ctx, main.git, request.name, nil); err != nil {
@@ -248,8 +258,9 @@ func makeBranch(ctx context.Context, main repo, request startRequest, commit str
 
 // cardsFree refuses (exit 1) a card of ids that a branch checked out in a worktree of this clone is
 // bound to (cardbinding.Held), naming the branch and the worktree; the caller holds the cards'
-// locks, so no other start makes a holder before it is done.
-func cardsFree(ctx context.Context, main repo, ids []string) error {
+// locks, so no other start makes a holder before it is done. A card held in the checkout reuse
+// ("" none) is not refused: --here moves that checkout off the branch that holds it.
+func cardsFree(ctx context.Context, main repo, ids []string, reuse string) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -259,7 +270,7 @@ func cardsFree(ctx context.Context, main repo, ids []string) error {
 	}
 	var taken []string
 	for _, holding := range holdings {
-		if slices.Contains(ids, holding.Card) {
+		if slices.Contains(ids, holding.Card) && !sameFolder(holding.Worktree, reuse) {
 			taken = append(taken, fmt.Sprintf("card %s is held by branch %s, checked out in %s", holding.Card, holding.Branch, holding.Worktree))
 		}
 	}

@@ -123,7 +123,7 @@ Adapts the guard to the project: extra regenerable folders, the project's own ru
 | `regenerable` | list of strings | Adds folder names that may always be deleted inside the project, beside the built-in ones (`.build`, `node_modules`, …); `jst tidy` reads them too. Schema 4 and below only: schema 5 lists them as `disposable` in `paths.classes`. |
 | `rules` | map of objects | Sets the level and path exceptions of built-in guard rules, by rule id. |
 | `rules.*` | object | Sets one built-in rule's level and, for `rm-recursive` and `find-delete`, its path exceptions. |
-| `rules.*.level` | string | Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`; `large-output` is `warn` or `off`). |
+| `rules.*.level` | string | Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree`, `gh-watch` and `card-worktree-switch`; `large-output` is `warn` or `off`). |
 | `rules.*.paths` | list of strings | Allows a recursive delete under the globs of these path sets (schema 6; the globs themselves below 6), each written below the project's top or below `~/` (only `rm-recursive` and `find-delete`). |
 
 ## `ids`

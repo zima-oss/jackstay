@@ -390,7 +390,8 @@ func cardsText(config map[string]any) string {
 	if section(config, "review") != nil {
 		uses = append(uses, "`jst review` without `--task` files the rounds under it when the branch has one card")
 	}
-	held := "\n  A card held by another worktree's branch is refused; `jst cards held` lists them: work there instead."
+	held := "\n  A card held by another worktree's branch is refused; `jst cards held` lists them: work there instead." +
+		"\n  Next card in this worktree once its branch has landed and it is clean: `jst start NAME --card ID --here`."
 	if len(uses) == 0 {
 		return text + "." + held
 	}

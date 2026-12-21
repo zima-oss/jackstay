@@ -102,6 +102,8 @@ var stage6Keys = []sectionKey{
 // refuses them in `guard.rules` as no built-in rule's id.
 var stage6GuardRules = []string{
 	LargeOutputRule,
+	// jst start --here: card-worktree-switch
+	"card-worktree-switch",
 }
 
 // ShippedSkills are the names of the agent skills jackstay ships, which `adopt.skills` may list
@@ -1478,7 +1480,8 @@ var GuardRules = func() map[string]GuardRule {
 	for _, id := range []string{"rm-recursive", "find-delete"} {
 		rules[id] = GuardRule{Configurable: true, Paths: true, Default: LevelRefuse}
 	}
-	for _, id := range []string{"zsh-glob", "git-stash-drop", "sleep-wait", "poll-loop", "test-runner", "git-worktree", "gh-watch"} {
+	for _, id := range []string{"zsh-glob", "git-stash-drop", "sleep-wait", "poll-loop", "test-runner", "git-worktree", "gh-watch",
+		"card-worktree-switch"} {
 		rules[id] = GuardRule{Configurable: true, Default: LevelWarn}
 	}
 	rules[LargeOutputRule] = GuardRule{Configurable: true, Default: LevelWarn, WarnOnly: true}

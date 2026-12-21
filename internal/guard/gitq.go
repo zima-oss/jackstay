@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 )
 
@@ -58,6 +59,9 @@ type Questions interface {
 	// CardsPush: what is wrong with the commits a push would add to the cards branch; false when
 	// it cannot be told.
 	CardsPush(folder string, push CardPush) ([]string, bool)
+	// BranchCards: the branch checked out at the folder and the cards its binding names
+	// (`branch.<name>.jstCard`, none when unset); false when git cannot say or HEAD is detached.
+	BranchCards(folder string) (string, []string, bool)
 }
 
 // A CardPush is one push the Card rule asks about.
@@ -151,6 +155,20 @@ func (cache *answers) checkout(folder string) (string, string, bool) {
 
 func (cache *answers) refExists(folder, ref string) answer {
 	return remember(cache, "ref\x00"+folder+"\x00"+ref, func() answer { return cache.git.RefExists(folder, ref) })
+}
+
+type branchCardsAnswer struct {
+	branch string
+	cards  []string
+	ok     bool
+}
+
+func (cache *answers) branchCards(folder string) (string, []string, bool) {
+	found := remember(cache, "branchcards\x00"+folder, func() branchCardsAnswer {
+		branch, cards, ok := cache.git.BranchCards(folder)
+		return branchCardsAnswer{branch, cards, ok}
+	})
+	return found.branch, found.cards, found.ok
 }
 
 func (cache *answers) cardsPush(folder string, push CardPush) ([]string, bool) {
@@ -444,6 +462,33 @@ func (git *Git) RefExists(folder, ref string) answer {
 	}
 	_, ok := git.run(folder, nil, "rev-parse", "--verify", "--quiet", ref)
 	return answerOf(ok)
+}
+
+// BranchCards gives the checked-out branch and the cards its binding names: the value `jst start
+// --card` writes, IDs joined by commas (git's exit 1: no binding).
+func (git *Git) BranchCards(folder string) (string, []string, bool) {
+	head, ok := git.run(folder, nil, "symbolic-ref", "--quiet", "HEAD")
+	if !ok {
+		return "", nil, false
+	}
+	branch, isBranch := strings.CutPrefix(strings.TrimSpace(head), "refs/heads/")
+	if !isBranch || branch == "" {
+		return "", nil, false
+	}
+	value, code, ok := git.runCode(folder, nil, "config", "--get", "branch."+branch+"."+cardbinding.Key)
+	switch {
+	case ok && code == 1:
+		return branch, nil, true
+	case !ok || code != 0:
+		return "", nil, false
+	}
+	var cards []string
+	for _, id := range strings.Split(strings.TrimSpace(value), ",") {
+		if id != "" {
+			cards = append(cards, id)
+		}
+	}
+	return branch, cards, true
 }
 
 // CardsPush hands the Card question to the range reader given at construction.

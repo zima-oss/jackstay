@@ -5,13 +5,14 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/zima-oss/jackstay/internal/branchdone"
 	"github.com/zima-oss/jackstay/internal/githubapi"
 )
 
 // The identifiers of the verdicts, the reasons an item is kept and the notes (the --json facts).
 const (
-	whyMerged          = "merged"
-	whyAddsNothing     = "adds-nothing"
+	whyMerged          = branchdone.Merged
+	whyAddsNothing     = branchdone.AddsNothing
 	whyBatchLanded     = "batch-landed"
 	whyBatchUnknown    = "batch-landing-unknown"
 	whyBatchUndone     = "batch-landing-undone"
@@ -199,15 +200,8 @@ func (judge *judge) decide(ctx context.Context, name, tip string) verdict {
 			}
 		}
 	}
-	for _, ref := range judge.defaults {
-		if count, known := judge.git.ahead(ctx, ref, tip); known && count == 0 {
-			return finished(whyMerged, "merged: every commit is on %s", ref)
-		}
-	}
-	for _, ref := range judge.defaults {
-		if judge.git.addsNothing(ctx, ref, tip) {
-			return finished(whyAddsNothing, "adds nothing: merging it into %s would change no file", ref)
-		}
+	if found, ok := judge.byGit(ctx, tip); ok {
+		return found
 	}
 	if found, ok := judge.landedInBatch(ctx, name, tip); ok {
 		return found
@@ -228,6 +222,25 @@ func (judge *judge) decide(ctx context.Context, name, tip string) verdict {
 		return kept(whyBatchUnknown, "%s", why)
 	}
 	return kept(whyOwnWork, "work of its own that is not on the default branch and not in a merged pull request")
+}
+
+// byGit is the merged or adds-nothing verdict, git's alone (branchdone.ByGit).
+func (judge *judge) byGit(ctx context.Context, tip string) (verdict, bool) {
+	if id, detail, done := branchdone.ByGit(ctx, askAncestry{judge.git}, judge.defaults, tip); done {
+		return finished(id, "%s", detail), true
+	}
+	return verdict{}, false
+}
+
+// askAncestry asks branchdone's questions of the judge's git.
+type askAncestry struct{ git ancestry }
+
+func (ask askAncestry) Ahead(ctx context.Context, ref, tip string) (int, bool) {
+	return ask.git.ahead(ctx, ref, tip)
+}
+
+func (ask askAncestry) AddsNothing(ctx context.Context, base, tip string) bool {
+	return ask.git.addsNothing(ctx, base, tip)
 }
 
 // landedInBatch is the batch-landed verdict when a batch that landed took this branch at this very

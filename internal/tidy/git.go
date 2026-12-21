@@ -8,9 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/branchdone"
 	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/gitcli"
-	"github.com/zima-oss/jackstay/internal/guard"
+	"github.com/zima-oss/jackstay/internal/remote"
 )
 
 // gitTimeout bounds each call to git (a fetch or a worktree removal over a slow disk included).
@@ -63,14 +64,14 @@ func (here repo) tipOf(ctx context.Context, branch string) string {
 	return tip
 }
 
+// defaultRefs are the refs a branch may be finished against (branchdone.Repo.Defaults).
+func (here repo) defaultRefs(ctx context.Context, named remote.Default) []string {
+	return branchdone.Repo{Dir: here.dir}.Defaults(ctx, named)
+}
+
 // ahead is how many commits of tip are not on ref; false when git cannot say.
 func (here repo) ahead(ctx context.Context, ref, tip string) (int, bool) {
-	text, err := here.line(ctx, "rev-list", "--count", ref+".."+tip)
-	if err != nil {
-		return 0, false
-	}
-	count, err := strconv.Atoi(text)
-	return count, err == nil
+	return branchdone.Repo{Dir: here.dir}.Ahead(ctx, ref, tip)
 }
 
 // holds says whether commit head is here and has tip among its ancestors (or is it).
@@ -118,10 +119,10 @@ func (here repo) commits(ctx context.Context, revisions string, options ...strin
 	return found
 }
 
-// addsNothing is the guard's test (docs/design/guard.md section 0, "A branch that adds nothing"),
-// asked of a given default ref and the tip tidy judged; any doubt is false.
-func (here repo) addsNothing(_ context.Context, base, tip string) bool {
-	return guard.NewGit(nil).AddsNothingAt(here.dir, base, tip)
+// addsNothing is the guard's test asked of a given default ref and the tip tidy judged
+// (branchdone.Repo.AddsNothing); any doubt is false.
+func (here repo) addsNothing(ctx context.Context, base, tip string) bool {
+	return branchdone.Repo{Dir: here.dir}.AddsNothing(ctx, base, tip)
 }
 
 // realPath is where a path really leads: the links of its longest existing part followed (a

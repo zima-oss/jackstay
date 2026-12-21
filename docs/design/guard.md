@@ -79,6 +79,7 @@ column is the gist of its `Instead`.
 | `test-runner` | a raw test runner, found from the parsed words: `go test`, `swift test`, `pytest`, `python -m pytest`, `npm`/`pnpm`/`yarn`/`bun test`, `vitest`, `npx vitest`, `xcodebuild … test`, `mvn`/`gradle` with a `test` task, `cargo test`, `dotnet test` (warns by default) | anything handed to jst (`jst test -- …`, `jst bg …`); `--help`, `--version`; the word `test` as an option's value | `jst test SCOPE`; `jst test -- COMMAND` with the command as written |
 | `git-worktree` | `git worktree add`, `git worktree remove` without `--force` (warns by default) | `list`, `prune`, `lock`, `move`; `-h`/`--help`; a forced remove (`git-worktree-force`) | `jst start NAME`; `jst tidy --fix --worktree PATH` (or `--branch NAME`) |
 | `gh-watch` | `gh run watch`, `gh pr checks` with `--watch` (or `--watch=true`), gh found as for `gh-pr-merge` (warns by default) | `-h`/`--help`; `gh pr checks` without `--watch` (or with `--watch=false`); `gh run view`, `gh run list`; anything handed to jst | `jst checks run-wait WORKFLOW [--ref BRANCH\|SHA]`; `jst checks wait [PR]`; each with `--timeout S` |
+| `card-worktree-switch` | `git switch -c`/`--create NAME`, `git checkout -b NAME` in a checkout whose branch has a `branch.<name>.jstCard` binding (`jst start --card`), read with git (warns by default) | a checkout with no binding, a detached HEAD, or one git cannot read; `git switch` to an existing branch; no NAME; `-h`/`--help` | `jst start NAME --card ID --here` (the checkout clean and its branch landed); `jst start NAME --card ID` |
 | `large-output` | only with `guard.output` (experimental): one plain command likely to print more than `guard.output.limit_kb` (`cat` of a larger file, `sed` without `-n` or `-i` of one, `grep -r`/`rg` over the whole project, `git log`/`show`/`diff` without a count, a summary or a path); mode `hint` warns, mode `rewrite` has the hook run it as `jst out -- COMMAND` through `updatedInput`, with no permission decision (`warn` or `off`, never `refuse`) | a compound line, a pipeline, a redirection, a subshell, an assignment, a word known only when it runs; `-l`, `-c`, `-m`, `-q`; a narrower path; anything handed to jst | the narrower form; `jst out -- COMMAND`, `jst out show ID --lines A-B` |
 | `project:<id>` | a project's `guard.deny` rules | the rule's `unless` | the rule's `instead` |
 
@@ -87,8 +88,8 @@ Every row's level is `refuse` by default and can be set per project to `warn` or
 ([discard-and-clean-gate.md](discard-and-clean-gate.md) section 9); `zsh-glob`,
 `git-stash-drop` is `warn` by default (a dropped stash stays reachable to
 `git fsck`; `git-stash-clear` refuses), so are the hints `sleep-wait`, `poll-loop`, `test-runner`,
-`git-worktree` and `gh-watch` (issue #79: the command is harmless, and jst has one with a deadline or with
-evidence), and `git-config-alias`, `git-config-worktree`, `env-split-string` and
+`git-worktree`, `gh-watch` and `card-worktree-switch` (issue #79: the command is harmless, and jst has one with a deadline,
+with evidence or with the card binding), and `git-config-alias`, `git-config-worktree`, `env-split-string` and
 `card-push-unreadable-config` cannot be changed. zsh aborts an unquoted pattern that matches
 nothing (`no matches found`), so a `zsh-glob` refusal ends "quote the pattern and run the command
 again", not "ask the owner".

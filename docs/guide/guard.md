@@ -54,8 +54,8 @@ The built-in rules, by id:
 
 ### Hints: the jst command for a raw one
 
-Five rules warn by default rather than refuse: the command is harmless, and jst has one that does
-the same with a deadline or with evidence. The command runs, and the agent is told which jst command
+Six rules warn by default rather than refuse: the command is harmless, and jst has one that does
+the same with a deadline, with evidence or with the card binding. The command runs, and the agent is told which jst command
 to use next time.
 
 | Rule | Warns of | Suggests |
@@ -65,6 +65,7 @@ to use next time.
 | `test-runner` | a raw test runner: `go test`, `swift test`, `pytest` (and `python -m pytest`), `npm test`, `pnpm test`, `yarn test`, `bun test`, `vitest`, `xcodebuild test`, `mvn test`, `gradle test`, `cargo test`, `dotnet test` | `jst test SCOPE` (`jst test SCOPE --filter PATTERN` for some of its tests), or `jst test -- COMMAND` with the command as written |
 | `git-worktree` | `git worktree add`, `git worktree remove` (without `--force`, which `git-worktree-force` judges) | `jst start NAME`; `jst tidy --fix --worktree PATH` (or `--branch NAME`) |
 | `gh-watch` | `gh run watch`, `gh pr checks --watch` | `jst checks run-wait WORKFLOW [--ref BRANCH\|SHA]`; `jst checks wait [PR]`; each with `--timeout S` |
+| `card-worktree-switch` | `git switch -c NAME`, `git switch --create NAME` or `git checkout -b NAME` in a checkout whose branch is bound to a card (`jst start --card`); a checkout with no binding sees nothing | `jst start NAME --card ID --here` once the checkout is clean and its branch has landed; `jst start NAME --card ID` for a new worktree |
 
 The runner is found from the parsed line, as every rule is: `echo "go test"`, `grep 'swift test'`
 or `go vet` are not runners, and a sleep inside a loop is the loop's one warning. A command handed
@@ -72,7 +73,7 @@ to jst (`jst test -- go test ./...`, `jst bg … -- sleep 30`) is jst's own and 
 The hints come only through the hook, that is to an agent's shell tool; your own terminal never
 sees them, and `jst guard check` prints them on standard error and exits 0. Set any of them to
 `off` or `refuse` in `guard.rules`; such an entry needs `"jackstay_schema": 4` (jackstay 0.7.0 or
-later).
+later), and one for `card-worktree-switch` `"jackstay_schema": 6` (0.8.0 or later).
 
 What is let through matters as much: `git branch -D` of a branch that adds nothing to the default
 branch (after a squash merge), `git checkout -- <path>` where nothing is uncommitted, `rm -r` of a
