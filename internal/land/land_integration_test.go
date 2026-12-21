@@ -1382,9 +1382,7 @@ func TestClosesNeedsACard(t *testing.T) {
 
 // bind binds the branch feat to cards, as `jst start feat --card ID` does.
 func (land *landRepo) bind(ids ...string) {
-	for _, id := range ids {
-		land.Git("config", "--add", "branch.feat.jstCard", id)
-	}
+	land.Git("config", "--replace-all", "branch.feat.jstCard", strings.Join(ids, ","))
 }
 
 // Without --card the cards the branch is bound to name the change: the description names them,

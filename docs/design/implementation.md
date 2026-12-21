@@ -1206,12 +1206,21 @@ can name it asks for `--from`. An invalid name, an existing branch or folder, or
 not a commit is exit 2.
 
 **The binding.** `jst start NAME --card ID` (repeatable) binds the branch to the cards it is work
-for: git config `branch.NAME.jstCard`, one value per card, in the clone's config and nowhere else
-(no file of jackstay's). An ID with no card file in `cards.dir` at the start commit, or a project
-without a `cards` section, is exit 2 before anything is made. `jst start` sets the key even without
-`--card` (unset), and `jst tidy --fix` unsets it when it deletes the branch: `git update-ref -d`
-leaves a branch's config behind, and a new branch of the name must not find the old cards. A branch
-is never re-bound. `internal/cardbinding` reads and writes it; its readers:
+for: git config `branch.NAME.jstCard`, one value holding the IDs joined by commas (`T-1,T-2`), in
+the clone's config and nowhere else (no file of jackstay's). The start commit is resolved once:
+the cards are judged by the `cards` section of `jackstay.json` at that commit (its `extends` read
+there too) and its card files, and the branch is made at it. An ID with no card file in
+`cards.dir` there, or no `cards` section there, is exit 2 before anything is made.
+
+The binding is written whole, by one `git config --replace-all`, **before** the branch is made, so
+a start stopped at any point leaves no branch, or a branch with its whole binding, never a branch
+bound to part of its cards; a failed `git worktree add` unsets it again. The reader is strict: a key
+with more than one value, an empty item or an item with a space is an error, never read as a
+binding. `jst start` sets the key even without `--card` (unset), and `jst tidy --fix` unsets it
+when it deletes the branch: `git update-ref -d` leaves a branch's config behind, and a new branch of
+the name must not find the old cards. A branch is never re-bound. `internal/cardbinding` reads and
+writes it; a lookup that fails is said, never taken for no binding (a detached HEAD is no binding).
+Its readers:
 
 - `jst land` without `--card` takes the bound cards for it ([land.md](land.md) section 3);
 - `jst review`, `review last` and `review check` without `--task` take the bound card as the task

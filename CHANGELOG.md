@@ -46,7 +46,8 @@ What changed in each jackstay release, newest first. The form follows
   `jst test list` names what it would run; `pre-pr`, like `ci` and `uncovered`, is no scope's name.
   The agents block names it where CI covers some scope. `jst test uncovered` is unchanged.
 - `jst start NAME --card ID` (repeatable) binds the new branch to the cards it is work for, in git
-  config as `branch.NAME.jstCard`; a card with no file at the start commit is refused. Without
+  config as `branch.NAME.jstCard` (one value, `T-1,T-2`, written whole before the branch is
+  made); a card with no file at the start commit, by its `jackstay.json`, is refused. Without
   `--card`, `jst land` names the bound cards in a new change request's description beside the
   commits' lines; `--closes` finishes them all and `--closes ID` one of them (also with `--card`).
   An open change request or a `--body-file` keeps its description unless `--closes` is given.

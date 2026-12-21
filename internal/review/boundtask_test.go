@@ -3,6 +3,7 @@ package review
 import (
 	"io"
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/zima-oss/jackstay/internal/project"
@@ -31,8 +32,15 @@ func TestTheTaskIsTheBranchsOneBoundCard(t *testing.T) {
 	if task, _ := taskOf(found, "given", io.Discard, "review check"); task != "given" {
 		t.Fatalf("--task: %q", task)
 	}
-	git("config", "--add", "branch.feat.jstCard", "T-2")
-	if task := boundTask(root); task != "" {
-		t.Fatalf("two cards: %q", task)
+	git("config", "--replace-all", "branch.feat.jstCard", "T-1,T-2")
+	if task, ok := taskOf(found, "", io.Discard, "review check"); !ok || task != "feat" {
+		t.Fatalf("two cards: %q %v", task, ok)
+	}
+	// A binding that cannot be read is said, never taken for none: the review would go to the
+	// branch's ledger instead of the card's.
+	git("config", "--add", "branch.feat.jstCard", "T-3")
+	var said strings.Builder
+	if task, ok := taskOf(found, "", &said, "review check"); ok || !strings.Contains(said.String(), "--task") {
+		t.Fatalf("an unreadable binding: %q %v %q", task, ok, said.String())
 	}
 }

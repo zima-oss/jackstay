@@ -91,12 +91,14 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	} else if strings.HasPrefix(base, "-") || !main.succeeds("rev-parse", "--verify", "--quiet", base+"^{commit}") {
 		return refused("%s is not a commit here", base)
 	}
+	// One commit for the card rules, their files and the worktree: a fetch or a moving ref between
+	// them cannot judge the cards by one revision and start the branch on another.
+	pinned, err := main.line("rev-parse", "--verify", "--quiet", base+"^{commit}")
+	if err != nil || pinned == "" {
+		return refused("%s is not a commit here", base)
+	}
 	if len(request.cards) > 0 {
-		_, loaded, err := config.Load(where.main, []string{"cards"})
-		if err != nil {
-			return refused("%v", err)
-		}
-		if err := knownCards(main, loaded.Section("cards"), base, request.cards); err != nil {
+		if err := knownCards(main, pinned, request.cards); err != nil {
 			return err
 		}
 	}
@@ -125,17 +127,23 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		return refused("%s is already there", path)
 	}
-	if _, err := main.run("worktree", "add", "--quiet", "--no-track", "-b", request.name, path, base); err != nil {
-		return failed("git worktree add failed: %s", gitSaid(err, 300))
-	}
-	short, _ := main.line("rev-parse", "--short", base)
-	fmt.Fprintf(stdout, "branch %s on %s (%s), worktree %s\n", request.name, base, short, path)
+	// The binding is written whole, in one git operation, before the branch exists: a start stopped
+	// at any point leaves either no branch or a branch with its whole binding, never a usable branch
+	// bound to part of its cards. Set even without --card: a binding a deleted branch of this name
+	// left behind is not this one's.
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	// Set even without --card: a binding a deleted branch of this name left behind is not this one's.
 	if err := cardbinding.Set(ctx, main.git, request.name, request.cards); err != nil {
 		return failed("%v", err)
 	}
+	if err := addWorktree(main, request.name, path, pinned); err != nil {
+		// No branch: the binding names cards for a branch that is not there; the next start of the
+		// name sets its own.
+		_ = cardbinding.Set(ctx, main.git, request.name, nil)
+		return failed("git worktree add failed: %s", gitSaid(err, 300))
+	}
+	short, _ := main.line("rev-parse", "--short", pinned)
+	fmt.Fprintf(stdout, "branch %s on %s (%s), worktree %s\n", request.name, base, short, path)
 	if len(request.cards) > 0 {
 		fmt.Fprintf(stdout, "branch %s is work for %s (jst land, jst review and jst brief read it)\n", request.name, strings.Join(request.cards, ", "))
 	}
@@ -144,28 +152,63 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	return nil
 }
 
-// knownCards refuses (exit 2) a card that has no card file at base by the `cards` section: a
-// branch is bound only to cards that exist where it starts.
-func knownCards(main repo, section map[string]any, base string, ids []string) error {
+// addWorktree makes the branch at commit and its worktree at path (a test makes it fail).
+var addWorktree = func(main repo, name, path, commit string) error {
+	_, err := main.run("worktree", "add", "--quiet", "--no-track", "-b", name, path, commit)
+	return err
+}
+
+// knownCards refuses (exit 2) a card that has no card file at commit, by the `cards` section of
+// jackstay.json at that commit (its `extends` applied): a branch is bound only to cards that exist
+// where it starts, judged by the rules there.
+func knownCards(main repo, commit string, ids []string) error {
+	section, err := cardsSectionAt(main, commit)
+	if err != nil {
+		return refused("jackstay.json at %s cannot be read: %v", short(commit), err)
+	}
 	if section == nil {
-		return refused("--card needs a `cards` section in jackstay.json: this project has not taken up the Card line")
+		return refused("--card needs a `cards` section in jackstay.json at %s: this project has not taken up the Card line", short(commit))
 	}
 	rules, err := cards.FromSection(section)
 	if err != nil {
 		return refused("cards: %v", err)
 	}
-	listed, err := main.run("ls-tree", "-r", "-z", "--name-only", "--full-tree", base, "--", rules.Dir)
+	listed, err := main.run("ls-tree", "-r", "-z", "--name-only", "--full-tree", commit, "--", rules.Dir)
 	if err != nil {
-		return refused("the card files at %s cannot be read: %s", base, gitSaid(err, 300))
+		return refused("the card files at %s cannot be read: %s", short(commit), gitSaid(err, 300))
 	}
 	known := rules.Known(splitNames(listed))
 	for _, id := range ids {
 		if !known[id] {
-			return refused("card %q has no card file in %s at %s", id, rules.Dir, base)
+			return refused("card %q has no card file in %s at %s", id, rules.Dir, short(commit))
 		}
 	}
 	return nil
 }
+
+// cardsSectionAt is the `cards` section of jackstay.json at commit, its `extends` read at the same
+// commit (nil without the file or the section).
+func cardsSectionAt(main repo, commit string) (map[string]any, error) {
+	read := func(relative string) ([]byte, bool, error) {
+		if !main.succeeds("cat-file", "-e", commit+":"+relative) {
+			return nil, false, nil
+		}
+		data, err := main.run("show", commit+":"+relative)
+		return data, err == nil, err
+	}
+	data, exists, err := read("jackstay.json")
+	if err != nil || !exists {
+		return nil, err
+	}
+	loaded, _, err := config.ResolveData(data, read)
+	if err != nil {
+		return nil, err
+	}
+	return loaded.Section("cards"), nil
+}
+
+// short is a commit's first ten characters.
+func short(commit string) string { return commit[:min(10, len(commit))] }
 
 // accountSettings is the Claude Code settings whose sandbox is read (tests give their own).
 var accountSettings = doctor.SettingsPath

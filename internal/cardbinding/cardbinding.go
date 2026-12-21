@@ -1,5 +1,5 @@
 // Package cardbinding is a branch's binding to the cards it is work for: the git config key
-// `branch.<name>.jstCard`, one value per card, which `jst start NAME --card ID` writes
+// `branch.<name>.jstCard`, one value, the IDs joined by commas, which `jst start NAME --card ID` writes
 // (docs/design/implementation.md, section 4.1). The binding lives in the clone's git config and
 // nowhere else; `jst tidy` unsets it with the branch. `jst land`, `jst review` and `jst brief`
 // read it for their defaults.
@@ -12,6 +12,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/gitcli"
@@ -29,7 +30,13 @@ type Git interface {
 
 func configKey(branch string) string { return "branch." + branch + "." + Key }
 
-// Cards are the cards branch is bound to, in the order they were bound (nil: none).
+// separator joins the IDs in the binding's one value: `T-1,T-2`.
+const separator = ","
+
+// Cards are the cards branch is bound to, in the order they were bound (nil: none). The binding
+// is one value, the IDs joined by commas, written in one git operation (Set); a key with more than
+// one value, an empty item or an item with a space is not one jackstay wrote, and is an error,
+// never read as part of a binding.
 func Cards(ctx context.Context, git Git, branch string) ([]string, error) {
 	if branch == "" {
 		return nil, nil
@@ -42,44 +49,57 @@ func Cards(ctx context.Context, git Git, branch string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the cards of branch %s cannot be read: %w", branch, err)
 	}
-	var ids []string
-	for _, line := range strings.Split(string(out), "\n") {
-		if id := strings.TrimSpace(line); id != "" {
-			ids = append(ids, id)
+	values := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	if len(values) != 1 {
+		return nil, fmt.Errorf("git config %s has %d values, not the one list of cards `jst start --card` writes", configKey(branch), len(values))
+	}
+	ids := strings.Split(values[0], separator)
+	for _, id := range ids {
+		if id == "" || strings.ContainsFunc(id, unicode.IsSpace) {
+			return nil, fmt.Errorf("git config %s is %q, not a list of card IDs joined by %q", configKey(branch), values[0], separator)
 		}
 	}
 	return ids, nil
 }
 
-// Set makes ids (an ID given twice once) the cards branch is bound to; none unbinds it. A branch
-// deleted by `git update-ref -d` (as `jst tidy` deletes one) leaves its config behind, so a new
-// branch of the same name would find a binding it never had: `jst start` sets it, and tidy unsets it.
+// Set makes ids (an ID given twice once) the cards branch is bound to, in one git operation
+// (`git config --replace-all` writes the whole list or nothing); none unbinds it. A branch deleted
+// by `git update-ref -d` (as `jst tidy` deletes one) leaves its config behind, so a new branch of
+// the same name would find a binding it never had: `jst start` sets it, and tidy unsets it.
 func Set(ctx context.Context, git Git, branch string, ids []string) error {
-	_, err := git.Run(ctx, "config", "--unset-all", configKey(branch))
-	var exitErr *gitcli.ExitError
-	if err != nil && (!errors.As(err, &exitErr) || exitErr.Code != 5) { // 5: the key is not set
-		return fmt.Errorf("the cards of branch %s cannot be unset: %w", branch, err)
+	if len(ids) == 0 {
+		_, err := git.Run(ctx, "config", "--unset-all", configKey(branch))
+		var exitErr *gitcli.ExitError
+		if err != nil && (!errors.As(err, &exitErr) || exitErr.Code != 5) { // 5: the key is not set
+			return fmt.Errorf("the cards of branch %s cannot be unset: %w", branch, err)
+		}
+		return nil
 	}
-	for index, id := range ids {
-		if slices.Contains(ids[:index], id) {
-			continue
+	var unique []string
+	for _, id := range ids {
+		if id == "" || strings.Contains(id, separator) || strings.ContainsFunc(id, unicode.IsSpace) {
+			return fmt.Errorf("%q is not a card ID a binding holds", id)
 		}
-		if _, err := git.Run(ctx, "config", "--add", configKey(branch), id); err != nil {
-			return fmt.Errorf("branch %s cannot be bound to card %s: %w", branch, id, err)
+		if !slices.Contains(unique, id) {
+			unique = append(unique, id)
 		}
+	}
+	if _, err := git.Run(ctx, "config", "--replace-all", configKey(branch), strings.Join(unique, separator)); err != nil {
+		return fmt.Errorf("branch %s cannot be bound to %s: %w", branch, strings.Join(unique, ", "), err)
 	}
 	return nil
 }
 
-// Current is the checked-out branch ("" when HEAD is detached) and the cards it is bound to.
+// Current is the checked-out branch ("" when HEAD is detached) and the cards it is bound to. A
+// detached HEAD is no error; git failing to say is one.
 func Current(ctx context.Context, git Git) (string, []string, error) {
 	out, err := git.Run(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
 	var exitErr *gitcli.ExitError
-	if errors.As(err, &exitErr) {
+	if errors.As(err, &exitErr) && exitErr.Code == 1 { // --quiet: 1 is a detached HEAD
 		return "", nil, nil
 	}
 	if err != nil {
-		return "", nil, err
+		return "", nil, fmt.Errorf("the checked-out branch cannot be read: %w", err)
 	}
 	branch := strings.TrimSpace(string(out))
 	ids, err := Cards(ctx, git, branch)

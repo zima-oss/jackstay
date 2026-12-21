@@ -4,6 +4,7 @@ package branch
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -701,7 +702,8 @@ func TestStartTwiceFromTheCommandLine(t *testing.T) {
 	fix.start("cli-made", "--no-fetch").want(t, 2, "jst tidy --branch cli-made")
 }
 
-// --card binds the new branch to its cards in git config (branch.NAME.jstCard), each once; a card
+// --card binds the new branch to its cards in git config (branch.NAME.jstCard, one value: the IDs
+// joined by commas), each once; a card
 // with no file at the start commit, or a project without a `cards` section, is exit 2 and makes
 // nothing.
 func TestStartBindsTheBranchToItsCards(t *testing.T) {
@@ -715,7 +717,7 @@ func TestStartBindsTheBranchToItsCards(t *testing.T) {
 	})
 	fix.git(fix.root, "push", "-q", "origin", "main")
 	fix.start("bound", "--no-fetch", "--card", "T-1", "--card=T-2", "--card", "T-1").want(t, 0, "work for T-1, T-2")
-	if got := fix.git(fix.root, "config", "--get-all", "branch.bound.jstCard"); got != "T-1\nT-2" {
+	if got := fix.git(fix.root, "config", "--get-all", "branch.bound.jstCard"); got != "T-1,T-2" {
 		t.Fatalf("binding %q", got)
 	}
 	fix.start("unknown", "--no-fetch", "--card", "T-9").want(t, 2, `card "T-9" has no card file`)
@@ -733,6 +735,47 @@ func TestStartBindsTheBranchToItsCards(t *testing.T) {
 	fix.start("restarted", "--no-fetch", "--card", "T-1").want(t, 0)
 	if got := fix.git(fix.root, "config", "--get-all", "branch.restarted.jstCard"); got != "T-1" {
 		t.Fatalf("binding %q", got)
+	}
+
+	// The cards are judged by jackstay.json at the commit the branch starts on, not the main
+	// checkout's file: here the checkout's has no `cards` section, and T-3 is only on the fetched main.
+	fix.git(fix.other, "pull", "-q", "--ff-only", "origin", "main")
+	fix.advanceMain("docs/cards/T-3-c.md", "---\n{\"id\": \"T-3\", \"state\": \"active\"}\n---\n# Three\n")
+	fix.write(fix.root, "jackstay.json", `{"jackstay_schema": 5}`)
+	fix.start("pinned", "--card", "T-3").want(t, 0, "work for T-3")
+}
+
+// The binding is written whole before the branch is made: a start stopped right after it finds the
+// whole list there and no branch yet; the failed start removes it again.
+func TestAStartStoppedBeforeTheBranchLeavesNoPartialBinding(t *testing.T) {
+	fix := newFixture(t, "origin")
+	fix.commitHere("cards", map[string]string{
+		"jackstay.json":       `{"jackstay_schema": 5, "cards": {"dir": "docs/cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`,
+		"docs/cards/T-1-a.md": "---\n{\"id\": \"T-1\", \"state\": \"active\"}\n---\n# One\n",
+		"docs/cards/T-2-b.md": "---\n{\"id\": \"T-2\", \"state\": \"active\"}\n---\n# Two\n",
+	})
+	fix.git(fix.root, "push", "-q", "origin", "main")
+	saved := addWorktree
+	t.Cleanup(func() { addWorktree = saved })
+	seen := ""
+	addWorktree = func(main repo, name, path, commit string) error {
+		seen, _ = fix.gitMay(fix.root, "config", "--get-all", "branch."+name+".jstCard")
+		return errors.New("stopped")
+	}
+	fix.start("cut", "--no-fetch", "--card", "T-1", "--card", "T-2").want(t, 1, "git worktree add failed")
+	if seen != "T-1,T-2" {
+		t.Fatalf("the binding when the branch was to be made: %q", seen)
+	}
+	if _, err := fix.gitMay(fix.root, "rev-parse", "--verify", "--quiet", "refs/heads/cut"); err == nil {
+		t.Fatal("a branch was made")
+	}
+	if got, err := fix.gitMay(fix.root, "config", "--get-all", "branch.cut.jstCard"); err == nil {
+		t.Fatalf("a failed start left a binding: %q", got)
+	}
+	addWorktree = saved
+	fix.start("cut", "--no-fetch", "--card", "T-2").want(t, 0, "work for T-2")
+	if got := fix.git(fix.root, "config", "--get-all", "branch.cut.jstCard"); got != "T-2" {
+		t.Fatalf("binding after the retry %q", got)
 	}
 }
 

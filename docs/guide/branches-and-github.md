@@ -25,7 +25,8 @@ worktrees through git, wherever they are. `--path` chooses the folder;
 
 `--card ID` (repeatable) says which cards the branch is work for. Each card needs a file in
 `cards.dir` at the commit the branch starts from (else exit 2). The binding is written to the
-clone's git config as `branch.NAME.jstCard`, one value per card, and nowhere else; `jst tidy --fix`
+clone's git config as `branch.NAME.jstCard`, one value with the IDs joined by commas (`T-1,T-2`),
+before the branch is made, and nowhere else; `jst tidy --fix`
 removes it with the branch. Three commands take it as their default:
 
 - `jst land` without `--card` names the bound cards in a new change request's description, beside

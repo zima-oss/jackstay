@@ -32,6 +32,12 @@ func TestSetCardsAndCurrent(t *testing.T) {
 	if err := Set(ctx, git, "feat", []string{"T-1", "T-2", "T-1"}); err != nil {
 		t.Fatal(err)
 	}
+	if out, err := git.Run(ctx, "config", "--get-all", "branch.feat.jstCard"); err != nil || string(out) != "T-1,T-2\n" {
+		t.Fatalf("written as %q %v, want one value", out, err)
+	}
+	if err := Set(ctx, git, "feat", []string{"T-1", "a,b"}); err == nil {
+		t.Fatal("an ID with a comma was written")
+	}
 	if _, ids, err := Current(ctx, git); err != nil || !slices.Equal(ids, []string{"T-1", "T-2"}) {
 		t.Fatalf("bound: %q %v", ids, err)
 	}
@@ -50,11 +56,29 @@ func TestSetCardsAndCurrent(t *testing.T) {
 	if ids, err := Cards(ctx, git, "feat"); err != nil || ids != nil {
 		t.Fatalf("unbound again: %q %v", ids, err)
 	}
+	// A key jackstay did not write is an error, never read as a binding.
+	for _, values := range [][]string{{"T-1", "T-2"}, {"T-1,"}, {"T-1, T-2"}, {""}} {
+		if err := Set(ctx, git, "feat", nil); err != nil {
+			t.Fatal(err)
+		}
+		for _, value := range values {
+			if _, err := git.Run(ctx, "config", "--add", "branch.feat.jstCard", value); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if ids, err := Cards(ctx, git, "feat"); err == nil {
+			t.Errorf("%q read as %q", values, ids)
+		}
+	}
 	if _, err := git.Run(ctx, "checkout", "--quiet", "--detach"); err != nil {
 		t.Fatal(err)
 	}
 	if branch, ids, err := Current(ctx, git); err != nil || branch != "" || ids != nil {
 		t.Fatalf("detached: %q %q %v", branch, ids, err)
+	}
+	// Outside a repository git fails: that is an error, not a detached HEAD.
+	if _, _, err := Current(ctx, gitcli.Git{Dir: t.TempDir()}); err == nil {
+		t.Fatal("a git failure was taken for a detached HEAD")
 	}
 }
 

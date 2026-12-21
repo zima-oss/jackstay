@@ -130,7 +130,10 @@ func runReview(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return ExitUsage
 	}
 	if options.Task == "" {
-		options.Task = boundTask(found.project.Root)
+		if options.Task, err = boundTask(found.project.Root); err != nil {
+			fmt.Fprintf(stderr, "jst review: %v\n", err)
+			return ExitUsage
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -238,22 +241,32 @@ func writeResultJSON(stdout io.Writer, result Result) {
 }
 
 // boundTask is the card the checked-out branch is bound to (`jst start --card`), when it is bound
-// to exactly one: the task of a review without --task. "" otherwise, and the branch is the task.
-func boundTask(root string) string {
+// to exactly one: the task of a review without --task. "" when the lookup found none or several,
+// and the branch is the task; a lookup that failed is an error, never taken for no binding, so a
+// review never lands in another task's ledger unsaid.
+func boundTask(root string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	_, ids, err := cardbinding.Current(ctx, gitRepository{root: root})
-	if err != nil || len(ids) != 1 {
-		return ""
+	if err != nil {
+		return "", fmt.Errorf("the task cannot be told from the branch's cards (name it with --task): %w", err)
 	}
-	return ids[0]
+	if len(ids) != 1 {
+		return "", nil
+	}
+	return ids[0], nil
 }
 
 func taskOf(found opened, task string, stderr io.Writer, name string) (string, bool) {
 	if task != "" {
 		return task, true
 	}
-	if bound := boundTask(found.project.Root); bound != "" {
+	bound, err := boundTask(found.project.Root)
+	if err != nil {
+		fmt.Fprintf(stderr, "jst %s: %v\n", name, err)
+		return "", false
+	}
+	if bound != "" {
 		return bound, true
 	}
 	branch, err := RepositoryAt(found.project.Root).Branch(context.Background())

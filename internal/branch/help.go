@@ -18,9 +18,10 @@ example: jst sync --push
 const startHelp = startUsage + `
 
   --card ID     the card the branch is work for (repeatable): written to git config as
-                branch.NAME.jstCard; jst land, jst review and jst brief take it as their default.
-                The card needs a file in cards.dir at the start commit; git drops the binding
-                with the branch
+                branch.NAME.jstCard (the IDs joined by commas, in one write, before the branch
+                is made); jst land, jst review and jst brief take it as their default. The card
+                needs a file in cards.dir at the start commit, by jackstay.json there; jst tidy
+                --fix removes the binding with the branch
   --from REF    start from REF instead of the default branch
   --path DIR    the worktree's folder (default worktrees.dir/NAME when jackstay.json sets it,
                 relative to the main checkout; else .claude/worktrees/NAME when git ignores it
