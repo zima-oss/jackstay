@@ -50,6 +50,11 @@ What changed in each jackstay release, newest first. The form follows
   gives, naming the commit that brought each and the full lines to paste. `jst lint pr` judges it
   with an event, `--pr`, or `--base` and `--head`; with `--body-file` alone it notes that it
   does not.
+- `jst cards new --from-review TASK ROUND --finding ID` makes a card of a review's finding (a
+  deferred one, say): the number from `jst id next` of `cards.series`, the file a copy of
+  `cards.template` with `id` and `from_review` (`task`, `round`, `finding`) set and the finding
+  quoted after the template's text. Both keys are schema 6 with no default; while either is unset
+  the command is refused (exit 2).
 ### Changed
 - `jst mcp`, a stdio MCP server that gives an agent jackstay's commands as operations with typed
   inputs and structured results: `status.repository`, `status.doctor`, `test.list`, `test.last`,

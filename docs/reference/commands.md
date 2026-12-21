@@ -1513,6 +1513,7 @@ example: jst help test last
 | [`jst release publish`](#jst-release-publish) | the release workflow's step: make, tag and publish a landed release |
 | [`jst release yank`](#jst-release-yank) | mark a release yanked, as an entry for a pull request |
 | [`jst cards`](#jst-cards) | what landed per card, read from history |
+| [`jst cards new`](#jst-cards-new) | a card made from a review's finding |
 | [`jst lint pr`](#jst-lint-pr) | a pull request's Card lines, its changelog entry and the tree's rules |
 | [`jst lint range`](#jst-lint-range) | every commit in A..B has valid Card lines |
 | [`jst lint tree`](#jst-lint-tree) | the tree's rules (numbers, new cards, snapshots, records) |
@@ -1725,6 +1726,29 @@ jackstay.json, the cards folder, git or a file cannot be used; 5 git log gave a 
 shape.
 
 example: jst cards W-012 W-013
+```
+
+### jst cards new
+
+A card made from a review's finding.
+
+```text
+usage: jst cards new --from-review TASK ROUND --finding ID [--slug SLUG] [--json]
+
+Makes a card of a finding of a review's round (`jst review show TASK ROUND` lists them by id): takes
+the next number of cards.series from `jst id next`, copies cards.template into cards.dir with id and
+from_review ({"task", "round", "finding"}) set, quotes the finding after the template's text, and
+prints the file's path.
+  --from-review TASK ROUND   the review's task and round
+  --finding ID               the finding's id in that round (r2-codex-F1)
+  --slug SLUG                the file name's words after the number (default: from the finding's title)
+  --json                     the card's id, path and from_review as JSON
+
+exit: 0 written, its path printed; 2 the request, jackstay.json (cards.series or cards.template
+unset, schema 6), the review, the finding, the counter, the template or the cards folder cannot
+be used, or the file exists (its number is spent, a gap); no file is written.
+
+example: jst cards new --from-review fix-login 2 --finding r2-codex-F3
 ```
 
 ### jst lint pr

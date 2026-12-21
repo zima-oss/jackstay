@@ -59,8 +59,10 @@ Turns on the `Card:` line: which commits must name their cards, where the cards 
 | `exempt_branches` | list of strings | Lists head branches whose pull requests are judged by the tree's rules only, without `Card:` lines (a bot's branch). |
 | `first_new` | string | Names the first card number under the new rules: cards numbered from it up keep `"commits": []`. |
 | `id` | regex | Matches a card ID (RE2, without inline flags). |
+| `series` | string | Names the series in `ids` whose next number a card made by `jst cards new --from-review` takes (schema 6; unset: that command is refused). |
 | `since` | string | Reads commits dated on or after this day (YYYY-MM-DD) strictly, and earlier ones loosely. |
 | `snapshots` | string | Names the folder where `jst cards snapshot --write` keeps what landed, for after a history rewrite. |
+| `template` | string | Names the file, written from the repository's root, that `jst cards new --from-review` copies into a new card (schema 6; unset: that command is refused). |
 | `unit` | string | Says where `Card:` lines are written: `pr` in the pull request's description, `commit` in each commit's message. |
 
 ## `changes`

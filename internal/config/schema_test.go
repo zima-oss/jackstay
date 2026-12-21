@@ -187,6 +187,34 @@ func TestSchema6KeysNeedSchema6(t *testing.T) {
 	}
 }
 
+// `cards.series` and `cards.template` are schema 6's: a schema-5 file with them is refused naming
+// schema 6; at 6 the series must be one of `ids` and the template a path inside the repository.
+func TestCardsSeriesAndTemplateNeedSchema6(t *testing.T) {
+	const cards = `"cards":{"dir":"docs/tasks","id":"T-[0-9]+","unit":"pr","since":"2026-01-01","series":%q,"template":%q},` +
+		`"ids":{"T":{"files":"docs/tasks/T-{n}-*.md"}}}`
+	parsed, err := Parse([]byte(`{"jackstay_schema":5,` + fmt.Sprintf(cards, "T", "docs/t/card.md")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := SectionProblems(parsed).Of(""); len(problems) != 1 ||
+		!strings.Contains(problems[0], "`cards.series`, `cards.template` need `\"jackstay_schema\": 6`") {
+		t.Fatalf("at 5: %v", problems)
+	}
+	parsed["jackstay_schema"] = json.Number("6")
+	if problems := SectionProblems(parsed); len(problems.Of("")) != 0 || len(problems.Of("cards")) != 0 {
+		t.Fatalf("at 6: %v %v", problems.Of(""), problems.Of("cards"))
+	}
+	parsed, err = Parse([]byte(`{"jackstay_schema":6,` + fmt.Sprintf(cards, "X", "../card.md")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := SectionProblems(parsed).Of("cards"); len(problems) != 2 ||
+		!strings.Contains(strings.Join(problems, "\n"), "`cards.template` must be a file inside the repository") ||
+		!strings.Contains(strings.Join(problems, "\n"), "`cards.series` (\"X\") has no `ids.X` entry") {
+		t.Fatalf("a series not in ids, a template outside: %v", problems)
+	}
+}
+
 // `adopt.skills` is schema 6's, and names only skills jackstay ships: a schema-5 file with it is
 // refused naming schema 6, and an unknown name is refused listing the shipped ones.
 func TestAdoptSkillsNeedSchema6AndAShippedSkill(t *testing.T) {

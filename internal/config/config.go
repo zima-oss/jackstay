@@ -91,6 +91,7 @@ var stage6Keys = []sectionKey{
 	{"adopt", "skills"},
 	// the scope that verifies a card: cards.verify_scope
 	// cards made from a review: cards.series, cards.template
+	{"cards", "series"}, {"cards", "template"},
 	// output shortening: guard.output
 	{"guard", "output"},
 }
@@ -610,7 +611,7 @@ var Table = object(
 	"baseline", object("kinds", list(object("name", str(), "pattern", regex(), "gate", boolean())),
 		"merge_unit", str(), "branch", str(), "transcripts", texts()),
 	"cards", object("dir", str(), "id", regex(), "unit", str(), "branch", str(), "since", str(), "first_new", str(),
-		"exempt_branches", texts(), "snapshots", str()),
+		"exempt_branches", texts(), "snapshots", str(), "series", str(), "template", str()),
 	"ids", mapOf(object("files", str(), "width", integer(), "also_in", texts())),
 	"records", mapOf(object("dir", str(), "template", str(), "columns", texts(), "before", str())),
 	"changes", object("dir", str(), "into", str(), "heading", str(), "template", str(), "newest", str(),
@@ -1264,6 +1265,12 @@ func stage1Problems(config Config) []sectionProblem {
 			if repoPath, ok := cards[key].(string); ok && !insideRepo(repoPath) {
 				add("cards", "`cards.%s` must be a folder inside the repository, written from its root", key)
 			}
+		}
+		if template, ok := cards["template"].(string); ok && !insideRepo(template) {
+			add("cards", "`cards.template` must be a file inside the repository, written from its root: %q", template)
+		}
+		if name, ok := cards["series"].(string); ok && !has(objectOf(config["ids"]), name) {
+			add("cards", "`cards.series` (%q) has no `ids.%s` entry: a card made from a review takes its number from the counter", name, name)
 		}
 	}
 	ids := objectOf(config["ids"])

@@ -146,6 +146,11 @@
           "minLength": 1,
           "type": "string"
         },
+        "series": {
+          "description": "Names the series in `ids` whose next number a card made by `jst cards new --from-review` takes (schema 6; unset: that command is refused).",
+          "pattern": "\\S",
+          "type": "string"
+        },
         "since": {
           "description": "Reads commits dated on or after this day (YYYY-MM-DD) strictly, and earlier ones loosely.",
           "pattern": "\\S",
@@ -153,6 +158,11 @@
         },
         "snapshots": {
           "description": "Names the folder where `jst cards snapshot --write` keeps what landed, for after a history rewrite.",
+          "pattern": "\\S",
+          "type": "string"
+        },
+        "template": {
+          "description": "Names the file, written from the repository's root, that `jst cards new --from-review` copies into a new card (schema 6; unset: that command is refused).",
           "pattern": "\\S",
           "type": "string"
         },
