@@ -24,9 +24,10 @@ was a yes or no for every card).
 - Each call is recorded in jackstay's journal as an `mcp.call` span: the operation, its outcome
   (`ok`, `refused` with the stable code, `failed`), the exit status of a command it ran or the run it
   started, the checkout once it is one, and only the arguments that are names or numbers, masked
-  by the shapes of secrets. The span never holds free text (a title, a description, a reason), the
-  environment or a token. The commands a call runs, and a run's processes, are recorded under its
-  span as those commands always are, their arguments masked as when they run from a shell.
+  by the shapes of secrets. The commands a call runs, and a run's processes, are recorded under its
+  span. No span of a call holds free text (a title, a description, a reason, a focus), the
+  environment or a token: the journal's mask keeps only the size of the value of jst's free-text
+  options, in every jst command, from MCP or a shell.
 - This came with the release's other work, before its first candidate.
 
 ## Consequences

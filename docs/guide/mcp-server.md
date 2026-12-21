@@ -137,10 +137,10 @@ with `land.run`, and ask the person to approve the new head.
 Each call is recorded in jackstay's journal as an `mcp.call` span (`jst log`, `jst stats`): the
 operation, its outcome (`ok`, `refused` with its code, `failed`), the exit status of a command it
 ran or the id of the run it started, the checkout once it is one, and only the arguments that are
-names or numbers (the scope, the change, the task, the card ids), masked like any free text; the
-span itself never holds a title, a description, a reason or a focus. The commands a call runs,
-and a run's processes, are recorded under its span as those commands always are, their arguments
-masked as when an agent runs them from a shell.
+names or numbers (the scope, the change, the task, the card ids), masked like any free text. The
+commands a call runs, and a run's processes, are recorded under its span. No span of a call holds
+a title, a description, a reason or a focus: the journal keeps only their size, in every `jst`
+command's words, run from MCP or from a shell.
 
 No operation prints the environment, a token or a Keychain value; a command's output is what that
 command prints in a terminal. The server passes its environment to the commands, less the chat

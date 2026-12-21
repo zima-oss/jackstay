@@ -646,6 +646,10 @@ func optionsOf(program, subcommand string) options {
 		}
 	case "gh":
 		return options{contentShort: "bt", contentLong: []string{"--body", "--title", "--notes"}}
+	case "jst", "jackstay":
+		// jst's free-text options, whichever command and wherever in its words (after `jst bg --`
+		// too): a change's title and description, a reason, a review's focus. --body-file's path stays.
+		return options{contentLong: []string{"--title", "--body", "--reason", "--focus"}}
 	case "sed":
 		return options{contentShort: "e", contentLong: []string{"--expression"}}
 	case "perl", "ruby", "node":

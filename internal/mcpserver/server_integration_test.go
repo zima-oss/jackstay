@@ -694,11 +694,20 @@ func TestEachCallIsASpanAndWhatItRunsGoesUnderIt(t *testing.T) {
 	if attribute(plan, telemetry.AttrMCPErrorCode) != codeInvalidArgument || attribute(plan, telemetry.AttrMCPCards) != "[T-1 T-9]" {
 		t.Fatalf("the land.plan call: %+v", plan)
 	}
-	// The call spans themselves, a successful landing's among them, carry no title text.
-	succeeded := 0
+	// No span holds the title: not the calls, not a successful landing's exec span below its call.
+	var landed journal.Span
 	for _, span := range calls {
 		if attribute(span, telemetry.AttrMCPOperation) == opLandPlan && attribute(span, telemetry.AttrOutcome) == "ok" {
-			succeeded++
+			landed = span
+		}
+	}
+	under := 0
+	for _, span := range spans {
+		if span.ParentID == landed.SpanID {
+			under++
+			if !strings.Contains(attribute(span, telemetry.AttrChildArgv), "--title <14 bytes>") {
+				t.Fatalf("the landing's exec span: %v", span.Attributes)
+			}
 		}
 		for name, value := range span.Attributes {
 			if strings.Contains(fmt.Sprint(value), "secret") {
@@ -706,8 +715,8 @@ func TestEachCallIsASpanAndWhatItRunsGoesUnderIt(t *testing.T) {
 			}
 		}
 	}
-	if succeeded != 1 {
-		t.Fatalf("%d successful land.plan calls recorded", succeeded)
+	if landed.SpanID == "" || under != 1 {
+		t.Fatalf("the successful land.plan call %+v, %d spans under it", landed, under)
 	}
 	if attribute(checks, telemetry.AttrMCPRepo) != harness.repo.Root {
 		t.Fatalf("the checkout of the checks call: %v", checks.Attributes)

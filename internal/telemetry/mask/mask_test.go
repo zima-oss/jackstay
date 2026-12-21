@@ -150,3 +150,23 @@ func TestText(t *testing.T) {
 		t.Fatalf("not cut: %d", len(long))
 	}
 }
+
+// jst's free-text options are content in every jst command, spaced or with `=`, its own argv and
+// a parent's; --body-file's path stays.
+func TestJstFreeTextOptionsAreContent(t *testing.T) {
+	for _, option := range []string{"--title", "--body", "--reason", "--focus"} {
+		for _, argv := range [][]string{
+			{"jst", "land", option, "a secret title"},
+			{"jst", "land", option + "=a secret title"},
+			{"/usr/local/bin/jst", "bg", "--name", "n", "--", "/usr/local/bin/jst", "review", "main..HEAD", option, "a secret title"},
+		} {
+			got := strings.Join(Argv(argv, Masked), " ")
+			if strings.Contains(got, "secret") || !strings.Contains(got, "<14 bytes>") {
+				t.Errorf("Argv(%q) = %q", argv, got)
+			}
+		}
+	}
+	if got := Argv([]string{"jst", "land", "--body-file", "/tmp/body.md"}, Masked); got[3] != "/tmp/body.md" {
+		t.Errorf("--body-file's path: %q", got)
+	}
+}
