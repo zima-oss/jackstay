@@ -21,7 +21,7 @@ func focusRefusal(name string, rest []string, chosen options) error {
 		return nil
 	case chosen.failed:
 		return refused("--filter and --failed each run part of a scope; give one of them")
-	case name == "gate" || name == "changed" || name == "auto" || name == ciCommand || name == uncoveredCommand:
+	case name == "gate" || name == "changed" || name == "auto" || name == ciCommand || name == uncoveredCommand || name == prePRCommand:
 		return refused("--filter focuses one scope asked for by name, not `" + name + "`")
 	case len(rest) > 0 || chosen.base != "":
 		return refused("--filter takes no test names or --base: the patterns are the names")

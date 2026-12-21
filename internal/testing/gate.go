@@ -99,6 +99,9 @@ func (state *gateState) fail(outcome string, status int, stepName string) {
 func (proj *project) gate(label string, asked []string, split *partition) int {
 	nodes := newGraph(proj.section, proj.operatingSystem)
 	nodes.withoutBase = label == uncoveredCommand
+	if label == prePRCommand {
+		nodes = proj.prePRGraph()
+	}
 	order := nodes.walk(asked)
 	gateID := receipts.RunID(proj.clock.Now(), proj.pid)
 	began := proj.clock.Now()

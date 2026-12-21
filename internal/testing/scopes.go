@@ -52,7 +52,7 @@ const (
 
 // Usage is how `jst test <scope>` and its siblings are called.
 const Usage = "usage: jst test <scope> [ARGS…] [--no-reuse] [--wait S] [--base REF] [--lock|--no-lock] [--keep-going] [--commit REV] [--failed]\n" +
-	"       jst test changed [BASE..REV] | jst test auto [--base REF] | jst test uncovered [--commit REV] | jst test ci | jst test list | jst test plan <scope> [ARGS…] | jst test last [--scope S] | jst test passed --scope S [--commit REV] | jst test -- COMMAND …"
+	"       jst test changed [BASE..REV] | jst test auto [--base REF] | jst test uncovered [--commit REV] | jst test pre-pr | jst test ci | jst test list | jst test plan <scope> [ARGS…] | jst test last [--scope S] | jst test passed --scope S [--commit REV] | jst test -- COMMAND …"
 
 // unreadableVariable makes jackstay act as though the process table could not be read (tests only).
 const unreadableVariable = "JACKSTAY_PROC_UNREADABLE"
@@ -63,6 +63,7 @@ func init() {
 		cli.Command{Name: "test list", Summary: "the project's test scopes: what each runs, and when the project runs it", Usage: listHelp, Run: ListCommand},
 		cli.Command{Name: "test plan", Summary: "the words a scope would run, step by step; nothing is run", Usage: planHelp, Run: PlanCommand},
 		cli.Command{Name: "test uncovered", Summary: "what CI does not cover on this system, on a clean copy of the commit", Usage: uncoveredHelp, Run: UncoveredCommand},
+		cli.Command{Name: "test pre-pr", Summary: "before a pull request: what CI covers on no system, less test.pre_pr.skip", Usage: prePRHelp, Run: PrePRCommand},
 		cli.Command{Name: "test ci", Summary: "every scope CI covers on this system, once, in graph order (the CI job)", Usage: ciHelp, Run: CICommand},
 	)
 }
@@ -451,7 +452,10 @@ func (base *tester) scope(args []string) int {
 			err = refused("no scope of " + proj.name + " names " + base.operatingSystem + " in its `ci`: `jst test ci` has nothing to run here")
 		}
 	}
-	if err == nil && (split || name == uncoveredCommand && base.pin != nil || name == ciCommand) {
+	if err == nil && name == prePRCommand && (len(rest) > 0 || chosen.base != "") {
+		err = refused("`jst test pre-pr` takes no test names or --base")
+	}
+	if err == nil && (split || name == uncoveredCommand && base.pin != nil || name == ciCommand || name == prePRCommand) {
 		proj.listenUnless(signals)
 		defer proj.signals.Close()
 		switch {
@@ -459,6 +463,8 @@ func (base *tester) scope(args []string) int {
 			return proj.runSplit("changed", []string{name})
 		case name == uncoveredCommand:
 			return proj.runSplit(uncoveredCommand, proj.uncoveredSelection())
+		case name == prePRCommand:
+			return proj.runSplit(prePRCommand, proj.uncoveredSelection())
 		default:
 			return proj.gate(ciCommand, ciScopes(proj.section, proj.operatingSystem), nil)
 		}

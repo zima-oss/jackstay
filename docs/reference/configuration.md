@@ -24,6 +24,7 @@ Holds what `jst adopt` keeps in the project's file: the workflows' pin, the prof
 | `pin` | string | Names the jst release the generated workflows download, moved only by `jst adopt --pin`. |
 | `profile` | string | Names the profile `jst adopt` and `jst doctor` read, relative to the project's root unless it starts with `/` or `~/`. |
 | `profile_sha256` | string | Pins the profile bundle to this SHA-256 digest (64 hex digits), so a later plan or apply refuses a changed bundle. |
+| `skills` | list of strings | Names the agent skills jackstay ships that `jst adopt` writes into the project; a name jackstay does not ship is refused (schema 6). |
 
 ## `baseline`
 
@@ -295,6 +296,8 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `leftovers` | list of objects | Lists file globs a test run must not leave behind. |
 | `leftovers[].fail` | boolean | Fails the run when its leftovers match the glob; false lists them. |
 | `leftovers[].glob` | string | Matches leftover files; `~`, `$TMPDIR`, `{run_id}` and `{run_tmp}` are expanded, and a glob holding the run's token is attributed exactly. |
+| `pre_pr` | object | Shapes `jst test pre-pr`: the scopes CI covers on no system, run before a pull request (schema 6). |
+| `pre_pr.skip` | list of strings | Names scopes a pull request does not need, such as benchmarks or builds: `jst test pre-pr` leaves them out. |
 | `scopes` | map of objects | Declares the scopes `jst test <scope>` runs: `focused`, `changed`, `quick`, `full`, `display`, `gate`, or `x-` extras. |
 | `scopes.*` | object | Defines one scope: the command it runs or the steps it lists, how it is judged, and when the project runs it. |
 | `scopes.*.base` | string | Gives the ref that `{base}` in the words stands for; `--base REF` overrides it. |

@@ -32,7 +32,8 @@ the chosen scope's execution and receipt policy. An explicit `BASE..REV` runs on
 
 `jst test <scope>` runs a scope; `jst test list` lists the project's scopes (name, what it runs,
 when the project runs it); `jst test plan <scope>` prints the words that would run, step by step,
-and runs nothing. `jst test uncovered` (what CI does not cover on this system) and `jst test ci`
+and runs nothing. `jst test uncovered` (what CI does not cover on this system), `jst test pre-pr`
+(what CI covers on no system, less `test.pre_pr.skip`) and `jst test ci`
 (the CI job's command) run the split of [land.md](land.md) section 7.4. Flags: `jst test --help`.
 
 ### The vocabulary

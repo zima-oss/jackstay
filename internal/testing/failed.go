@@ -27,7 +27,7 @@ func failedRefusal(name string, rest []string, chosen options, pinned bool) erro
 	switch {
 	case pinned || chosen.commit != "":
 		return refused("--failed reruns in the working tree, without --commit")
-	case name == "changed" || name == "auto" || name == ciCommand || name == uncoveredCommand:
+	case name == "changed" || name == "auto" || name == ciCommand || name == uncoveredCommand || name == prePRCommand:
 		return refused("--failed reruns one scope asked for by name, not `" + name + "`")
 	case name == "gate":
 		return refused("--failed does not rerun the gate: it lands a change, which a partial run never does; rerun a scope of its steps")

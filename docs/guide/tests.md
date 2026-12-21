@@ -19,7 +19,7 @@ status alone: a test command may itself end with 2 or 77.
 | `skipped` | the scope asked for cannot run on this system (its `systems`); in a gate, a step so is ignored |
 | `not-run` | in a gate, a step whose dep did not pass, or one after a failure ended the run |
 | `needs-other-system` | `jst test changed`: a test of the change runs on no CI system and not on this machine |
-| `left-to-ci` | `jst test changed` or `jst test uncovered` had nothing to run here: CI covers it |
+| `left-to-ci` | `jst test changed`, `jst test uncovered` or `jst test pre-pr` had nothing to run here: CI covers it |
 | `gave-up` | the machine-wide lock was not had within `--wait` |
 | `nothing-run` | ended 0, but the output showed no test; also when the runner's filter matched no test, even if it ended non-zero (the line says "nothing matched the filter") |
 | `unjudged` | ended 0, but the output could not be read to its end, or the run left processes or files that cannot be attributed |
@@ -265,13 +265,14 @@ naming a system where the scope cannot run.
 
 ```sh
 jst test changed --base origin/main   # before a pull request
+jst test pre-pr                       # before a pull request: what CI covers on no system
 jst test uncovered                    # before an install or a tag
 jst test ci                           # the CI job, one per system: `jst test ci (linux)`
 ```
 
-`jst test changed` (with `test.selection`) and `jst test uncovered` put every step they reach in
-one group: **here** (it runs on this machine and is not covered), **ci** (covered), **elsewhere**
-(neither); `jst test auto` does not split, and runs the chosen scope. The here steps run, with
+`jst test changed` (with `test.selection`), `jst test uncovered` and `jst test pre-pr` put every
+step they reach in one group: **here** (it runs on this machine and is not covered), **ci**
+(covered), **elsewhere** (neither); `jst test auto` does not split, and runs the chosen scope. The here steps run, with
 their deps from any group:
 
 ```text
@@ -284,6 +285,14 @@ jst test: outcome=passed (changed, 40 s; here: x-build=passed, x-ios=passed; ci:
   scope that needs no test names and that CI does not cover on this system; it lists elsewhere and
   is never held by it. Its `passed` or `left-to-ci` is what `jst install` from a checkout needs
   when the commit's `jackstay.json` gives some scope a `ci`.
+- `jst test pre-pr` is for a pull request from a machine CI does not run on (a Mac, with CI on
+  Linux): it starts from the same scopes as `uncovered` but counts a scope as covered when CI
+  covers it on **any** system, so it runs the checks no CI runs and the tests only this system
+  can. A scope that lists others stands for the ones of them CI does not cover. Scopes a pull
+  request does not need (benchmarks, builds, cleans) go in `test.pre_pr.skip` (schema 6), and
+  `pre-pr` neither runs them nor what only they reach; without it nothing is skipped. A skipped
+  scope that a scope with `run` needs as a dep is refused at load: skip that scope too.
+  `jst test list` names what `pre-pr` would run, and `pre-pr` cannot be a scope's name.
 - `jst test ci` runs every scope covered on this system, each once, in graph order. Name the CI
   job `jst test ci (SYSTEM)` and require it in the base's rules; `jst doctor` reports a system
   whose job they do not require. It ends 77 on `exited-0`: a CI job is green only on a pass, so

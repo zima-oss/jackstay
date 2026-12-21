@@ -58,3 +58,11 @@ func TestCardLine(t *testing.T) {
 		t.Fatalf("none without a reason: %v", err)
 	}
 }
+
+// Only the lines cards.Lines reads are taken out: an indented `Card:` is prose and stays.
+func TestWithoutCardLines(t *testing.T) {
+	got := withoutCardLines("What.\n\n  Card: kept as prose\nCard: APP-1\r\nBatch-member: s@abc1234\nCard: APP-2\n\n")
+	if want := "What.\n\n  Card: kept as prose\nBatch-member: s@abc1234"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

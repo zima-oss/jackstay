@@ -529,3 +529,58 @@ func TestARevertOfARewrittenLandingCancelsInEitherSnapshotOrder(t *testing.T) {
 		})
 	}
 }
+
+// `--stage S` keeps the cards whose file says that stage, in the listing and in --check; a suffix id
+// (APP-150a) counts as its number, so it is new from first_new APP-150 on.
+func TestStageFiltersTheListingAndTheCheck(t *testing.T) {
+	staged := func(state, stage string) string {
+		return "---\n{\"state\": \"" + state + "\", \"commits\": [], \"stage\": \"" + stage + "\"}\n---\n# Card\n"
+	}
+	settings := strings.Replace(config("pr"), `"APP-[0-9]{3,}"`, `"APP-[0-9]{3}[a-z]?"`, 1)
+	repo := testrepo.New(t, map[string]string{"jackstay.json": settings,
+		"docs/tasks/APP-150-a.md":  staged("ready", "S1"),
+		"docs/tasks/APP-150a-b.md": staged("done", "S1"),
+		"docs/tasks/APP-151-c.md":  staged("ready", "S2"),
+		"docs/tasks/APP-152-d.md":  card("ready", "[]"),
+	})
+	t.Setenv("GIT_AUTHOR_DATE", "2026-03-02T00:00:00Z")
+	t.Setenv("GIT_COMMITTER_DATE", "2026-03-02T00:00:00Z")
+	repo.Commit("work (#1)\n\nCard: APP-150, APP-151", map[string]string{"w": "1"})
+	repo.Commit("no line (#2)", map[string]string{"w": "2"})
+	out, errs, code := cardsRun(t, "--stage", "S1", "--json")
+	if code != 0 {
+		t.Fatal(errs)
+	}
+	var views []cardView
+	if err := json.Unmarshal([]byte(out), &views); err != nil {
+		t.Fatal(err)
+	}
+	var listed []string
+	for _, view := range views {
+		listed = append(listed, view.Card)
+	}
+	if got := strings.Join(listed, ","); got != "APP-150,APP-150a" {
+		t.Errorf("--stage S1 lists %s", got)
+	}
+	out, _, code = cardsRun(t, "--check", "--stage", "S1", "--json")
+	var found []Disagreement
+	if err := json.Unmarshal([]byte(out), &found); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	var kinds []string
+	for _, item := range found {
+		kinds = append(kinds, item.Kind+" "+item.Card)
+	}
+	slices.Sort(kinds)
+	if want := "closed-with-nothing-landed APP-150a,ready-with-work-landed APP-150"; strings.Join(kinds, ",") != want || code != 1 {
+		t.Errorf("--check --stage S1: %d %v", code, kinds)
+	}
+	if out, _, code := cardsRun(t, "--check", "--stage", "S9"); code != 0 || !strings.Contains(out, "no disagreement") {
+		t.Errorf("a stage with no card: %d %s", code, out)
+	}
+	for _, args := range [][]string{{"--stage", "S1", "APP-151"}, {"--stage"}, {"--stale", "--stage", "S1"}, {"--stage", "S1", "snapshot"}, {"--check", "--stage", "--json"}} {
+		if _, _, code := cardsRun(t, args...); code != 2 {
+			t.Errorf("%v: exit %d", args, code)
+		}
+	}
+}
