@@ -31,6 +31,12 @@ What changed in each jackstay release, newest first. The form follows
   `dropped` needs the field that says why. `jst cards --stage S`, with or without `--check`, keeps
   the stage's cards. A suffix id (`T-171a`, split from T-171) counts as its number for `first_new`
   and is no duplicate of the card it came from.
+- `jst test pre-pr` runs before a pull request what CI covers on no system (#234): on a Mac with
+  CI on Linux, the checks no CI runs and the macOS-only tests, never what Linux CI covers. It
+  starts from the scopes `jst test uncovered` starts from, less those `test.pre_pr.skip` names
+  (schema 6; absent, nothing is skipped; a skipped scope that a scope with `run` needs is refused).
+  `jst test list` names what it would run; `pre-pr`, like `ci` and `uncovered`, is no scope's name.
+  The agents block names it where CI covers some scope. `jst test uncovered` is unchanged.
 
 ## 0.7.3 — 2026-12-16
 
