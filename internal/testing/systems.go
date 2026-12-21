@@ -217,16 +217,35 @@ func prePRProblems(section map[string]any) []string {
 	if len(skipped) == 0 {
 		return found
 	}
-	for _, kind := range []string{"scopes", "steps"} {
-		entries := objectOf(section[kind])
-		for _, name := range sortedKeys(entries) {
-			if isComposite(objectOf(entries[name])) || slices.Contains(skipped, name) {
-				continue
+	// Only what `pre-pr` can reach matters: the scopes not skipped and the nodes their deps reach
+	// without going through a skipped one. A step only a skipped scope reaches never runs.
+	reached := map[string]bool{}
+	var visit func(name string)
+	visit = func(name string) {
+		if reached[name] || slices.Contains(skipped, name) {
+			return
+		}
+		reached[name] = true
+		_, entry := find(section, name)
+		for _, dep := range depsOf(entry) {
+			visit(dep)
+		}
+	}
+	for _, name := range sortedKeys(scopes) {
+		visit(name)
+	}
+	for _, name := range sortedKeys(reached) {
+		kind, entry := find(section, name)
+		if entry == nil || isComposite(entry) {
+			continue
+		}
+		if needed := skippedDep(section, name, skipped, map[string]bool{}); needed != "" {
+			remedy := "skip `" + name + "` too"
+			if kind == kindStep {
+				remedy = "skip the scopes that reach step `" + name + "` too"
 			}
-			if needed := skippedDep(section, name, skipped, map[string]bool{}); needed != "" {
-				found = append(found, fmt.Sprintf("`test.pre_pr.skip` names `%s`, which `%s` needs to run: skip `%s` too, or drop `%s` from the skip",
-					needed, name, name, needed))
-			}
+			found = append(found, fmt.Sprintf("`test.pre_pr.skip` names `%s`, which `%s` needs to run: %s, or drop `%s` from the skip",
+				needed, name, remedy, needed))
 		}
 	}
 	return found

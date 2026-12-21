@@ -104,3 +104,20 @@ func TestPrePRRefusesASkipThatARunnableScopeNeeds(t *testing.T) {
 		t.Fatalf("a closed skip: %q", found)
 	}
 }
+
+// A step only a skipped scope reaches never runs under `pre-pr`: its own deps may be skipped. The
+// same step reached from a scope that is not skipped is checked.
+func TestPrePRChecksAStepOnlyWhenAScopeNotSkippedReachesIt(t *testing.T) {
+	section := with(whereSection(), "steps", "bench", map[string]any{"run": counted("bench", "true"), "judge": "exit",
+		"deps": argv("x-build")})
+	section = with(section, "scopes", "x-bench", map[string]any{"steps": argv("bench")})
+	section["pre_pr"] = map[string]any{"skip": argv("x-bench", "x-build", "x-go", "x-ios")}
+	if found := Problems(section); len(found) != 0 {
+		t.Fatalf("a step only a skipped scope reaches: %q", found)
+	}
+	section = with(section, "scopes", "x-perf", map[string]any{"steps": argv("bench")})
+	want := "`test.pre_pr.skip` names `x-build`, which `bench` needs to run: skip the scopes that reach step `bench` too, or drop `x-build` from the skip"
+	if found := joinProblems(Problems(section)); found != want {
+		t.Fatalf("a step a scope not skipped reaches: %q", found)
+	}
+}
