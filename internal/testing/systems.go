@@ -12,14 +12,15 @@ import (
 	"github.com/zima-oss/jackstay/internal/receipts"
 )
 
-// Where tests run (docs/design/land.md section 7.4): `jst test changed` and `jst test uncovered`
-// split the nodes they reach between here, CI and other systems; `jst test ci` runs what CI covers
-// on this system.
+// Where tests run (docs/design/land.md section 7.4): `jst test changed`, `jst test uncovered` and
+// `jst test pre-pr` split the nodes they reach between here, CI and other systems; `jst test ci`
+// runs what CI covers on this system.
 
 const (
-	// uncoveredCommand and ciCommand are `jst test uncovered` and `jst test ci`; neither can be a
-	// scope's name (the six, or `x-…`).
+	// uncoveredCommand, prePRCommand and ciCommand are `jst test uncovered`, `jst test pre-pr` and
+	// `jst test ci`; none can be a scope's name (the six, or `x-…`).
 	uncoveredCommand = "uncovered"
+	prePRCommand     = "pre-pr"
 	ciCommand        = "ci"
 )
 
@@ -31,10 +32,14 @@ func CIJobName(system string) string { return "jst test ci (" + system + ")" }
 // sense), ci (covered on some system), elsewhere (neither). The same walk on each other system
 // adds to elsewhere, with that system, the nodes with `run` it reaches that are eligible there,
 // covered on no system and not reached by this system's walk (eligible here or not): a selected
-// scope that cannot run here still leaves its tests to another machine.
+// scope that cannot run here still leaves its tests to another machine. For `pre-pr` the walks
+// neither list nor go through the scopes `test.pre_pr.skip` names.
 func (proj *project) partitionOf(command string, selected []string) partition {
 	nodes := newGraph(proj.section, proj.operatingSystem)
 	nodes.withoutBase = command == uncoveredCommand
+	if command == prePRCommand {
+		nodes = proj.prePRGraph()
+	}
 	covered := map[string]map[string]bool{}
 	for _, system := range operatingSystems {
 		covered[system] = coveredOn(proj.section, system)
@@ -64,7 +69,7 @@ func (proj *project) partitionOf(command string, selected []string) partition {
 			continue
 		}
 		other := newGraph(proj.section, system)
-		other.withoutBase = nodes.withoutBase
+		other.withoutBase, other.skipped = nodes.withoutBase, nodes.skipped
 		for _, name := range other.walk(selected) {
 			_, entry := find(proj.section, name)
 			if isComposite(entry) || !other.eligible(name) || slices.Contains(reached, name) ||
@@ -183,6 +188,108 @@ func CICommand(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return statusRefused
 	}
 	return base.scope(append([]string{ciCommand}, args...))
+}
+
+// PrePRCommand is `jst test pre-pr [--keep-going]`: before a pull request, what CI covers on no
+// system, from the scopes `jst test uncovered` starts from, less those `test.pre_pr.skip` names.
+func PrePRCommand(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+	base, err := newTester(stdout, stderr)
+	if err != nil {
+		receipts.Say(stderr, "the working folder cannot be read: %v", err)
+		receipts.Say(stderr, "outcome=not-started (nothing was run)")
+		return statusRefused
+	}
+	return base.scope(append([]string{prePRCommand}, args...))
+}
+
+// prePRProblems are what is wrong with `test.pre_pr`: a skipped name that is not a scope, and a
+// skipped scope that a node with `run`, not skipped itself, needs through its deps: `pre-pr` would
+// have to run it, or run that node without it.
+func prePRProblems(section map[string]any) []string {
+	scopes := objectOf(section["scopes"])
+	skipped := textsOf(objectOf(section["pre_pr"])["skip"])
+	var found []string
+	for _, name := range skipped {
+		if !has(scopes, name) {
+			found = append(found, fmt.Sprintf("`test.pre_pr.skip` names undeclared scope `%s`", name))
+		}
+	}
+	if len(skipped) == 0 {
+		return found
+	}
+	// Only what `pre-pr` can reach matters: the scopes not skipped and the nodes their deps reach
+	// without going through a skipped one. A step only a skipped scope reaches never runs.
+	reached := map[string]bool{}
+	var visit func(name string)
+	visit = func(name string) {
+		if reached[name] || slices.Contains(skipped, name) {
+			return
+		}
+		reached[name] = true
+		_, entry := find(section, name)
+		for _, dep := range depsOf(entry) {
+			visit(dep)
+		}
+	}
+	for _, name := range sortedKeys(scopes) {
+		visit(name)
+	}
+	for _, name := range sortedKeys(reached) {
+		kind, entry := find(section, name)
+		if entry == nil || isComposite(entry) {
+			continue
+		}
+		if needed := skippedDep(section, name, skipped, map[string]bool{}); needed != "" {
+			remedy := "skip `" + name + "` too"
+			if kind == kindStep {
+				remedy = "skip the scopes that reach step `" + name + "` too"
+			}
+			found = append(found, fmt.Sprintf("`test.pre_pr.skip` names `%s`, which `%s` needs to run: %s, or drop `%s` from the skip",
+				needed, name, remedy, needed))
+		}
+	}
+	return found
+}
+
+// skippedDep is the first skipped name a node's deps reach, through any node, or "".
+func skippedDep(section map[string]any, name string, skipped []string, seen map[string]bool) string {
+	_, entry := find(section, name)
+	for _, dep := range depsOf(entry) {
+		if slices.Contains(skipped, dep) {
+			return dep
+		}
+		if seen[dep] {
+			continue
+		}
+		seen[dep] = true
+		if needed := skippedDep(section, dep, skipped, seen); needed != "" {
+			return needed
+		}
+	}
+	return ""
+}
+
+// prePRRunOrder are the nodes with `run` that `jst test pre-pr` would run here, in its order: the
+// nodes it puts here, with their deps, as its run walks them.
+func (proj *project) prePRRunOrder() []string {
+	split := proj.partitionOf(prePRCommand, proj.uncoveredSelection())
+	nodes := proj.prePRGraph()
+	var order []string
+	for _, name := range nodes.walk(split.here) {
+		if _, entry := find(proj.section, name); entry != nil && !isComposite(entry) && nodes.eligible(name) {
+			order = append(order, name)
+		}
+	}
+	return order
+}
+
+// prePRGraph is this system's graph as `jst test pre-pr` walks it: no node that needs a --base,
+// and none `test.pre_pr.skip` names.
+func (proj *project) prePRGraph() *graph {
+	nodes := newGraph(proj.section, proj.operatingSystem)
+	nodes.withoutBase = true
+	nodes.skipped = textsOf(objectOf(proj.section["pre_pr"])["skip"])
+	return nodes
 }
 
 // UncoveredPassed is nil when `jst test uncovered` ended `passed` or `left-to-ci` on this

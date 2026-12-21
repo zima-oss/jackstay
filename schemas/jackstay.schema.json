@@ -35,6 +35,14 @@
           "description": "Pins the profile bundle to this SHA-256 digest (64 hex digits), so a later plan or apply refuses a changed bundle.",
           "pattern": "^[0-9a-fA-F]{64}$",
           "type": "string"
+        },
+        "skills": {
+          "description": "Names the agent skills jackstay ships that `jst adopt` writes into the project; a name jackstay does not ship is refused (schema 6).",
+          "items": {
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -391,6 +399,22 @@
           },
           "type": "array"
         },
+        "output": {
+          "additionalProperties": false,
+          "description": "Turns on output shortening (experimental): a single command likely to print more than the limit is hinted at or run through `jst out`. Absent, it is off.",
+          "properties": {
+            "limit_kb": {
+              "description": "Sets the output limit in KiB, 1 to 1024 (default 8): what a command may print before the hint, or before `jst out` cuts its middle.",
+              "type": "integer"
+            },
+            "mode": {
+              "description": "`hint`: the rule `large-output` warns and names a narrower form; `rewrite`: the hook runs the command as `jst out -- COMMAND`, which prints its head and tail and keeps all of it.",
+              "pattern": "\\S",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
         "regenerable": {
           "description": "Adds folder names that may always be deleted inside the project, beside the built-in ones (`.build`, `node_modules`, …); `jst tidy` reads them too. Schema 4 and below only: schema 5 lists them as `disposable` in `paths.classes`.",
           "items": {
@@ -405,7 +429,7 @@
             "description": "Sets one built-in rule's level and, for `rm-recursive` and `find-delete`, its path exceptions.",
             "properties": {
               "level": {
-                "description": "Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`).",
+                "description": "Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`; `large-output` is `warn` or `off`).",
                 "enum": [
                   "refuse",
                   "warn",
@@ -1124,6 +1148,21 @@
           },
           "type": "array"
         },
+        "pre_pr": {
+          "additionalProperties": false,
+          "description": "Shapes `jst test pre-pr`: the scopes CI covers on no system, run before a pull request (schema 6).",
+          "properties": {
+            "skip": {
+              "description": "Names scopes a pull request does not need, such as benchmarks or builds: `jst test pre-pr` leaves them out.",
+              "items": {
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
         "scopes": {
           "additionalProperties": {
             "additionalProperties": false,
@@ -1417,7 +1456,7 @@
           "description": "Lets `jst test changed` choose a scope from the paths changed since a base.",
           "properties": {
             "order": {
-              "description": "Orders the scopes from least to most strict, ending with `gate`; the strictest scope any rule picks wins.",
+              "description": "Orders the scopes from least to most strict; the last is the top scope. The strictest scope any rule picks wins.",
               "items": {
                 "pattern": "\\S",
                 "type": "string"
@@ -1425,7 +1464,7 @@
               "type": "array"
             },
             "rules": {
-              "description": "Maps changed paths to scopes; a path no rule matches selects `gate`.",
+              "description": "Maps changed paths to scopes; a path no rule matches selects the top scope.",
               "items": {
                 "additionalProperties": false,
                 "properties": {

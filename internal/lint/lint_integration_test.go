@@ -648,3 +648,53 @@ func TestAClosingCardMustBeFinishedInTheMerge(t *testing.T) {
 		}
 	}
 }
+
+// card-line-incomplete: a description must carry every card, `(closes)` and `Batch-member:` line
+// the pull request's commits give. Judged when base and head are the pull request's: an event, or
+// --base and --head; --body-file alone only notes that it is not judged.
+func TestADescriptionMustCarryTheCommitsLines(t *testing.T) {
+	r := newRepo(t, `{"jackstay_schema": 2, "project": "p", "cards": {"dir": "docs/cards", "id": "P-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`,
+		map[string]string{"docs/cards/P-001-a.md": "---\n{\"state\": \"active\"}\n---\n", "docs/cards/P-002-b.md": "---\n{\"state\": \"done\"}\n---\n"})
+	base := r.git("rev-parse", "HEAD")
+	r.git("checkout", "-q", "-b", "two")
+	r.commit("first\n\nCard: P-001", map[string]string{"x.txt": "x"})
+	head := r.commit("second\n\nCard: P-002 (closes)\nBatch-member: s2@0123456789abcdef0123456789abcdef01234567", map[string]string{"y.txt": "y"})
+	t.Chdir(r.dir)
+	bodyFile := filepath.Join(t.TempDir(), "body.md")
+	lint := func(body string, args ...string) (int, string) {
+		t.Helper()
+		if err := os.WriteFile(bodyFile, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr bytes.Buffer
+		code := runPullRequest(append([]string{"--body-file", bodyFile, "--head-branch", "two"}, args...), nil, &stdout, &stderr)
+		return code, stdout.String() + stderr.String()
+	}
+	ranged := []string{"--base", base, "--head", head}
+	code, out := lint("Card: P-001\n", ranged...)
+	if code != 1 || !strings.Contains(out, "[card-line-incomplete]") || !strings.Contains(out, "`Card: P-001, P-002 (closes)`") ||
+		!strings.Contains(out, "`Batch-member: s2@0123456789abcdef0123456789abcdef01234567`") || !strings.Contains(out, "P-002, named by commit "+head[:10]) {
+		t.Fatalf("code %d:\n%s", code, out)
+	}
+	code, out = lint("Card: P-001, P-002\nBatch-member: s2@0123456789abcdef0123456789abcdef01234567\n", ranged...)
+	if code != 1 || !strings.Contains(out, "P-002 (closes), so written by commit "+head[:10]) {
+		t.Fatalf("a missing (closes): code %d:\n%s", code, out)
+	}
+	code, out = lint("Card: P-001, P-002 (closes)\nBatch-member: s2@0123456789abcdef0123456789abcdef01234567\n", ranged...)
+	if code != 0 || strings.Contains(out, "card-line-incomplete") {
+		t.Fatalf("a complete description: code %d:\n%s", code, out)
+	}
+	code, out = lint("Card: P-001\n")
+	if code != 0 || !strings.Contains(out, "note: the commits' Card and Batch-member lines are not held against the description") {
+		t.Fatalf("--body-file alone: code %d:\n%s", code, out)
+	}
+	event := filepath.Join(t.TempDir(), "event.json")
+	if err := os.WriteFile(event, []byte(`{"pull_request": {"body": "Card: P-001", "head": {"ref": "two", "sha": "`+head+
+		`"}, "base": {"sha": "`+base+`"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := runPullRequest([]string{"--event", event}, nil, &stdout, &stderr); code != 1 || !strings.Contains(stdout.String(), "[card-line-incomplete]") {
+		t.Fatalf("the event: code %d:\n%s%s", code, &stdout, &stderr)
+	}
+}

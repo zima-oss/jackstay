@@ -1324,7 +1324,7 @@ func TestABadCardOnAnOpenChangeChangesNothing(t *testing.T) {
 }
 
 // Without --card or --body-file, the description is built from the commits and its Card line is
-// theirs: the newest one a commit body holds.
+// theirs.
 func TestTheCardLineIsTakenFromTheCommits(t *testing.T) {
 	land := newLandRepo(t, cardSettings, firstCard, nil)
 	land.Git("commit", "-q", "--allow-empty", "-m", "second step", "-m", "Card: APP-1")
@@ -1400,6 +1400,136 @@ func TestCardKeepsTheRevertLines(t *testing.T) {
 	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
 	land.expect(0, "landed", "--title", "revert", "--card", "APP-1")
 	want := "This reverts commit 0123456789abcdef0123456789abcdef01234567.\n\nCard: APP-1\n"
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
+		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
+	}
+}
+
+// twoCardsCommits gives the branch a commit naming APP-1 and one closing APP-2 (finished in the
+// base) that carries a `Batch-member:` line.
+func twoCardsCommits(land *landRepo) {
+	land.Git("commit", "-q", "--allow-empty", "-m", "first slice", "-m", "Card: APP-1")
+	land.Git("commit", "-q", "--allow-empty", "-m", "second slice", "-m", "Card: APP-2 (closes)\nBatch-member: slice-2@0123456789abcdef0123456789abcdef01234567")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+}
+
+var twoCards = map[string]string{"cards/APP-1-x.md": "---\n{\"id\": \"APP-1\", \"state\": \"active\"}\n---\n# APP-1\n",
+	"cards/APP-2-y.md": "---\n{\"id\": \"APP-2\", \"state\": \"done\"}\n---\n# APP-2\n"}
+
+// A description that lacks a card or a `(closes)` a commit gives is refused before anything is
+// pushed, with the lines to paste and the commit that brought each (card-line-incomplete).
+func TestADescriptionLackingACommitsCardIsRefused(t *testing.T) {
+	land := newLandRepo(t, cardSettings, twoCards, nil)
+	twoCardsCommits(land)
+	bodyFile := filepath.Join(t.TempDir(), "body.md")
+	if err := os.WriteFile(bodyFile, []byte("What it does.\n\nCard: APP-1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := land.expect(1, "refused", "--title", "two slices", "--body-file", bodyFile)
+	contains(t, out, "[card-line-incomplete]")
+	contains(t, out, "`Card: APP-1, APP-2 (closes)`")
+	contains(t, out, "`Batch-member: slice-2@0123456789abcdef0123456789abcdef01234567`")
+	contains(t, out, "APP-2, named by commit "+land.Git("rev-parse", "--short=10", "feat"))
+	if land.remoteBranch("feat") != "" || len(land.host.opens) != 0 {
+		t.Fatal("pushed or opened with an incomplete description")
+	}
+	// --card stands for the Card lines, so it too must name what the commits name.
+	out = land.expect(1, "refused", "--title", "two slices", "--card", "APP-1")
+	contains(t, out, "[card-line-incomplete]")
+}
+
+// Without --card or --body-file the description carries the union of the commits' lines: every
+// card, `(closes)` where any commit closes it, and every `Batch-member:` line.
+func TestTheFilledDescriptionCarriesTheUnionOfTheCommitsLines(t *testing.T) {
+	land := newLandRepo(t, cardSettings, twoCards, nil)
+	twoCardsCommits(land)
+	land.expect(0, "landed", "--title", "two slices")
+	want := "- feature\n- first slice\n- second slice\n\nCard: APP-1, APP-2 (closes)\n" +
+		"Batch-member: slice-2@0123456789abcdef0123456789abcdef01234567\n"
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
+		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
+	}
+}
+
+// --card keeps the commits' `Batch-member:` lines beside the given Card line.
+func TestCardKeepsTheBatchMemberLines(t *testing.T) {
+	land := newLandRepo(t, cardSettings, map[string]string{"cards/APP-1-x.md": "---\n{\"id\": \"APP-1\", \"state\": \"done\"}\n---\n# APP-1\n",
+		"cards/APP-2-y.md": twoCards["cards/APP-2-y.md"]}, nil)
+	twoCardsCommits(land)
+	land.expect(0, "landed", "--title", "two slices", "--card", "APP-1", "--card", "APP-2", "--closes")
+	want := "Card: APP-1 (closes), APP-2 (closes)\nBatch-member: slice-2@0123456789abcdef0123456789abcdef01234567\n"
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
+		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
+	}
+}
+
+// The lines a description carries are read from each commit's whole message, as
+// card-line-incomplete reads them: a Card line right under the subject counts, and an indented
+// line is prose however it stands in the body, never a Card or Batch-member line.
+func TestTheCommitsLinesAreReadAsTheRuleReadsThem(t *testing.T) {
+	land := newLandRepo(t, cardSettings, twoCards, nil)
+	land.Git("commit", "-q", "--allow-empty", "--cleanup=verbatim", "-m",
+		"first\n\n  Card: APP-2 (closes)\n  Batch-member: slice-2@0123456789abcdef0123456789abcdef01234567\n")
+	land.Git("commit", "-q", "--allow-empty", "--cleanup=verbatim", "-m", "second\nCard: APP-1\n")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.expect(0, "landed", "--title", "two steps")
+	want := "- feature\n- first\n- second\n\nCard: APP-1\n"
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
+		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
+	}
+}
+
+// One commit: its body, indentation kept, is the prose, so an indented Card line is no Card line
+// and the base's demand for one refuses it.
+func TestAnIndentedCardLineInTheOnlyCommitIsNoCardLine(t *testing.T) {
+	land := newLandRepo(t, cardSettings, twoCards, nil)
+	land.Git("commit", "-q", "--amend", "--allow-empty", "--cleanup=verbatim", "-m", "feature\n\n  Card: APP-2 (closes)\n")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	out := land.expect(1, "refused", "--title", "one step")
+	contains(t, out, "no commit of the branch has one")
+}
+
+// One path for one commit or several: the prose with its metadata lines taken out, then one block
+// of metadata from the whole messages, wherever a message holds it (the subject line, the first
+// paragraph); an indented line stays prose.
+func TestTheMetadataBlockComesFromTheWholeMessages(t *testing.T) {
+	const member = "Batch-member: slice-2@0123456789abcdef0123456789abcdef01234567"
+	for _, tc := range []struct {
+		name     string
+		messages []string // the branch's commits; the first replaces the "feature" commit
+		want     string
+	}{
+		{"the subject is the Card line", []string{"Card: APP-1\n"}, "Card: APP-1\n"},
+		{"the first paragraph of one commit", []string{"feature\nCard: APP-2 (closes)\n" + member + "\n"},
+			"Card: APP-2 (closes)\n" + member + "\n"},
+		{"one commit's body keeps its prose and indented lines", []string{"feature\n\nWhat it does.\n  Card: APP-2 (closes)\nCard: APP-1\n\nMore.\n"},
+			"What it does.\n  Card: APP-2 (closes)\n\nMore.\n\nCard: APP-1\n"},
+		{"several commits", []string{"Card: APP-1\n", "second\n" + member + "\nCard: APP-2 (closes)\n", "third\n\n  Card: APP-3\n"},
+			"- Card: APP-1\n- second\n- third\n\nCard: APP-1, APP-2 (closes)\n" + member + "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			land := newLandRepo(t, cardSettings, twoCards, nil)
+			land.Git("commit", "-q", "--amend", "--allow-empty", "--cleanup=verbatim", "-m", tc.messages[0])
+			for _, message := range tc.messages[1:] {
+				land.Git("commit", "-q", "--allow-empty", "--cleanup=verbatim", "-m", message)
+			}
+			land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+			land.expect(0, "landed", "--title", "a change")
+			if len(land.host.opens) != 1 || land.host.opens[0].Body != tc.want {
+				t.Fatalf("opens %+v, want a description %q", land.host.opens, tc.want)
+			}
+		})
+	}
+}
+
+// The revert of a merge says what it reverts on two lines; both leave the prose for the block.
+func TestAMergeRevertsTwoLinesTravelTogether(t *testing.T) {
+	land := newLandRepo(t, cardSettings, twoCards, nil)
+	land.Git("commit", "-q", "--amend", "--allow-empty", "--cleanup=verbatim", "-m",
+		"Revert \"Merge x\"\n\nWhy.\nThis reverts commit 0123456789abcdef0123456789abcdef01234567, reversing\nchanges made to abcdef1234567.\n\nCard: APP-1\n")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.expect(0, "landed", "--title", "revert a merge")
+	want := "Why.\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567, reversing\nchanges made to abcdef1234567.\n\nCard: APP-1\n"
 	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
 		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
 	}

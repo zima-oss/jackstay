@@ -54,31 +54,18 @@ func withLine(body, line string) string {
 	return strings.TrimRight(body, "\n") + "\n\n" + line + "\n"
 }
 
-// withoutCardLines is a description with its `Card:` lines taken out, and the blank lines they
+// withoutCardLines is a description with its `Card:` lines taken out (those cards.Lines reads:
+// `Card: ` at the first column; an indented line is prose and stays), and the blank lines they
 // leave at its end.
 func withoutCardLines(body string) string {
 	lines := strings.Split(body, "\n")
 	kept := lines[:0]
 	for _, each := range lines {
-		if !strings.HasPrefix(strings.TrimSpace(each), "Card:") {
+		if !strings.HasPrefix(each, "Card: ") {
 			kept = append(kept, each)
 		}
 	}
 	return strings.TrimRight(strings.Join(kept, "\n"), "\n \t")
-}
-
-// lastCardLine is a text's last `Card:` line, trimmed ("" without one).
-func lastCardLine(text string) string { return lastLineWith(text, "Card:") }
-
-// lastLineWith is a text's last line that starts with prefix, trimmed ("" without one).
-func lastLineWith(text, prefix string) string {
-	found := ""
-	for _, each := range strings.Split(text, "\n") {
-		if each = strings.TrimSpace(each); strings.HasPrefix(each, prefix) {
-			found = each
-		}
-	}
-	return found
 }
 
 // cardsSectionOf is the `cards` section of a jackstay.json (as bytes) when it puts the Card line
@@ -105,8 +92,8 @@ func cardExempt(section map[string]any, branch string) bool {
 
 // judgeDescription judges a description's Card line by a base's `cards` section (nil: none to
 // judge) against the files of the in-memory merge of head with base.
-func (work *session) judgeDescription(cards map[string]any, base, head, body string) error {
-	if cards == nil || cardExempt(cards, work.branch) {
+func (work *session) judgeDescription(section map[string]any, base, head, body string) error {
+	if section == nil || cardExempt(section, work.branch) {
 		return nil
 	}
 	out, err := work.git.Run(work.ctx, "merge-tree", "--write-tree", base, head)
@@ -114,10 +101,19 @@ func (work *session) judgeDescription(cards map[string]any, base, head, body str
 	if err != nil || tree == "" {
 		return failf(exitRefused, "the merge of %s with %s cannot be made here to judge the Card line (%v)", short(head, 10), short(base, 10), err)
 	}
-	found, err := lint.CardLines(cards, lint.RevisionFiles(work.ctx, tree, work.git), body)
+	found, err := lint.CardLines(section, lint.RevisionFiles(work.ctx, tree, work.git), body)
 	if err != nil {
 		return failf(exitRefused, "the Card line cannot be checked: %v", err)
 	}
+	commits, err := lint.CommitsBetween(work.ctx, work.git, base, head)
+	if err != nil {
+		return failf(exitRefused, "the commits' Card lines cannot be read: %v", err)
+	}
+	incomplete, err := lint.IncompleteLines(section, body, commits)
+	if err != nil {
+		return failf(exitRefused, "the Card line cannot be checked: %v", err)
+	}
+	found = append(found, incomplete...)
 	if len(found) == 0 {
 		return nil
 	}
@@ -126,7 +122,8 @@ func (work *session) judgeDescription(cards map[string]any, base, head, body str
 		problems = append(problems, fmt.Sprintf("[%s] %s", finding.Rule, finding.Text))
 	}
 	return failf(exitRefused, "the description fails the Card line's rules:\n- %s\n"+
-		"(--card ID adds the line; --card none --reason TEXT for a change that is no card's work)", strings.Join(problems, "\n- "))
+		"(--card ID adds the line; --card none --reason TEXT for a change that is no card's work; "+
+		"--body-file for lines --card cannot write)", strings.Join(problems, "\n- "))
 }
 
 // judgeChangesLine judges D1 (a changelog entry, or a `Changes: none (reason)` line) on a

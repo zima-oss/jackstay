@@ -51,6 +51,7 @@ reads of files and the process table.
 | `jackstay.review.verdict` | a round | `jackstay.review.outcome`, `jackstay.review.findings` by severity (`jackstay.review.findings.blocker` …), `jackstay.review.disposition` |
 | `jackstay.codex.turn` | the agent span | the turn's usage (section 6), `jackstay.codex.turn.index`, `jackstay.codex.turn.failed` |
 | `jackstay.bg.started` / `jackstay.bg.requested_outside` | `jst bg`'s span (a confirmed start) / the guard's span (a request: on the guard's decision, allowed or refused, recorded with it) | `jackstay.bg.id`, `jackstay.bg.deadline`; for a request, the guard's outcome on it |
+| `jackstay.out.rewrite` / `jackstay.out.run` / `jackstay.out.reread` | the guard's span (the hook ran the command through `jst out`, `guard.output` mode rewrite) / `jst out`'s span / the span of `jst out show` or `jst out last` | for a run, `jackstay.out.lines` (the lines it printed) and `jackstay.out.cut` (those cut); for a re-read, `jackstay.out.lines` (those printed again) |
 | `jackstay.lock.acquired` | a wait span | `jackstay.lock.holder_pid` (the holder before, from its note), `jackstay.lock.queued`; the note's text is never recorded (it holds the holder's raw argv) |
 | `exception` (semconv, stable) | any span that ends by a panic or a fault | `exception.type`, `exception.message`, `exception.stacktrace` (`runtime/debug.Stack()` at the recover) |
 

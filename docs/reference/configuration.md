@@ -24,6 +24,7 @@ Holds what `jst adopt` keeps in the project's file: the workflows' pin, the prof
 | `pin` | string | Names the jst release the generated workflows download, moved only by `jst adopt --pin`. |
 | `profile` | string | Names the profile `jst adopt` and `jst doctor` read, relative to the project's root unless it starts with `/` or `~/`. |
 | `profile_sha256` | string | Pins the profile bundle to this SHA-256 digest (64 hex digits), so a later plan or apply refuses a changed bundle. |
+| `skills` | list of strings | Names the agent skills jackstay ships that `jst adopt` writes into the project; a name jackstay does not ship is refused (schema 6). |
 
 ## `baseline`
 
@@ -114,10 +115,13 @@ Adapts the guard to the project: extra regenerable folders, the project's own ru
 | `deny[].instead` | string | Tells the agent what to run instead (default "ask the owner"). |
 | `deny[].unless` | regex | Lets a command through when its words, joined by spaces, match this pattern (RE2). |
 | `deny[].why` | string | Says why the rule refuses (default "this project refuses it (jackstay.json)"). |
+| `output` | object | Turns on output shortening (experimental): a single command likely to print more than the limit is hinted at or run through `jst out`. Absent, it is off. |
+| `output.limit_kb` | integer | Sets the output limit in KiB, 1 to 1024 (default 8): what a command may print before the hint, or before `jst out` cuts its middle. |
+| `output.mode` | string | `hint`: the rule `large-output` warns and names a narrower form; `rewrite`: the hook runs the command as `jst out -- COMMAND`, which prints its head and tail and keeps all of it. |
 | `regenerable` | list of strings | Adds folder names that may always be deleted inside the project, beside the built-in ones (`.build`, `node_modules`, …); `jst tidy` reads them too. Schema 4 and below only: schema 5 lists them as `disposable` in `paths.classes`. |
 | `rules` | map of objects | Sets the level and path exceptions of built-in guard rules, by rule id. |
 | `rules.*` | object | Sets one built-in rule's level and, for `rm-recursive` and `find-delete`, its path exceptions. |
-| `rules.*.level` | string | Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`). |
+| `rules.*.level` | string | Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`; `large-output` is `warn` or `off`). |
 | `rules.*.paths` | list of strings | Allows a recursive delete under these folders, written below the project's top or below `~/` (only `rm-recursive` and `find-delete`). |
 
 ## `ids`
@@ -295,6 +299,8 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `leftovers` | list of objects | Lists file globs a test run must not leave behind. |
 | `leftovers[].fail` | boolean | Fails the run when its leftovers match the glob; false lists them. |
 | `leftovers[].glob` | string | Matches leftover files; `~`, `$TMPDIR`, `{run_id}` and `{run_tmp}` are expanded, and a glob holding the run's token is attributed exactly. |
+| `pre_pr` | object | Shapes `jst test pre-pr`: the scopes CI covers on no system, run before a pull request (schema 6). |
+| `pre_pr.skip` | list of strings | Names scopes a pull request does not need, such as benchmarks or builds: `jst test pre-pr` leaves them out. |
 | `scopes` | map of objects | Declares the scopes `jst test <scope>` runs: `focused`, `changed`, `quick`, `full`, `display`, `gate`, or `x-` extras. |
 | `scopes.*` | object | Defines one scope: the command it runs or the steps it lists, how it is judged, and when the project runs it. |
 | `scopes.*.base` | string | Gives the ref that `{base}` in the words stands for; `--base REF` overrides it. |
@@ -338,8 +344,8 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 | `scopes.*.when` | string | Says when the project runs this scope, one line that `jst test list` prints. |
 | `scopes.*.xcresult_bundles` | list of strings | Names every unit test bundle an `xcresult-json` report must show. |
 | `selection` | object | Lets `jst test changed` choose a scope from the paths changed since a base. |
-| `selection.order` | list of strings | Orders the scopes from least to most strict, ending with `gate`; the strictest scope any rule picks wins. |
-| `selection.rules` | list of objects | Maps changed paths to scopes; a path no rule matches selects `gate`. |
+| `selection.order` | list of strings | Orders the scopes from least to most strict; the last is the top scope. The strictest scope any rule picks wins. |
+| `selection.rules` | list of objects | Maps changed paths to scopes; a path no rule matches selects the top scope. |
 | `selection.rules[].glob` | string | Matches changed paths, written from the repository's root; `**` stands for whole path segments. |
 | `selection.rules[].scope` | string | Names the scope a matching path selects, one of `test.selection.order`. |
 | `steps` | map of objects | Declares the steps a scope's `steps` lists, with the same keys as a scope. |

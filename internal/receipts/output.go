@@ -20,8 +20,8 @@ import (
 const (
 	// KeepOutputs is how many outputs each project keeps, the newest by run id.
 	KeepOutputs = 30
-	// keepUnfinished is how long the output of a run with no end in the record is kept.
-	keepUnfinished = 7 * 24 * time.Hour
+	// KeepUnfinished is how long the output of a run with no end in the record is kept.
+	KeepUnfinished = 7 * 24 * time.Hour
 	// NotableMax is how many lines of what went wrong are shown.
 	NotableMax = 40
 )
@@ -60,41 +60,66 @@ func KeepOutput(project, runID string, logPaths []string, now time.Time) (*Kept,
 	if err != nil {
 		return nil, err
 	}
-	pruneOutputs(folder, own, logPaths, now)
+	pruneOutputs(folder, logPaths, now)
 	return &Kept{Path: place, file: file}, nil
 }
 
-func pruneOutputs(folder, own string, logPaths []string, now time.Time) {
-	entries, err := os.ReadDir(folder)
-	if err != nil {
-		return
-	}
-	var logs []string
-	for _, entry := range entries {
-		if name := entry.Name(); strings.HasSuffix(name, ".log") && name != own {
-			logs = append(logs, name)
-		}
-	}
-	sort.Strings(logs)
-	surplus := logs[:max(0, len(logs)-KeepOutputs+1)]
-	if len(surplus) == 0 {
-		return
-	}
+func pruneOutputs(folder string, logPaths []string, now time.Time) {
 	ended := map[string]bool{}
 	for _, record := range ReadRecords(logPaths) {
 		if record.Text("event") == EventRun {
 			ended[record.Text("run_id")] = true
 		}
 	}
-	for _, name := range surplus {
-		place := filepath.Join(folder, name)
-		status, err := os.Stat(place)
-		if err != nil {
+	// A run that ended counts, in the order of its id (its start).
+	PruneKept(folder, KeepOutputs, func(runID string) (time.Time, bool) { return time.Time{}, ended[runID] }, now)
+}
+
+// PruneKept applies the kept outputs' retention rule to the outputs (RUN_ID.log) in folder; the
+// caller says which runs count, and when each counted (the zero time orders by run id). Of the runs
+// that count, the newest keep by that time stay and the older go. A run that does not count never
+// takes a counted one's place: it goes only once its output has not changed for KeepUnfinished, so
+// one still being written stays. A removed output's other files (RUN_ID.*) go with it.
+func PruneKept(folder string, keep int, counts func(runID string) (time.Time, bool), now time.Time) {
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return
+	}
+	type countedRun struct {
+		runID string
+		at    time.Time
+	}
+	var counted []countedRun
+	for _, entry := range entries {
+		runID, ok := strings.CutSuffix(entry.Name(), ".log")
+		if !ok {
 			continue
 		}
-		if ended[strings.TrimSuffix(name, ".log")] || now.Sub(status.ModTime()) > keepUnfinished {
-			_ = os.Remove(place)
+		if at, yes := counts(runID); yes {
+			counted = append(counted, countedRun{runID: runID, at: at})
+			continue
 		}
+		if status, err := os.Stat(filepath.Join(folder, runID+".log")); err == nil && now.Sub(status.ModTime()) > KeepUnfinished {
+			removeRun(folder, runID)
+		}
+	}
+	sort.Slice(counted, func(left, right int) bool {
+		if !counted[left].at.Equal(counted[right].at) {
+			return counted[left].at.Before(counted[right].at)
+		}
+		return counted[left].runID < counted[right].runID
+	})
+	for _, run := range counted[:max(0, len(counted)-keep)] {
+		removeRun(folder, run.runID)
+	}
+}
+
+// removeRun removes a run's output and its other files.
+func removeRun(folder, runID string) {
+	_ = os.Remove(filepath.Join(folder, runID+".log"))
+	others, _ := filepath.Glob(filepath.Join(folder, runID+".*"))
+	for _, other := range others {
+		_ = os.Remove(other)
 	}
 }
 

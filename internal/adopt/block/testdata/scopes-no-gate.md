@@ -14,6 +14,7 @@
   log line matches.
 - **Instead of `git worktree add` or `remove`**, run `jst start NAME` and, once it is merged,
   `jst tidy --fix --branch NAME`. `jst sync` merges the default branch in; never rebase.
+  When `jst start` says to run `jst setup` once outside the sandbox, ask the owner to run it.
 - **Instead of `&` or `nohup`**, run `jst bg --for MIN --name N -- COMMAND`; `jst procs stop N`
   stops it.
 - **Instead of `git restore` or `git checkout -- PATH`**, run `jst discard PATH…`;

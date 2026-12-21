@@ -25,7 +25,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/strictjson"
 )
 
-const cardsUsage = "usage: jst cards [ID...] [--json] [--ref REF] | --check [--json] | --stale [--commit-map FILE] | " +
+const cardsUsage = "usage: jst cards [ID... | --stage S] [--json] [--ref REF] | --check [--stage S] [--json] | --stale [--commit-map FILE] | " +
 	"snapshot [--write] | compare FILE"
 
 const rangeUsage = "usage: jst lint range A..B"
@@ -51,10 +51,11 @@ func readFile(root, name string) (string, error) {
 	return string(data), err
 }
 
-// cardState is what a card file says: its state, its `commits` and its path.
+// cardState is what a card file says: its state, its `commits`, its `stage` and its path.
 type cardState struct {
 	state   any
 	commits any
+	stage   any
 	path    string
 }
 
@@ -72,7 +73,8 @@ func states(root string, files map[string][]string) (map[string]cardState, error
 		}
 		state, _ := matter.Get("state")
 		written, _ := matter.Get("commits")
-		found[card] = cardState{state: state, commits: written, path: paths[0]}
+		stage, _ := matter.Get("stage")
+		found[card] = cardState{state: state, commits: written, stage: stage, path: paths[0]}
 	}
 	return found, nil
 }
@@ -80,7 +82,7 @@ func states(root string, files map[string][]string) (map[string]cardState, error
 // options of `jst cards`.
 type cardsOptions struct {
 	json, check, stale, write bool
-	ref, commitMap            string
+	ref, commitMap, stage     string
 	words                     []string
 }
 
@@ -97,14 +99,17 @@ func parseCards(args []string) (cardsOptions, error) {
 			found.stale = true
 		case "--write":
 			found.write = true
-		case "--ref", "--commit-map":
-			if index+1 >= len(args) {
+		case "--ref", "--commit-map", "--stage":
+			if index+1 >= len(args) || args[index+1] == "" || (arg == "--stage" && strings.HasPrefix(args[index+1], "-")) {
 				return found, project.Fail(cardsUsage)
 			}
-			if arg == "--ref" {
+			switch arg {
+			case "--ref":
 				found.ref = args[index+1]
-			} else {
+			case "--commit-map":
 				found.commitMap = args[index+1]
+			default:
+				found.stage = args[index+1]
 			}
 			index++
 		default:
@@ -113,6 +118,9 @@ func parseCards(args []string) (cardsOptions, error) {
 			}
 			found.words = append(found.words, arg)
 		}
+	}
+	if found.stage != "" && (len(found.words) > 0 || found.stale) {
+		return found, project.Fail(cardsUsage)
 	}
 	return found, nil
 }
@@ -201,6 +209,9 @@ func cardsCommand(args []string, stdout io.Writer) error {
 	cancel(entries, other)
 	if given.check {
 		found := check(section, read, entries, disagreements)
+		if given.stage != "" {
+			found = slices.DeleteFunc(found, func(item Disagreement) bool { return !inStage(read, item.Card, given.stage) })
+		}
 		if given.json {
 			if err := writeJSON(stdout, found); err != nil {
 				return err
@@ -232,6 +243,12 @@ func cardsCommand(args []string, stdout io.Writer) error {
 }
 
 func short(hash string) string { return hash[:min(10, len(hash))] }
+
+// inStage says whether a card has a file whose `stage` is stage.
+func inStage(read map[string]cardState, card, stage string) bool {
+	state, ok := read[card]
+	return ok && state.stage == stage
+}
 
 // check is `--check`: the commit-level disagreements of history, then the card-level ones.
 func check(section Section, read map[string]cardState, entries []Entry, disagreements []Disagreement) []Disagreement {
@@ -321,7 +338,13 @@ type cardView struct {
 
 func show(section Section, read map[string]cardState, entries []Entry, given cardsOptions, stdout io.Writer) error {
 	chosen := given.words
-	if len(chosen) == 0 {
+	if given.stage != "" {
+		for _, card := range sortedKeys(read) {
+			if inStage(read, card, given.stage) {
+				chosen = append(chosen, card)
+			}
+		}
+	} else if len(chosen) == 0 {
 		unique := map[string]bool{}
 		for card := range read {
 			unique[card] = true

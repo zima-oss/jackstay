@@ -92,6 +92,11 @@ Card: none (dependency update)
   the card's `state` to `done` or `verified` in the same change. `jst land`, `jst lint pr` and (for
   `unit: "commit"`) `jst lint range` refuse a `(closes)` card whose file is not finished
   (`card-closes-open`). `jst land --card T-140 --closes` writes the line.
+- With `unit: "pr"`, the description carries what the commits say: every card a commit's `Card:`
+  line names, `(closes)` where a commit closes it, and every `Batch-member:` line. `jst land`
+  builds such a description from the commits when given neither `--card` nor `--body-file`; a
+  description that lacks one is refused by `jst land` and `jst lint pr` with the lines to paste
+  (`card-line-incomplete`).
 - `since`: commits before it are read loosely. `first_new`: cards from this number on keep
   `"commits": []`; nothing writes hashes into them.
 
@@ -110,6 +115,25 @@ A card written `active`, `blocked` or `dropped` after a change that closed it la
 button writes) cancels the closing landing. Moving the state back by hand without a revert is the
 disagreement.
 
+A card can say more in its front matter. Each field is optional, and `jst lint tree` checks it only
+where it is written:
+
+```json
+{"id": "T-171", "state": "blocked", "commits": [], "stage": "R2",
+ "depends_on": ["T-170"], "decides": "D-012",
+ "blocked_on": {"owner": "Keep the old format?", "options": ["yes", "no"], "since": "2026-12-01"}}
+```
+
+- `depends_on`: cards that come first; each has a card file, and no cycle.
+- `blocked_on`: what the card waits for, one of `owner` (a question, with `options` if it has them),
+  `card` (an ID) or `external` (a link), and `since`, a date. A new card in state `blocked` needs it.
+- `decides`: the record this card decides (`D-012`, a series in `ids`); `dropped_by`: the record
+  that dropped it, which exists. A new card in state `dropped` needs `dropped_by`.
+- `stage`: a name of your choosing; `jst cards --stage R2` lists the stage's cards, and
+  `jst cards --check --stage R2` their disagreements.
+- A card split from another may take its id and one lower-case letter (`T-171a`) when `cards.id`
+  allows it (`T-[0-9]{3,}[a-z]?`): it is new where T-171 is, and no duplicate of it.
+
 Before a history rewrite that collapses commits, `jst cards snapshot --write` and commit the file;
 after it, `jst cards compare` lists what was lost.
 
@@ -126,8 +150,8 @@ In a `pr` project a branch's own commits carry no line, so `lint range` on a bra
 design; such a project checks the description with `jst lint pr` ([releases](releases.md#jst-lint-pr)).
 
 `jst lint tree` refuses two files of one series with the same number, a new card with hashes in
-`commits`, a changed or deleted snapshot, a record file outside its series' folder, and a new row
-in a frozen ledger.
+`commits`, a card field of another shape (above), a changed or deleted snapshot, a record file
+outside its series' folder, and a new row in a frozen ledger.
 
 Both exit 1 with each problem named by its rule id. Every flag and exit status:
 `jst lint range --help`, `jst lint tree --help`.

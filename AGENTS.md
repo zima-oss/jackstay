@@ -37,7 +37,7 @@ the same rules hold.
   identifiers and private pilot repository references out of tracked files and commit metadata.
   The one exception is `github.account` in `jackstay.json`: the login jackstay itself acts as.
 
-<!-- jackstay-adopt: begin agents-block sha256:2fe026393196 — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
+<!-- jackstay-adopt: begin agents-block sha256:b131917155d4 — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
 ## jst: the tools for working on this project
 
 `jst` is installed here; use it before a hand-written shell loop. `jst help` lists the commands,
@@ -51,14 +51,16 @@ the same rules hold.
   output file).
   Before a pull request: `jst test gate --commit HEAD` (on a clean copy of the commit). No scope fits: `jst test -- COMMAND`.
   `jst test` records evidence the agent sandbox may only read: run it outside the sandbox.
-- **Where tests run**: CI runs x-check, x-docs, x-go, x-repo, x-sec on Linux and is the gate. Before
-  an install or a tag: `jst test uncovered`.
+- **Where tests run**: CI runs x-check, x-docs, x-go, x-repo, x-sec on Linux and is the gate.
+  `jst test pre-pr` runs only what CI covers on no system. Before an install or a tag:
+  `jst test uncovered`.
 - **Instead of `gh pr checks --watch` or `gh run watch`**, run `jst checks wait` or
   `jst checks run-wait`; `jst checks status` reads them once. jackstay acts as `github.account`.
 - **Instead of `sleep N`**, run `jst wait … --timeout S`: until a process ends, a file appears or a
   log line matches.
 - **Instead of `git worktree add` or `remove`**, run `jst start NAME` and, once it is merged,
   `jst tidy --fix --branch NAME`. `jst sync` merges the default branch in; never rebase.
+  When `jst start` says to run `jst setup` once outside the sandbox, ask the owner to run it.
 - **Instead of `&` or `nohup`**, run `jst bg --for MIN --name N -- COMMAND`; `jst procs stop N`
   stops it.
 - **Instead of `git restore` or `git checkout -- PATH`**, run `jst discard PATH…`;

@@ -58,6 +58,15 @@ func TestTheBlockGolden(t *testing.T) {
 			Has: everyCommand},
 		"scopes-no-gate": {Config: map[string]any{"test": map[string]any{"scopes": map[string]any{"quick": map[string]any{}}}},
 			Has: everyCommand},
+		// The top scope is the last of the order, x-all here; no scope is named gate.
+		"selection-top": {Config: map[string]any{"jackstay_schema": 5, "test": map[string]any{
+			"scopes": map[string]any{"x-docs": map[string]any{}, "x-all": map[string]any{}},
+			"selection": map[string]any{"order": []any{"x-docs", "x-all"},
+				"rules": []any{map[string]any{"glob": "docs/**", "scope": "x-docs"}}}}}, Has: everyCommand},
+		// A scope named gate below the top: the advice names the top.
+		"selection-gate-below-top": {Config: map[string]any{"jackstay_schema": 5, "test": map[string]any{
+			"scopes":    map[string]any{"gate": map[string]any{}, "x-all": map[string]any{}},
+			"selection": map[string]any{"order": []any{"gate", "x-all"}}}}, Has: everyCommand},
 		"profile": {Config: everySection, Has: everyCommand,
 			Rules: []string{"`just gate` is the gate.", "Ask before merging."}, LeaveOut: []string{"owner", "review"}},
 	}
@@ -162,5 +171,21 @@ func TestTheDiscardItemFollowsTrashKeep(t *testing.T) {
 	on := Render(Inputs{Config: map[string]any{"trash": map[string]any{"keep": "on"}}, Has: everyCommand})
 	if !strings.Contains(on, "`jst trash restore` brings the changes back") {
 		t.Fatalf("keep on:\n%s", on)
+	}
+}
+
+// The out item appears only with output shortening on, and says what its mode does.
+func TestTheOutItemFollowsGuardOutput(t *testing.T) {
+	if text := Render(Inputs{Config: everySection, Has: everyCommand}); strings.Contains(text, "jst out") {
+		t.Fatalf("without guard.output:\n%s", text)
+	}
+	hint := Render(Inputs{Config: map[string]any{"guard": map[string]any{"output": map[string]any{"mode": "hint"}}}, Has: everyCommand})
+	if !strings.Contains(hint, "the guard warns of a command that may print more than 8 KiB") {
+		t.Fatalf("hint:\n%s", hint)
+	}
+	rewrite := Render(Inputs{Config: map[string]any{"guard": map[string]any{"output": map[string]any{"mode": "rewrite", "limit_kb": float64(16)}}},
+		Has: everyCommand})
+	if !strings.Contains(rewrite, "more than 16 KiB runs as\n  `jst out -- COMMAND`") || !strings.Contains(rewrite, "jst out show ID --lines A-B") {
+		t.Fatalf("rewrite:\n%s", rewrite)
 	}
 }

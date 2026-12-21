@@ -12,11 +12,13 @@
   Preview path-based selection with `jst test plan changed --base REF`. No scope fits: `jst test -- COMMAND`.
   `jst test` records evidence the agent sandbox may only read: run it outside the sandbox.
 - **Where tests run**: CI runs x-build, x-docs, x-go on Linux; x-ui on macOS and Linux and is the
-  gate. Before a pull request: `jst test changed`. Before an install or a tag: `jst test uncovered`.
+  gate. Before a pull request: `jst test changed`. `jst test pre-pr` runs only what CI covers on no
+  system. Before an install or a tag: `jst test uncovered`.
 - **Instead of `sleep N`**, run `jst wait … --timeout S`: until a process ends, a file appears or a
   log line matches.
 - **Instead of `git worktree add` or `remove`**, run `jst start NAME` and, once it is merged,
   `jst tidy --fix --branch NAME`. `jst sync` merges the default branch in; never rebase.
+  When `jst start` says to run `jst setup` once outside the sandbox, ask the owner to run it.
 - **Instead of `&` or `nohup`**, run `jst bg --for MIN --name N -- COMMAND`; `jst procs stop N`
   stops it.
 - **Instead of `git restore` or `git checkout -- PATH`**, run `jst discard PATH…`;

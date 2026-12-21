@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/adopt/templates"
+	projectconfig "github.com/zima-oss/jackstay/internal/config" // `config` is the parameter that holds the file
 	scopes "github.com/zima-oss/jackstay/internal/testing"
 )
 
@@ -50,7 +52,7 @@ func hasSection(name string) func(map[string]any) bool {
 
 var items = []item{
 	{id: "test", commands: []string{"test", "test list", "test last"}, wanted: always, first: true, text: testText},
-	{id: "test-split", commands: []string{"test", "test uncovered"}, wanted: func(config map[string]any) bool {
+	{id: "test-split", commands: []string{"test", "test uncovered", "test pre-pr"}, wanted: func(config map[string]any) bool {
 		return len(coveredScopes(config)) > 0
 	}, first: true, text: splitText},
 	{id: "checks", commands: []string{"checks"}, wanted: func(config map[string]any) bool {
@@ -64,7 +66,8 @@ var items = []item{
 			"  log line matches.")},
 	{id: "branches", commands: []string{"start", "sync", "tidy"}, wanted: always, first: true, text: fixed(
 		"- **Instead of `git worktree add` or `remove`**, run `jst start NAME` and, once it is merged,\n" +
-			"  `jst tidy --fix --branch NAME`. `jst sync` merges the default branch in; never rebase.")},
+			"  `jst tidy --fix --branch NAME`. `jst sync` merges the default branch in; never rebase.\n" +
+			"  When `jst start` says to run `jst setup` once outside the sandbox, ask the owner to run it.")},
 	{id: "bg", commands: []string{"bg", "procs", "procs stop"}, wanted: always, first: true, text: fixed(
 		"- **Instead of `&` or `nohup`**, run `jst bg --for MIN --name N -- COMMAND`; `jst procs stop N`\n" +
 			"  stops it.")},
@@ -80,6 +83,9 @@ var items = []item{
 		return enabled
 	}, text: lockText},
 	{id: "guard", commands: []string{"guard"}, wanted: always, text: guardText},
+	{id: "out", commands: []string{"out", "out show"}, wanted: func(config map[string]any) bool {
+		return outputMode(config) != ""
+	}, text: outText},
 	{id: "land", commands: []string{"land"}, wanted: hasSection("land"), text: landText},
 	// Advertise review where the project declares a review section.
 	{id: "review", commands: []string{"review", "review check"}, wanted: hasSection("review"), text: fixed(
@@ -166,8 +172,10 @@ func testText(config map[string]any) string {
 		"  (`jst test list` names them and when each is due). Only `passed` is a pass: read the last\n" +
 		"  `jst test:` line. After a failure, `jst test last`, not a rerun (a run not logged names its\n" +
 		"  output file)."
-	if _, gate := scopes["gate"]; gate && !splitsChanges(config) {
-		text += "\n  Before a pull request: `jst test gate --commit HEAD` (on a clean copy of the commit)."
+	// The top scope: the last of `test.selection.order`, else `gate`.
+	top := projectconfig.TopScope(section(config, "test"))
+	if _, declared := scopes[top]; declared && !splitsChanges(config) {
+		text += "\n  Before a pull request: `jst test " + top + " --commit HEAD` (on a clean copy of the commit)."
 	}
 	if section(section(config, "test"), "selection") != nil {
 		text += "\n  Preview path-based selection with `jst test plan changed --base REF`."
@@ -203,8 +211,8 @@ func splitsChanges(config map[string]any) bool {
 }
 
 // splitText states where tests run (docs/design/land.md section 7.4): what CI runs, on which
-// systems, and what an agent runs before a pull request (when the project selects by path) and
-// before an install or a tag.
+// systems, what an agent runs before a pull request (when the project selects by path), what
+// `jst test pre-pr` runs, and what before an install or a tag.
 func splitText(config map[string]any) string {
 	covered := coveredScopes(config)
 	var order []string
@@ -234,7 +242,8 @@ func splitText(config map[string]any) string {
 	if splitsChanges(config) {
 		text += "Before a pull request: `jst test changed`. "
 	}
-	return wrap(text + "Before an install or a tag: `jst test uncovered`.")
+	return wrap(text + "`jst test pre-pr` runs only what CI covers on no system. " +
+		"Before an install or a tag: `jst test uncovered`.")
 }
 
 // wrap breaks an item's text at spaces outside code spans into lines of at most 100 characters,
@@ -274,6 +283,35 @@ func guardText(config map[string]any) string {
 		text += " Its rules: `jackstay.json` (`guard`)."
 	}
 	return text
+}
+
+// outputMode is `guard.output.mode` when it turns output shortening on, else "".
+func outputMode(config map[string]any) string {
+	mode, _ := section(section(config, "guard"), "output")["mode"].(string)
+	if mode != "hint" && mode != "rewrite" {
+		return ""
+	}
+	return mode
+}
+
+// outText follows `guard.output` (experimental): the guard warns of a command that may print more
+// than the limit (hint), or runs it through `jst out` (rewrite).
+func outText(config map[string]any) string {
+	limit := "8"
+	switch given := section(section(config, "guard"), "output")["limit_kb"].(type) {
+	case float64:
+		limit = strconv.Itoa(int(given))
+	case int:
+		limit = strconv.Itoa(given)
+	case json.Number:
+		limit = given.String()
+	}
+	if outputMode(config) == "rewrite" {
+		return "- **Large outputs** (experimental): a command that may print more than " + limit + " KiB runs as\n" +
+			"  `jst out -- COMMAND`, which prints its head and tail; the `jst out show ID --lines A-B` it names prints what it cut."
+	}
+	return "- **Large outputs** (experimental): the guard warns of a command that may print more than " + limit + " KiB;\n" +
+		"  run the narrower form it names, or `jst out -- COMMAND` (head and tail; `jst out show ID --lines A-B`)."
 }
 
 // landText follows land.autonomy: only merge-when-green lets the agent merge; any other value,

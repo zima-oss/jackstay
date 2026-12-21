@@ -312,7 +312,7 @@ type group struct {
 // groups are the headings of `jst help`, in the order work happens. A command whose first word is
 // in none of them is listed last, under "Other" (cmd/jst's tests keep that list empty).
 var groups = []group{
-	{"Tests and processes", []string{"test", "receipts", "cache", "baseline", "lock", "bg", "procs", "wait"}},
+	{"Tests and processes", []string{"test", "receipts", "cache", "baseline", "lock", "bg", "procs", "wait", "out"}},
 	{"Branches and landing", []string{"start", "sync", "tidy", "discard", "trash", "land", "checks"}},
 	{"Review", []string{"review"}},
 	{"Chat and agents", []string{"chat", "mcp", "hook", "brief", "guard", "status", "owner", "log", "stats"}},

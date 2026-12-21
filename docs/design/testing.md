@@ -24,14 +24,16 @@ never ended and does not count Swift Testing. A hung suite stopped through its w
 
 `jst test plan changed --base REF` resolves a scope from a committed range and, in the working tree, its
 uncommitted and untracked paths. The order and path rules
-come from `test.selection`. Empty ranges and paths without rules select `gate`. Rename endpoints
+come from `test.selection`. Empty ranges and paths without rules select the top scope: the last
+entry of `test.selection.order`, whatever its name (`gate` without a selection). Rename endpoints
 and deleted paths participate. With selection configured, `jst test changed` dispatches through
 the chosen scope's execution and receipt policy. An explicit `BASE..REV` runs on a clean copy of
 `REV`. See [path-based selection](../guide/tests.md#choose-a-scope-from-changed-paths).
 
 `jst test <scope>` runs a scope; `jst test list` lists the project's scopes (name, what it runs,
 when the project runs it); `jst test plan <scope>` prints the words that would run, step by step,
-and runs nothing. `jst test uncovered` (what CI does not cover on this system) and `jst test ci`
+and runs nothing. `jst test uncovered` (what CI does not cover on this system), `jst test pre-pr`
+(what CI covers on no system, less `test.pre_pr.skip`) and `jst test ci`
 (the CI job's command) run the split of [land.md](land.md) section 7.4. Flags: `jst test --help`.
 
 ### The vocabulary

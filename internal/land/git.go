@@ -9,6 +9,7 @@ import (
 
 	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/hosting"
+	"github.com/zima-oss/jackstay/internal/lint"
 	"github.com/zima-oss/jackstay/internal/remote"
 )
 
@@ -182,24 +183,25 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 		}
 		body, given = string(data), true
 	}
+	// A base with no usable `cards` section reads the commits' items as written.
+	rules, _ := cards.FromSection(cardsSection)
 	if line != "" {
 		if !given {
-			// The given Card line stands for the commits' lines; what they revert is kept beside it,
-			// so `jst cards --check` sees the revert.
-			_, bodies := work.branchCommits()
-			var reverts []string
-			for _, each := range bodies {
-				reverts = append(reverts, cards.RevertLines(each)...)
-			}
-			body = strings.Join(reverts, "\n")
+			// The given Card line stands for the commits' Card lines; what they revert and the
+			// batch members they carry are kept beside it, so `jst cards --check` sees the revert
+			// and the description keeps every `Batch-member:` line.
+			_, _, messages := work.branchCommits()
+			union := rules.UnionOf(messages)
+			body = strings.Join(union.Reverts, "\n")
+			line = strings.TrimSpace(line + "\n" + strings.Join(union.BatchMembers, "\n"))
 		}
 		body, given = withLine(body, line), true
 	}
 	if !given {
-		body = work.filled()
+		body = work.filled(rules)
 	}
 	if cardsSection != nil && !cardExempt(cardsSection, work.branch) {
-		if !given && lastCardLine(body) == "" {
+		if !given && len(cards.Lines(body)) == 0 {
 			return "", failf(exitRefused, "the base asks for a `Card:` line in the description, and no commit of the branch "+
 				"has one: pass --card ID (or --card none --reason TEXT), or a --body-file that has one")
 		}
@@ -213,58 +215,87 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 	return body, nil
 }
 
-// filled is a description from the branch's commits: one commit's body, or a list of the
-// commits' subjects with the newest `Changes:` and Card lines their bodies hold and every line
-// that says what a commit reverts (`This reverts commit H`, `Reverts OWNER/REPO#N`, so that
-// `jst cards --check` sees the revert), of the commits the base lacks.
-func (work *session) filled() string {
-	subjects, bodies := work.branchCommits()
+// filled is a description from the branch's commits the base lacks, one path for one commit or
+// several: the prose (one commit's body, or a list of the commits' subjects) with its metadata
+// lines taken out, then one block of metadata read from the commits' whole messages, never from
+// the prose: every line that says what a commit reverts (`This reverts commit H`,
+// `Reverts OWNER/REPO#N`, so that `jst cards --check` sees the revert), the newest `Changes:` line,
+// and the union of their lines (rules' UnionOf): one Card line naming every card any of them names,
+// `(closes)` where any closes it, and every `Batch-member:` line. Metadata lines are those the
+// readers read: at the first column (a revert line as cards.RevertLines reads it); an indented
+// line is prose and stays.
+func (work *session) filled(rules cards.Rules) string {
+	subjects, bodies, messages := work.branchCommits()
 	if len(subjects) == 0 {
 		return ""
 	}
-	if len(subjects) == 1 {
-		return bodies[0]
-	}
-	var list []string
-	changes, card := "", ""
-	var reverts []string
-	for index, subject := range subjects {
-		list = append(list, "- "+subject)
-		reverts = append(reverts, cards.RevertLines(bodies[index])...)
-		if line := lastLineWith(bodies[index], "Changes:"); line != "" {
-			changes = line
+	prose := bodies[0]
+	if len(subjects) > 1 {
+		var list []string
+		for _, subject := range subjects {
+			list = append(list, "- "+subject)
 		}
-		if line := lastCardLine(bodies[index]); line != "" {
-			card = line
+		prose = strings.Join(list, "\n")
+	}
+	changes := ""
+	for _, message := range messages {
+		for _, line := range strings.Split(message, "\n") {
+			if strings.HasPrefix(line, "Changes: ") {
+				changes = strings.TrimSpace(line)
+			}
 		}
 	}
-	if len(reverts) > 0 {
-		list = append(list, "", strings.Join(reverts, "\n"))
+	union := rules.UnionOf(messages)
+	body := withoutMetadata(prose)
+	body = withLine(body, strings.Join(union.Reverts, "\n"))
+	var block []string
+	for _, line := range append([]string{changes, union.Card}, union.BatchMembers...) {
+		if line != "" {
+			block = append(block, line)
+		}
 	}
-	return withLine(strings.Join(list, "\n"), strings.TrimSpace(changes+"\n"+card))
+	return withLine(body, strings.Join(block, "\n"))
 }
 
-// branchCommits are the subjects and trimmed bodies of the branch's commits the base lacks, oldest
-// first (none when they cannot be read).
-func (work *session) branchCommits() (subjects, bodies []string) {
+// withoutMetadata is prose with the lines filled reads as metadata taken out (`Card: `,
+// `Batch-member: ` and `Changes: ` at the first column, and revert lines with a merge revert's
+// continuation), and the blank lines
+// left around it.
+func withoutMetadata(prose string) string {
+	var kept []string
+	previous := ""
+	for _, line := range strings.Split(prose, "\n") {
+		dropped := strings.HasPrefix(line, "Card: ") || strings.HasPrefix(line, "Batch-member: ") || strings.HasPrefix(line, "Changes: ") ||
+			len(cards.RevertLines(line)) > 0 || cards.ContinuesRevert(previous, line)
+		previous = line
+		if !dropped {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Trim(strings.Join(kept, "\n"), "\r\n")
+}
+
+// branchCommits are the branch's commits the base lacks, oldest first, read as CommitsBetween
+// reads them for card-line-incomplete (none when they cannot be read): each commit's subject (its
+// first line), its body (the rest, without the line ends around it; indentation kept, so an
+// indented line stays prose), and its whole message, which the lines a description carries are
+// read from.
+func (work *session) branchCommits() (subjects, bodies, messages []string) {
 	remoteName, err := work.pushRemote()
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	out, err := work.git.Run(work.ctx, "log", "--reverse", "--format=%s%x1f%b%x1e",
-		"refs/remotes/"+remoteName+"/"+work.base+"..refs/heads/"+work.branch)
+	commits, err := lint.CommitsBetween(work.ctx, work.git, "refs/remotes/"+remoteName+"/"+work.base, "refs/heads/"+work.branch)
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	for _, record := range strings.Split(string(out), "\x1e") {
-		record = strings.TrimLeft(record, "\n")
-		if record == "" {
-			continue
-		}
-		subject, commitBody, _ := strings.Cut(record, "\x1f")
-		subjects, bodies = append(subjects, subject), append(bodies, strings.TrimSpace(commitBody))
+	for _, commit := range commits {
+		subject, body, _ := strings.Cut(commit.Message, "\n")
+		subjects = append(subjects, subject)
+		bodies = append(bodies, strings.Trim(body, "\r\n"))
+		messages = append(messages, commit.Message)
 	}
-	return subjects, bodies
+	return subjects, bodies, messages
 }
 
 // nothingLeftBehind refuses a merge when this checkout's branch has commits the change's head

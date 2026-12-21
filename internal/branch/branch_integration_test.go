@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zima-oss/jackstay/internal/clonestate"
+	"github.com/zima-oss/jackstay/internal/homedir"
 )
 
 // fixture is a working clone (remote named remoteName) of a bare repository, and another clone
@@ -31,6 +34,11 @@ func clearEnv(t *testing.T, home string) {
 	// test's own, never the developer's.
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	// `jst start` adds the clone to the known clones of the jackstay home: the test's own.
+	t.Setenv("JACKSTAY_HOME", filepath.Join(home, ".jackstay"))
+	saved := accountSettings
+	t.Cleanup(func() { accountSettings = saved })
+	accountSettings = func() string { return filepath.Join(home, ".claude", "settings.json") }
 	config := "[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n" +
 		"[commit]\n\tgpgsign = false\n[advice]\n\tdetachedHead = false\n"
 	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(config), 0o600); err != nil {
@@ -609,6 +617,34 @@ func TestStartInWorktreesDir(t *testing.T) {
 	fix.start("two", "--no-fetch").want(t, 0, filepath.Join(fix.base, "trees", "two"))
 	fix.write(fix.root, "jackstay.json", `{"jackstay_schema": 5, "worktrees": {"dir": "/abs"}}`)
 	fix.start("three", "--no-fetch").want(t, 2, "worktrees.dir")
+}
+
+// `jst start` in a project adds its clone to the known clones once, and says `jst setup` must run
+// when the sandbox is on and may not write the clone folder yet; outside a project it adds nothing.
+func TestStartRemembersTheClone(t *testing.T) {
+	fix := newFixture(t, "origin")
+	home := filepath.Join(fix.base, "home")
+	list := clonestate.ListPath(filepath.Join(home, ".jackstay"), homedir.MarkerName("work"))
+	fix.start("plain", "--no-fetch").want(t, 0)
+	if _, err := os.Stat(list); err == nil {
+		t.Fatal("a clone outside a project was added")
+	}
+	fix.write(fix.root, "jackstay.json", `{"jackstay_schema": 5}`)
+	fix.write(home, ".claude/settings.json", `{"sandbox": {"enabled": true}}`)
+	common := filepath.Join(fix.root, ".git")
+	got := fix.start("one", "--no-fetch")
+	got.want(t, 0, "run `jst setup` once outside the sandbox", clonestate.Folder(common))
+	if data, err := os.ReadFile(list); err != nil || string(data) != common+"\n" {
+		t.Fatalf("known clones %q %v", data, err)
+	}
+	tree := filepath.Join(fix.root+"-worktrees", "one")
+	t.Chdir(tree)
+	if got := fix.start("two", "--no-fetch"); got.code != 0 || strings.Contains(got.stdout, "jst setup") {
+		t.Fatalf("a known clone again: %+v", got)
+	}
+	if data, _ := os.ReadFile(list); string(data) != common+"\n" {
+		t.Fatalf("known clones %q", data)
+	}
 }
 
 func TestStartFromAWorktreeUsesTheMainCheckout(t *testing.T) {

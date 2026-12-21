@@ -159,7 +159,8 @@ func TestSelectionRejectsBadOrderAndPatterns(t *testing.T) {
 		want   string
 	}{
 		{func(selection map[string]any) { selection["order"] = []any{"quick", "quick", "gate"} }, "repeats `quick`"},
-		{func(selection map[string]any) { selection["order"] = []any{"quick", "full"} }, "must end with `gate`"},
+		{func(selection map[string]any) { selection["order"] = []any{} }, "needs at least one scope"},
+		{func(selection map[string]any) { selection["order"] = []any{"quick", "full", "x-all"} }, "names undeclared scope `x-all`"},
 		{func(selection map[string]any) { selection["order"] = []any{"quick", "gate"} }, "outside `test.selection.order`"},
 		{func(selection map[string]any) {
 			selection["rules"] = []any{map[string]any{"glob": "../docs/**", "scope": "quick"}}
@@ -170,6 +171,27 @@ func TestSelectionRejectsBadOrderAndPatterns(t *testing.T) {
 		if problems := strings.Join(Problems(section), "; "); !strings.Contains(problems, test.want) {
 			t.Errorf("problems %q do not include %q", problems, test.want)
 		}
+	}
+}
+
+// topSection's order ends in x-all and declares no scope named `gate`.
+func topSection() map[string]any {
+	return map[string]any{
+		"judge": "steps",
+		"selection": map[string]any{
+			"order": []any{"x-docs", "x-all"},
+			"rules": []any{map[string]any{"glob": "docs/**", "scope": "x-docs"}},
+		},
+		"scopes": map[string]any{
+			"x-docs": map[string]any{"run": argv("sh", "-c", "echo ran 1 tests"), "evidence": "ran ([0-9]+) tests"},
+			"x-all":  map[string]any{"run": argv("sh", "-c", "echo ran 2 tests"), "evidence": "ran ([0-9]+) tests"},
+		},
+	}
+}
+
+func TestSelectionOrderEndingInAnyDeclaredScopeLoads(t *testing.T) {
+	if problems := Problems(topSection()); len(problems) != 0 {
+		t.Fatalf("an order ending in a declared x-all is refused: %v", problems)
 	}
 }
 

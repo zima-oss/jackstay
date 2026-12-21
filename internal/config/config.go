@@ -86,11 +86,24 @@ var stage6Keys = []sectionKey{
 	// paths that land alone: land.alone
 	// CI check names mapped to path sets: test.checks
 	// scopes the pre-PR run skips: test.pre_pr
+	{"test", "pre_pr"},
 	// skills adopt writes: adopt.skills
+	{"adopt", "skills"},
 	// the scope that verifies a card: cards.verify_scope
 	// cards made from a review: cards.series, cards.template
 	// output shortening: guard.output
+	{"guard", "output"},
 }
+
+// stage6GuardRules are the ids of the built-in guard rules added in schema 6: jackstay 0.7.x
+// refuses them in `guard.rules` as no built-in rule's id.
+var stage6GuardRules = []string{
+	LargeOutputRule,
+}
+
+// ShippedSkills are the names of the agent skills jackstay ships, which `adopt.skills` may list
+// for `jst adopt` to write; a skill joins this list in the change that ships it.
+var ShippedSkills = []string{}
 
 // Schema6Keys are the keys of config that need "jackstay_schema": 6, by their path: what a jackstay
 // before 0.8.0 does not know.
@@ -102,6 +115,12 @@ func Schema6Keys(config Config) []string {
 		}
 	}
 	// path sets named inside a list: test.selection.rules[].set, guard.rules.ID.paths
+	rules := objectOf(objectOf(config["guard"])["rules"])
+	for _, id := range sortedKeys(rules) {
+		if slices.Contains(stage6GuardRules, id) {
+			found = append(found, "guard.rules."+id)
+		}
+	}
 	return found
 }
 
@@ -469,6 +488,7 @@ var testSection = object(
 	"judge", str(), "timeout", number(), "expect", texts(),
 	"selection", object("order", texts(), "rules", list(object("glob", str(), "scope", str()))),
 	"leftovers", list(object("glob", str(), "fail", boolean())),
+	"pre_pr", object("skip", texts()),
 	"scopes", mapOf(testScope), "steps", mapOf(testRun),
 )
 
@@ -577,6 +597,8 @@ var Table = object(
 		"deny", list(object("id", str(), "env", mapOf(regex()), "command", regex(), "unless", regex(), "why", str(), "instead", str())),
 		// W-053, docs/design/discard-and-clean-gate.md section 9: a level per built-in rule.
 		"rules", mapOf(object("level", str(), "paths", texts())),
+		// Output shortening (experimental): a hint or a rewrite for a command likely to print much.
+		"output", object("mode", str(), "limit_kb", integer()),
 	),
 	"lock", object("enabled", boolean(), "scope", str(), "also_hold", list(object("path", str(), "held_env", str()))),
 	"receipts", object(
@@ -611,7 +633,7 @@ var Table = object(
 	"github", object("account", str(), "remote", str(), "repository", str(),
 		"wait", object("timeout_seconds", number(), "interval_seconds", number(), "log_lines", integer())),
 	// docs/design/adopt.md section 3.1: what `jst adopt` keeps in the project's file.
-	"adopt", object("pin", str(), "profile", str(), "profile_sha256", str(), "exceptions", mapOf(str())),
+	"adopt", object("pin", str(), "profile", str(), "profile_sha256", str(), "exceptions", mapOf(str()), "skills", texts()),
 	// docs/design/observability.md, section 10: the journal's retention and how commands are kept.
 	"telemetry", object("keep_days", integer(), "compress_after_days", integer(), "commands", str()),
 	"test", testSection,
@@ -941,6 +963,7 @@ func sectionCheck(section string, config Config) []string {
 		}
 	case "guard":
 		found = append(found, guardRulesProblems(objectOf(objectOf(config["guard"])["rules"]))...)
+		found = append(found, outputProblems(objectOf(config["guard"]))...)
 		if schema, _ := numberOf(config["jackstay_schema"]); schema >= 5 && has(objectOf(config["guard"]), "regenerable") {
 			found = append(found, "`guard.regenerable` is not read in schema 5: give each name `\"disposable\"` in `paths.classes`")
 		}
@@ -974,6 +997,15 @@ func sectionCheck(section string, config Config) []string {
 			}
 			if !has(adopt, "profile") {
 				found = append(found, "`adopt.profile_sha256` requires `adopt.profile`")
+			}
+		}
+		for index, raw := range items(adopt["skills"]) {
+			if name, _ := raw.(string); !slices.Contains(ShippedSkills, name) {
+				shipped := "none yet"
+				if len(ShippedSkills) > 0 {
+					shipped = "`" + strings.Join(ShippedSkills, "`, `") + "`"
+				}
+				found = append(found, fmt.Sprintf("`adopt.skills[%d]` (%q) is no skill jackstay ships (the shipped skills: %s)", index, name, shipped))
 			}
 		}
 	case "chat":
@@ -1359,6 +1391,8 @@ type GuardRule struct {
 	Paths bool
 	// Default is the level when the project does not set one.
 	Default string
+	// WarnOnly says the rule never refuses: its level is `warn` or `off`.
+	WarnOnly bool
 }
 
 // Guard levels.
@@ -1384,6 +1418,7 @@ var GuardRules = func() map[string]GuardRule {
 	for _, id := range []string{"zsh-glob", "git-stash-drop", "sleep-wait", "poll-loop", "test-runner", "git-worktree", "gh-watch"} {
 		rules[id] = GuardRule{Configurable: true, Default: LevelWarn}
 	}
+	rules[LargeOutputRule] = GuardRule{Configurable: true, Default: LevelWarn, WarnOnly: true}
 	for _, id := range []string{"git-config-alias", "git-config-worktree", "env-split-string", "card-push-unreadable-config"} {
 		rules[id] = GuardRule{Default: LevelRefuse}
 	}
@@ -1441,6 +1476,8 @@ func guardRulesProblems(rules map[string]any) []string {
 		entry := objectOf(rules[id])
 		if level, ok := entry["level"]; ok && level != LevelRefuse && level != LevelWarn && level != LevelOff {
 			found = append(found, fmt.Sprintf("`%s.level` must be \"refuse\", \"warn\" or \"off\"", here))
+		} else if ok && level == LevelRefuse && rule.WarnOnly {
+			found = append(found, fmt.Sprintf("`%s.level` must be \"warn\" or \"off\": this rule never refuses", here))
 		}
 		if _, ok := entry["paths"]; ok && !rule.Paths {
 			found = append(found, fmt.Sprintf("`%s.paths`: only rm-recursive and find-delete take path exceptions", here))
