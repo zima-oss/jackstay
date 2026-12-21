@@ -58,6 +58,11 @@ What changed in each jackstay release, newest first. The form follows
   batch (a change whose commits carry a `Batch-member:` line) whose own diff, from the merge base,
   touches a path of one, naming the set and the paths. An unknown set name is refused listing the
   known sets, and so is a set with a `~/` glob. Default: none.
+- `jst cards new --from-review TASK ROUND --finding ID` makes a card of a review's finding (a
+  deferred one, say): the number from `jst id next` of `cards.series`, the file a copy of
+  `cards.template` with `id` and `from_review` (`task`, `round`, `finding`) set and the finding
+  quoted after the template's text. Both keys are schema 6 with no default; while either is unset
+  the command is refused (exit 2).
 ### Changed
 - `jst mcp`, a stdio MCP server that gives an agent jackstay's commands as operations with typed
   inputs and structured results: `status.repository`, `status.doctor`, `test.list`, `test.last`,

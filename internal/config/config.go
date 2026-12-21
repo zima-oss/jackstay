@@ -93,6 +93,7 @@ var stage6Keys = []sectionKey{
 	{"adopt", "skills"},
 	// the scope that verifies a card: cards.verify_scope
 	// cards made from a review: cards.series, cards.template
+	{"cards", "series"}, {"cards", "template"},
 	// output shortening: guard.output
 	{"guard", "output"},
 }
@@ -612,7 +613,7 @@ var Table = object(
 	"baseline", object("kinds", list(object("name", str(), "pattern", regex(), "gate", boolean())),
 		"merge_unit", str(), "branch", str(), "transcripts", texts()),
 	"cards", object("dir", str(), "id", regex(), "unit", str(), "branch", str(), "since", str(), "first_new", str(),
-		"exempt_branches", texts(), "snapshots", str()),
+		"exempt_branches", texts(), "snapshots", str(), "series", str(), "template", str()),
 	"ids", mapOf(object("files", str(), "width", integer(), "also_in", texts())),
 	"records", mapOf(object("dir", str(), "template", str(), "columns", texts(), "before", str())),
 	"changes", object("dir", str(), "into", str(), "heading", str(), "template", str(), "newest", str(),
@@ -1215,6 +1216,26 @@ var (
 )
 
 // insideRepo: a path written from the repository's root that stays inside it.
+// cardsIDReadsSeries says the card ID pattern id reads the IDs series hands out (`NAME-` and the
+// number padded to width), tried at numbers of one to seven digits; an unusable pattern is
+// reported elsewhere and counts as reading them.
+func cardsIDReadsSeries(id, name string, width any) bool {
+	compiled, err := regexp.Compile(`^(?:` + id + `)$`)
+	if id == "" || err != nil {
+		return true
+	}
+	digits := 1
+	if value, ok := numberOf(width); ok && value >= 1 && value <= 9 {
+		digits = int(value)
+	}
+	for number := 1; number <= 1_000_000; number *= 10 {
+		if compiled.MatchString(fmt.Sprintf("%s-%0*d", name, digits, number)) {
+			return true
+		}
+	}
+	return false
+}
+
 func insideRepo(repoPath string) bool {
 	if filepath.IsAbs(repoPath) || strings.Trim(repoPath, "/ ") == "" {
 		return false
@@ -1267,6 +1288,23 @@ func stage1Problems(config Config) []sectionProblem {
 		for _, key := range []string{"dir", "snapshots"} {
 			if repoPath, ok := cards[key].(string); ok && !insideRepo(repoPath) {
 				add("cards", "`cards.%s` must be a folder inside the repository, written from its root", key)
+			}
+		}
+		if template, ok := cards["template"].(string); ok && !insideRepo(template) {
+			add("cards", "`cards.template` must be a file inside the repository, written from its root: %q", template)
+		}
+		if name, ok := cards["series"].(string); ok {
+			entry, known := objectOf(config["ids"])[name].(map[string]any)
+			files, _ := entry["files"].(string)
+			want := strings.Trim(stringAt(cards, "dir"), "/") + "/" + name + "-{n}-*.md"
+			switch {
+			case !known:
+				add("cards", "`cards.series` (%q) has no `ids.%s` entry: a card made from a review takes its number from the counter", name, name)
+			case has(cards, "dir") && files != want:
+				add("cards", "`ids.%s.files` must be `%s`, the cards `jst cards new` writes, so the counter counts them (it is %s)", name, want, files)
+			}
+			if known && !cardsIDReadsSeries(stringAt(cards, "id"), name, entry["width"]) {
+				add("cards", "`cards.id` does not read the IDs of `ids.%s` (%s-NUMBER): a card made from a review would have no card ID", name, name)
 			}
 		}
 	}

@@ -411,6 +411,7 @@ on a new card:
 | `decides` | `<S>-<n>`: the record of series `S` (in `ids`) this card decides; the record may not exist yet |
 | `dropped_by` | `<S>-<n>`: the record that dropped the card, a file of series `S` in the tree |
 | `stage` | a string: the stage the card belongs to; `jst cards --stage S` lists its cards |
+| `from_review` | `{"task", "round", "finding"}`: the review finding the card was made from; written by `jst cards new --from-review`, which takes the number from `cards.series` and the file from `cards.template` (schema 6, no default; unset → exit 2) |
 
 **Suffix ids.** A card split from another takes its id and one lower-case letter (`APP-170a` from
 `APP-170`), when `cards.id` allows it: it counts as its number for `first_new`, and it is no

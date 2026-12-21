@@ -96,6 +96,13 @@ var items = []item{
 			"  Before calling a finding a blocker, check its rating: an unusual one blocks only with an ordinary-work path.")},
 	{id: "mcp", commands: []string{"mcp"}, wanted: always, text: mcpText},
 	{id: "cards", commands: []string{"lint range", "cards"}, wanted: hasSection("cards"), text: cardsText},
+	{id: "cards-from-review", commands: []string{"cards new"}, wanted: func(config map[string]any) bool {
+		series, _ := section(config, "cards")["series"].(string)
+		template, _ := section(config, "cards")["template"].(string)
+		return series != "" && template != ""
+	}, text: fixed(
+		"- **A review finding left for later** becomes a card: `jst cards new --from-review TASK ROUND --finding ID`\n" +
+			"  (the ids are in `jst review show TASK ROUND --json`, `outcome.ledger`); never number a card by hand.")},
 	{id: "ids", commands: []string{"id"}, wanted: hasSection("ids"), text: idsText},
 	{id: "changes", commands: []string{"changes new", "changes check"}, wanted: hasSection("changes"), text: fixed(
 		"- **A user-facing change** gets a changelog entry: `jst changes new --slug S`; `jst changes check`.")},
