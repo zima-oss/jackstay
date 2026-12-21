@@ -355,6 +355,57 @@ func TestAStartOfTheNameWaitsForTidyAndKeepsItsBinding(t *testing.T) {
 	}
 }
 
+// A branch made again, of the name, at the tip and in the worktree path the sweep has just removed,
+// is not the branch the sweep judged: between the worktree's removal and the branch's, the old
+// branch is deleted and `jst start` makes the name again there; tidy keeps the new branch, its
+// worktree and its binding.
+func TestABranchStartedAgainInARemovedWorktreeIsKept(t *testing.T) {
+	fix := newFixture(t)
+	t.Chdir(fix.root)
+	t.Setenv("HOME", t.TempDir())
+	fix.squashOntoMain(map[string]string{
+		"jackstay.json":          `{"jackstay_schema": 5, "cards": {"dir": "docs/cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`,
+		"docs/cards/T-9-next.md": "---\n{\"id\": \"T-9\", \"state\": \"active\"}\n---\n# Next\n",
+	})
+	place := fix.add("done", nil)
+	tip := fix.repo.Git("rev-parse", "done")
+	found := fix.plain(scope{})
+	if verdict := branchVerdicts(found)["done"]; !verdict.Remove {
+		t.Fatalf("done is not finished: %+v", verdict)
+	}
+	start, _, known := cli.Find([]string{"start"})
+	if !known {
+		t.Fatal("no jst start")
+	}
+	saved := revisiting
+	t.Cleanup(func() { revisiting = saved })
+	revisiting = func(name string) {
+		if _, err := os.Stat(place); err == nil {
+			t.Errorf("the sweep has not removed %s yet", place)
+		}
+		fix.repo.Git("branch", "-D", name)
+		var out bytes.Buffer
+		if code := start.Run([]string{name, "--no-fetch", "--from", strings.TrimSpace(tip), "--card", "T-9", "--path", place}, nil, &out, &out); code != 0 {
+			t.Fatalf("the start again: %d %s", code, out.String())
+		}
+	}
+	failures, done := fix.fix(found)
+	if failures != 1 || !slices.ContainsFunc(done, func(one action) bool {
+		return one.ID == didKeepBranch && one.Target == "done" && strings.Contains(one.Detail, "checked out in")
+	}) {
+		t.Fatalf("failures %d: %+v", failures, done)
+	}
+	if !slices.Contains(heads(fix), "done") {
+		t.Fatal("the branch started again was deleted")
+	}
+	if got := strings.TrimSpace(fix.repo.Git("config", "--get-all", "branch.done.jstCard")); got != "T-9" {
+		t.Fatalf("the new binding became %q", got)
+	}
+	if _, err := os.Stat(place); err != nil {
+		t.Fatalf("the new worktree: %v", err)
+	}
+}
+
 func TestGitHubCommitsAfterTheMergeOrAnOpenPullRequestKeepIt(t *testing.T) {
 	fix := newFixture(t)
 	old := fix.branch("later", map[string]string{"g.txt": "g\n"}, "main")

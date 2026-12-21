@@ -788,9 +788,9 @@ func TestTwoStartsOfOneNameLeaveTheWinnersBinding(t *testing.T) {
 }
 
 // A tidy of a name a start is making waits for the start's lock, and judges the branch only once it
-// is checked out: the start is paused between its binding and its worktree, a tidy of the name
+// is checked out: the start is paused between its binding and its worktree add, a tidy of the name
 // must wait there, and it then keeps the branch and its binding.
-func TestATidyWaitsForAStartAndKeepsItsBranch(t *testing.T) {
+func TestATidyWaitsForAStartPausedBetweenBindingAndWorktreeAdd(t *testing.T) {
 	fix := cardsFixture(t)
 	tidy, _, found := cli.Find([]string{"tidy"})
 	if !found {

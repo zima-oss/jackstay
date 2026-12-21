@@ -110,7 +110,7 @@ func (tidy *tidier) fix(ctx context.Context, found *report, say func(action)) in
 		if !item.Remove || (item.WithWorktree != "" && !gone[item.WithWorktree]) {
 			continue
 		}
-		id, detail := fixBranch(ctx, here, item, gone, again)
+		id, detail := fixBranch(ctx, here, item, again)
 		if id != didDeleteBranch {
 			failures++
 		}
@@ -126,7 +126,8 @@ func (tidy *tidier) fix(ctx context.Context, found *report, say func(action)) in
 // and a start of the name waits until the old binding is gone. The branch is judged again under
 // the lock (without fetching) and deleted only at the tip that was judged (`git update-ref -d`,
 // which git refuses when the branch has moved). What was done, and its detail.
-func fixBranch(ctx context.Context, here repo, item branchItem, gone map[string]bool, again func(scope) (*report, string)) (string, string) {
+func fixBranch(ctx context.Context, here repo, item branchItem, again func(scope) (*report, string)) (string, string) {
+	revisiting(item.Name)
 	held, err := cardbinding.Lock(ctx, here.git(), item.Name)
 	if err != nil {
 		return didFailBranch, err.Error()
@@ -147,7 +148,9 @@ func fixBranch(ctx context.Context, here repo, item branchItem, gone map[string]
 		whyNot = "not found again"
 	case now.Why.ID == whyCheckedOut:
 		whyNot = "it is " + now.Why.Detail + " now"
-	case now.WithWorktree != "" && !gone[now.WithWorktree]:
+	case now.WithWorktree != "":
+		// Any worktree now, a path this sweep removed included: a branch made again since, of the
+		// name and at the tip, may be checked out there.
 		whyNot = "it is checked out in " + now.WithWorktree + " now"
 	case !now.Remove || item.Tip == "" || now.Tip != item.Tip:
 		whyNot = "its tip moved or it is no longer finished"
@@ -164,6 +167,10 @@ func fixBranch(ctx context.Context, here repo, item branchItem, gone map[string]
 	}
 	return didDeleteBranch, item.Why.Detail
 }
+
+// revisiting runs when a branch is about to be judged again, before its lock (a test makes the
+// name again there).
+var revisiting = func(string) {}
 
 // refDeleted runs between the ref's deletion and the binding's (a test starts the name there).
 var refDeleted = func(string) {}
