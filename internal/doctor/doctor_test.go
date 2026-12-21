@@ -304,9 +304,9 @@ func TestSandboxGrantsAndEvidence(t *testing.T) {
 	if strings.Join(projects, ",") != strings.Join(wantProjects, ",") {
 		t.Fatalf("projects %v", projects)
 	}
-	grants := SandboxGrants(home, []string{"app"})
+	grants := SandboxGrants(home, []string{"app"}, CloneScope{})
 	want := []string{".all/telemetry", ".all/procs", ".all/chat", ".all/session-chat", ".all/context-brief", ".all/heavy-suite.lock",
-		".all/heavy-suite.lock.queue", ".all/heavy-suite.lock.holder", ".trash", "app/telemetry", "app/ids"}
+		".all/heavy-suite.lock.queue", ".all/heavy-suite.lock.holder", ".trash", "app/telemetry", "app/ids", "app/clones"}
 	if len(grants) != len(want) {
 		t.Fatalf("grants %v", grants)
 	}

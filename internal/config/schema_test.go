@@ -187,6 +187,42 @@ func TestSchema6KeysNeedSchema6(t *testing.T) {
 	}
 }
 
+// `adopt.skills` is schema 6's, and names only skills jackstay ships: a schema-5 file with it is
+// refused naming schema 6, and an unknown name is refused listing the shipped ones.
+func TestAdoptSkillsNeedSchema6AndAShippedSkill(t *testing.T) {
+	saved := ShippedSkills
+	t.Cleanup(func() { ShippedSkills = saved })
+	parsed, err := Parse([]byte(`{"jackstay_schema":5,"adopt":{"skills":[]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := SectionProblems(parsed).Of(""); len(problems) != 1 ||
+		!strings.Contains(problems[0], "`adopt.skills` need `\"jackstay_schema\": 6`") {
+		t.Fatalf("at 5: %v", problems)
+	}
+	parsed, err = Parse([]byte(`{"jackstay_schema":6,"adopt":{"skills":["nope"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ShippedSkills = nil
+	if problems := SectionProblems(parsed).Of("adopt"); len(problems) != 1 ||
+		!strings.Contains(problems[0], "`adopt.skills[0]` (\"nope\") is no skill jackstay ships (the shipped skills: none yet)") {
+		t.Fatalf("none shipped: %v", problems)
+	}
+	ShippedSkills = []string{"jst-one", "jst-two"}
+	if problems := SectionProblems(parsed).Of("adopt"); len(problems) != 1 ||
+		!strings.Contains(problems[0], "(the shipped skills: `jst-one`, `jst-two`)") {
+		t.Fatalf("two shipped: %v", problems)
+	}
+	parsed, err = Parse([]byte(`{"jackstay_schema":6,"adopt":{"skills":["jst-two"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := SectionProblems(parsed); len(problems.Of("")) != 0 || len(problems.Of("adopt")) != 0 {
+		t.Fatalf("a shipped skill: %v %v", problems.Of(""), problems.Of("adopt"))
+	}
+}
+
 // Schema 6 reads what schema 5 does: a schema-5 file and the same file at 6 load clean, and the
 // editor schema offers 1 to 6.
 func TestASchema6FileWithSchema5KeysIsRead(t *testing.T) {

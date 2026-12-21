@@ -35,6 +35,14 @@
           "description": "Pins the profile bundle to this SHA-256 digest (64 hex digits), so a later plan or apply refuses a changed bundle.",
           "pattern": "^[0-9a-fA-F]{64}$",
           "type": "string"
+        },
+        "skills": {
+          "description": "Names the agent skills jackstay ships that `jst adopt` writes into the project; a name jackstay does not ship is refused (schema 6).",
+          "items": {
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -1140,6 +1148,21 @@
           },
           "type": "array"
         },
+        "pre_pr": {
+          "additionalProperties": false,
+          "description": "Shapes `jst test pre-pr`: the scopes CI covers on no system, run before a pull request (schema 6).",
+          "properties": {
+            "skip": {
+              "description": "Names scopes a pull request does not need, such as benchmarks or builds: `jst test pre-pr` leaves them out.",
+              "items": {
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
         "scopes": {
           "additionalProperties": {
             "additionalProperties": false,
@@ -1433,7 +1456,7 @@
           "description": "Lets `jst test changed` choose a scope from the paths changed since a base.",
           "properties": {
             "order": {
-              "description": "Orders the scopes from least to most strict, ending with `gate`; the strictest scope any rule picks wins.",
+              "description": "Orders the scopes from least to most strict; the last is the top scope. The strictest scope any rule picks wins.",
               "items": {
                 "pattern": "\\S",
                 "type": "string"
@@ -1441,7 +1464,7 @@
               "type": "array"
             },
             "rules": {
-              "description": "Maps changed paths to scopes; a path no rule matches selects `gate`.",
+              "description": "Maps changed paths to scopes; a path no rule matches selects the top scope.",
               "items": {
                 "additionalProperties": false,
                 "properties": {

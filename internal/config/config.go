@@ -86,7 +86,9 @@ var stage6Keys = []sectionKey{
 	// paths that land alone: land.alone
 	// CI check names mapped to path sets: test.checks
 	// scopes the pre-PR run skips: test.pre_pr
+	{"test", "pre_pr"},
 	// skills adopt writes: adopt.skills
+	{"adopt", "skills"},
 	// the scope that verifies a card: cards.verify_scope
 	// cards made from a review: cards.series, cards.template
 	// output shortening: guard.output
@@ -98,6 +100,10 @@ var stage6Keys = []sectionKey{
 var stage6GuardRules = []string{
 	LargeOutputRule,
 }
+
+// ShippedSkills are the names of the agent skills jackstay ships, which `adopt.skills` may list
+// for `jst adopt` to write; a skill joins this list in the change that ships it.
+var ShippedSkills = []string{}
 
 // Schema6Keys are the keys of config that need "jackstay_schema": 6, by their path: what a jackstay
 // before 0.8.0 does not know.
@@ -482,6 +488,7 @@ var testSection = object(
 	"judge", str(), "timeout", number(), "expect", texts(),
 	"selection", object("order", texts(), "rules", list(object("glob", str(), "scope", str()))),
 	"leftovers", list(object("glob", str(), "fail", boolean())),
+	"pre_pr", object("skip", texts()),
 	"scopes", mapOf(testScope), "steps", mapOf(testRun),
 )
 
@@ -626,7 +633,7 @@ var Table = object(
 	"github", object("account", str(), "remote", str(), "repository", str(),
 		"wait", object("timeout_seconds", number(), "interval_seconds", number(), "log_lines", integer())),
 	// docs/design/adopt.md section 3.1: what `jst adopt` keeps in the project's file.
-	"adopt", object("pin", str(), "profile", str(), "profile_sha256", str(), "exceptions", mapOf(str())),
+	"adopt", object("pin", str(), "profile", str(), "profile_sha256", str(), "exceptions", mapOf(str()), "skills", texts()),
 	// docs/design/observability.md, section 10: the journal's retention and how commands are kept.
 	"telemetry", object("keep_days", integer(), "compress_after_days", integer(), "commands", str()),
 	"test", testSection,
@@ -990,6 +997,15 @@ func sectionCheck(section string, config Config) []string {
 			}
 			if !has(adopt, "profile") {
 				found = append(found, "`adopt.profile_sha256` requires `adopt.profile`")
+			}
+		}
+		for index, raw := range items(adopt["skills"]) {
+			if name, _ := raw.(string); !slices.Contains(ShippedSkills, name) {
+				shipped := "none yet"
+				if len(ShippedSkills) > 0 {
+					shipped = "`" + strings.Join(ShippedSkills, "`, `") + "`"
+				}
+				found = append(found, fmt.Sprintf("`adopt.skills[%d]` (%q) is no skill jackstay ships (the shipped skills: %s)", index, name, shipped))
 			}
 		}
 	case "chat":

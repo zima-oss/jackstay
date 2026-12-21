@@ -17,7 +17,7 @@ func TestTheCacheTestFolderIsEvidenceTheSandboxMayOnlyRead(t *testing.T) {
 	home := filepath.Join(realPath(t.TempDir()), ".jackstay")
 	cache := filepath.Join(realPath(t.TempDir()), "cache", "test")
 	settings := filepath.Join(t.TempDir(), "settings.json")
-	grants := SandboxGrants(home, []string{"app"})
+	grants := SandboxGrants(home, []string{"app"}, CloneScope{})
 	write(t, settings, `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": [`+quotedList(grants...)+`]}}}`)
 	if exposed, _, _ := SandboxWritesEvidence(settings, home, []string{"app"}, cache); exposed != "" {
 		t.Fatalf("the jst grants expose the cache: %s", exposed)
@@ -44,7 +44,7 @@ func TestDiagnoseReportsASandboxThatWritesTheCache(t *testing.T) {
 	cache := filepath.Join(given.Home, "cache", "test")
 	given.CacheTest = cache
 	given.Settings = filepath.Join(t.TempDir(), "settings.json")
-	write(t, given.Settings, `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": [`+quotedList(SandboxGrants(given.Home, SandboxProjects(given.Home, nil))...)+
+	write(t, given.Settings, `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": [`+quotedList(SandboxGrants(given.Home, SandboxProjects(given.Home, nil), CloneScope{})...)+
 		`, "`+filepath.Join(given.Home, "cache")+`"]}}}`)
 	var found bool
 	for _, problem := range Diagnose(given).Problems {
@@ -82,7 +82,7 @@ func TestDiagnoseGuardsTheEvidenceOfAFolderWithAnOlderMark(t *testing.T) {
 	receipts := filepath.Join(given.Home, "widgets", "receipts")
 	given.Settings = filepath.Join(t.TempDir(), "settings.json")
 	write(t, given.Settings, `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": [`+
-		quotedList(append(SandboxGrants(given.Home, SandboxProjects(given.Home, nil)), receipts)...)+`]}}}`)
+		quotedList(append(SandboxGrants(given.Home, SandboxProjects(given.Home, nil), CloneScope{}), receipts)...)+`]}}}`)
 	report := Diagnose(given)
 	var exposed bool
 	for _, problem := range report.Problems {

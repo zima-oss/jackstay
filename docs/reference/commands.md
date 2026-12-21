@@ -13,6 +13,7 @@ generated from the binary by `just reference`; change a command's help in its pa
 | [`jst test list`](#jst-test-list) | the project's test scopes: what each runs, and when the project runs it |
 | [`jst test passed`](#jst-test-passed) | whether a scope passed on a commit, from the run log; nothing is run |
 | [`jst test plan`](#jst-test-plan) | the words a scope would run, step by step; nothing is run |
+| [`jst test pre-pr`](#jst-test-pre-pr) | before a pull request: what CI covers on no system, less test.pre_pr.skip |
 | [`jst test uncovered`](#jst-test-uncovered) | what CI does not cover on this system, on a clean copy of the commit |
 | [`jst receipts`](#jst-receipts) | the receipts: key, stats, list, export and verify |
 | [`jst receipts export`](#jst-receipts-export) | write a portable record of a stored test pass |
@@ -45,7 +46,7 @@ Runs a scope (`jst test list`) or, after --, any command. Only the outcome passe
 the last `jst test:` line. A scope with deps runs them first, each once, in declared order. With
 test.selection, `jst test changed [BASE..REV]` picks the scope from the changed paths; when a scope
 has `ci` or `systems`, it runs only what CI does not cover and this machine can run.
-`jst test uncovered` and `jst test ci`: their own --help.
+`jst test uncovered`, `jst test pre-pr` and `jst test ci`: their own --help.
 
 Names after SCOPE: a scope whose words hold {tests} (focused, for swift test --filter) takes one
 literal name per argument, never a pattern: Target.Class/test is that test, Class/test that test of
@@ -223,6 +224,27 @@ exit: 0 the plan (a step that cannot run as asked says so on its line); 2 refuse
 scope of the project, or the request or jackstay.json's test section cannot be used.
 
 example: jst test plan auto --base origin/main
+```
+
+### jst test pre-pr
+
+Before a pull request: what CI covers on no system, less test.pre_pr.skip.
+
+```text
+usage: jst test pre-pr [--keep-going] [--project NAME] [--lock | --no-lock]
+
+Runs, before a pull request, every scope that needs no test names and that CI covers on no system,
+with its deps; a scope that lists others is replaced by the ones of them CI does not cover. Scopes
+`test.pre_pr.skip` names (benchmarks, builds) are left out, and so is all they alone reach; a skipped scope that a
+scope with run needs as a dep is refused at load. The
+last line names three groups, as `jst test uncovered`: here (what ran), ci (covered by CI on some
+system) and elsewhere (runs only on another system, listed, never holding the run).
+  --keep-going     after a failure, run the nodes that do not depend on it
+
+exit: 0 passed, or left-to-ci (nothing to run here); 2 not started; otherwise the first failure's
+own status, as `jst test SCOPE`.
+
+example: jst test pre-pr
 ```
 
 ### jst test uncovered
@@ -710,7 +732,7 @@ from the base's jackstay.json; human paths from the base's and the change's. Thi
 never switched, pulled or rebased.
 
 Where land.changed_pass is on (unset: when the base's test section has selection or a changed
-scope), a merge needs a passing `jst test changed` (or the gate) on a tree clean at its start
+scope), a merge needs a passing `jst test changed` (or the base's top scope: the last of test.selection.order, else gate) on a tree clean at its start
 and its end, for exactly the change's head and its merge base with the base, read from the run log:
 the selection runs from the merge base, so the base's tip moving on needs no rerun. Where a step
 or scope of the head's test section holds {base}, which may read the tip, the pass must also have
@@ -721,13 +743,18 @@ moved", never re-checked, and the refusal names what it looked for.
 
   --change N|URL   an existing open change request from this branch
   --title T        the new change request's title
-  --body-file F    its description, from a file (without it, one from the branch's commits,
-                   with the newest Changes: and Card lines their bodies hold, and every
-                   line that says what a commit reverts)
+  --body-file F    its description, from a file (without it, one from the branch's commits: one
+                   commit's body or the list of their subjects, without its metadata lines, then
+                   one block read from their whole messages: every line that says what a commit
+                   reverts, the newest Changes: line, one Card line naming every card their Card
+                   lines name, ID (closes) where any closes it, and every Batch-member: line)
   --card ID        the card the change is for (repeatable), or none with --reason; needed only
                    where neither the commits nor --body-file give a Card line (without
-                   --body-file, the commits' revert lines are kept beside it); on an open
-                   change request it replaces the Card line of the description
+                   --body-file, the commits' revert and Batch-member: lines are kept beside
+                   it); on an open change request it replaces the Card line of the description
+                   Where the base's cards.unit is pr, a description that lacks a card, an ID
+                   (closes) or a Batch-member: line one of the branch's commits gives is refused,
+                   with the lines to paste (card-line-incomplete)
   --closes         the change finishes the --card cards: they are written ID (closes), and each
                    card's file in the merge must say state done or verified (card-closes-open)
   --reason TEXT    why the change is no card's work (with --card none)
@@ -1655,14 +1682,15 @@ example: jst release yank 1.3.1 --reason 'it loses the settings file'
 What landed per card, read from history.
 
 ```text
-usage: jst cards [ID...] [--json] [--ref REF]
-       jst cards --check [--json]
+usage: jst cards [ID... | --stage S] [--json] [--ref REF]
+       jst cards --check [--stage S] [--json]
        jst cards --stale [--commit-map FILE]
        jst cards snapshot [--write]
        jst cards compare FILE
 
 Each card's state and its commits, read from the history of cards.branch.
   ID...               only these cards
+  --stage S           only the cards whose file says "stage": "S" (with --check, their disagreements)
   --json              as JSON
   --ref REF           read REF's history instead of cards.branch
   --check             only the disagreements between cards and history
@@ -1695,6 +1723,11 @@ Exactly one of --event, --pr, --body-file gives the description.
   --base B            the base commit
   --head H            the head commit
   --head-branch NAME  the head branch
+
+Where the base's cards.unit is pr, the description must carry every card, ID (closes) and
+Batch-member: line of the commits in merge-base(base, head)..head (card-line-incomplete). It is
+judged with --event, --pr, or --body-file with both --base and --head; --body-file alone notes
+that it is not.
 
 exit: 0 no problem; 1 problems, each named, or (--pr) the head does not merge with the base
 without conflicts; 2 the request, jackstay.json, git or GitHub cannot be used; 5 the --event file
@@ -1730,6 +1763,8 @@ usage: jst lint tree [--rev REV]
   --rev REV   judge that commit's tree instead of the working tree
 
 A new card (cards.first_new on) keeps "commits": []; its commits are found by its Card: lines.
+A card's depends_on, blocked_on, decides, dropped_by and stage are checked where they are written; a new
+card blocked needs blocked_on, a new card dropped needs dropped_by.
 
 exit: 0 no problem; 1 problems, each named; 2 the request, jackstay.json or git cannot be used.
 

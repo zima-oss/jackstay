@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/adopt/templates"
+	projectconfig "github.com/zima-oss/jackstay/internal/config" // `config` is the parameter that holds the file
 	scopes "github.com/zima-oss/jackstay/internal/testing"
 )
 
@@ -51,7 +52,7 @@ func hasSection(name string) func(map[string]any) bool {
 
 var items = []item{
 	{id: "test", commands: []string{"test", "test list", "test last"}, wanted: always, first: true, text: testText},
-	{id: "test-split", commands: []string{"test", "test uncovered"}, wanted: func(config map[string]any) bool {
+	{id: "test-split", commands: []string{"test", "test uncovered", "test pre-pr"}, wanted: func(config map[string]any) bool {
 		return len(coveredScopes(config)) > 0
 	}, first: true, text: splitText},
 	{id: "checks", commands: []string{"checks"}, wanted: func(config map[string]any) bool {
@@ -65,7 +66,8 @@ var items = []item{
 			"  log line matches.")},
 	{id: "branches", commands: []string{"start", "sync", "tidy"}, wanted: always, first: true, text: fixed(
 		"- **Instead of `git worktree add` or `remove`**, run `jst start NAME` and, once it is merged,\n" +
-			"  `jst tidy --fix --branch NAME`. `jst sync` merges the default branch in; never rebase.")},
+			"  `jst tidy --fix --branch NAME`. `jst sync` merges the default branch in; never rebase.\n" +
+			"  When `jst start` says to run `jst setup` once outside the sandbox, ask the owner to run it.")},
 	{id: "bg", commands: []string{"bg", "procs", "procs stop"}, wanted: always, first: true, text: fixed(
 		"- **Instead of `&` or `nohup`**, run `jst bg --for MIN --name N -- COMMAND`; `jst procs stop N`\n" +
 			"  stops it.")},
@@ -158,8 +160,10 @@ func testText(config map[string]any) string {
 		"  (`jst test list` names them and when each is due). Only `passed` is a pass: read the last\n" +
 		"  `jst test:` line. After a failure, `jst test last`, not a rerun (a run not logged names its\n" +
 		"  output file)."
-	if _, gate := scopes["gate"]; gate && !splitsChanges(config) {
-		text += "\n  Before a pull request: `jst test gate --commit HEAD` (on a clean copy of the commit)."
+	// The top scope: the last of `test.selection.order`, else `gate`.
+	top := projectconfig.TopScope(section(config, "test"))
+	if _, declared := scopes[top]; declared && !splitsChanges(config) {
+		text += "\n  Before a pull request: `jst test " + top + " --commit HEAD` (on a clean copy of the commit)."
 	}
 	if section(section(config, "test"), "selection") != nil {
 		text += "\n  Preview path-based selection with `jst test plan changed --base REF`."
@@ -195,8 +199,8 @@ func splitsChanges(config map[string]any) bool {
 }
 
 // splitText states where tests run (docs/design/land.md section 7.4): what CI runs, on which
-// systems, and what an agent runs before a pull request (when the project selects by path) and
-// before an install or a tag.
+// systems, what an agent runs before a pull request (when the project selects by path), what
+// `jst test pre-pr` runs, and what before an install or a tag.
 func splitText(config map[string]any) string {
 	covered := coveredScopes(config)
 	var order []string
@@ -226,7 +230,8 @@ func splitText(config map[string]any) string {
 	if splitsChanges(config) {
 		text += "Before a pull request: `jst test changed`. "
 	}
-	return wrap(text + "Before an install or a tag: `jst test uncovered`.")
+	return wrap(text + "`jst test pre-pr` runs only what CI covers on no system. " +
+		"Before an install or a tag: `jst test uncovered`.")
 }
 
 // wrap breaks an item's text at spaces outside code spans into lines of at most 100 characters,

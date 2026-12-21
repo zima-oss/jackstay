@@ -30,7 +30,8 @@ func selectionRange(word string) (string, string, error) {
 	return base, revision, nil
 }
 
-// selectionProblems checks a total, unambiguous ordering. A linear order cannot contain a cycle.
+// selectionProblems checks a total, unambiguous ordering. A linear order cannot contain a cycle. Its
+// last entry is the top scope (config.TopScope), whatever its name.
 func selectionProblems(section map[string]any) []string {
 	raw, present := section["selection"]
 	if !present {
@@ -41,11 +42,8 @@ func selectionProblems(section map[string]any) []string {
 	rules := items(selection["rules"])
 	scopes := objectOf(section["scopes"])
 	var problems []string
-	if len(order) == 0 || order[len(order)-1] != "gate" {
-		problems = append(problems, "`test.selection.order` must end with `gate` (least to most strict)")
-	}
-	if !has(scopes, "gate") {
-		problems = append(problems, "`test.selection` requires a declared `gate` scope")
+	if len(order) == 0 {
+		problems = append(problems, "`test.selection.order` needs at least one scope (least to most strict; the last is the top)")
 	}
 	seen := map[string]bool{}
 	for _, name := range order {
@@ -155,7 +153,8 @@ func (proj *project) selectScope() (selectionResult, error) {
 			}
 		}
 	}
-	result := selectionResult{scope: "gate", base: base}
+	top := config.TopScope(proj.section)
+	result := selectionResult{scope: top, base: base}
 	order := textsOf(selection["order"])
 	chosenRank := -1
 	for _, rawRule := range items(selection["rules"]) {
@@ -187,7 +186,7 @@ func (proj *project) selectScope() (selectionResult, error) {
 		}
 	}
 	if len(paths) == 0 || len(result.unmatched) > 0 {
-		result.scope = "gate"
+		result.scope = top
 	}
 	return result, nil
 }
@@ -246,11 +245,12 @@ func (proj *project) printSelection(choice selectionResult) {
 	for _, rule := range choice.matches {
 		fmt.Fprintf(proj.stdout, "  rule: %s -> %s (%s)\n", rule.pattern, rule.scope, joinComma(rule.paths))
 	}
+	top := config.TopScope(proj.section)
 	for _, file := range choice.unmatched {
-		fmt.Fprintf(proj.stdout, "  unmatched: %s -> gate\n", file)
+		fmt.Fprintf(proj.stdout, "  unmatched: %s -> %s\n", file, top)
 	}
 	if len(choice.matches) == 0 && len(choice.unmatched) == 0 {
-		fmt.Fprintln(proj.stdout, "  no changed path -> gate")
+		fmt.Fprintf(proj.stdout, "  no changed path -> %s\n", top)
 	}
 	if when := textOf(objectOf(objectOf(proj.section["scopes"])[choice.scope])["when"]); when != "" {
 		fmt.Fprintf(proj.stdout, "  when: %s\n", when)

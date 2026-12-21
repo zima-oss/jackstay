@@ -36,7 +36,7 @@ The built-in rules, by id:
 | `git-clean-force` | `git clean -f` | `git clean -n`, then `jst trash <path>` |
 | `git-rm-force` | `git rm -f` | `git rm`; `git rm --cached` |
 | `git-push-force` | `git push --force`, `-f`, `+refspec`, `--mirror` | `--force-with-lease --force-if-includes` |
-| `git-push-prune`, `git-push-delete-protected` | `git push --prune`; deleting `main` or `master` on the remote | `--prune --dry-run`; one `--delete` |
+| `git-push-prune`, `git-push-delete-protected` | `git push --prune`; deleting `main`, `master` or the configured default branch (`cards.branch`, `release.base`) on the remote | `--prune --dry-run`; one `--delete` |
 | `git-branch-force-delete` | `git branch -D` of a branch whose commits are nowhere else (a warning when its pull request is merged on the host) | `jst tidy --branch <name>`; `git branch -d` |
 | `git-branch-reset` | `git checkout -B`, `git switch -C`, `git branch -f` over a branch that would lose commits | `git tag archive/<name> <name>` first |
 | `git-stash-drop`, `git-stash-clear` | `git stash drop` (warns by default), `git stash clear` | `git stash apply`; `git stash branch` |

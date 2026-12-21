@@ -11,12 +11,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/zima-oss/jackstay/internal/adopt"
 	"github.com/zima-oss/jackstay/internal/choices"
+	"github.com/zima-oss/jackstay/internal/clonestate"
 )
 
 const setupUsage = "usage: jst setup [--plan] [--json] [--chat] [--prefix DIR] | jst setup --yes --select path|sandbox [--prefix DIR] | jst setup --autonomy MODE | jst setup --reviewer WHO"
@@ -67,6 +69,10 @@ type SetupItem struct {
 	mode        os.FileMode
 	// grants are the paths a sandbox repair makes before it writes the settings.
 	grants []string
+	// clone is the clone setup runs in, added to the known clones of stateHome once the sandbox
+	// repair that grants its folder is applied; the zero Clone for none.
+	stateHome string
+	clone     clonestate.Clone
 }
 
 // SetupPlan retains doctor's manual findings; setup never guesses repairs for them.
@@ -164,7 +170,7 @@ func planSetup(report Report, home, shell string) SetupPlan {
 				item.Fix = "put the install's bin folder first on PATH in your shell's configuration"
 			}
 		}
-		if finding.Kind == "sandbox-blocks-state" || finding.Kind == "sandbox-writes-evidence" {
+		if finding.Kind == "sandbox-blocks-state" || finding.Kind == "sandbox-blocks-clone-state" || finding.Kind == "sandbox-writes-evidence" {
 			if sandboxPlanned {
 				continue
 			}
@@ -187,8 +193,11 @@ func planSandbox(report Report, finding Finding) SetupItem {
 	if item.Path == "" || stateHome == "" {
 		return item
 	}
-	grants := SandboxGrants(stateHome, projects)
-	original, replacement, mode, change, err := prepareSandbox(item.Path, stateHome, projects, evidence)
+	cacheTest, _ := report.Facts["cache_test"].(string)
+	current, _ := report.Facts["current_clone"].(clonestate.Clone)
+	scope := cloneScope(stateHome, projects, evidence, cacheTest, current)
+	grants := SandboxGrants(stateHome, projects, scope)
+	original, replacement, mode, change, err := prepareSandbox(item.Path, stateHome, projects, evidence, scope)
 	switch {
 	case errors.Is(err, errNothingToChange):
 		item.Fix = finding.Fix
@@ -198,12 +207,15 @@ func planSandbox(report Report, finding Finding) SetupItem {
 	default:
 		item.Status = "ready"
 		item.Text = "let Claude Code's sandbox write only the jackstay folders jst writes from it (the journal, the lock, chat, " +
-			"jobs, the brief, ids, the trash); receipts, review rounds and the run log stay read-only there, so " +
+			"jobs, the brief, ids, the known clones, the trash, each known clone's folder); receipts, review rounds and the run log stay read-only there, so " +
 			"`jst test` and `jst review`, which record them, run outside the sandbox"
 		item.Fix = "change sandbox.filesystem.allowWrite in " + item.Path
 		item.Add = strings.Join(change.Added, "\n")
 		item.Diff = sandboxDiff(item.Path, change)
 		item.original, item.replacement, item.mode, item.grants = original, replacement, mode, grants
+		if slices.Contains(grants, clonestate.Folder(current.Common)) {
+			item.stateHome, item.clone = stateHome, current
+		}
 	}
 	if len(change.Kept) > 0 {
 		quoted := make([]string, len(change.Kept))
@@ -305,6 +317,13 @@ func RunSetup(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	inputs := RealInputs(prefix)
+	// Run inside a checkout, the sandbox repair grants its clone folder too, and only applying that
+	// repair makes the folder and adds the clone to the known ones: a plan writes nothing.
+	if here, err := os.Getwd(); err == nil {
+		if inputs.CurrentClone, err = clonestate.Find(here); err != nil {
+			fmt.Fprintf(stderr, "jst setup: this checkout's clone cannot be found: %v\n", err)
+		}
+	}
 	// Settings lives under ~/.claude; the profile belongs directly under account home.
 	plan := planSetup(Diagnose(inputs), filepath.Dir(filepath.Dir(inputs.Settings)), os.Getenv("SHELL"))
 	plan.Items = append(plan.Items, autonomyItem(adopt.MachineAutonomy()), reviewerItem(choices.MachineAnswers()))
@@ -474,7 +493,12 @@ func executeSetup(plan SetupPlan, yes bool, selected map[string]bool, stdin io.R
 			var backup string
 			var err error
 			if item.ID == "sandbox" {
-				if err = makeGrants(item.grants); err == nil {
+				// The clone is known before the settings name its folder: an apply cut short leaves a
+				// known clone whose grant doctor reports and setup offers again.
+				if err = makeGrants(item.grants); err == nil && item.clone.Common != "" {
+					_, err = clonestate.Remember(item.stateHome, item.clone.Marker, item.clone.Common)
+				}
+				if err == nil {
 					backup, err = replaceWithBackup(item.Path, item.original, item.replacement, item.mode)
 				}
 			} else {
