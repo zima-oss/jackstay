@@ -376,10 +376,11 @@ func TestTheSlicesOfALandedBatchBranchAreFinished(t *testing.T) {
 }
 
 // How batch int lands in revertedRight: squashed with its branch kept, or merged with its branch
-// deleted.
+// deleted or kept.
 const (
-	squashWithBatch = "a squash, the batch branch kept"
-	mergeCommit     = "a merge commit, the batch branch deleted"
+	squashWithBatch      = "a squash, the batch branch kept"
+	mergeCommit          = "a merge commit, the batch branch deleted"
+	mergeCommitWithBatch = "a merge commit, the batch branch kept"
 )
 
 // landInt lands batch int (checked out at batch) as landing says.
@@ -391,8 +392,56 @@ func (fix *fixture) landInt(batch, landing string) {
 	}
 	fix.repo.Git("merge", "-q", "--no-ff", "-m", "the batch", "int")
 	fix.repo.Git("push", "-q", "origin", "main")
-	fix.repo.Git("worktree", "remove", batch)
-	fix.repo.Git("branch", "-D", "int")
+	if landing == mergeCommit {
+		fix.repo.Git("worktree", "remove", batch)
+		fix.repo.Git("branch", "-D", "int")
+	}
+}
+
+// A batch whose merge main reverted (`git revert -m 1`, a host's revert button) has not landed:
+// its slices are kept whether its branch is gone or still here (merged, so read from main all the
+// same). A revert of that revert lands them.
+func TestTheSlicesOfABatchWhoseMergeWasRevertedAreKept(t *testing.T) {
+	for _, landing := range []string{mergeCommit, mergeCommitWithBatch} {
+		for _, reverts := range []int{1, 2} {
+			fix := newFixture(t)
+			batch, _ := fix.overlappingBatch()
+			fix.landInt(batch, landing)
+			fix.repo.Git("revert", "--no-edit", "-m", "1", "HEAD")
+			if reverts == 2 {
+				fix.repo.Git("revert", "--no-edit", "HEAD")
+			}
+			fix.repo.Git("push", "-q", "origin", "main")
+			got := branchVerdicts(fix.plain(scope{}))
+			for _, name := range []string{"left", "right"} {
+				landed := got[name].Remove && got[name].Why.ID == whyBatchLanded
+				kept := !got[name].Remove && got[name].Why.ID == whyOwnWork
+				if (reverts == 1 && !kept) || (reverts == 2 && !landed) {
+					t.Errorf("%s, %d reverts, %s: %+v", landing, reverts, name, got[name])
+				}
+			}
+		}
+	}
+}
+
+// A batch squashed into main and then reverted there adds something again, so neither it nor its
+// slices are finished.
+func TestTheSlicesOfASquashRevertedOnMainAreKept(t *testing.T) {
+	fix := newFixture(t)
+	batch, _ := fix.overlappingBatch()
+	fix.landInt(batch, squashWithBatch)
+	fix.repo.Git("revert", "--no-edit", "HEAD")
+	fix.repo.Git("push", "-q", "origin", "main")
+	found := fix.plain(scope{})
+	got := branchVerdicts(found)
+	for _, name := range []string{"left", "right"} {
+		if got[name].Remove || got[name].Why.ID != whyOwnWork {
+			t.Errorf("%s: %+v", name, got[name])
+		}
+	}
+	if tree := treeVerdicts(found)["int"]; tree.Remove || tree.Why.ID != whyOwnWork {
+		t.Errorf("the batch: %+v", tree)
+	}
 }
 
 // revertedRight is the verdicts on the slices of batch int after right's member commit is reverted

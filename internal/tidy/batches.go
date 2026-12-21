@@ -69,8 +69,10 @@ func batchLanded(ctx context.Context, judge *judge, tip string) bool {
 // landedByMerge are the slices of the batches merged into ref since tip that landed with them:
 // `SLICE@TIP` → the batch's name. A batch merged in is a merge on ref's first-parent line since
 // tip whose other parent's first-parent line, back to the merge's first parent, reaches the
-// batch's first commit `Batch: NAME`; whether a member commit is in effect is judged over every
-// commit of tip..ref, so a revert on the batch or on ref after the merge counts.
+// batch's first commit `Batch: NAME`; whether the merge and a member commit are in effect is
+// judged over every commit of tip..ref, so a revert on the batch, a revert on ref after the merge,
+// and a revert of the merge itself all count. A merged batch branch has no commits over the
+// default branch, so landedBatches never reads it: whether it is in effect is asked here only.
 func (here repo) landedByMerge(ctx context.Context, ref, tip string) map[string]string {
 	found := map[string]string{}
 	if strings.HasPrefix(ref, "-") || strings.HasPrefix(tip, "-") {
@@ -92,6 +94,11 @@ func (here repo) landedByMerge(ctx context.Context, ref, tip string) map[string]
 				}
 				if effect == nil {
 					effect = inEffect(here.commits(ctx, tip+".."+ref))
+				}
+				if !effect[parents[0]] {
+					// The merge was reverted (`git revert -m 1`, a host's revert button): nothing of
+					// the batch is on ref, unless a revert of that revert brought it back.
+					break
 				}
 				for member := range landedMembers(batch[:index+1], effect) {
 					found[member] = name

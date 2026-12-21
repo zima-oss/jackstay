@@ -115,7 +115,8 @@ changed the same lines, resolved in the batch, would not merge cleanly, so tidy 
 commits: a slice is finished when the batch holds its member commits, none of them reverted, and
 the newest names the slice's tip. After a squash, tidy knows the batch by its branch only, so run
 `jst tidy --fix` before deleting the batch branch by hand: one sweep removes the batch and its
-slices together. A batch merged with a merge commit is read from the default branch. A slice with
+slices together. A batch merged with a merge commit is read from the default branch; if that merge was reverted
+there, its slices are kept. A slice with
 commits after the tip the batch took is kept, and so is one reverted out of the batch (until a
 revert of that revert puts it back).
 Every flag and exit status: `jst batch add --help`.

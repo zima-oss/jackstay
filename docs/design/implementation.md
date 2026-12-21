@@ -1356,7 +1356,11 @@ follows the last one). No file, ref or config key of jackstay's records it.
   reaches `Batch: NAME`). Over the source's commits, child before parent, a commit is in effect
   unless a later commit in effect reverts it (`This reverts commit H`, H whole or a prefix), so a
   revert of a revert restores it; for a merged batch every commit since the slice counts, a revert
-  on the default branch too. A slice is finished when the source has at least one member commit of
+  on the default branch too, and the merge itself must be in effect (a revert of the merge, `git
+  revert -m 1` or a host's revert button, takes the whole batch back out). A merged batch branch
+  has no commits over the default branch, so it is read only as a merged batch, whether its
+  branch is here or gone; a squash reverted on the default branch makes the batch branch add
+  something again, so it is no source. A slice is finished when the source has at least one member commit of
   it, every one is in effect, and the newest names exactly its tip. The member lines of a squash's
   message are never read: a revert there names a commit that is not on the default branch, so it
   cannot be judged. A batch landed by a squash is known by its branch while that is here: tidy reads
