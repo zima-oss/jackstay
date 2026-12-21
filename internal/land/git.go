@@ -258,16 +258,19 @@ func (work *session) filled(rules cards.Rules) string {
 }
 
 // withoutMetadata is prose with the lines filled reads as metadata taken out (`Card: `,
-// `Batch-member: ` and `Changes: ` at the first column, and revert lines), and the blank lines
+// `Batch-member: ` and `Changes: ` at the first column, and revert lines with a merge revert's
+// continuation), and the blank lines
 // left around it.
 func withoutMetadata(prose string) string {
 	var kept []string
+	previous := ""
 	for _, line := range strings.Split(prose, "\n") {
-		if strings.HasPrefix(line, "Card: ") || strings.HasPrefix(line, "Batch-member: ") || strings.HasPrefix(line, "Changes: ") ||
-			len(cards.RevertLines(line)) > 0 {
-			continue
+		dropped := strings.HasPrefix(line, "Card: ") || strings.HasPrefix(line, "Batch-member: ") || strings.HasPrefix(line, "Changes: ") ||
+			len(cards.RevertLines(line)) > 0 || cards.ContinuesRevert(previous, line)
+		previous = line
+		if !dropped {
+			kept = append(kept, line)
 		}
-		kept = append(kept, line)
 	}
 	return strings.Trim(strings.Join(kept, "\n"), "\r\n")
 }

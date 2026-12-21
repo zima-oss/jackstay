@@ -254,3 +254,18 @@ func TestMissing(t *testing.T) {
 		t.Errorf("more in the description %+v", got)
 	}
 }
+
+// A merge's revert continues its line; the continuation goes with it, and nothing else does.
+func TestRevertLinesKeepAMergeRevertsContinuation(t *testing.T) {
+	message := "Revert \"Merge x\"\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567, reversing\nchanges made to abcdef1234567.\nchanges made to nothing\n"
+	want := []string{"This reverts commit 0123456789abcdef0123456789abcdef01234567, reversing", "changes made to abcdef1234567."}
+	if got := RevertLines(message); !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
+	}
+	if commits, pulls := Reverted(message); len(commits) != 1 || len(pulls) != 0 {
+		t.Errorf("commits %v, pulls %v", commits, pulls)
+	}
+	if got := RevertLines("prose\nchanges made to x."); len(got) != 0 {
+		t.Errorf("a continuation alone %q", got)
+	}
+}

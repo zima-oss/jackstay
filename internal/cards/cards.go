@@ -237,15 +237,26 @@ func Reverted(message string) (commits []string, pulls []int) {
 	return commits, pulls
 }
 
-// RevertLines are a message's lines that say what it reverts (Reverted's), trimmed, in order.
+// RevertLines are a message's lines that say what it reverts (Reverted's), trimmed, in order; the
+// revert of a merge keeps the line git continues it with (`This reverts commit H, reversing` /
+// `changes made to P.`).
 func RevertLines(message string) []string {
 	var found []string
+	previous := ""
 	for _, text := range strings.Split(strings.ReplaceAll(message, "\r", ""), "\n") {
-		if revertsCommit.MatchString(text) || revertsPull.MatchString(text) {
+		if revertsCommit.MatchString(text) || revertsPull.MatchString(text) || ContinuesRevert(previous, text) {
 			found = append(found, strings.TrimSpace(text))
 		}
+		previous = text
 	}
 	return found
+}
+
+// ContinuesRevert says whether line is the second line of a merge's revert, `changes made to P.`,
+// right after previous, `This reverts commit H, reversing`.
+func ContinuesRevert(previous, line string) bool {
+	return revertsCommit.MatchString(previous) && strings.HasSuffix(strings.TrimSpace(previous), ", reversing") &&
+		strings.HasPrefix(strings.TrimSpace(line), "changes made to ")
 }
 
 // BatchMembers are a message's `Batch-member: BRANCH@SHA` lines (at the first column), trimmed, in

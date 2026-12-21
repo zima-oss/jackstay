@@ -1360,3 +1360,16 @@ func TestTheMetadataBlockComesFromTheWholeMessages(t *testing.T) {
 		})
 	}
 }
+
+// The revert of a merge says what it reverts on two lines; both leave the prose for the block.
+func TestAMergeRevertsTwoLinesTravelTogether(t *testing.T) {
+	land := newLandRepo(t, cardSettings, twoCards, nil)
+	land.Git("commit", "-q", "--amend", "--allow-empty", "--cleanup=verbatim", "-m",
+		"Revert \"Merge x\"\n\nWhy.\nThis reverts commit 0123456789abcdef0123456789abcdef01234567, reversing\nchanges made to abcdef1234567.\n\nCard: APP-1\n")
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.expect(0, "landed", "--title", "revert a merge")
+	want := "Why.\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567, reversing\nchanges made to abcdef1234567.\n\nCard: APP-1\n"
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
+		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
+	}
+}
