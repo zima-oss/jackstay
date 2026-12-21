@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/gitcli"
@@ -25,9 +26,9 @@ import (
 func init() {
 	cli.Register(
 		cli.Command{Name: "brief save", Summary: "save a task brief for this worktree", Usage: "usage: jst brief save --expect REV [--max-age DURATION] < brief.json\n\nSave explicit JSON with task_id, task, next (1–12 strings), optional decisions (up to 12 strings). REV is the current revision from `brief show`, initially 0. Max age defaults to `brief.max_age_hours` in jackstay.json, else 168h, and must be 1h–720h. No transcript is read.\n\nexit: 0 saved; 2 invalid input, conflict or unavailable state.\n\nexample: jst brief save --expect 0 < brief.json\n", PrivateArgs: true, Run: runSave},
-		cli.Command{Name: "brief show", Summary: "show this worktree's saved task brief", Usage: "usage: jst brief show\n\nPrint JSON with revision, freshness and brief (null after clear).\n\nexit: 0 printed; 2 invalid arguments or unavailable state.\n\nexample: jst brief show\n", PrivateArgs: true, Run: runShow},
+		cli.Command{Name: "brief show", Summary: "show this worktree's saved task brief", Usage: "usage: jst brief show\n\nPrint JSON with revision, freshness and brief (null after clear); first, cards: a `Card: ID — title (state)` line for each card this worktree's branch is bound to (jst start --card), when it is bound to any.\n\nexit: 0 printed; 2 invalid arguments or unavailable state.\n\nexample: jst brief show\n", PrivateArgs: true, Run: runShow},
 		cli.Command{Name: "brief clear", Summary: "clear this worktree's brief while preserving its revision", Usage: "usage: jst brief clear --expect REV\n\nLeave a revision tombstone, so stale writers cannot overwrite a later task.\n\nexit: 0 cleared; 2 invalid arguments, conflict or unavailable state.\n\nexample: jst brief clear --expect 1\n", PrivateArgs: true, Run: runClear},
-		cli.Command{Name: "brief claude-hook", Summary: "restore a brief after Claude Code compaction", Usage: "usage: jst brief claude-hook\n\nUse in an opt-in Claude Code SessionStart hook with matcher compact. Emits context only for this exact worktree and a fresh brief.\n\nexit: 0 context or no context; 2 invalid arguments.\n\nexample: jst brief claude-hook\n", PrivateArgs: true, Run: runClaudeHook},
+		cli.Command{Name: "brief claude-hook", Summary: "restore a brief after Claude Code compaction", Usage: "usage: jst brief claude-hook\n\nUse in an opt-in Claude Code SessionStart hook with matcher compact. Emits context only for this exact worktree: first a `Card: ID — title (state)` line for each card its branch is bound to (jst start --card), then a fresh brief.\n\nexit: 0 context or no context; 2 invalid arguments.\n\nexample: jst brief claude-hook\n", PrivateArgs: true, Run: runClaudeHook},
 	)
 }
 
@@ -160,11 +161,19 @@ func runShow(args []string, _ io.Reader, output, diagnostics io.Writer) int {
 	if freshness == "repository-changed" || freshness == "git-unavailable" {
 		brief = nil
 	}
+	var cardLines []string
+	if isCheckout(root) {
+		if cardLines, err = boundCards(root); err != nil {
+			fmt.Fprintf(diagnostics, "brief: %v\n", err)
+			return 2
+		}
+	}
 	response := struct {
-		Revision  uint64 `json:"revision"`
-		Freshness string `json:"freshness"`
-		Brief     *Brief `json:"brief"`
-	}{record.Revision, freshness, brief}
+		Cards     []string `json:"cards,omitempty"`
+		Revision  uint64   `json:"revision"`
+		Freshness string   `json:"freshness"`
+		Brief     *Brief   `json:"brief"`
+	}{cardLines, record.Revision, freshness, brief}
 	if err := json.NewEncoder(output).Encode(response); err != nil {
 		fmt.Fprintf(diagnostics, "brief: %v\n", err)
 		return 2
@@ -217,17 +226,80 @@ func runClaudeHook(args []string, input io.Reader, output, diagnostics io.Writer
 	if err != nil || !sameRoot(currentRoot, hookProject.Root) {
 		return 0
 	}
-	record, err := store.Load()
-	if err != nil || record.Brief == nil {
+	var context strings.Builder
+	// Best effort: a binding that cannot be read is said in one line, and the brief still comes.
+	var lines []string
+	if isCheckout(currentRoot) {
+		lines, err = boundCards(currentRoot)
+	}
+	if err != nil {
+		lines = []string{"The cards this branch is bound to cannot be read: " + err.Error()}
+		fmt.Fprintf(diagnostics, "brief: %v\n", err)
+	}
+	for _, line := range lines {
+		context.WriteString(line + "\n")
+	}
+	context.WriteString(savedBrief(store, currentRoot))
+	if context.Len() == 0 {
 		return 0
 	}
-	identity, err := gitIdentity(currentRoot)
+	response := struct {
+		HookSpecificOutput struct {
+			HookEventName     string `json:"hookEventName"`
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}{}
+	response.HookSpecificOutput.HookEventName = "SessionStart"
+	response.HookSpecificOutput.AdditionalContext = context.String()
+	if err := json.NewEncoder(output).Encode(response); err != nil {
+		fmt.Fprintf(diagnostics, "brief: cannot write hook response: %v\n", err)
+	}
+	return 0
+}
+
+// isCheckout says whether root is a git checkout at all (its `.git` is there): where it is not, no
+// branch is bound to anything; where it is, a binding git cannot read is an error.
+func isCheckout(root string) bool {
+	_, err := os.Lstat(filepath.Join(root, ".git"))
+	return err == nil
+}
+
+// boundCards are the lines naming the cards this worktree's branch is bound to (`jst start
+// --card`, internal/cardbinding), `Card: ID — title (state)` each, read from the card files here;
+// none when it is bound to none. A lookup that fails is an error, never taken for no binding.
+func boundCards(root string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, ids, err := cardbinding.Current(ctx, gitcli.Git{Dir: root})
 	if err != nil {
-		return 0
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	// A file that cannot be read names the cards by ID alone.
+	_, loaded, _ := config.Load(root, []string{"cards"})
+	lines := make([]string, 0, len(ids))
+	for _, id := range ids {
+		lines = append(lines, cardbinding.Describe(root, loaded.Section("cards"), id))
+	}
+	return lines, nil
+}
+
+// savedBrief is the saved brief as the hook gives it back after compaction: "" when there is none,
+// or it is not fresh for this worktree.
+func savedBrief(store Store, root string) string {
+	record, err := store.Load()
+	if err != nil || record.Brief == nil {
+		return ""
+	}
+	identity, err := gitIdentity(root)
+	if err != nil {
+		return ""
 	}
 	freshness := store.Freshness(record, identity)
 	if freshness != "current" && freshness != "head-changed" {
-		return 0
+		return ""
 	}
 	var context strings.Builder
 	context.WriteString("Saved local Jackstay task brief for this worktree; verify claims against current repository state.\n")
@@ -244,18 +316,7 @@ func runClaudeHook(args []string, input io.Reader, output, diagnostics io.Writer
 			context.WriteString("- " + item + "\n")
 		}
 	}
-	response := struct {
-		HookSpecificOutput struct {
-			HookEventName     string `json:"hookEventName"`
-			AdditionalContext string `json:"additionalContext"`
-		} `json:"hookSpecificOutput"`
-	}{}
-	response.HookSpecificOutput.HookEventName = "SessionStart"
-	response.HookSpecificOutput.AdditionalContext = context.String()
-	if err := json.NewEncoder(output).Encode(response); err != nil {
-		fmt.Fprintf(diagnostics, "brief: cannot write hook response: %v\n", err)
-	}
-	return 0
+	return context.String()
 }
 
 func sameRoot(first, second string) bool {

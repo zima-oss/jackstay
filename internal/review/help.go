@@ -7,7 +7,8 @@ const reviewHelp = `usage: jst review [REV | BASE..REV] [--task NAME] [--reviewe
 
 REV alone is reviewed against its first parent (default HEAD). An empty review.use needs
 --reviewer. Give a revision named like a subcommand after --.
-  --task NAME         the task the rounds belong to (default: the branch)
+  --task NAME         the task the rounds belong to (default: the card the branch is bound to by
+                      jst start --card, when it is bound to one; else the branch)
   --reviewer NAMES    codex, claude-code or both, comma-separated (default: review.use, else codex)
   --brief FILE        a brief file added to the prompt
   --focus TEXT        where to look hardest (it never narrows the round)
@@ -32,7 +33,7 @@ example: jst review origin/main..HEAD --task parser-fix --reviewer codex
 
 const lastHelp = `usage: jst review last [--task NAME] [--json]
 
-  --task NAME   the task (default: the branch)
+  --task NAME   the task (default: the branch's one bound card, else the branch)
   --json        as JSON
 
 exit: 0 shown, whatever the round's outcome; 2 the request or configuration, a task with no review,
@@ -43,7 +44,7 @@ example: jst review last
 
 const checkHelp = `usage: jst review check [--task NAME] BASE..REV
 
-  --task NAME   the task (default: the branch)
+  --task NAME   the task (default: the branch's one bound card, else the branch)
 
 exit: 0 reviewed and clear; 1 not clear, each reason named; 2 the request or configuration.
 

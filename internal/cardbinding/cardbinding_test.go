@@ -1,0 +1,116 @@
+package cardbinding
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/zima-oss/jackstay/internal/gitcli"
+)
+
+func newRepo(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, arguments := range [][]string{{"init", "--quiet", "-b", "feat", root},
+		{"-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "initial"}} {
+		if output, err := exec.Command("git", arguments...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s: %v", arguments, output, err)
+		}
+	}
+	return root
+}
+
+func TestSetCardsAndCurrent(t *testing.T) {
+	ctx := context.Background()
+	git := gitcli.Git{Dir: newRepo(t)}
+	if branch, ids, err := Current(ctx, git); err != nil || branch != "feat" || ids != nil {
+		t.Fatalf("unbound: %q %q %v", branch, ids, err)
+	}
+	if err := Set(ctx, git, "feat", []string{"T-1", "T-2", "T-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := git.Run(ctx, "config", "--get-all", "branch.feat.jstCard"); err != nil || string(out) != "T-1,T-2\n" {
+		t.Fatalf("written as %q %v, want one value", out, err)
+	}
+	if err := Set(ctx, git, "feat", []string{"T-1", "a,b"}); err == nil {
+		t.Fatal("an ID with a comma was written")
+	}
+	if _, ids, err := Current(ctx, git); err != nil || !slices.Equal(ids, []string{"T-1", "T-2"}) {
+		t.Fatalf("bound: %q %v", ids, err)
+	}
+	if err := Set(ctx, git, "feat", []string{"T-3"}); err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := Cards(ctx, git, "feat"); err != nil || !slices.Equal(ids, []string{"T-3"}) {
+		t.Fatalf("set again: %q %v", ids, err)
+	}
+	if err := Set(ctx, git, "feat", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := Set(ctx, git, "feat", nil); err != nil {
+		t.Fatalf("unset twice: %v", err)
+	}
+	if ids, err := Cards(ctx, git, "feat"); err != nil || ids != nil {
+		t.Fatalf("unbound again: %q %v", ids, err)
+	}
+	// A key jackstay did not write is an error, never read as a binding.
+	for _, values := range [][]string{{"T-1", "T-2"}, {"T-1,"}, {"T-1, T-2"}, {""}} {
+		if err := Set(ctx, git, "feat", nil); err != nil {
+			t.Fatal(err)
+		}
+		for _, value := range values {
+			if _, err := git.Run(ctx, "config", "--add", "branch.feat.jstCard", value); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if ids, err := Cards(ctx, git, "feat"); err == nil {
+			t.Errorf("%q read as %q", values, ids)
+		}
+	}
+	if _, err := git.Run(ctx, "checkout", "--quiet", "--detach"); err != nil {
+		t.Fatal(err)
+	}
+	if branch, ids, err := Current(ctx, git); err != nil || branch != "" || ids != nil {
+		t.Fatalf("detached: %q %q %v", branch, ids, err)
+	}
+	// Outside a repository git fails: that is an error, not a detached HEAD.
+	if _, _, err := Current(ctx, gitcli.Git{Dir: t.TempDir()}); err == nil {
+		t.Fatal("a git failure was taken for a detached HEAD")
+	}
+}
+
+func TestDescribe(t *testing.T) {
+	root := t.TempDir()
+	folder := filepath.Join(root, "docs", "cards")
+	if err := os.MkdirAll(folder, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"T-1-a.md": "---\n{\"id\": \"T-1\", \"title\": \"Parse dates\", \"state\": \"active\"}\n---\n# Other\n",
+		"T-2-b.md": "---\n{\"id\": \"T-2\", \"state\": \"done\"}\n---\nText.\n# Empty state\n",
+		"T-3-c.md": "no front matter\n",
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	section := map[string]any{"dir": "docs/cards", "id": "T-[0-9]+"}
+	cases := map[string]string{
+		"T-1": "Card: T-1 — Parse dates (active)",
+		"T-2": "Card: T-2 — Empty state (done)",
+		"T-3": "Card: T-3",
+		"T-4": "Card: T-4 (no card file)",
+	}
+	for id, want := range cases {
+		if got := Describe(root, section, id); got != want {
+			t.Errorf("%s: got %q, want %q", id, got, want)
+		}
+	}
+	if got := Describe(root, nil, "T-1"); got != "Card: T-1" {
+		t.Errorf("no cards section: %q", got)
+	}
+}

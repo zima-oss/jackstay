@@ -192,9 +192,12 @@ type options struct {
 	change, title, bodyFile, reason string
 	cards                           []string
 	prepare, confirm, plan          bool
-	closes                          bool // the --card IDs are written `ID (closes)`
-	timeout, interval               time.Duration
-	lines                           int
+	// closesAll is a bare --closes: every card (given or bound) is written `ID (closes)`;
+	// closesIDs are those --closes ID names.
+	closesAll         bool
+	closesIDs         []string
+	timeout, interval time.Duration
+	lines             int
 }
 
 func parseOptions(args []string, settings config.GitHub, stderr io.Writer) (options, error) {
@@ -216,14 +219,15 @@ func parseOptions(args []string, settings config.GitHub, stderr io.Writer) (opti
 	var cardIDs listFlag
 	flags.Var(&cardIDs, "card", "the card this is work for (repeatable), or `none` with --reason")
 	reason := flags.String("reason", "", "why a change is no card's work (with --card none)")
-	closes := flags.Bool("closes", false, "this change finishes the --card cards: written `ID (closes)`")
+	var closes closesFlag
+	flags.Var(&closes, "closes", "this change finishes the cards (all, or the one named; repeatable): written `ID (closes)`")
 	prepare := flags.Bool("prepare", false, "stop before the merge: a person merges")
 	confirm := flags.Bool("confirm", false, "a person at a terminal confirms the merge by typing the change's number")
 	plan := flags.Bool("plan", false, "print the plan and stop")
 	timeout := flags.Float64("timeout", timeoutDefault, "seconds to wait for the checks")
 	interval := flags.Float64("interval", intervalDefault, "seconds between looks")
 	lines := flags.Int("lines", linesDefault, "log lines to show per failed check")
-	if err := flags.Parse(args); err != nil {
+	if err := flags.Parse(closesWithItsID(args)); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return options{}, err
 		}
@@ -233,9 +237,14 @@ func parseOptions(args []string, settings config.GitHub, stderr io.Writer) (opti
 		return options{}, failf(exitInvalid, "jst land takes no words besides its flags: %s", strings.Join(flags.Args(), " "))
 	}
 	chosen := options{change: *change, title: *title, bodyFile: *bodyFile, reason: *reason, cards: cardIDs,
-		prepare: *prepare, confirm: *confirm, plan: *plan, lines: *lines, closes: *closes}
-	if chosen.closes && (len(chosen.cards) == 0 || slices.Contains(chosen.cards, "none")) {
-		return options{}, failf(exitInvalid, "--closes marks the --card cards finished: give --card ID")
+		prepare: *prepare, confirm: *confirm, plan: *plan, lines: *lines, closesAll: closes.all, closesIDs: closes.ids}
+	if chosen.closing() && slices.Contains(chosen.cards, "none") {
+		return options{}, failf(exitInvalid, "--closes marks cards finished, and --card none names none")
+	}
+	if len(chosen.cards) > 0 {
+		if err := chosen.closesAmong(chosen.cards, "the --card cards"); err != nil {
+			return options{}, err
+		}
 	}
 	var err error
 	if chosen.timeout, err = seconds("timeout", *timeout, false); err != nil {
@@ -345,14 +354,7 @@ func (work *session) connect() error {
 // run is steps 1 to 7 of docs/design/land.md section 3.1. The plan is printed first; --plan
 // stops there.
 func (work *session) run() (int, error) {
-	ids := work.options.cards
-	if work.options.closes {
-		ids = make([]string, 0, len(work.options.cards))
-		for _, id := range work.options.cards {
-			ids = append(ids, id+" (closes)")
-		}
-	}
-	line, err := cardLine(ids, work.options.reason)
+	line, err := cardLine(work.options.marked(work.options.cards), work.options.reason)
 	if err != nil {
 		return 0, err
 	}
@@ -362,6 +364,12 @@ func (work *session) run() (int, error) {
 	change, open, err := work.selectChange()
 	if err != nil {
 		return 0, err
+	}
+	bound := ""
+	if len(work.options.cards) == 0 {
+		if bound, err = work.boundLine(open); err != nil {
+			return 0, err
+		}
 	}
 	if open {
 		work.base = change.Base
@@ -389,12 +397,12 @@ func (work *session) run() (int, error) {
 	if err := cardsNeedAMergeCommit(methodOf(basePolicy), cardsSectionOf(baseFile) != nil); err != nil {
 		return 0, err
 	}
-	body, err := work.newDescription(open, line, baseFile, baseTip, change.Body)
+	body, err := work.newDescription(open, line, bound, baseFile, baseTip, change.Body)
 	if err != nil {
 		return 0, err
 	}
 	needsPass := baseHasPolicy && changedPassRequired(basePolicy, baseFile)
-	work.printPlan(open, ahead, rules, basePolicy, baseHasPolicy, needsPass, open && line != "")
+	work.printPlan(open, ahead, rules, basePolicy, baseHasPolicy, needsPass, open && (line != "" || bound != ""))
 	if work.options.plan {
 		work.say("\n--plan: stopping here")
 		return exitPlanned, nil

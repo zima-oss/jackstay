@@ -23,6 +23,27 @@ when git ignores that folder, else `<checkout>-worktrees/NAME` beside the checko
 worktrees through git, wherever they are. `--path` chooses the folder;
 `--from REF` starts from another commit. Every flag and exit status: `jst start --help`.
 
+`--card ID` (repeatable) says which cards the branch is work for. Each card needs a file in
+`cards.dir` at the commit the branch starts from (else exit 2). The binding is written to the
+clone's git config as `branch.NAME.jstCard`, one value with the IDs joined by commas (`T-1,T-2`),
+in one write right after the branch is made, and nowhere else; `jst tidy --fix` removes it with the
+branch. A start and a tidy of one name wait for each other (a tidy finds a branch being started
+checked out, and keeps it), and a binding a deleted branch of the name left is cleared, with or
+without `--card`. A start stopped between the branch and its binding leaves the branch with no
+binding, never part of one: run `jst tidy --fix --branch NAME` and start again. When the worktree
+fails after them (a `post-checkout` hook, say), the branch and its binding stay, and `jst start`
+says what is left.
+Three commands take the binding as their default:
+
+- `jst land` without `--card` names the bound cards in a new change request's description, beside
+  the commits' own `Card:` lines; `--closes` finishes them all, `--closes ID` one of them.
+- `jst review` without `--task` files its rounds under the card when the branch is bound to one.
+- `jst brief show` and `jst brief claude-hook` give `Card: ID — title (state)` first.
+
+```sh
+jst start fix-parser --card T-140
+```
+
 ## Bring a branch up to date: `jst sync`
 
 ```sh
@@ -114,7 +135,7 @@ jst checks run-wait release --ref main
 ## `jst land`
 
 ```text
-jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes] [--reason TEXT]
+jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes [ID]]... [--reason TEXT]
          [--prepare | --confirm] [--plan] [--timeout S] [--interval S] [--lines N]
 jst land status [--change N|URL]
 jst land find (--head BRANCH | --search TEXT) [--repo URL] [--state STATE] [--wait S]
@@ -168,7 +189,14 @@ the branch's commits: the description is one commit's body, or the commits' subj
 the newest `Changes:` and `Card:` lines their bodies hold. It refuses only when neither gives one. `jst land --card
 ID` on a change request that is open already replaces the `Card:` line of its description. `jst land
 --card ID --closes` writes `Card: ID (closes)`: the change finishes the card, whose file must then
-say `done` or `verified` in the merge.
+say `done` or `verified` in the merge; `--closes ID` finishes one of the cards and leaves the others
+bare.
+
+Without `--card`, the cards the branch is bound to (`jst start --card`) stand in for it. In a new
+change request's description they join the commits' lines, first, so a card or a `(closes)` a
+commit gives is kept. An open change request or a `--body-file` keeps its description unless
+`--closes` is given: a second `jst land` after a pending wait does not undo a `(closes)` the first
+one wrote.
 
 The human paths are the globs in `human_paths`; `jst adopt` proposes `.claude/settings.json`, and
 `jackstay.json` and workflows are ordinary paths unless you list them. `jst adopt --plan` and

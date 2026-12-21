@@ -1,0 +1,191 @@
+// Package cardbinding is a branch's binding to the cards it is work for: the git config key
+// `branch.<name>.jstCard`, one value, the IDs joined by commas, which `jst start NAME --card ID` writes
+// (docs/design/implementation.md, section 4.1). The binding lives in the clone's git config and
+// nowhere else; `jst tidy` unsets it with the branch, and both hold the name's Lock while they do.
+// `jst land`, `jst review` and `jst brief` read it for their defaults.
+package cardbinding
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/zima-oss/jackstay/internal/cards"
+	"github.com/zima-oss/jackstay/internal/flock"
+	"github.com/zima-oss/jackstay/internal/gitcli"
+	"github.com/zima-oss/jackstay/internal/project"
+	"github.com/zima-oss/jackstay/internal/series"
+)
+
+// Key is the name of the binding in a branch's git config section.
+const Key = "jstCard"
+
+// Git asks git a question (internal/gitcli.Git is one).
+type Git interface {
+	Run(ctx context.Context, args ...string) ([]byte, error)
+}
+
+func configKey(branch string) string { return "branch." + branch + "." + Key }
+
+// separator joins the IDs in the binding's one value: `T-1,T-2`.
+const separator = ","
+
+// Cards are the cards branch is bound to, in the order they were bound (nil: none). The binding
+// is one value, the IDs joined by commas, written in one git operation (Set); a key with more than
+// one value, an empty item or an item with a space is not one jackstay wrote, and is an error,
+// never read as part of a binding.
+func Cards(ctx context.Context, git Git, branch string) ([]string, error) {
+	if branch == "" {
+		return nil, nil
+	}
+	out, err := git.Run(ctx, "config", "--get-all", configKey(branch))
+	var exitErr *gitcli.ExitError
+	if errors.As(err, &exitErr) && exitErr.Code == 1 {
+		return nil, nil // the key is not set
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the cards of branch %s cannot be read: %w", branch, err)
+	}
+	values := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	if len(values) != 1 {
+		return nil, fmt.Errorf("git config %s has %d values, not the one list of cards `jst start --card` writes", configKey(branch), len(values))
+	}
+	ids := strings.Split(values[0], separator)
+	for _, id := range ids {
+		if id == "" || strings.ContainsFunc(id, unicode.IsSpace) {
+			return nil, fmt.Errorf("git config %s is %q, not a list of card IDs joined by %q", configKey(branch), values[0], separator)
+		}
+	}
+	return ids, nil
+}
+
+// Lock takes the clone-wide lock of a branch name, waiting until ctx ends: an exclusive flock on
+// `<git common dir>/jackstay/locks/branch-<hash of the name>.lock`, which the kernel gives back
+// when the process ends however it ends. `jst start` holds it while it makes the branch and writes
+// its binding, and `jst tidy --fix` while it deletes the branch and unsets the binding, so neither
+// sees the other half done: a binding is only ever written or unset by the one holding the name.
+func Lock(ctx context.Context, git Git, branch string) (*flock.File, error) {
+	out, err := git.Run(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return nil, fmt.Errorf("the lock of branch %s: the clone's git folder cannot be read: %w", branch, err)
+	}
+	sum := sha256.Sum256([]byte(branch))
+	place := filepath.Join(strings.TrimSpace(string(out)), "jackstay", "locks", "branch-"+hex.EncodeToString(sum[:12])+".lock")
+	held, err := flock.TryFile(place)
+	if errors.Is(err, flock.ErrBusy) {
+		LockWaiting(branch)
+		held, err = flock.WaitFile(ctx, place)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the lock of branch %s (%s) cannot be taken: %w", branch, place, err)
+	}
+	return held, nil
+}
+
+// LockWaiting is called when Lock finds the name's lock held and is about to wait for it: tests
+// of start and tidy learn from it, with no clock, that one is waiting for the other.
+var LockWaiting = func(branch string) {}
+
+// Set makes ids (an ID given twice once) the cards branch is bound to, in one git operation
+// (`git config --replace-all` writes the whole list or nothing); none unbinds it. A branch deleted
+// by `git update-ref -d` (as `jst tidy` deletes one) leaves its config behind, so a new branch of
+// the same name would find a binding it never had: tidy unsets it after the ref is gone, and start
+// clears it before it makes a branch of the name, both holding the name's Lock.
+func Set(ctx context.Context, git Git, branch string, ids []string) error {
+	if len(ids) == 0 {
+		_, err := git.Run(ctx, "config", "--unset-all", configKey(branch))
+		var exitErr *gitcli.ExitError
+		if err != nil && (!errors.As(err, &exitErr) || exitErr.Code != 5) { // 5: the key is not set
+			return fmt.Errorf("the cards of branch %s cannot be unset: %w", branch, err)
+		}
+		return nil
+	}
+	var unique []string
+	for _, id := range ids {
+		if id == "" || strings.Contains(id, separator) || strings.ContainsFunc(id, unicode.IsSpace) {
+			return fmt.Errorf("%q is not a card ID a binding holds", id)
+		}
+		if !slices.Contains(unique, id) {
+			unique = append(unique, id)
+		}
+	}
+	if _, err := git.Run(ctx, "config", "--replace-all", configKey(branch), strings.Join(unique, separator)); err != nil {
+		return fmt.Errorf("branch %s cannot be bound to %s: %w", branch, strings.Join(unique, ", "), err)
+	}
+	return nil
+}
+
+// Current is the checked-out branch ("" when HEAD is detached) and the cards it is bound to. A
+// detached HEAD is no error; git failing to say is one.
+func Current(ctx context.Context, git Git) (string, []string, error) {
+	out, err := git.Run(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
+	var exitErr *gitcli.ExitError
+	if errors.As(err, &exitErr) && exitErr.Code == 1 { // --quiet: 1 is a detached HEAD
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("the checked-out branch cannot be read: %w", err)
+	}
+	branch := strings.TrimSpace(string(out))
+	ids, err := Cards(ctx, git, branch)
+	return branch, ids, err
+}
+
+// Describe is the line that names a bound card: `Card: ID — title (state)`, read from the card's
+// file in the checkout at root by the `cards` section (its `title` member, else its first `# `
+// heading). What cannot be read is left out: `Card: ID (no card file)` when the file is not there.
+func Describe(root string, section map[string]any, id string) string {
+	rules, err := cards.FromSection(section)
+	if err != nil {
+		return "Card: " + id
+	}
+	repo := project.Repo{Root: root}
+	entries, err := repo.ReadDir(rules.Dir)
+	if err != nil {
+		return "Card: " + id + " (no card file)"
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || rules.IDOfFile(entry.Name()) != id {
+			continue
+		}
+		data, err := repo.ReadFile(path.Join(rules.Dir, entry.Name()))
+		if err != nil {
+			return "Card: " + id
+		}
+		matter, err := series.ReadFrontMatter(string(data))
+		if err != nil {
+			return "Card: " + id
+		}
+		line := "Card: " + id
+		if title := titleOf(matter); title != "" {
+			line += " — " + title
+		}
+		if state, _ := matter.Get("state"); state != nil {
+			line += fmt.Sprintf(" (%v)", state)
+		}
+		return line
+	}
+	return "Card: " + id + " (no card file)"
+}
+
+// titleOf is a card's `title` member, else the text of its body's first `# ` heading.
+func titleOf(matter series.FrontMatter) string {
+	if title, _ := matter.Get("title"); title != nil {
+		if text, ok := title.(string); ok && strings.TrimSpace(text) != "" {
+			return strings.TrimSpace(text)
+		}
+	}
+	for _, line := range strings.Split(matter.Body, "\n") {
+		if heading, ok := strings.CutPrefix(line, "# "); ok {
+			return strings.TrimSpace(heading)
+		}
+	}
+	return ""
+}

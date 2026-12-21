@@ -58,6 +58,14 @@ A brief is fresh for seven days, or `brief.max_age_hours` in `jackstay.json`; `-
 | `repository-changed` (another repository at the same path) | stays silent; `show` hides the old body: clear it and save a new task |
 | `git-unavailable`, `absent` | stays silent |
 
+## The card a branch is work for
+
+When the worktree's branch was made with `jst start NAME --card ID`, `show` starts with
+`"cards": ["Card: ID — title (state)"]`, read from the card's file in the worktree, and the hook
+starts its context with the same lines, even when no brief is saved. The title is the card's
+`title` field, else its first `# ` heading. A binding that cannot be read is never taken for none:
+`show` says why and exits 2, and the hook says it in one line and still gives the brief.
+
 ## Install the Claude Code hook
 
 Merge this `SessionStart` entry into the `hooks` object of the project's `.claude/settings.json`,

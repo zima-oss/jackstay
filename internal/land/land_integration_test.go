@@ -1383,6 +1383,76 @@ func TestClosesNeedsACard(t *testing.T) {
 	land := newLandRepo(t, cardSettings, firstCard, nil)
 	land.expect(2, "invalid", "--title", "a feature", "--closes")
 	land.expect(2, "invalid", "--title", "a feature", "--card", "none", "--reason", "x", "--closes")
+	land.expect(2, "invalid", "--title", "a feature", "--card", "APP-1", "--closes", "APP-2")
+}
+
+// bind binds the branch feat to cards, as `jst start feat --card ID` does.
+func (land *landRepo) bind(ids ...string) {
+	land.Git("config", "--replace-all", "branch.feat.jstCard", strings.Join(ids, ","))
+}
+
+// Without --card the cards the branch is bound to name the change: the description names them,
+// first, beside the commits' lines.
+func TestTheBoundCardsStandInForCard(t *testing.T) {
+	land := newLandRepo(t, cardSettings, firstCard, nil)
+	land.bind("APP-1")
+	out := land.expect(0, "landed", "--title", "a feature")
+	contains(t, out, "branch feat is work for APP-1")
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != "Card: APP-1\n" {
+		t.Fatalf("opens %+v", land.host.opens)
+	}
+}
+
+// A bound card joins the union of the commits' lines: a `(closes)` a commit gives is kept.
+func TestABoundCardKeepsTheCommitsCloses(t *testing.T) {
+	land := newLandRepo(t, cardSettings, twoCards, nil)
+	twoCardsCommits(land)
+	land.bind("APP-2")
+	land.expect(0, "landed", "--title", "two slices")
+	want := "- feature\n- first slice\n- second slice\n\nCard: APP-2 (closes), APP-1\n" +
+		"Batch-member: slice-2@0123456789abcdef0123456789abcdef01234567\n"
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != want {
+		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
+	}
+}
+
+// A bare --closes finishes every bound card; --closes ID one of them, and an ID the branch is not
+// bound to is refused.
+func TestClosesFinishesTheBoundCards(t *testing.T) {
+	land := newLandRepo(t, cardSettings, twoCards, nil)
+	land.bind("APP-1", "APP-2")
+	out := land.expect(2, "invalid", "--title", "a feature", "--closes", "APP-3")
+	contains(t, out, "the cards branch feat is bound to are APP-1, APP-2")
+	land.expect(1, "refused", "--title", "a feature", "--closes")
+	land.expect(0, "landed", "--title", "a feature", "--closes", "APP-2")
+	if len(land.host.opens) != 1 || land.host.opens[0].Body != "Card: APP-1, APP-2 (closes)\n" {
+		t.Fatalf("opens %+v", land.host.opens)
+	}
+}
+
+// On an open change request a bound card changes nothing without --closes: a second call must not
+// undo the `(closes)` an earlier one wrote. With --closes it rewrites the Card line.
+func TestABoundCardLeavesAnOpenChangeAsItIs(t *testing.T) {
+	for _, closes := range []bool{false, true} {
+		land := newLandRepo(t, cardSettings, twoCards, nil)
+		land.bind("APP-2")
+		land.Git("push", "-q", "-u", "origin", "feat")
+		land.host.change = land.host.template
+		land.host.opened = true
+		if !closes {
+			land.host.change.Body = "What it does.\n\nCard: APP-2 (closes)\n"
+			land.expect(0, "landed")
+			if len(land.host.descriptions) != 0 {
+				t.Fatalf("the description was changed: %q", land.host.descriptions)
+			}
+			continue
+		}
+		land.host.change.Body = "What it does.\n\nCard: APP-2\n"
+		land.expect(0, "landed", "--closes")
+		if want := "What it does.\n\nCard: APP-2 (closes)\n"; len(land.host.descriptions) != 1 || land.host.descriptions[0] != want {
+			t.Fatalf("descriptions %q, want one %q", land.host.descriptions, want)
+		}
+	}
 }
 
 // A description built from the commits keeps every line that says what a commit reverts, so

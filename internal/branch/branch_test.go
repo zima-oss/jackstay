@@ -16,9 +16,12 @@ func TestParseArgs(t *testing.T) {
 		wantPos  []string
 		wantFlag bool
 		wantFrom string
+		wantCard []string
 		wantErr  string
 		help     bool
 	}{
+		{name: "a list given twice", args: []string{"x", "--card", "T-1", "--card=T-2"}, wantPos: []string{"x"}, wantCard: []string{"T-1", "T-2"}},
+		{name: "a list value missing", args: []string{"--card"}, wantErr: "needs a value"},
 		{name: "nothing", args: nil},
 		{name: "flags anywhere", args: []string{"x", "--no-fetch", "--from", "v1"}, wantPos: []string{"x"}, wantFlag: true, wantFrom: "v1"},
 		{name: "equals form", args: []string{"--from=origin/dev", "x"}, wantPos: []string{"x"}, wantFrom: "origin/dev"},
@@ -32,7 +35,9 @@ func TestParseArgs(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			var noFetch bool
 			var from string
-			got, err := parseArgs(c.args, map[string]*bool{"--no-fetch": &noFetch}, map[string]*string{"--from": &from})
+			var card []string
+			got, err := parseArgs(c.args, map[string]*bool{"--no-fetch": &noFetch}, map[string]*string{"--from": &from},
+				map[string]*[]string{"--card": &card})
 			switch {
 			case c.help:
 				if !errors.Is(err, errHelp) {
@@ -42,8 +47,8 @@ func TestParseArgs(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
 					t.Fatalf("got %v, want %q", err, c.wantErr)
 				}
-			case err != nil || !slices.Equal(got, c.wantPos) || noFetch != c.wantFlag || from != c.wantFrom:
-				t.Fatalf("got %q %v %v %q", got, err, noFetch, from)
+			case err != nil || !slices.Equal(got, c.wantPos) || noFetch != c.wantFlag || from != c.wantFrom || !slices.Equal(card, c.wantCard):
+				t.Fatalf("got %q %v %v %q %q", got, err, noFetch, from, card)
 			}
 		})
 	}

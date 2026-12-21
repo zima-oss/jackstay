@@ -157,9 +157,18 @@ func (work *session) haveBase(change hosting.Change) error {
 // before anything is pushed, on the merge with the base's tip.
 // For an open change, --card gives its description with the Card line replaced ("" without
 // --card: the description stays as it is).
-func (work *session) newDescription(open bool, line string, baseFile []byte, baseTip string, current string) (string, error) {
+// bound is the Card line of the cards the branch is bound to, when they stand in for --card
+// (boundLine): it joins the commits' lines in their union, so a card or a `(closes)` a commit
+// gives is kept; with --body-file it is added as --card's line is.
+func (work *session) newDescription(open bool, line, bound string, baseFile []byte, baseTip string, current string) (string, error) {
 	cardsSection := cardsSectionOf(baseFile)
+	// A base with no usable `cards` section reads the commits' items as written.
+	rules, _ := cards.FromSection(cardsSection)
 	if open {
+		if line == "" && bound != "" {
+			_, _, messages := work.branchCommits()
+			line = rules.UnionOf(append([]string{bound}, messages...)).Card
+		}
 		if line == "" {
 			return "", nil
 		}
@@ -183,8 +192,9 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 		}
 		body, given = string(data), true
 	}
-	// A base with no usable `cards` section reads the commits' items as written.
-	rules, _ := cards.FromSection(cardsSection)
+	if line == "" && given {
+		line = bound
+	}
 	if line != "" {
 		if !given {
 			// The given Card line stands for the commits' Card lines; what they revert and the
@@ -198,7 +208,7 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 		body, given = withLine(body, line), true
 	}
 	if !given {
-		body = work.filled(rules)
+		body = work.filled(rules, bound)
 	}
 	if cardsSection != nil && !cardExempt(cardsSection, work.branch) {
 		if !given && len(cards.Lines(body)) == 0 {
@@ -223,8 +233,9 @@ func (work *session) newDescription(open bool, line string, baseFile []byte, bas
 // and the union of their lines (rules' UnionOf): one Card line naming every card any of them names,
 // `(closes)` where any closes it, and every `Batch-member:` line. Metadata lines are those the
 // readers read: at the first column (a revert line as cards.RevertLines reads it); an indented
-// line is prose and stays.
-func (work *session) filled(rules cards.Rules) string {
+// line is prose and stays. bound, when not "", is the branch's bound Card line, read first in the
+// union.
+func (work *session) filled(rules cards.Rules, bound string) string {
 	subjects, bodies, messages := work.branchCommits()
 	if len(subjects) == 0 {
 		return ""
@@ -244,6 +255,9 @@ func (work *session) filled(rules cards.Rules) string {
 				changes = strings.TrimSpace(line)
 			}
 		}
+	}
+	if bound != "" {
+		messages = append([]string{bound}, messages...)
 	}
 	union := rules.UnionOf(messages)
 	body := withoutMetadata(prose)

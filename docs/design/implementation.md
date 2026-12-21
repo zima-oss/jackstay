@@ -59,7 +59,7 @@ the installed folder (section 7.1).
 | `receipts`, `baseline` | `jst test -- COMMAND`, `jst test last`, `jst receipts`, `jst baseline` | section 9 |
 | `review` | `jst review` | [review.md](review.md) |
 | `release`, `changes`, `lint`, `delivery` | `jst release`, `jst changes`, `jst lint pr`/`tree`; `delivery`: versioned local checkpoints of `collect` and adoption | [release.md](release.md), section 4 |
-| `cards`, `landed`, `ids`, `series`, `records` | the `Card:` rules (shared with the guard), `jst cards`, `jst lint range`, `jst id`, numbered series, `jst new`, `jst view` | section 4 |
+| `cards`, `cardbinding`, `landed`, `ids`, `series`, `records` | the `Card:` rules (shared with the guard), a branch's bound cards (`branch.NAME.jstCard`), `jst cards`, `jst lint range`, `jst id`, numbered series, `jst new`, `jst view` | sections 4, 8.5 |
 | `config`, `check`, `patterns`, `project`, `strictjson` | `jackstay.json` read strictly against one table; `jst check`; `jst patterns`; the project a command runs in; the strict reader of jackstay's JSON | section 3 |
 | `homedir`, `expected` | `~/.jackstay` and its folders, one log line per write; the expected-projects list | sections 3.1, 7.7 |
 | `supervise`, `proctree`, `procs`, `wait`, `flock`, `lock` | starting and stopping processes; `jst bg`, `jst procs`, `jst wait`; the machine-wide lock, `jst lock` | section 5 |
@@ -1205,6 +1205,56 @@ with no upstream, in a worktree at `.claude/worktrees/<name>` when git ignores t
 `<main checkout>-worktrees/<name>` (`--path` chooses; `/` becomes `-`). With no default branch git
 can name it asks for `--from`. An invalid name, an existing branch or folder, or a `REF` that is
 not a commit is exit 2.
+
+**The binding.** `jst start NAME --card ID` (repeatable) binds the branch to the cards it is work
+for: git config `branch.NAME.jstCard`, one value holding the IDs joined by commas (`T-1,T-2`), in
+the clone's config and nowhere else (no file of jackstay's). The start commit is resolved once:
+the cards are judged by the `cards` section of `jackstay.json` at that commit (its `extends` read
+there too) and its card files, and the branch is made at it. An ID with no card file in
+`cards.dir` there, or no `cards` section there, is exit 2 before anything is made.
+
+**The name's lock.** A branch name has a clone-wide lock: an exclusive `flock` on
+`<git common dir>/jackstay/locks/branch-<hash of the name>.lock` (`cardbinding.Lock`, the shared
+`internal/flock` file lock), which the kernel gives back when the process ends, however it ends.
+Only its holder makes or deletes the branch of that name, or writes or unsets its binding, so
+neither `jst start` nor `jst tidy --fix` ever sees the other half done. `jst start`:
+
+1. takes the lock (waiting for a tidy or another start that holds it);
+2. refuses (exit 2) a branch of the name that is already there, writing nothing: of two starts of
+   one name the second finds the first one's branch;
+3. unsets a binding the name still has (a tidy stopped between the ref and the binding left it: no
+   branch has the name, and this start holds it);
+4. makes the branch alone (`git branch --no-track NAME COMMIT`);
+5. with `--card`, writes the binding, the whole list in one `git config --replace-all`;
+6. adds the worktree (`git worktree add PATH NAME`), then gives the lock back. A failure there, a
+   failing `post-checkout` hook included, keeps the branch and its binding: `jst start` names the
+   branch, the worktree that remains, and `jst tidy --fix --branch NAME`, and exits 1.
+
+A start stopped between steps 4 and 5 leaves a branch with no binding: an absent binding, never
+part of one and never an older branch's. Starting it again is refused for the existing branch;
+tidy the branch and start again. `jst tidy --fix` takes the same lock before its last look at a
+branch, judges it again under the lock (checked out anywhere? still finished at the tip judged?),
+deletes the ref only if it still is (`git update-ref -d` at that tip, which leaves the branch's
+config behind) and unsets the binding, then gives the lock back. So tidy never judges a branch a
+start has made and not yet checked out: it waits, then finds it checked out and keeps it. Every change
+tidy makes to a branch's name happens in one hold of that name's lock: a worktree on the branch is
+judged again under it (the same branch at the same commit, still finished), removed, and the branch
+judged again and deleted with its binding before the lock is given back. A clone has one
+`jst tidy --fix` at a time, from its survey to its last removal (an exclusive flock on
+`<git common dir>/jackstay/locks/tidy.lock`; a second one says it waits, and waits; a plain
+`jst tidy` takes no lock). So a worktree path a sweep judged is freed only by that sweep, and
+`jst start` refuses a path that is taken: no other worktree can be made at it before the sweep
+removes it, and tidy need not tell one worktree at a path from another. The reader is strict: a key with more than one value, an empty item or
+an item with a space is an error, never read as a binding. A branch is never re-bound.
+`internal/cardbinding` reads and writes it; a lookup that fails is said, never taken for no binding (a detached HEAD is no binding).
+Its readers:
+
+- `jst land` without `--card` takes the bound cards for it ([land.md](land.md) section 3);
+- `jst review`, `review last` and `review check` without `--task` take the bound card as the task
+  when there is exactly one, else the branch;
+- `jst brief show` gives `cards`, one `Card: ID — title (state)` per bound card, first, and
+  `jst brief claude-hook` starts its context with those lines (the title is the card's `title`,
+  else its first `# ` heading), even without a saved brief.
 
 Exit for both: 0 done or nothing to do; 1 a conflict or git refused; 2 the request.
 

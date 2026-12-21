@@ -227,6 +227,69 @@ func TestClaudeHookOnlyForMatchingCompactedWorktree(t *testing.T) {
 	}
 }
 
+// The cards the worktree's branch is bound to (`jst start --card`) come first in `brief show` and
+// in the hook's context, the hook giving them even without a saved brief.
+func TestBoundCardsComeFirst(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	root := testProject(t)
+	files := map[string]string{
+		"jackstay.json":       `{"jackstay_schema": 5, "project": "fixture", "cards": {"dir": "docs/cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`,
+		"docs/cards/T-1-a.md": "---\n{\"id\": \"T-1\", \"state\": \"active\"}\n---\n# Parse dates\n",
+	}
+	for name, text := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	useProject(t, root)
+	branch, err := exec.Command("git", "-C", root, "symbolic-ref", "--short", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.Command("git", "-C", root, "config", "--add", "branch."+strings.TrimSpace(string(branch))+".jstCard", "T-1").CombinedOutput(); err != nil {
+		t.Fatalf("bind: %s: %v", output, err)
+	}
+	const line = "Card: T-1 — Parse dates (active)"
+	hookInput, _ := json.Marshal(map[string]string{"hook_event_name": "SessionStart", "source": "compact", "cwd": root})
+	var restored, diagnostics bytes.Buffer
+	if code := runClaudeHook(nil, bytes.NewReader(hookInput), &restored, &diagnostics); code != 0 || !strings.Contains(restored.String(), `"additionalContext":"`+line+`\n"`) {
+		t.Fatalf("hook without a brief: %d %s %s", code, restored.String(), diagnostics.String())
+	}
+	var output bytes.Buffer
+	input := `{"task_id":"task-a","task":"Ship brief","next":["Run gate"]}`
+	if code := runSave([]string{"--expect", "0"}, strings.NewReader(input), &output, &diagnostics); code != 0 {
+		t.Fatalf("save: %d %s", code, diagnostics.String())
+	}
+	var shown bytes.Buffer
+	if code := runShow(nil, nil, &shown, &diagnostics); code != 0 || !strings.HasPrefix(shown.String(), `{"cards":["`+line+`"],"revision":1`) {
+		t.Fatalf("show: %d %s %s", code, shown.String(), diagnostics.String())
+	}
+	restored.Reset()
+	if code := runClaudeHook(nil, bytes.NewReader(hookInput), &restored, &diagnostics); code != 0 ||
+		!strings.Contains(restored.String(), `"additionalContext":"`+line+`\nSaved local Jackstay task brief`) {
+		t.Fatalf("hook with a brief: %d %s", code, restored.String())
+	}
+	// A binding that cannot be read: show says so and fails, the hook says it in one line and still
+	// gives the brief.
+	if output, err := exec.Command("git", "-C", root, "config", "--add", "branch."+strings.TrimSpace(string(branch))+".jstCard", "T-2").CombinedOutput(); err != nil {
+		t.Fatalf("a second value: %s: %v", output, err)
+	}
+	shown.Reset()
+	diagnostics.Reset()
+	if code := runShow(nil, nil, &shown, &diagnostics); code != 2 || shown.Len() != 0 || !strings.Contains(diagnostics.String(), "jstCard") {
+		t.Fatalf("show of an unreadable binding: %d %q %q", code, shown.String(), diagnostics.String())
+	}
+	restored.Reset()
+	if code := runClaudeHook(nil, bytes.NewReader(hookInput), &restored, &diagnostics); code != 0 ||
+		!strings.Contains(restored.String(), `"additionalContext":"The cards this branch is bound to cannot be read: `) ||
+		!strings.Contains(restored.String(), "Saved local Jackstay task brief") {
+		t.Fatalf("hook with an unreadable binding: %d %s", code, restored.String())
+	}
+}
+
 func TestBadInputDoesNotReplaceBrief(t *testing.T) {
 	t.Setenv("JACKSTAY_HOME", t.TempDir())
 	root := testProject(t)
@@ -319,5 +382,33 @@ func TestSummaryOfShowsTheTaskAndFreshnessWithoutTheText(t *testing.T) {
 	encoded, _ := json.Marshal(summary)
 	if strings.Contains(string(encoded), "Private task text") {
 		t.Fatalf("summary carries the text: %s", encoded)
+	}
+}
+
+// A checkout git cannot read (here a broken local config) is not one bound to no card: with no brief
+// saved, show still fails naming it and the hook still says it in one line.
+func TestABindingGitCannotLookUpIsSaid(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	root := testProject(t)
+	useProject(t, root)
+	configFile, err := os.OpenFile(filepath.Join(root, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := configFile.WriteString("[broken\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := configFile.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var shown, diagnostics bytes.Buffer
+	if code := runShow(nil, nil, &shown, &diagnostics); code != 2 || shown.Len() != 0 || !strings.Contains(diagnostics.String(), "cannot be read") {
+		t.Fatalf("show: %d %q %q", code, shown.String(), diagnostics.String())
+	}
+	hookInput, _ := json.Marshal(map[string]string{"hook_event_name": "SessionStart", "source": "compact", "cwd": root})
+	var restored bytes.Buffer
+	if code := runClaudeHook(nil, bytes.NewReader(hookInput), &restored, &diagnostics); code != 0 ||
+		!strings.Contains(restored.String(), `"additionalContext":"The cards this branch is bound to cannot be read: `) {
+		t.Fatalf("hook: %d %s %s", code, restored.String(), diagnostics.String())
 	}
 }

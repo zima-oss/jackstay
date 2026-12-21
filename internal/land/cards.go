@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/hosting"
 	"github.com/zima-oss/jackstay/internal/lint"
@@ -15,6 +16,96 @@ import (
 // or merges with, against the files of the in-memory merge of the head with the base, by the
 // base's `cards` section (as `jst lint pr` does). CI's lint judges the tree's rules; it is read by
 // commit, so it cannot vouch for one version of the description: this judgement can.
+
+// closesFlag is --closes: bare, every card is finished; --closes ID (repeatable), that one.
+type closesFlag struct {
+	all bool
+	ids []string
+}
+
+func (closes *closesFlag) String() string { return strings.Join(closes.ids, ",") }
+
+func (closes *closesFlag) IsBoolFlag() bool { return true }
+
+func (closes *closesFlag) Set(value string) error {
+	if value == "true" {
+		closes.all = true
+	} else if value != "false" {
+		closes.ids = append(closes.ids, value)
+	}
+	return nil
+}
+
+// closesWithItsID writes `--closes ID` as `--closes=ID`, which the flag package reads as a value:
+// jst land takes no words besides its flags, so a word after --closes that is not a flag is its ID.
+func closesWithItsID(args []string) []string {
+	out := make([]string, 0, len(args))
+	for index := 0; index < len(args); index++ {
+		word := args[index]
+		if word == "--" {
+			return append(out, args[index:]...)
+		}
+		if (word == "--closes" || word == "-closes") && index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") {
+			out = append(out, "--closes="+args[index+1])
+			index++
+			continue
+		}
+		out = append(out, word)
+	}
+	return out
+}
+
+// closing says whether --closes was given, bare or with an ID.
+func (chosen options) closing() bool { return chosen.closesAll || len(chosen.closesIDs) > 0 }
+
+// closesAmong refuses a --closes ID that is not among ids (whose they are, for the message).
+func (chosen options) closesAmong(ids []string, whose string) error {
+	for _, id := range chosen.closesIDs {
+		if !slices.Contains(ids, id) {
+			return failf(exitInvalid, "--closes %s: %s are %s, and it is not one of them", id, whose, strings.Join(ids, ", "))
+		}
+	}
+	return nil
+}
+
+// marked are ids with those --closes finishes written `ID (closes)`.
+func (chosen options) marked(ids []string) []string {
+	written := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if chosen.closesAll || slices.Contains(chosen.closesIDs, id) {
+			id += " (closes)"
+		}
+		written = append(written, id)
+	}
+	return written
+}
+
+// boundLine is the Card line of the cards the branch is bound to (`jst start --card`, git config
+// `branch.NAME.jstCard`), standing in for --card when none is given: "" when the branch is bound
+// to none. A bare --closes finishes them all, --closes ID one of them. Without --closes, an open
+// change request or --body-file keeps the description it has: a second call (after a pending
+// wait, say) must not undo the `(closes)` an earlier one wrote.
+func (work *session) boundLine(open bool) (string, error) {
+	ids, err := cardbinding.Cards(work.ctx, work.git, work.branch)
+	if err != nil {
+		return "", err
+	}
+	if len(ids) == 0 {
+		if work.options.closing() {
+			return "", failf(exitInvalid, "--closes marks cards finished: give --card ID, or bind the branch "+
+				"to its cards with `jst start NAME --card ID`")
+		}
+		return "", nil
+	}
+	if err := work.options.closesAmong(ids, "the cards branch "+work.branch+" is bound to"); err != nil {
+		return "", err
+	}
+	if !work.options.closing() && (open || work.options.bodyFile != "") {
+		return "", nil
+	}
+	work.say("branch %s is work for %s (git config branch.%s.%s)", work.branch, strings.Join(ids, ", "), work.branch, cardbinding.Key)
+	return "Card: " + strings.Join(work.options.marked(ids), ", "), nil
+}
 
 // cardLine is the `Card:` line --card asks for ("" without one).
 func cardLine(ids []string, reason string) (string, error) {

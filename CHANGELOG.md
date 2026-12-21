@@ -45,6 +45,18 @@ What changed in each jackstay release, newest first. The form follows
   (schema 6; absent, nothing is skipped; a skipped scope that a scope with `run` needs is refused).
   `jst test list` names what it would run; `pre-pr`, like `ci` and `uncovered`, is no scope's name.
   The agents block names it where CI covers some scope. `jst test uncovered` is unchanged.
+- `jst start NAME --card ID` (repeatable) binds the new branch to the cards it is work for, in git
+  config as `branch.NAME.jstCard` (one value, `T-1,T-2`, written whole by the start that made the
+  branch); a card with no file at the start commit, by its `jackstay.json`, is refused. `jst start`
+  now makes the branch first and its worktree last, holding a lock of the name that `jst tidy --fix`
+  holds while it deletes a branch, so neither undoes the other's binding; a second `jst tidy --fix`
+  of a clone waits for the first; a worktree that fails (a
+  `post-checkout` hook, say) keeps the branch and says what is left. Without `--card`, `jst land` names the bound cards in a new change request's description beside the
+  commits' lines; `--closes` finishes them all and `--closes ID` one of them (also with `--card`).
+  An open change request or a `--body-file` keeps its description unless `--closes` is given.
+  `jst review` without `--task` files its rounds under the one bound card, and `jst brief show`
+  and `jst brief claude-hook` start with `Card: ID — title (state)`. `jst tidy --fix` removes the
+  binding with the branch.
 - `card-line-incomplete`: where `cards.unit` is `pr`, `jst land` and `jst lint pr` refuse a
   description that lacks a card, a `(closes)` or a `Batch-member:` line one of the change's commits
   gives, naming the commit that brought each and the full lines to paste. `jst lint pr` judges it
