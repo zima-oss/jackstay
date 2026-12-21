@@ -626,7 +626,6 @@
         },
         "sets": {
           "additionalProperties": {
-            "description": "Lists one set's globs, at least one.",
             "items": {
               "pattern": "\\S",
               "type": "string"
