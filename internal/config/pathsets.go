@@ -85,7 +85,7 @@ func pathSetProblems(name string, raw any) []string {
 }
 
 // setNamesProblems are what is wrong with a list of path-set names at key, a key that judges the
-// repository's diffs (`land.alone`, `land.human_paths`): see setNameProblem.
+// repository's diffs (`land.alone`, `land.human_paths`, `test.checks`): see setNameProblem.
 func setNamesProblems(key string, names []any, paths map[string]any) []string {
 	var found []string
 	for index, raw := range names {
@@ -135,13 +135,15 @@ func NamesPathSets(config Config) bool {
 }
 
 // setConsumers are the sections of a schema-6 file that name path sets: `test` (a selection rule's
-// `set`), `land` (`human_paths`, `alone`) and `guard` (a rule's `paths`).
+// `set`, `checks`), `land` (`human_paths`, `alone`) and `guard` (a rule's `paths`).
 func setConsumers(config Config) []string {
 	if !NamesPathSets(config) {
 		return nil
 	}
 	var found []string
-	if slices.ContainsFunc(items(objectOf(objectOf(config["test"])["selection"])["rules"]), func(rule any) bool { return has(objectOf(rule), "set") }) {
+	test := objectOf(config["test"])
+	if slices.ContainsFunc(items(objectOf(test["selection"])["rules"]), func(rule any) bool { return has(objectOf(rule), "set") }) ||
+		len(objectOf(test["checks"])) > 0 {
 		found = append(found, "test")
 	}
 	land := objectOf(config["land"])
@@ -227,6 +229,48 @@ func selectionSetProblems(config Config) []string {
 		}
 	}
 	return found
+}
+
+// checkSetProblems are what is wrong with `test.checks`: each CI check names at least one known path
+// set, free of `~/` globs (a check is judged by the repository's paths).
+func checkSetProblems(config Config) []string {
+	var found []string
+	checks := objectOf(objectOf(config["test"])["checks"])
+	for _, check := range sortedKeys(checks) {
+		key := "test.checks." + check
+		names := items(checks[check])
+		switch {
+		case strings.TrimSpace(check) == "":
+			found = append(found, "`test.checks` maps an empty check name: write the CI check's name as the host shows it")
+		case len(names) == 0:
+			found = append(found, fmt.Sprintf("`%s` names no set: list the path sets (`paths.sets`) whose paths the check judges", key))
+		default:
+			found = append(found, setNamesProblems(key, names, objectOf(config["paths"]))...)
+		}
+	}
+	return found
+}
+
+// CheckSets are the path sets `test.checks` maps the CI check to, in the order named, and whether
+// the check has an entry.
+func (config Config) CheckSets(check string) ([]PathSet, bool) {
+	checks := objectOf(objectOf(config["test"])["checks"])
+	if !has(checks, check) {
+		return nil, false
+	}
+	sets := config.PathSets()
+	var found []PathSet
+	for _, name := range textsAt(checks, check) {
+		if set, ok := sets[name]; ok {
+			found = append(found, set)
+		}
+	}
+	return found, true
+}
+
+// CheckNames are the CI checks `test.checks` maps, sorted.
+func (config Config) CheckNames() []string {
+	return sortedKeys(objectOf(objectOf(config["test"])["checks"]))
 }
 
 // guardSetProblems are what is wrong with `guard.rules.<id>.paths` in schema 6: each names a known

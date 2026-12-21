@@ -44,7 +44,8 @@
 - **Several slices in one change request**: `jst batch new NAME`, then in its worktree
   `jst batch add SLICE` once per slice, and again after the slice's review fixes (only its new
   commits go in); `jst batch show` lists the members. Land the batch with `jst land`; never rebase
-  a slice that is in a batch.
+  a slice that is in a batch. When a CI check fails on it, `jst batch blame CHECK` names the
+  members whose own diff touches what the check judges (`test.checks`).
 - **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a
   long one answers with a run id: read it with `runs.status` until it is not running.
   `land.confirm` merges on the host: call it only after a person approved that change and its head.

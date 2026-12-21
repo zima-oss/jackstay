@@ -607,6 +607,7 @@ example: jst out show 18f31b0d76c40310-24998 --lines 120-180
 | [`jst start`](#jst-start) | a new branch and its worktree on the default branch as fetched |
 | [`jst sync`](#jst-sync) | bring this branch up to date with the default branch |
 | [`jst batch add`](#jst-batch-add) | add a slice to this batch as one commit, or its new commits again |
+| [`jst batch blame`](#jst-batch-blame) | the members of a batch whose own diff touches what a failing CI check judges |
 | [`jst batch new`](#jst-batch-new) | a batch: a branch that gathers slices as one commit each |
 | [`jst batch show`](#jst-batch-show) | a batch's members, cards, commits and pull request |
 | [`jst tidy`](#jst-tidy) | report, or remove, the branches and worktrees whose work is done |
@@ -704,6 +705,29 @@ of several commits without --subject);
 5 git answered in an unexpected shape.
 
 example: jst batch add fix-parser --closes
+```
+
+### jst batch blame
+
+The members of a batch whose own diff touches what a failing CI check judges.
+
+```text
+usage: jst batch blame CHECK [NAME]
+
+For a CI check that failed on batch NAME (default: this checkout's branch), the members whose own
+diff touches a path of the sets test.checks maps CHECK to (schema 6), each with the paths by set.
+A member's own diff is that of every commit of the slice the batch holds, up to the tip its newest
+Batch-member line names, re-adds included; commits it took from the batch or the default branch, and
+merges, are not its own. The answer is as fine as the map: with one umbrella check that runs
+everything (mapped to every set), most members are named. A member's slice commits must be in this
+clone.
+
+exit: 0 members named; 1 no member touches those sets (said on stdout: the failure lies in how the
+members meet, or on the default branch), or git refused (a member's tip is not in this clone, say);
+2 the request (a check test.checks does not map, naming the key; no such branch, or one with no
+"Batch: NAME" commit); 5 git answered in an unexpected shape.
+
+example: jst batch blame "jst test ci (linux)" r2-int
 ```
 
 ### jst batch new

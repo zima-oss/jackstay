@@ -78,6 +78,25 @@ Batch-member line that is not BRANCH@COMMIT).
 example: jst batch show r2-int --json
 `
 
+// batchBlameHelp is `jst batch blame --help`.
+const batchBlameHelp = batchBlameUsage + `
+
+For a CI check that failed on batch NAME (default: this checkout's branch), the members whose own
+diff touches a path of the sets test.checks maps CHECK to (schema 6), each with the paths by set.
+A member's own diff is that of every commit of the slice the batch holds, up to the tip its newest
+Batch-member line names, re-adds included; commits it took from the batch or the default branch, and
+merges, are not its own. The answer is as fine as the map: with one umbrella check that runs
+everything (mapped to every set), most members are named. A member's slice commits must be in this
+clone.
+
+exit: 0 members named; 1 no member touches those sets (said on stdout: the failure lies in how the
+members meet, or on the default branch), or git refused (a member's tip is not in this clone, say);
+2 the request (a check test.checks does not map, naming the key; no such branch, or one with no
+"Batch: NAME" commit); 5 git answered in an unexpected shape.
+
+example: jst batch blame "jst test ci (linux)" r2-int
+`
+
 // startHelp is `jst start --help`.
 const startHelp = startUsage + `
 

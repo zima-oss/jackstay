@@ -28,9 +28,10 @@ import (
 // members' lines in its commits. A slice is never rebased: its first add is a squash merge, a later
 // add applies only what the slice gained since the tip its last member line names.
 const (
-	batchNewUsage  = "usage: jst batch new NAME [--from REF] [--path DIR] [--no-fetch]"
-	batchAddUsage  = "usage: jst batch add SLICE [--closes] [--subject TEXT]"
-	batchShowUsage = "usage: jst batch show [NAME] [--json]"
+	batchNewUsage   = "usage: jst batch new NAME [--from REF] [--path DIR] [--no-fetch]"
+	batchAddUsage   = "usage: jst batch add SLICE [--closes] [--subject TEXT]"
+	batchShowUsage  = "usage: jst batch show [NAME] [--json]"
+	batchBlameUsage = "usage: jst batch blame CHECK [NAME]"
 	// batchPrefix begins a batch's first commit, `Batch: NAME`, and the subject of a re-add,
 	// `Batch: update SLICE`.
 	batchPrefix  = cards.BatchMarker
@@ -360,15 +361,27 @@ func (here repo) judgeAloneSlice(alone []config.PathSet, revisions []string, sli
 	if len(alone) == 0 {
 		return nil
 	}
+	named, err := here.setsTouched(alone, revisions, slice)
+	if err != nil || len(named) == 0 {
+		return err
+	}
+	return failed("%s touches paths that land alone (`land.alone`):\n- %s\nland it by itself with `jst land`, not in a batch",
+		slice, strings.Join(named, "\n- "))
+}
+
+// setsTouched are, for each of the sets that a path the commits of revisions touch matches, a line
+// naming the set and those paths. A merge's commit is not looked at: what it brings is another
+// branch's.
+func (here repo) setsTouched(sets []config.PathSet, revisions []string, slice string) ([]string, error) {
 	out, err := here.run(append([]string{"log", "--no-relative", "--name-only", "--no-renames", "-z", "--format="}, append(revisions, "--")...)...)
 	if err != nil {
-		return failed("the paths %s touches cannot be listed: %s", slice, gitSaid(err, 200))
+		return nil, failed("the paths %s touches cannot be listed: %s", slice, gitSaid(err, 200))
 	}
 	touched := splitNames(out)
 	slices.Sort(touched)
 	touched = slices.Compact(touched)
 	var named []string
-	for _, set := range alone {
+	for _, set := range sets {
 		var paths []string
 		for _, file := range touched {
 			if set.Matches(file) {
@@ -379,11 +392,7 @@ func (here repo) judgeAloneSlice(alone []config.PathSet, revisions []string, sli
 			named = append(named, fmt.Sprintf("set `%s`: %s", set.Name, listed(paths)))
 		}
 	}
-	if len(named) == 0 {
-		return nil
-	}
-	return failed("%s touches paths that land alone (`land.alone`):\n- %s\nland it by itself with `jst land`, not in a batch",
-		slice, strings.Join(named, "\n- "))
+	return named, nil
 }
 
 // warnOpenCards says, for --closes, which bound cards the slice's tip does not mark done or
@@ -704,4 +713,101 @@ func (view batchView) write(out io.Writer) {
 	} else {
 		fmt.Fprintf(out, "pull request: %s\n", view.PullRequestNote)
 	}
+}
+
+// errNoneNamed is `jst batch blame` naming no member (exit 1, said on stdout).
+var errNoneNamed = errors.New("no member named")
+
+func runBatchBlame(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+	positional, err := parseArgs(args, nil, nil, nil)
+	switch {
+	case errors.Is(err, errHelp):
+		fmt.Fprintln(stdout, batchBlameUsage)
+		return 0
+	case err == nil && (len(positional) == 0 || len(positional) > 2):
+		err = fmt.Errorf("a check and at most one batch, not %d words", len(positional))
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "jst batch blame: %v\n%s\n", err, batchBlameUsage)
+		return 2
+	}
+	workDir, err := os.Getwd()
+	if err != nil {
+		return finish("batch blame", refused("%v", err), stderr)
+	}
+	name := ""
+	if len(positional) == 2 {
+		name = positional[1]
+	}
+	if err := blameBatch(positional[0], name, workDir, stdout); errors.Is(err, errNoneNamed) {
+		return 1
+	} else if err != nil {
+		return finish("batch blame", err, stderr)
+	}
+	return 0
+}
+
+// blameBatch is `jst batch blame`: the members of batch name (this checkout's branch when "") whose
+// own diff touches a path of a set `test.checks` maps check to. A member's own diff is that of the
+// commits of the tip its newest member line names, without the batch and the default branch: every
+// commit of it the batch holds, re-adds included, and none it took from them.
+func blameBatch(check, name, workDir string, stdout io.Writer) error {
+	where, err := locate(workDir)
+	if err != nil {
+		return err
+	}
+	_, loaded, err := config.Load(where.root, []string{"test", "paths"})
+	if err != nil {
+		return refused("%v", err)
+	}
+	sets, mapped := loaded.CheckSets(check)
+	if !mapped {
+		known := "none"
+		if checks := loaded.CheckNames(); len(checks) > 0 {
+			known = strings.Join(quoteAll(checks), ", ")
+		}
+		return refused("`test.checks` has no entry for the check %q (the checks it maps: %s): map it to the path sets it judges", check, known)
+	}
+	here := at(where.root)
+	if name == "" {
+		if name, err = here.line("symbolic-ref", "--short", "-q", "HEAD"); err != nil || name == "" {
+			return refused("HEAD is detached: name the batch")
+		}
+	}
+	if strings.HasPrefix(name, "-") || !here.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+name) {
+		return refused("there is no branch %s here", name)
+	}
+	base, err := where.defaultBranch(false)
+	if err != nil {
+		return refused("%v", err)
+	}
+	state, err := here.readBatch(name, base.Ref)
+	if err != nil {
+		return err
+	}
+	setNames := make([]string, len(sets))
+	for index, set := range sets {
+		setNames[index] = "`" + set.Name + "`"
+	}
+	var named []string
+	for _, each := range state.members {
+		touched, err := here.setsTouched(sets, []string{each.tip, "^refs/heads/" + name, "^" + base.Ref}, each.branch)
+		if err != nil {
+			return err
+		}
+		if len(touched) > 0 {
+			named = append(named, fmt.Sprintf("%s at %s: %s", each.branch, short(each.tip), strings.Join(touched, "; ")))
+		}
+	}
+	if len(named) == 0 {
+		fmt.Fprintf(stdout, "no member of batch %s touches a path of %s, the sets `test.checks` maps %q to: "+
+			"look at how the members meet, or at %s\n", name, strings.Join(setNames, ", "), check, base.Ref)
+		return errNoneNamed
+	}
+	fmt.Fprintf(stdout, "the members of batch %s whose own diff touches %s, the sets `test.checks` maps %q to:\n",
+		name, strings.Join(setNames, ", "), check)
+	for _, line := range named {
+		fmt.Fprintf(stdout, "  %s\n", line)
+	}
+	return nil
 }

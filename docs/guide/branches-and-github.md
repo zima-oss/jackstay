@@ -132,6 +132,22 @@ its commits; nothing else is stored.
 - `jst batch show [NAME]` lists the members at the tips the batch holds (and how many newer
   commits each slice has), the cards and whether the batch closes them, its commits, how far it is
   ahead of and behind the default branch, and its open pull request when the host can be asked.
+- `jst batch blame CHECK [NAME]`, when CI check CHECK fails on the batch, names the members whose
+  own diff touches a path of the sets `test.checks` maps CHECK to (schema 6), with the paths. A
+  member's own diff is every commit of the slice the batch holds, up to the tip its newest
+  `Batch-member:` line names, re-adds included; commits it took from the batch or the default
+  branch, and merges, are not its own. Exit 1 when no member touches those sets (the failure lies
+  in how the members meet, or on the default branch), exit 2 for a check `test.checks` does not
+  map. The answer is only as fine as the map: a project whose CI reports one umbrella check that
+  runs everything maps it to every set, and then most members are named.
+
+```json
+"paths": {"sets": {"ci": [".github/**"], "go": ["**/*.go", "go.mod", "go.sum"]}},
+"test": {"checks": {"lint": ["go"], "workflows": ["ci"], "jst test ci (linux)": ["go", "ci"]}}
+```
+
+A check's name is the one the host shows. A set named there must exist and hold no `~/` glob,
+checked when the file is read.
 
 Once the batch's change request is squashed into the default branch, `jst tidy` removes the slice
 branches. A slice that does not overlap another adds nothing to the default branch. Slices that
