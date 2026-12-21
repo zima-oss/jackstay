@@ -163,9 +163,32 @@ func TestPruningNeverTouchesAnOpenCapture(t *testing.T) {
 	}
 	ends, _ := filepath.Glob(filepath.Join(kept.folder, "*"+endSuffix))
 	logs, _ := filepath.Glob(filepath.Join(kept.folder, "*"+logSuffix))
-	// The newest 30, all ended, and the open one beside them.
-	if len(logs) != receipts.KeepOutputs+1 || len(ends) != receipts.KeepOutputs {
+	// The 30 ended kept at the last start, that start's own (ended after it pruned), and the open one.
+	if len(logs) != receipts.KeepOutputs+2 || len(ends) != receipts.KeepOutputs+1 {
 		t.Errorf("%d logs, %d ends", len(logs), len(ends))
+	}
+}
+
+// 30 complete captures stay when an interrupted capture and a new one are added (round 3).
+func TestAnInterruptedCaptureDoesNotEvictCompleteOnes(t *testing.T) {
+	kept := store{folder: t.TempDir()}
+	now := time.Now()
+	for index := range receipts.KeepOutputs {
+		writeCapture(t, kept, fmt.Sprintf("%016x-1", index+1), "done\n", endComplete)
+	}
+	writeCapture(t, kept, "1000000000000000-1", "half", "") // interrupted: no end
+	_, file, err := kept.start(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = file.Close()
+	for index := range receipts.KeepOutputs {
+		if state, _ := kept.state(fmt.Sprintf("%016x-1", index+1)); state != stateComplete {
+			t.Fatalf("capture %d: %s", index+1, state)
+		}
+	}
+	if state, _ := kept.state("1000000000000000-1"); state != stateUnfinished {
+		t.Fatalf("the interrupted capture: %s", state)
 	}
 }
 

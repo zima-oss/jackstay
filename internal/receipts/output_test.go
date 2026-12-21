@@ -87,12 +87,13 @@ func TestOnlyTheNewestOutputsAreKept(t *testing.T) {
 	for _, name := range names {
 		have[filepath.Base(name)] = true
 	}
-	for _, gone := range []string{"00-1.log", "02-1.log", "03-1.log", "05-1.log"} {
+	// Of the 33 ended, the newest 30 stay; unfinished ones are not counted.
+	for _, gone := range []string{"00-1.log", "02-1.log", "03-1.log", "04-1.log"} {
 		if have[gone] {
 			t.Errorf("%s kept", gone)
 		}
 	}
-	for _, stays := range []string{"01-1.log", "06-1.log", "34-1.log", "99-1.log"} {
+	for _, stays := range []string{"01-1.log", "05-1.log", "06-1.log", "34-1.log", "99-1.log"} {
 		if !have[stays] {
 			t.Errorf("%s removed", stays)
 		}
@@ -100,6 +101,31 @@ func TestOnlyTheNewestOutputsAreKept(t *testing.T) {
 	data, _ := os.ReadFile(kept.Path)
 	if string(data) != "hello\n" {
 		t.Fatalf("kept %q", data)
+	}
+}
+
+// Outputs whose run has no end are not counted: 30 ended outputs, an interrupted run's and a new
+// one's leave the 30 ended in place.
+func TestUnfinishedOutputsDoNotPushEndedOnesOut(t *testing.T) {
+	folder := t.TempDir()
+	now := time.Now()
+	ended := map[string]bool{}
+	for index := range KeepOutputs {
+		id := fmt.Sprintf("%02d-1", index)
+		ended[id] = true
+		if err := os.WriteFile(filepath.Join(folder, id+".log"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"98-1", "99-1"} {
+		if err := os.WriteFile(filepath.Join(folder, id+".log"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	PruneKept(folder, "99-1.log", func([]string) map[string]bool { return ended }, now)
+	names, _ := filepath.Glob(filepath.Join(folder, "*.log"))
+	if len(names) != KeepOutputs+2 {
+		t.Fatalf("kept %d: %v", len(names), names)
 	}
 }
 

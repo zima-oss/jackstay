@@ -76,44 +76,45 @@ func pruneOutputs(folder, own string, logPaths []string, now time.Time) {
 	}, now)
 }
 
-// PruneKept removes the oldest outputs (RUN_ID.log) in folder beyond KeepOutputs, own aside: an
-// output is removed only when its run has ended (ended says so, asked only of the surplus) or when
-// it has had no end for KeepUnfinished; one still being written is never removed. A removed
-// output's other files (RUN_ID.*) go with it.
+// PruneKept removes the outputs (RUN_ID.log) in folder its retention no longer keeps, own aside:
+// of the outputs whose run has ended (ended says which), the newest KeepOutputs are kept and the
+// older removed; an output with no end is not counted and is removed only once it has had none for
+// KeepUnfinished, so one still being written is never removed and never pushes an ended one out. A
+// removed output's other files (RUN_ID.*) go with it.
 func PruneKept(folder, own string, ended func(runIDs []string) map[string]bool, now time.Time) {
 	entries, err := os.ReadDir(folder)
 	if err != nil {
 		return
 	}
-	var logs []string
+	var runIDs []string
 	for _, entry := range entries {
 		if name := entry.Name(); strings.HasSuffix(name, ".log") && name != own {
-			logs = append(logs, name)
+			runIDs = append(runIDs, strings.TrimSuffix(name, ".log"))
 		}
 	}
-	sort.Strings(logs)
-	surplus := logs[:max(0, len(logs)-KeepOutputs+1)]
-	if len(surplus) == 0 {
-		return
-	}
-	runIDs := make([]string, 0, len(surplus))
-	for _, name := range surplus {
-		runIDs = append(runIDs, strings.TrimSuffix(name, ".log"))
-	}
+	sort.Strings(runIDs)
 	done := ended(runIDs)
+	var finished []string
 	for _, runID := range runIDs {
-		place := filepath.Join(folder, runID+".log")
-		status, err := os.Stat(place)
-		if err != nil {
+		if done[runID] {
+			finished = append(finished, runID)
 			continue
 		}
-		if done[runID] || now.Sub(status.ModTime()) > KeepUnfinished {
-			_ = os.Remove(place)
-			others, _ := filepath.Glob(filepath.Join(folder, runID+".*"))
-			for _, other := range others {
-				_ = os.Remove(other)
-			}
+		if status, err := os.Stat(filepath.Join(folder, runID+".log")); err == nil && now.Sub(status.ModTime()) > KeepUnfinished {
+			removeRun(folder, runID)
 		}
+	}
+	for _, runID := range finished[:max(0, len(finished)-KeepOutputs)] {
+		removeRun(folder, runID)
+	}
+}
+
+// removeRun removes a run's output and its other files.
+func removeRun(folder, runID string) {
+	_ = os.Remove(filepath.Join(folder, runID+".log"))
+	others, _ := filepath.Glob(filepath.Join(folder, runID+".*"))
+	for _, other := range others {
+		_ = os.Remove(other)
 	}
 }
 

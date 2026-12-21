@@ -35,6 +35,12 @@ What changed in each jackstay release, newest first. The form follows
   prints the newest. An output that was not read to its end is not printed, only warned of. The
   journal records hints, rewrites and re-reads; `jst check` says the key is experimental.
 
+### Changed
+
+- `jst test` keeps the outputs of the newest 30 runs that ended; an output whose run has no end (one
+  still going, or one that died) no longer counts toward the 30, so it no longer pushes an ended
+  run's output out. It is still removed once it has had no end for a week.
+
 ## 0.7.3 — 2026-12-16
 
 ### Fixed
