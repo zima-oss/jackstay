@@ -40,8 +40,8 @@ stable code such as `unknown_scope` or `busy`.
 
 ## Long operations
 
-`test.run`, `checks.wait`, `review.run`, `branch.start`, `batch.new`, `land.run` and `land.confirm`
-answer at once with a run:
+`test.run`, `checks.wait`, `review.run`, `branch.start`, `batch.new`, `batch.add`, `land.run` and
+`land.confirm` answer at once with a run:
 
 ```json
 {"run": {"id": "20261221T101500-3fa9c2", "command": "jst test gate", "state": "running", "...": "..."}}
@@ -65,7 +65,7 @@ is held for it; once the lock is free and no end was recorded, it is `lost`, and
 `outcome_line` is still read from its output.
 
 One run of a kind runs in a worktree at a time: the same scope, the same review task, the same
-change's checks, the same branch to start, or any landing. Each run lives in a small holder process that takes the kind's
+change's checks, the same branch to start, the same batch to add to, or any landing. Each run lives in a small holder process that takes the kind's
 lock (a file lock under `mcp-runs/locks/`) before anything runs. The locked file is inherited by
 `jst bg` and the command, so the lock is held until the command and everything it started have
 ended, even when the holder is gone; `land.confirm` holds the landing's lock inside the server. A second run of the kind is
@@ -104,14 +104,17 @@ Several slices can land in one change request. `batch.new` is `jst batch new NAM
 in); `batch.show` lists the members, cards, commits and open pull request. Land the batch with
 `land.run` from its worktree.
 
-`batch.add` is local git only, so it answers in the call. `closes_all` writes the cards the slice
-is bound to as finished (`--closes`); `subject` is the first add's one-line subject, needed for a
-slice of several commits of its own. Its `outcome` says what happened: `added`, `nothing to add`,
-`refused` (exit 2: not a batch, uncommitted work, no such branch, no subject where one is needed),
-`not added` (exit 1 with nothing changed: a slice that lands alone, a rewritten slice, a re-add
-that conflicts), or `conflict`: a first add stopped at a conflict and left the checkout
-mid-squash. Then `conflict` names the `files` and `next` what to run: resolve them, `git add` them
-and `git commit --no-edit --cleanup=strip` (the message is ready), or `git reset --merge`.
+`batch.add` is local git, but it waits for the batch's lock and runs the commit hooks, either of
+which may outlast a call, so it is a run: stopping it mid-commit would leave the slice staged. One
+add of a batch runs at a time; a second is `busy`. `closes_all` writes the cards the slice is
+bound to as finished (`--closes`); `subject` is the first add's one-line subject, needed for a
+slice of several commits of its own. Once the run ended, `runs.status` gives `batch_add`, whose
+`outcome` says what happened: `added`, `nothing to add`, `refused` (exit 2: not a batch,
+uncommitted work, no such branch, no subject where one is needed), `not added` (exit 1 with nothing
+changed: a slice that lands alone, a rewritten slice, a re-add that conflicts), or `conflict`: a
+first add stopped at a conflict and left the checkout mid-squash. Then `batch_add.conflict` names
+the `files` still unmerged and `next`, what to run: resolve them, `git add` them and
+`git commit --no-edit --cleanup=strip` (the message is ready), or `git reset --merge`.
 
 ## Landing and the person's merge
 

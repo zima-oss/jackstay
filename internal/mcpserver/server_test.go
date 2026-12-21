@@ -56,7 +56,7 @@ func TestTheConfirmOperationIsMarkedAMergeAndTheReadersReadOnly(t *testing.T) {
 		opCardsHeld:        {true, false, true, false},
 		opBatchShow:        {true, false, true, true},
 		opBatchNew:         {false, false, false, true},
-		opBatchAdd:         {false, false, true, false},
+		opBatchAdd:         {false, false, false, false},
 	}
 	for name, hints := range want {
 		got := annotations[name]
@@ -404,6 +404,34 @@ func TestBatchWordsAreJstBatchsFlags(t *testing.T) {
 	}{{opBatchAdd, &one, "not added"}, {opBatchAdd, &two, "refused"}, {opBatchShow, &five, "unexpected"}, {opBatchNew, &two, "refused"}, {opCardsHeld, &two, "invalid"}} {
 		if got := outcomeOf(each.operation, each.status, ""); got != each.want {
 			t.Errorf("%s exit %d: %q, want %q", each.operation, *each.status, got, each.want)
+		}
+	}
+}
+
+// An ended batch.add run says what it did: from its exit status, its `nothing to add` line, and the
+// line of a squash stopped at a conflict (a re-add's conflict changed nothing: not added).
+func TestABatchAddRunSaysWhatItDid(t *testing.T) {
+	folder := t.TempDir() // no checkout: git names no unmerged file
+	cases := []struct {
+		status   int
+		lines    []string
+		outcome  string
+		conflict bool
+	}{
+		{0, []string{"jst bg: 1-2 started", "one at abc added to batch int as def: one: x\n"}, "added", false},
+		{0, []string{"one is in batch int at abc already: nothing to add\n", "jst bg: 1-2 ended"}, "nothing to add", false},
+		{1, []string{"jst batch add: the squash of three stopped at a conflict in: shared.txt. Resolve, `git add` them\n"}, "conflict", true},
+		{1, []string{"jst batch add: the commits of three since abc conflict with the batch in: shared.txt; nothing changed.\n"}, "not added", false},
+		{2, []string{"jst batch add: there is no branch x here\n"}, "refused", false},
+		{5, nil, "unexpected", false},
+	}
+	for _, each := range cases {
+		added := addedBy(folder, each.status, each.lines)
+		if added.Outcome != each.outcome || (added.Conflict != nil) != each.conflict {
+			t.Errorf("exit %d %q: %+v, want %s", each.status, each.lines, added, each.outcome)
+		}
+		if added.Conflict != nil && (added.Conflict.Files == nil || added.Conflict.Next != squashNext) {
+			t.Errorf("the conflict %+v", added.Conflict)
 		}
 	}
 }

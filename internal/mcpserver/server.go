@@ -146,7 +146,7 @@ func (server *Server) Serve(input io.Reader, output, diagnostics io.Writer) int 
 }
 
 const instructions = "jackstay's commands for this checkout, run as the jst CLI runs them. " +
-	"test.run, checks.wait, review.run, branch.start, batch.new, land.run and land.confirm start a run and answer with its id at once: " +
+	"test.run, checks.wait, review.run, branch.start, batch.new, batch.add, land.run and land.confirm start a run and answer with its id at once: " +
 	"call runs.status with that id until its state is not running; its outcome_line is the line the CLI ends with. " +
 	"land.confirm merges the change on the host: call it only after a person approved that merge."
 
@@ -408,8 +408,6 @@ type commandResult struct {
 	// ID and Path are cards.new_from_review's.
 	ID   string `json:"id,omitempty"`
 	Path string `json:"path,omitempty"`
-	// Conflict is batch.add's, when its first add stopped mid-squash.
-	Conflict *squashConflict `json:"conflict,omitempty"`
 }
 
 // command runs `jst WORDS` in the checkout within the server's bound. With report, standard

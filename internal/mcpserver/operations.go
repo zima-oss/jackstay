@@ -154,6 +154,16 @@ var (
 				"worktree": map[string]any{"type": "string", "description": "its worktree's absolute path"},
 				"cards":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the cards it is bound to (empty: none)"}},
 			"required": []string{"branch", "worktree", "cards"}},
+		"batch_add": map[string]any{"type": "object", "description": "how a batch.add run ended, once it ended",
+			"properties": map[string]any{
+				"outcome": map[string]any{"type": "string",
+					"description": "added, nothing to add, conflict, not added, refused or unexpected (exit N for a status the command does not document)"},
+				"conflict": map[string]any{"type": "object", "description": "a first add that stopped at a conflict: the checkout is mid-squash",
+					"properties": map[string]any{
+						"files": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the files still unmerged"},
+						"next":  map[string]any{"type": "string", "description": "what to run to finish the add, or to drop it"}},
+					"required": []string{"files", "next"}}},
+			"required": []string{"outcome"}},
 	}, "required": []string{"id", "operation", "worktree", "command", "state", "started", "log"}}
 	runOutput = map[string]any{"run": runSchema}
 )
@@ -431,18 +441,11 @@ var operations = []operation{
 			return server.start(place, opBatchNew, "start "+input.Name, words, 0, nil)
 		}},
 	{name: opBatchAdd, title: "Add a slice to a batch",
-		description: "`jst batch add SLICE`, in the batch's checkout (repo), clean: the slice's first add squashes it into one commit (never a rebase) with its Card lines and `Batch-member: SLICE@TIP`; an add after review fixes applies only its new commits, as `Batch: update SLICE`. Local git only; one add of a batch at a time (a second waits). outcome: `added`, `nothing to add` (the batch holds the slice at its tip), `conflict` (a first add stopped at a conflict: the checkout is mid-squash, conflict names the files and what to run), `not added` (exit 1: a slice touching land.alone paths, a rewritten slice, nothing of its own, a re-add's conflict, which changes nothing, or git refused), `refused` (exit 2: not a batch, uncommitted work, no such branch, closes_all with no bound card, a slice of several commits without subject).",
+		description: "`jst batch add SLICE`, in the batch's checkout (repo), clean: the slice's first add squashes it into one commit (never a rebase) with its Card lines and `Batch-member: SLICE@TIP`; an add after review fixes applies only its new commits, as `Batch: update SLICE`. Local git only, but it runs the commit hooks and waits for the batch's lock, so it is a run: it answers with the run's id at once; one add of a batch runs at a time (busy). Once it ended, runs.status gives `batch_add`: its outcome, `added`, `nothing to add` (the batch holds the slice at its tip), `conflict` (a first add stopped at a conflict: the checkout is mid-squash, conflict names the files still unmerged and what to run), `not added` (exit 1: a slice touching land.alone paths, a rewritten slice, nothing of its own, a re-add's conflict, which changes nothing, or git refused), `refused` (exit 2: not a batch, uncommitted work, no such branch, closes_all with no bound card, a slice of several commits without subject) or `unexpected` (exit 5).",
 		properties: map[string]field{"repo": repoField, "slice": patternField("the slice's branch", branchPattern),
 			"closes_all": booleanField("write the cards the slice is bound to as (closes): the batch finishes them (`--closes`)"),
 			"subject":    stringField("the first add's subject, one line; needed unless the slice has one commit of its own (never recorded in the journal)", 200)},
-		required: []string{"slice"},
-		output: withOutput(map[string]any{"conflict": map[string]any{"type": "object",
-			"description": "a first add that stopped at a conflict: the checkout is mid-squash",
-			"properties": map[string]any{
-				"files": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the conflicted files"},
-				"next":  map[string]any{"type": "string", "description": "what to run to finish the add, or to drop it"}},
-			"required": []string{"files", "next"}}}),
-		idempotent: true,
+		required: []string{"slice"}, output: runOutput,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			words, problem := batchAddWords(input)
 			if problem != nil {
@@ -452,23 +455,15 @@ var operations = []operation{
 			if problem != nil {
 				return nil, "", problem
 			}
-			result, text, problem := server.command(place, opBatchAdd, words, false)
-			if problem != nil {
-				return nil, "", problem
+			// One add of a batch at a time: the key names the batch checkout's branch (the lock is
+			// this worktree's already; a detached HEAD, which jst batch add refuses, has none).
+			key := "batch add"
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if branch, err := (gitcli.Git{Dir: place.dir}).Line(ctx, "symbolic-ref", "--short", "-q", "HEAD"); err == nil && branch != "" {
+				key += " " + branch
 			}
-			said := result.Outcome
-			switch {
-			case result.ExitStatus == 0 && strings.HasSuffix(strings.TrimSpace(result.Stdout), ": nothing to add"):
-				result.Outcome = "nothing to add"
-			case result.ExitStatus == 1:
-				if files := unmergedFiles(place); len(files) > 0 {
-					result.Outcome = "conflict"
-					result.Conflict = &squashConflict{Files: files, Next: squashNext}
-					text += "\n\nthe checkout is mid-squash: " + squashNext
-				}
-			}
-			text = strings.Replace(text, "("+said+")", "("+result.Outcome+")", 1)
-			return result, text, nil
+			return server.start(place, opBatchAdd, key, words, 0, nil)
 		}},
 	{name: opBatchShow, title: "A batch",
 		description: "`jst batch show [NAME] --json`: the batch NAME (default: the checkout's branch) over the default branch as it is here: commits ahead and behind, each member at the tip the batch holds and how many newer commits its branch has, the cards its commits name (closes marked), its commits, and its open pull request (best effort: the host is asked; pull_request_note says why it is not known). A branch with no `Batch: NAME` commit is refused (exit 2).",
@@ -584,6 +579,9 @@ var operations = []operation{
 				text += "\n" + view.OutcomeLine
 			} else if len(view.Lines) > 0 {
 				text += "\n" + view.Lines[len(view.Lines)-1]
+			}
+			if view.BatchAdd != nil && view.BatchAdd.Conflict != nil {
+				text += "\nthe checkout is mid-squash: " + squashNext
 			}
 			return map[string]any{"run": view}, text, nil
 		}},
@@ -905,15 +903,16 @@ type squashConflict struct {
 const squashNext = "resolve the conflicted files, `git add` them and `git commit --no-edit --cleanup=strip` " +
 	"(the message with the slice's lines is ready), or drop the add with `git reset --merge`"
 
-// unmergedFiles are the checkout's conflicted files, at most 100 (none when git cannot say).
-func unmergedFiles(place checkout) []string {
+// unmergedFiles are the conflicted files of the checkout at dir, at most 100 (none when git cannot
+// say).
+func unmergedFiles(dir string) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	listed, err := (gitcli.Git{Dir: place.dir}).Run(ctx, "diff", "-z", "--name-only", "--diff-filter=U")
+	files := []string{}
+	listed, err := (gitcli.Git{Dir: dir}).Run(ctx, "diff", "-z", "--name-only", "--diff-filter=U")
 	if err != nil {
-		return nil
+		return files
 	}
-	var files []string
 	for _, name := range strings.Split(string(listed), "\x00") {
 		if name != "" && len(files) < 100 {
 			files = append(files, name)

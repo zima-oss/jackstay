@@ -807,9 +807,10 @@ func TestARenamedExecutableKeepsTheCommandMasked(t *testing.T) {
 }
 
 // The batch operations and cards.held run the real commands in a repository: batch.new is a run
-// that answers with the batch's worktree, batch.add squashes a slice there (nothing to add the
-// second time, refused without a subject for several commits, a conflict left mid-squash and said
-// so), batch.show reads the batch, and no span or journal holds a subject.
+// that answers with the batch's worktree, batch.add is a run that squashes a slice there, read
+// through runs.status (nothing to add the second time, refused without a subject for several
+// commits, a conflict left mid-squash and said so), batch.show reads the batch, and no span or
+// journal holds a subject.
 func TestBatchOperationsRunTheRealCommands(t *testing.T) {
 	harness := newHarness(t)
 	self, err := os.Executable()
@@ -858,29 +859,37 @@ func TestBatchOperationsRunTheRealCommands(t *testing.T) {
 			harness.repo.GitIn(place, "commit", "-q", "-m", fmt.Sprintf("%s: step %d", name, index+1))
 		}
 	}
-	add := func(arguments map[string]any) map[string]any {
+	// add starts a batch.add run and reads it through runs.status until it ended: its exit status,
+	// its batch_add (outcome, conflict) and its lines.
+	add := func(arguments map[string]any) (float64, string, map[string]any, string) {
 		t.Helper()
 		arguments["repo"] = batch
-		added, isError := client.call(opBatchAdd, arguments)
+		started, isError := client.call(opBatchAdd, arguments)
 		if isError {
-			t.Fatalf("batch.add %v: %v", arguments, added)
+			t.Fatalf("batch.add %v: %v", arguments, started)
 		}
-		return added
+		run := client.runUntilEnded(started["run"].(map[string]any)["id"].(string))
+		added, _ := run["batch_add"].(map[string]any)
+		if run["state"] != stateEnded || added == nil || run["outcome"] != added["outcome"] {
+			t.Fatalf("batch.add %v: %v", arguments, run)
+		}
+		status, _ := run["exit_status"].(float64)
+		conflict, _ := added["conflict"].(map[string]any)
+		return status, added["outcome"].(string), conflict, fmt.Sprint(run["lines"])
 	}
 	slice("one", map[string]string{"shared.txt": "one\n"})
-	if added := add(map[string]any{"slice": "one"}); added["exit_status"] != 0.0 || added["outcome"] != "added" {
-		t.Fatalf("batch.add one: %v", added)
+	if status, outcome, _, lines := add(map[string]any{"slice": "one"}); status != 0 || outcome != "added" {
+		t.Fatalf("batch.add one: exit %v %s %s", status, outcome, lines)
 	}
-	if added := add(map[string]any{"slice": "one"}); added["exit_status"] != 0.0 || added["outcome"] != "nothing to add" {
-		t.Fatalf("batch.add one again: %v", added)
+	if status, outcome, _, lines := add(map[string]any{"slice": "one"}); status != 0 || outcome != "nothing to add" {
+		t.Fatalf("batch.add one again: exit %v %s %s", status, outcome, lines)
 	}
 	slice("two", map[string]string{"two.txt": "a\n"}, map[string]string{"two.txt": "a\nb\n"})
-	if added := add(map[string]any{"slice": "two"}); added["exit_status"] != 2.0 || added["outcome"] != "refused" ||
-		!strings.Contains(added["stderr"].(string), "--subject") {
-		t.Fatalf("batch.add of two commits without a subject: %v", added)
+	if status, outcome, _, lines := add(map[string]any{"slice": "two"}); status != 2 || outcome != "refused" || !strings.Contains(lines, "--subject") {
+		t.Fatalf("batch.add of two commits without a subject: exit %v %s %s", status, outcome, lines)
 	}
-	if added := add(map[string]any{"slice": "two", "subject": "two: a secret subject"}); added["outcome"] != "added" {
-		t.Fatalf("batch.add two with a subject: %v", added)
+	if status, outcome, _, lines := add(map[string]any{"slice": "two", "subject": "two: a secret subject"}); outcome != "added" {
+		t.Fatalf("batch.add two with a subject: exit %v %s %s", status, outcome, lines)
 	}
 	if got := harness.repo.GitIn(batch, "log", "-1", "--format=%s"); got != "two: a secret subject" {
 		t.Fatalf("the member's subject %q", got)
@@ -899,28 +908,33 @@ func TestBatchOperationsRunTheRealCommands(t *testing.T) {
 	}
 
 	slice("three", map[string]string{"shared.txt": "three\n"})
-	conflicted := add(map[string]any{"slice": "three"})
-	conflict, _ := conflicted["conflict"].(map[string]any)
-	if conflicted["exit_status"] != 1.0 || conflicted["outcome"] != "conflict" || fmt.Sprint(conflict["files"]) != "[shared.txt]" ||
+	status, outcome, conflict, lines := add(map[string]any{"slice": "three"})
+	if status != 1 || outcome != "conflict" || fmt.Sprint(conflict["files"]) != "[shared.txt]" ||
 		!strings.Contains(fmt.Sprint(conflict["next"]), "git commit --no-edit --cleanup=strip") {
-		t.Fatalf("batch.add of a conflicting slice: %v", conflicted)
+		t.Fatalf("batch.add of a conflicting slice: exit %v %s %v %s", status, outcome, conflict, lines)
+	}
+	// A second add while the checkout is mid-squash is refused by the command, not lost.
+	if status, outcome, _, lines := add(map[string]any{"slice": "three"}); status != 2 || outcome != "refused" {
+		t.Fatalf("batch.add while mid-squash: exit %v %s %s", status, outcome, lines)
 	}
 	if unmerged := harness.repo.GitIn(batch, "diff", "--name-only", "--diff-filter=U"); unmerged != "shared.txt" {
 		t.Fatalf("the batch's checkout is not mid-squash: %q", unmerged)
 	}
 
 	telemetry.Finish(0)
-	masked := false
+	adds := 0
 	for _, span := range telemetrytest.Spans(t, home) {
 		for name, value := range span.Attributes {
 			if strings.Contains(fmt.Sprint(value), "secret") {
 				t.Fatalf("%s carries the subject: %s=%v", span.Name, name, value)
 			}
 		}
-		masked = masked || strings.Contains(fmt.Sprint(span.Attributes[telemetry.AttrChildArgv]), "--subject <21 bytes>")
+		if span.Name == "mcp.call" && span.Attributes[telemetry.AttrMCPOperation] == opBatchAdd && span.Attributes[telemetry.AttrMCPRunID] != nil {
+			adds++
+		}
 	}
-	if !masked {
-		t.Fatal("no exec span of the add with a subject")
+	if adds != 6 {
+		t.Fatalf("%d batch.add calls with a run id, want 6", adds)
 	}
 	folders, _ := filepath.Glob(filepath.Join(home, "*", telemetry.FolderName))
 	for _, folder := range folders {

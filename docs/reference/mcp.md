@@ -24,7 +24,7 @@ refusal before anything ran, with `isError` true and a code below.
 | `cards.new_from_review` | in the call | no | no | no | no |
 | `cards.held` | in the call | yes | no | yes | no |
 | `batch.new` | a run id | no | no | no | yes |
-| `batch.add` | in the call | no | no | yes | no |
+| `batch.add` | a run id | no | no | no | no |
 | `batch.show` | in the call | yes | no | yes | yes |
 | `land.status` | in the call | yes | no | yes | yes |
 | `land.plan` | in the call | yes | no | yes | yes |
@@ -191,7 +191,7 @@ Result: `run`, [a run](#a-run).
 
 ## batch.add
 
-`jst batch add SLICE`, in the batch's checkout (repo), clean: the slice's first add squashes it into one commit (never a rebase) with its Card lines and `Batch-member: SLICE@TIP`; an add after review fixes applies only its new commits, as `Batch: update SLICE`. Local git only; one add of a batch at a time (a second waits). outcome: `added`, `nothing to add` (the batch holds the slice at its tip), `conflict` (a first add stopped at a conflict: the checkout is mid-squash, conflict names the files and what to run), `not added` (exit 1: a slice touching land.alone paths, a rewritten slice, nothing of its own, a re-add's conflict, which changes nothing, or git refused), `refused` (exit 2: not a batch, uncommitted work, no such branch, closes_all with no bound card, a slice of several commits without subject).
+`jst batch add SLICE`, in the batch's checkout (repo), clean: the slice's first add squashes it into one commit (never a rebase) with its Card lines and `Batch-member: SLICE@TIP`; an add after review fixes applies only its new commits, as `Batch: update SLICE`. Local git only, but it runs the commit hooks and waits for the batch's lock, so it is a run: it answers with the run's id at once; one add of a batch runs at a time (busy). Once it ended, runs.status gives `batch_add`: its outcome, `added`, `nothing to add` (the batch holds the slice at its tip), `conflict` (a first add stopped at a conflict: the checkout is mid-squash, conflict names the files still unmerged and what to run), `not added` (exit 1: a slice touching land.alone paths, a rewritten slice, nothing of its own, a re-add's conflict, which changes nothing, or git refused), `refused` (exit 2: not a batch, uncommitted work, no such branch, closes_all with no bound card, a slice of several commits without subject) or `unexpected` (exit 5).
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
@@ -200,7 +200,7 @@ Result: `run`, [a run](#a-run).
 | `slice` | string | yes | the slice's branch |
 | `subject` | string, at most 200 characters | no | the first add's subject, one line; needed unless the slice has one commit of its own (never recorded in the journal) |
 
-Result: [a command's result](#a-commands-result), with `conflict` when a first add stopped at a conflict: the checkout is mid-squash, `files` the conflicted files and `next` what to run.
+Result: `run`, [a run](#a-run).
 
 ## batch.show
 
@@ -329,6 +329,7 @@ newest 50 of a project, for 7 days; a running one is never removed.
 | `lines` | the last lines of its output (`runs.status`'s `lines`, default 40) |
 | `log` | the file its whole output is in |
 | `start` | a `branch.start` or `batch.new` run's `branch`, `worktree` (its absolute path) and `cards` (the cards it is bound to; empty: none), once it ended with exit status 0 |
+| `batch_add` | a `batch.add` run's `outcome` (`added`, `nothing to add`, `conflict`, `not added`, `refused`, `unexpected`), once it ended; on a `conflict`, `conflict`: the `files` still unmerged in the mid-squash checkout and `next`, what to run |
 
 ## Error codes
 
@@ -339,6 +340,6 @@ newest 50 of a project, for 7 days; a running one is never removed.
 | `not_a_checkout` | the repository is not an absolute path to a folder in a git checkout with a `jackstay.json` inside it |
 | `unknown_scope` | the scope is not one of the project's (`test.list`), nor `changed` (nor `uncovered`, for `test.run`) |
 | `run_not_found` | no run of that id in the project's runs (removed past the newest 50 or 7 days, or never made) |
-| `busy` | a run of the same kind runs in this worktree (the same scope, task, change or branch to start; any landing), or the server runs 8 |
+| `busy` | a run of the same kind runs in this worktree (the same scope, task, change, branch to start or batch to add to; any landing), or the server runs 8 |
 | `timeout` | an operation that answers in the call did not end within 50 seconds; its command was stopped |
 | `failed` | the command could not start, or the run store cannot be written or read |

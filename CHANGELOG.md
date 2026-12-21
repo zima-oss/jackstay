@@ -106,9 +106,10 @@ What changed in each jackstay release, newest first. The form follows
   command in the checkout. `branch.start` is
   `jst start NAME --card ID` and answers with the branch, its worktree and the cards bound;
   `cards.held` lists the held cards (`card`, `branch`, `worktree`); `batch.new` is a run like
-  `branch.start`; `batch.add` answers in the call with an outcome (`added`, `nothing to add`,
-  `not added`, `refused`, or `conflict` with the conflicted files and what to run when a first add
-  left the checkout mid-squash); `batch.show` gives `jst batch show --json`;
+  `branch.start`; `batch.add` is a run too, one per batch at a time, and `runs.status` of an ended
+  add gives `batch_add`: its outcome (`added`, `nothing to add`, `not added`, `refused`, or
+  `conflict` with the files still unmerged and what to run when a first add left the checkout
+  mid-squash); `batch.show` gives `jst batch show --json`;
   `cards.new_from_review` answers with the new card's id and path; `land.plan` and `land.run` take
   `closes_all` (every card) or `closes`, the cards finished (`--closes ID`), and refuse a card that
   is not among the change's or the branch's cards (W-154). Each call is an `mcp.call` span in the
