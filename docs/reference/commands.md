@@ -1735,7 +1735,8 @@ A card made from a review's finding.
 ```text
 usage: jst cards new --from-review TASK ROUND --finding ID [--slug SLUG] [--json]
 
-Makes a card of a finding of a review's round (`jst review show TASK ROUND` lists them by id): takes
+Makes a card of a finding of a review's round (every finding's id is in
+`jst review show TASK ROUND --json`, outcome.ledger[].id): takes
 the next number of cards.series from `jst id next`, copies cards.template into cards.dir with id and
 from_review ({"task", "round", "finding"}) set, quotes the finding after the template's text, and
 prints the file's path.
