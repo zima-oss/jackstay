@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
-	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/githubapi"
 )
 
@@ -88,12 +86,9 @@ type ancestry interface {
 	// (a head GitHub moved on, by a conflict fix or an update of the branch there, and nobody
 	// fetched); it says whether head is here afterwards.
 	fetchPull(ctx context.Context, remote string, number int, head string) bool
-	// commitsSince are the commits on ref that tip lacks, with their messages (none when git
-	// cannot say).
-	commitsSince(ctx context.Context, ref, tip string) []cards.Commit
-	// changeIn says whether tip's own change (merge-base(tip, ref)..tip) is still in ref: taking it
-	// back out of ref would change ref's tree, or conflicts there.
-	changeIn(ctx context.Context, ref, tip string) bool
+	// landedByMerge are the slices of the batches merged into ref since tip that landed with
+	// them: `SLICE@TIP` → the batch's name (landedByMerge in batches.go).
+	landedByMerge(ctx context.Context, ref, tip string) map[string]string
 }
 
 // judge decides whether a branch is finished (docs/design/implementation.md section 8.4, the first table).
@@ -199,29 +194,21 @@ func (judge *judge) branch(ctx context.Context, name, tip string) verdict {
 	return kept(whyOwnWork, "work of its own that is not on the default branch and not in a merged pull request")
 }
 
-// landedInBatch is the batch-landed verdict when this very tip is recorded as a member of a batch
-// (docs/design/implementation.md section 8.7) and its change is still in a default ref. The
-// record is a `Batch-member: NAME@TIP` line in a commit on a default ref that the branch lacks (the
-// squash `jst land` made of the batch), or in a local batch branch that adds nothing to the default
-// branch (landedBatches); it only makes the branch a candidate. Overlapping slices whose conflicts
-// the batch resolved do not merge cleanly into the default branch, so adds-nothing cannot find them
-// finished; whether the slice's change is there is asked of the trees (changeIn), so a slice the
-// batch reverted, or that never landed, is kept however it was taken out. A slice with commits past
-// its recorded tip is not a candidate.
+// landedInBatch is the batch-landed verdict when a batch that landed took this branch at this very
+// tip (docs/design/implementation.md section 8.7): a local batch branch merged into a default ref
+// or adding nothing to it (landedBatches), or a batch merged into a default ref (landedByMerge).
+// Overlapping slices whose conflicts the batch resolved do not merge cleanly into the default
+// branch, so adds-nothing cannot find them finished. Only commits are read, never the member lines
+// of a squash's message: a revert there names no commit that can be judged.
 func (judge *judge) landedInBatch(ctx context.Context, name, tip string) (verdict, bool) {
 	line := name + "@" + tip
-	for _, ref := range judge.defaults {
-		if batch, ok := judge.landedBatches[line]; ok && judge.git.changeIn(ctx, ref, tip) {
-			return finished(whyBatchLanded, "landed in batch %s (Batch-member: %s): its change is on %s",
-				batch, line, ref), true
-		}
+	if batch, ok := judge.landedBatches[line]; ok {
+		return finished(whyBatchLanded, "landed in batch %s (Batch-member: %s), whose branch is merged or adds nothing",
+			batch, line), true
 	}
 	for _, ref := range judge.defaults {
-		for _, commit := range judge.git.commitsSince(ctx, ref, tip) {
-			if slices.Contains(cards.BatchMembers(commit.Message), "Batch-member: "+line) && judge.git.changeIn(ctx, ref, tip) {
-				return finished(whyBatchLanded, "landed in batch commit %s on %s (Batch-member: %s): its change is there",
-					short(commit.Hash), ref, line), true
-			}
+		if batch, ok := judge.git.landedByMerge(ctx, ref, tip)[line]; ok {
+			return finished(whyBatchLanded, "landed in batch %s, merged into %s (Batch-member: %s)", batch, ref, line), true
 		}
 	}
 	return verdict{}, false

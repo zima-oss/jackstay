@@ -18,7 +18,6 @@ import (
 
 	_ "github.com/zima-oss/jackstay/internal/branch" // jst start, which waits for tidy's lock of a name
 	"github.com/zima-oss/jackstay/internal/cardbinding"
-	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/githubapi"
@@ -233,8 +232,8 @@ func TestMergedAndSquashMergedAreFinishedOwnWorkIsKept(t *testing.T) {
 }
 
 // The slices of a batch squashed into main add nothing to it, so tidy finds them finished; a slice
-// whose line a later slice of the same batch rewrote does not merge cleanly into main, so it is
-// kept, never lost.
+// whose line a later slice of the same batch rewrote does not merge cleanly into main, and is
+// finished because the batch, still here and adding nothing to main, holds its member commit.
 func TestTheSlicesOfASquashedBatchAreFinished(t *testing.T) {
 	fix := newFixture(t)
 	t.Setenv("HOME", t.TempDir())
@@ -271,7 +270,7 @@ func TestTheSlicesOfASquashedBatchAreFinished(t *testing.T) {
 			t.Errorf("%s: %+v", name, got[name])
 		}
 	}
-	if got["line"].Remove || got["line"].Why.ID != whyOwnWork {
+	if !got["line"].Remove || got["line"].Why.ID != whyBatchLanded {
 		t.Errorf("line: %+v", got["line"])
 	}
 }
@@ -328,26 +327,25 @@ func (fix *fixture) landBatch(message string) {
 	}
 }
 
-// The squash of a batch that `jst land` made keeps the members' lines: a slice at the tip a line
-// names is finished, though its conflict with the other slice keeps it from merging cleanly, and
-// with the batch branch already gone.
-func TestTheOverlappingSlicesOfABatchLandedWithMemberLinesAreFinished(t *testing.T) {
+// A batch landed by a squash is known by its branch, while that is here: the squash's message
+// carries member lines, but a revert in it names a commit that is not on main, so those lines are
+// never read. With the batch branch gone the slices are kept, the safe direction.
+func TestTheSlicesOfABatchSquashedWithLinesAndDeletedAreKept(t *testing.T) {
 	fix := newFixture(t)
 	batch, tips := fix.overlappingBatch()
 	fix.landBatch("the batch\n\nBatch-member: left@" + tips["left"] + "\nBatch-member: right@" + tips["right"] + "\n")
 	fix.repo.Git("worktree", "remove", batch)
 	fix.repo.Git("branch", "-D", "int")
-	got := branchVerdicts(fix.plain(scope{}))
-	for _, name := range []string{"left", "right"} {
-		if !got[name].Remove || got[name].Why.ID != whyBatchLanded || !strings.Contains(got[name].Why.Detail, "Batch-member: "+name+"@"+tips[name]) {
-			t.Errorf("%s: %+v", name, got[name])
+	for name, item := range branchVerdicts(fix.plain(scope{})) {
+		if item.Remove || item.Why.ID != whyOwnWork {
+			t.Errorf("%s: %+v", name, item)
 		}
 	}
 }
 
-// A batch landed by a squash with no member lines still names its members while its branch is
-// here, adding nothing to main: one sweep finds the slices and the batch finished, whatever the
-// scope. Without the batch branch and the lines, the slices are kept.
+// A batch landed by a squash with no member lines names its members while its branch is here,
+// adding nothing to main: one sweep finds the overlapping slices and the batch finished, whatever
+// the scope.
 func TestTheSlicesOfALandedBatchBranchAreFinished(t *testing.T) {
 	fix := newFixture(t)
 	batch, tips := fix.overlappingBatch()
@@ -375,40 +373,27 @@ func TestTheSlicesOfALandedBatchBranchAreFinished(t *testing.T) {
 	if _, err := os.Stat(batch); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the batch's worktree: %v", err)
 	}
-
-	again := newFixture(t)
-	batch, _ = again.overlappingBatch()
-	again.landBatch("the batch, without its member lines")
-	again.repo.Git("worktree", "remove", batch)
-	again.repo.Git("branch", "-D", "int")
-	for name, item := range branchVerdicts(again.plain(scope{})) {
-		if item.Remove || item.Why.ID != whyOwnWork {
-			t.Errorf("%s without the batch or its lines: %+v", name, item)
-		}
-	}
 }
 
-// landedMessage is the squash message `jst land` writes for batch int: a subject, then the revert
-// lines and the member lines of every batch commit (land's union).
-func (fix *fixture) landedMessage() string {
-	fix.t.Helper()
-	var messages []string
-	for _, record := range strings.Split(fix.repo.Git("log", "-z", "--format=%B", "main..int"), "\x00") {
-		messages = append(messages, record)
-	}
-	union := cards.Rules{}.UnionOf(messages)
-	return "the batch\n\n" + strings.Join(append(union.Reverts, union.BatchMembers...), "\n") + "\n"
-}
-
-// How batch int lands in revertedRight.
+// How batch int lands in revertedRight: squashed with its branch kept, or merged with its branch
+// deleted.
 const (
-	squashWithLines         = "a squash with the member lines, the batch branch deleted"
-	squashWithLinesAndBatch = "a squash with the member lines, the batch branch kept"
-	squashWithBatch         = "a squash without the lines, the batch branch kept"
-	mergeCommit             = "a merge commit, the batch branch deleted"
+	squashWithBatch = "a squash, the batch branch kept"
+	mergeCommit     = "a merge commit, the batch branch deleted"
 )
 
-var landings = []string{squashWithLines, squashWithLinesAndBatch, squashWithBatch, mergeCommit}
+// landInt lands batch int (checked out at batch) as landing says.
+func (fix *fixture) landInt(batch, landing string) {
+	fix.t.Helper()
+	if landing == squashWithBatch {
+		fix.landBatch("the batch")
+		return
+	}
+	fix.repo.Git("merge", "-q", "--no-ff", "-m", "the batch", "int")
+	fix.repo.Git("push", "-q", "origin", "main")
+	fix.repo.Git("worktree", "remove", batch)
+	fix.repo.Git("branch", "-D", "int")
+}
 
 // revertedRight is the verdicts on the slices of batch int after right's member commit is reverted
 // on the batch reverts times (0: not reverted; 2: that revert reverted), the batch landed as landing
@@ -424,28 +409,15 @@ func revertedRight(t *testing.T, reverts int, landing string) map[string]branchI
 		}
 		fix.repo.GitIn(batch, "revert", "--no-edit", target)
 	}
-	switch landing {
-	case mergeCommit:
-		fix.repo.Git("merge", "-q", "--no-ff", "-m", "the batch", "int")
-		fix.repo.Git("push", "-q", "origin", "main")
-	case squashWithBatch:
-		fix.landBatch("the batch, without its member lines")
-	default:
-		fix.landBatch(fix.landedMessage())
-	}
-	if landing == squashWithLines || landing == mergeCommit {
-		fix.repo.Git("worktree", "remove", batch)
-		fix.repo.Git("branch", "-D", "int")
-	}
+	fix.landInt(batch, landing)
 	return branchVerdicts(fix.plain(scope{}))
 }
 
-// A member line only makes a slice a candidate: it is finished when its change is still on main.
 // A slice reverted out of its batch, as `jst batch add` advises for a rewritten slice, is kept
-// however the batch landed (a squash with or without the lines, a merge commit with the member
-// commit and its revert both on main); a revert of that revert puts it back, and it is finished.
+// whether the batch was squashed (its branch here) or merged (the member commit and its revert
+// both on main); a revert of that revert puts it back, and it is finished.
 func TestASliceRevertedOutOfItsBatchIsKeptUntilTheRevertIsReverted(t *testing.T) {
-	for _, landing := range landings {
+	for _, landing := range []string{squashWithBatch, mergeCommit} {
 		got := revertedRight(t, 1, landing)
 		if !got["left"].Remove {
 			t.Errorf("%s, left: %+v", landing, got["left"])
@@ -464,29 +436,39 @@ func TestASliceRevertedOutOfItsBatchIsKeptUntilTheRevertIsReverted(t *testing.T)
 func TestTheSlicesOfABatchLandedByAMergeAreFinished(t *testing.T) {
 	got := revertedRight(t, 0, mergeCommit)
 	for _, name := range []string{"left", "right"} {
-		if !got[name].Remove || got[name].Why.ID != whyBatchLanded {
+		if !got[name].Remove || got[name].Why.ID != whyBatchLanded || !strings.Contains(got[name].Why.Detail, "merged into") {
 			t.Errorf("%s: %+v", name, got[name])
 		}
 	}
 }
 
-// A slice whose change later work on main undid entirely is kept: its member line is no proof its
-// work is there, and keeping a branch is the safe direction.
-func TestASliceUndoneByLaterWorkOnMainIsKept(t *testing.T) {
-	fix := newFixture(t)
-	batch, tips := fix.overlappingBatch()
-	fix.landBatch("the batch\n\nBatch-member: left@" + tips["left"] + "\nBatch-member: right@" + tips["right"] + "\n")
-	fix.repo.Git("worktree", "remove", batch)
-	fix.repo.Git("branch", "-D", "int")
-	fix.repo.Git("rm", "-q", "r.txt")
-	fix.repo.Commit("undo right by hand", map[string]string{"a.txt": "one\n"})
-	fix.repo.Git("push", "-q", "origin", "main")
-	got := branchVerdicts(fix.plain(scope{}))
-	if got["right"].Remove || got["right"].Why.ID != whyOwnWork {
-		t.Errorf("right: %+v", got["right"])
-	}
-	if !got["left"].Remove || got["left"].Why.ID != whyBatchLanded {
-		t.Errorf("left: %+v", got["left"])
+// A slice added twice is finished only while both its member commits are in effect: with either
+// one reverted on the batch it is kept, though the other one's work is on main.
+func TestASliceAddedTwiceWithOneMemberCommitRevertedIsKept(t *testing.T) {
+	for _, undone := range []string{"first", "second"} {
+		for _, landing := range []string{squashWithBatch, mergeCommit} {
+			fix := newFixture(t)
+			batch, _ := fix.overlappingBatch()
+			first := fix.repo.Git("log", "-1", "--format=%H", "--fixed-strings", "--grep=Batch-member: right@", "int")
+			fix.commitOn("right", "more-right", map[string]string{"r2.txt": "r2\n"})
+			if code, out := jst(t, batch, "batch", "add", "right"); code != 0 {
+				t.Fatalf("jst batch add right again: exit %d\n%s", code, out)
+			}
+			t.Chdir(fix.root)
+			target := fix.repo.Git("rev-parse", "int")
+			if undone == "first" {
+				target = first
+			}
+			fix.repo.GitIn(batch, "revert", "--no-edit", target)
+			fix.landInt(batch, landing)
+			got := branchVerdicts(fix.plain(scope{}))
+			if got["right"].Remove || got["right"].Why.ID != whyOwnWork {
+				t.Errorf("%s reverted, %s: right: %+v", undone, landing, got["right"])
+			}
+			if !got["left"].Remove {
+				t.Errorf("%s reverted, %s: left: %+v", undone, landing, got["left"])
+			}
+		}
 	}
 }
 
@@ -494,8 +476,8 @@ func TestASliceUndoneByLaterWorkOnMainIsKept(t *testing.T) {
 // has edits.
 func TestASliceMovedOnOrDirtyAfterItsBatchLandedIsKept(t *testing.T) {
 	fix := newFixture(t)
-	_, tips := fix.overlappingBatch()
-	fix.landBatch("the batch\n\nBatch-member: left@" + tips["left"] + "\nBatch-member: right@" + tips["right"] + "\n")
+	fix.overlappingBatch()
+	fix.landBatch("the batch")
 	fix.commitOn("left", "more-left", map[string]string{"later.txt": "later\n"})
 	right := filepath.Join(fix.base, "wt-right")
 	fix.repo.Git("worktree", "add", "-q", right, "right")

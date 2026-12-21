@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/githubapi"
 	"github.com/zima-oss/jackstay/internal/githubapi/githubfake"
@@ -37,9 +36,7 @@ func (fake fakeAncestry) aheadOf(ref string) int {
 
 type ancestryAdapter struct{ fake fakeAncestry }
 
-func (ancestryAdapter) commitsSince(context.Context, string, string) []cards.Commit { return nil }
-
-func (ancestryAdapter) changeIn(context.Context, string, string) bool { return false }
+func (ancestryAdapter) landedByMerge(context.Context, string, string) map[string]string { return nil }
 
 func (adapter ancestryAdapter) ahead(_ context.Context, ref, _ string) (int, bool) {
 	return adapter.fake.aheadOf(ref), true

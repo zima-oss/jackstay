@@ -98,59 +98,14 @@ func (here repo) fetchPull(ctx context.Context, remote string, number int, head 
 	return here.succeeds(ctx, "cat-file", "-e", head+"^{commit}")
 }
 
-// commitsSince are the commits on ref that tip lacks (those since their merge base), newest first;
-// none when git cannot say.
-func (here repo) commitsSince(ctx context.Context, ref, tip string) []cards.Commit {
-	return here.commits(ctx, tip+".."+ref)
-}
-
-// changeIn says whether tip's own change is still in ref. With B the merge base of tip and ref,
-// B..tip is taken back out of ref in memory (`git merge-tree --write-tree --merge-base tip ref B`);
-// the change is there when that changes a path of ref that does not conflict. A path that
-// conflicts tells nothing: a later change rewrote it, whether the slice's change is under it (a
-// batch that resolved overlapping slices) or was taken out (a slice reverted from such a batch).
-// So a slice whose every path conflicts is kept, the safe direction. Any doubt is false.
-func (here repo) changeIn(ctx context.Context, ref, tip string) bool {
-	base, err := here.line(ctx, "merge-base", tip, ref)
-	if err != nil || base == "" {
-		return false
-	}
-	bounded, cancel := context.WithTimeout(ctx, gitTimeout)
-	defer cancel()
-	// --stdin answers "<clean 1|0>\0<tree>\0<conflicted path>\0…\0" for a clean and a conflicted
-	// merge alike.
-	answer, err := here.git().RunInput(bounded, []byte(tip+" -- "+ref+" "+base+"\n"),
-		"merge-tree", "--write-tree", "--stdin", "-z", "--name-only", "--no-messages")
-	words := strings.Split(string(answer), "\x00")
-	if err != nil || len(words) < 2 || (words[0] != "0" && words[0] != "1") || words[1] == "" {
-		return false
-	}
-	conflicted := map[string]bool{}
-	for _, name := range words[2:] {
-		if name == "" {
-			break
-		}
-		conflicted[name] = true
-	}
-	changed, err := here.run(ctx, "diff-tree", "-r", "-z", "--name-only", "--no-renames", ref+"^{tree}", words[1])
-	if err != nil {
-		return false
-	}
-	for _, name := range strings.Split(string(changed), "\x00") {
-		if name != "" && !conflicted[name] {
-			return true
-		}
-	}
-	return false
-}
-
-// commits are the commits of a revision range with their whole messages, newest first; none when
-// git cannot list them.
-func (here repo) commits(ctx context.Context, revisions string) []cards.Commit {
+// commits are the commits of a revision range (git log's options before it) with their whole
+// messages, a child before its parents; none when git cannot list them.
+func (here repo) commits(ctx context.Context, revisions string, options ...string) []cards.Commit {
 	if strings.HasPrefix(revisions, "-") {
 		return nil
 	}
-	out, err := here.run(ctx, "log", "-z", "--format=%H%x1f%B", revisions, "--")
+	arguments := append(append([]string{"log", "-z", "--topo-order", "--format=%H%x1f%B"}, options...), revisions, "--")
+	out, err := here.run(ctx, arguments...)
 	if err != nil {
 		return nil
 	}

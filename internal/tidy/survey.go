@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/githubapi"
@@ -284,55 +283,6 @@ func (tidy *tidier) survey(ctx context.Context, wanted scope) (*report, error) {
 	}
 	found.Notes = append(found.Notes, judge.notes...)
 	return found, nil
-}
-
-// landedBatches are the members of the local batch branches that are merged into a default ref or
-// add nothing to it: `SLICE@TIP` → the batch's name. A batch is a branch with a commit `Batch: NAME`
-// over the default branch (docs/design/implementation.md section 8.7); its commits' `Batch-member:`
-// lines name the slices it took in, at the tips it took. A batch landed by a squash that kept no
-// member lines still names its members this way while its branch is here.
-func landedBatches(ctx context.Context, judge *judge, here repo, local []string) map[string]string {
-	found := map[string]string{}
-	if judge.defaultRef == "" {
-		return found
-	}
-	for _, name := range local {
-		if name == judge.defaultShort {
-			continue
-		}
-		commits := here.commits(ctx, judge.defaultRef+"..refs/heads/"+name)
-		marked := false
-		for _, commit := range commits {
-			subject, _, _ := strings.Cut(commit.Message, "\n")
-			marked = marked || strings.TrimSpace(subject) == cards.BatchMarker+name
-		}
-		var members []string
-		for _, commit := range commits {
-			members = append(members, cards.BatchMembers(commit.Message)...)
-		}
-		if !marked || len(members) == 0 || !batchLanded(ctx, judge, here.tipOf(ctx, name)) {
-			continue
-		}
-		for _, line := range members {
-			if slice, tip, ok := cards.BatchMember(line); ok {
-				found[slice+"@"+tip] = name
-			}
-		}
-	}
-	return found
-}
-
-// batchLanded says whether a batch at tip is merged into a default ref or adds nothing to it.
-func batchLanded(ctx context.Context, judge *judge, tip string) bool {
-	if tip == "" {
-		return false
-	}
-	for _, ref := range judge.defaults {
-		if count, known := judge.git.ahead(ctx, ref, tip); (known && count == 0) || judge.git.addsNothing(ctx, ref, tip) {
-			return true
-		}
-	}
-	return false
 }
 
 // checkedOutItem is a branch kept because a worktree that stays has it checked out.
