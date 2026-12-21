@@ -106,8 +106,8 @@ name, so a list of paths is written once:
 - A glob is written from the project's root, without `..` or a leading `/`: `**` stands for zero
   or more whole path segments, and `*`, `?` and `[...]` stay within one segment, so `docs/*` does
   not cover `docs/a/b.md`. A glob may instead begin `~/`, anchored at the home folder; a key that
-  judges the repository's paths (`land.alone`, `land.human_paths`, `test.selection`) refuses a set
-  holding one.
+  judges the repository's paths (`land.alone`, `land.human_paths`, `test.selection`, `test.checks`)
+  refuses a set holding one.
 - A set may match nothing in the tree yet (a project with no `.github` folder can still name it).
 - Layers of `extends` merge sets by name: a later layer's set of one name replaces the earlier
   one's.
@@ -116,6 +116,7 @@ name, so a list of paths is written once:
   never read as empty.
 
 `land.alone` and `land.human_paths` ([Branches and GitHub](branches-and-github.md#the-land-section)),
+`test.checks` ([`jst batch blame`](branches-and-github.md#land-several-slices-together-jst-batch)),
 the rules of `test.selection` ([tests](tests.md#choose-a-scope-from-changed-paths)) and the guard's
 `guard.rules.<id>.paths` ([guard](guard.md#levels-and-your-own-rules)) name sets. A schema-5 file
 wrote globs in the last three; `jst adopt --apply --pin` moves them into sets

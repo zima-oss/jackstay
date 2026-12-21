@@ -183,6 +183,7 @@ var keyDescriptions = map[string]string{
 	"test.judge":                               "Judges every scope and step that sets no judge of its own (default `exit`). A `kind: check` scope ignores it.",
 	"test.leftovers":                           "Lists file globs a test run must not leave behind.",
 	"test.leftovers[]":                         "Defines one glob of leftovers and whether it fails the run.",
+	"test.checks":                              "Maps a CI check's name, as the host shows it, to the path sets (`paths.sets`) whose paths it judges (schema 6): `jst batch blame CHECK` names the members of a batch whose own diff touches one; a set with a `~/` glob is refused here. One umbrella check that runs everything maps to every set, and its answer is coarse. Default: none.",
 	"test.pre_pr":                              "Shapes `jst test pre-pr`: the scopes CI covers on no system, run before a pull request (schema 6).",
 	"test.pre_pr.skip":                         "Names scopes a pull request does not need, such as benchmarks or builds: `jst test pre-pr` leaves them out.",
 	"test.leftovers[].fail":                    "Fails the run when its leftovers match the glob; false lists them.",

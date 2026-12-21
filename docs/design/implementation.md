@@ -1347,6 +1347,16 @@ follows the last one). No file, ref or config key of jackstay's records it.
   counted), the union of the commits' Card
   lines, the commits, and the open change request from the branch (`OpenChanges`; any error is a
   line, exit 0).
+- **`jst batch blame CHECK [NAME]`**: `test.checks` (schema 6, `{"CHECK": ["SET", ...]}`, read
+  from the checkout's `jackstay.json`; a set must exist and hold no `~/` glob, refused at load)
+  gives the sets; a check with no entry is exit 2 naming the key. For each member, at the tip its
+  newest member line names, the paths of `git log --name-only TIP ^NAME ^DEFAULT` (add's own-commit
+  selection with the batch in place of HEAD and no `^PREV`, so every commit the batch holds of it
+  counts, re-adds included; merges name none) are matched against the sets with
+  `PathSet.Matches`, in any case, as `land.alone` is: a rule that names suspects judges more, never
+  less. The members touching one are printed with the set and paths, exit 0; none is a line on
+  stdout, exit 1. The answer is as fine as the map: one umbrella check mapped to every set names
+  most members. No MCP operation yet.
 - **After landing**, a slice that does not overlap another adds nothing to the default branch
   (`adds-nothing`, section 8.4). Slices that touched the same lines, or whose lines a later slice
   rewrote, do not merge cleanly once the batch resolved them, so tidy reads the batch's commits
