@@ -606,6 +606,9 @@ example: jst out show 18f31b0d76c40310-24998 --lines 120-180
 |---|---|
 | [`jst start`](#jst-start) | a new branch and its worktree on the default branch as fetched |
 | [`jst sync`](#jst-sync) | bring this branch up to date with the default branch |
+| [`jst batch add`](#jst-batch-add) | add a slice to this batch as one commit, or its new commits again |
+| [`jst batch new`](#jst-batch-new) | a batch: a branch that gathers slices as one commit each |
+| [`jst batch show`](#jst-batch-show) | a batch's members, cards, commits and pull request |
 | [`jst tidy`](#jst-tidy) | report, or remove, the branches and worktrees whose work is done |
 | [`jst discard`](#jst-discard) | put paths back to HEAD; what that drops is deleted and logged, or kept with trash.keep on |
 | [`jst trash`](#jst-trash) | delete files and folders with a log, or keep them to restore (trash.keep); list, restore, prune |
@@ -653,6 +656,75 @@ exit: 0 done or nothing to do; 1 a conflict (the files are named, the merge is l
 abort), or git refused; 2 the request (uncommitted work, a detached HEAD, a merge under way).
 
 example: jst sync --push
+```
+
+### jst batch add
+
+Add a slice to this batch as one commit, or its new commits again.
+
+```text
+usage: jst batch add SLICE [--closes] [--subject TEXT]
+
+Run in the batch's checkout, clean, with nothing under way. The first add of SLICE squashes it into
+one commit (git merge --squash, never a rebase) whose message is the slice's first subject, one
+Card line naming every card the slice's commits name and the cards SLICE is bound to (jst start
+--card), the slice's revert lines, and "Batch-member: SLICE@TIP". Adding SLICE again, after review
+fixes, applies only what it gained since the tip the batch holds (git merge-tree --merge-base,
+git 2.40 or later), as one commit "Batch: update SLICE" with the new commits' Card lines and the new
+Batch-member line; when the slice has merged the batch since (to resolve a conflict), from that
+merge, so the slice's resolution goes in. One add of a batch runs at a time: a second waits. jst land copies every Batch-member line into the description.
+  --closes        write the bound cards "(closes)": the batch finishes them; a warning when the
+                  card file at SLICE's tip does not say done or verified (jst land would refuse)
+  --subject TEXT  the first add's subject, in place of the slice's first commit's
+
+A slice whose own diff (from its merge base with the batch) touches a path of a set land.alone
+names is refused: it lands by itself. A slice rewritten since the tip the batch holds is refused:
+its new commits cannot be told apart.
+
+exit: 0 added, or nothing new to add; 1 refused (land.alone, a rewritten slice, nothing of its own)
+or a conflict (a first add leaves it to resolve, the message ready; a re-add changes nothing), or git
+refused; 2 the request (not a batch, uncommitted work, no such branch, --closes with no bound card);
+5 git answered in an unexpected shape.
+
+example: jst batch add fix-parser --closes
+```
+
+### jst batch new
+
+A batch: a branch that gathers slices as one commit each.
+
+```text
+usage: jst batch new NAME [--from REF] [--path DIR] [--no-fetch]
+
+jst start NAME whose branch begins with one empty commit, "Batch: NAME", the mark jst batch add and
+jst batch show look for. The flags are jst start's.
+  --from REF    start from REF instead of the default branch
+  --path DIR    the worktree's folder (jst start's default)
+  --no-fetch    do not fetch the remote first
+
+exit: 0 made; 1 git refused; 2 the request (a taken name or folder, a REF that is not a commit).
+
+example: jst batch new r2-int
+```
+
+### jst batch show
+
+A batch's members, cards, commits and pull request.
+
+```text
+usage: jst batch show [NAME] [--json]
+
+The batch NAME (default: this checkout's branch) over the default branch as it is here: commits
+ahead and behind, each member at the tip the batch holds and how many newer commits its branch has,
+the cards its commits name (each "(closes)" when one closes it), its commits, and its open pull
+request (best effort: when the host cannot be asked, a line says why).
+  --json   the same as one JSON object
+
+exit: 0 shown; 1 git refused (a member's recorded tip is not in this clone, say); 2 the request (no
+such branch, or a branch with no "Batch: NAME" commit); 5 git answered in an unexpected shape (a
+Batch-member line that is not BRANCH@COMMIT).
+
+example: jst batch show r2-int --json
 ```
 
 ### jst tidy

@@ -1,10 +1,10 @@
 # Branches and GitHub
 
-Five commands replace the fetches, merges, worktree adds, clean-ups, CI polling loops and merges
-that sessions otherwise write by hand: `jst start`, `jst sync`, `jst tidy`, `jst checks` and
-`jst land`.
+Six commands replace the fetches, merges, worktree adds, clean-ups, CI polling loops and merges
+that sessions otherwise write by hand: `jst start`, `jst sync`, `jst batch`, `jst tidy`,
+`jst checks` and `jst land`.
 
-All five use one remote: `github.remote` from `jackstay.json`, else `origin`, else the remote your
+All six use one remote: `github.remote` from `jackstay.json`, else `origin`, else the remote your
 local `main` (then `master`) tracks, else the only remote. The default branch is that remote's as
 fetched (`<remote>/HEAD`, else `main`, `master`).
 
@@ -68,6 +68,49 @@ upstream.
 It stops with exit 1 on a conflict, naming the files: resolve or abort the merge yourself. It
 refuses (exit 2) uncommitted work, a detached HEAD, or a merge already under way. Every flag:
 `jst sync --help`.
+
+## Land several slices together: `jst batch`
+
+```sh
+jst batch new r2-int
+cd ../r2-int                       # the folder jst batch new printed
+jst batch add fix-parser
+jst batch add parser-docs --closes
+jst batch show --json
+```
+
+A batch is a branch that gathers slices, each as one commit, and lands through one change request
+with `jst land`. Its state is git's: the branch, its first commit `Batch: NAME`, and the lines of
+its commits; nothing else is stored.
+
+- `jst batch new NAME` is `jst start NAME` (the same flags) whose branch begins with the empty
+  commit `Batch: NAME`.
+- `jst batch add SLICE`, run in the batch's checkout (clean, nothing under way), squashes the
+  slice into one commit (`git merge --squash`, never a rebase). Its message is the slice's first
+  subject (`--subject` replaces it), one `Card:` line naming every card the slice's commits name
+  and the cards the slice is bound to (`jst start --card`; `--closes` writes them `(closes)`), the
+  slice's revert lines, and `Batch-member: SLICE@TIP`. `jst land` copies every `Batch-member:`
+  line into the description, so they reach the default branch. `--closes` warns when the card's
+  file at the slice's tip does not say `done` or `verified`: `jst land` would refuse the batch.
+- Adding a slice again, after review fixes, brings only what it gained since the tip the batch
+  holds, as one commit `Batch: update SLICE`. This needs git 2.40 or later
+  (`git merge-tree --merge-base`). A slice rewritten since then (its new tip does not descend from
+  the one the batch holds) is refused: revert its commit on the batch and add the new work under
+  another branch name. A conflict on a re-add changes nothing: merge the batch into the slice,
+  resolve there, and add it again; the re-add then starts from that merge, so your resolution goes
+  in. A conflict on a first add is left in place with the message
+  ready: resolve, `git add`, then `git commit --no-edit`.
+- A slice whose own diff touches a path of a set `land.alone` names is refused (exit 1): it lands
+  by itself.
+- One add of a batch runs at a time; a second waits for the first to finish.
+- `jst batch show [NAME]` lists the members at the tips the batch holds (and how many newer
+  commits each slice has), the cards and whether the batch closes them, its commits, how far it is
+  ahead of and behind the default branch, and its open pull request when the host can be asked.
+
+Once the batch's change request is squashed into the default branch, each slice adds nothing to
+it, so `jst tidy` removes the slice branches. A slice whose lines a later slice of the same batch
+rewrote would not merge cleanly, so tidy keeps it: remove it by hand once you have checked it.
+Every flag and exit status: `jst batch add --help`.
 
 ## Remove what is finished: `jst tidy`
 

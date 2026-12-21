@@ -70,7 +70,7 @@ the installed folder (section 7.1).
 | `contextbrief` | `jst brief` | [context-brief.md](context-brief.md) |
 | `choices` | the questions `jst setup` and `jst adopt` both put to a person (reviewer, chat) | [adopt.md](adopt.md) |
 | `durable`, `testreport` | whole-or-nothing writes of small state files under a bounded lock; structured test reports carried from a run | sections 10, 9 |
-| `gh`, `githubapi`, `remote`, `branch`, `tidy`, `owner` | `jst checks` and the GitHub adapter of `jst land`; the one GitHub client (`githubfake` for tests); the remote and default branch; `jst start`, `jst sync`, `jst tidy`, `jst owner` | section 8 |
+| `gh`, `githubapi`, `remote`, `branch`, `tidy`, `owner` | `jst checks` and the GitHub adapter of `jst land`; the one GitHub client (`githubfake` for tests); the remote and default branch; `jst start`, `jst sync`, `jst batch`, `jst tidy`, `jst owner` | section 8 |
 | `gitcli` | the one adapter that runs git: a deadline, a stated environment, typed errors | section 5.2 |
 | `telemetry`, `logs`, `stats` | the journal, `jst log`, `jst stats` | [observability.md](observability.md) |
 | `cli` | the command table, `jst help`, `--help`, `jst version` | section 2 |
@@ -1299,6 +1299,56 @@ path with every non-ASCII-alphanumeric character as `-`.
 Exit 0 read (filters matching nothing still 0, said); 1 nothing to read; 2 a bad request; 5 the
 transcript format or place changed (a transcript with no message from the person is a changed
 format); 6 a widget answer in an unknown spelling.
+
+### 8.7 `jst batch`
+
+A batch gathers slices, each as one commit, and lands through one change request
+(`internal/branch/batch.go`). Its state is git's alone: the branch, its first commit `Batch: NAME`,
+and the `Batch-member: SLICE@TIP` lines of its commits (a branch name may hold `@`; the commit
+follows the last one). No file, ref or config key of jackstay's records it.
+
+- **`jst batch new NAME`** is `jst start NAME` (section 8.5, the same flags) with `marker`: the
+  empty commit `Batch: NAME` is made on the start commit with `git commit-tree` before the branch,
+  and the branch is made at it, so the branch is born marked.
+- **The batch** is read over the default branch as it is here (no fetch): the commits of
+  `DEFAULT..NAME`, one of whose subjects is exactly `Batch: NAME` (else exit 2). Each member is at
+  the tip of its last member line.
+- **`jst batch add SLICE`** runs in the batch's checkout holding the batch name's lock
+  (`cardbinding.Lock`, the one `jst start` and `jst tidy --fix` take) from its first look at the
+  batch to its commit or conflict, so two adds never share the checkout's index; then sync's
+  refusals (a merge, rebase, cherry-pick or revert under way; uncommitted, staged or untracked
+  work; hidden files), on the local branch SLICE, HEAD and SLICE's tip each read once:
+  1. the tip the batch holds is SLICE's tip: nothing to add, exit 0;
+  2. `land.alone` (the batch checkout's `jackstay.json`): a path of a named set in
+     `merge-base(HEAD, TIP)..TIP` refuses the slice, exit 1, naming the set and the paths;
+  3. the message: subject, a blank line, the union (`cards.Rules.UnionOf`) of the bound cards
+     (`cardbinding`, first; each `(closes)` with `--closes`) and the Card lines of the slice's own
+     commits (`TIP ^HEAD ^DEFAULT`, and `^PREV` on a re-add), the slice's revert lines, and
+     `Batch-member: SLICE@TIP`. With `--closes`, `card-closes-open` judged at TIP is a warning;
+  4. **first add**: the merge's tree (`git merge-tree --write-tree`) must write over no untracked
+     file (sync's check), then `git merge --squash --no-overwrite-ignore TIP` and one commit. A
+     conflict is left in place, the message written to `SQUASH_MSG`, exit 1 (when it cannot be
+     written, the error says so and prints the message to commit with);
+  5. **re-add** (a member line names `PREV`): PREV must be an ancestor of TIP (else the slice was
+     rewritten, exit 1); `git merge-tree --write-tree --merge-base FROM HEAD TIP` (git 2.40 or
+     later) gives the tree with only FROM..TIP applied. FROM is PREV, unless the slice has merged
+     the batch since: when `merge-base(HEAD, TIP)` holds the batch commit that recorded PREV, FROM
+     is that merge base, so a conflict the slice resolved in the merge goes in as resolved. A
+     conflict changes nothing, exit 1; else
+     `git read-tree -u -m HEAD TREE` and one commit `Batch: update SLICE`, empty when the delta
+     changes no file, so the new tip is recorded.
+- **`jst batch show [NAME]`**: ahead and behind the default branch, the members with the slice
+  commits past each recorded tip (none when the branch is gone; exit 1 when they cannot be
+  counted), the union of the commits' Card
+  lines, the commits, and the open change request from the branch (`OpenChanges`; any error is a
+  line, exit 0).
+- **After landing**, the default branch's squash commit carries every member and Card line (land's
+  union, section 4.1). A slice then adds nothing to the default branch and `jst tidy` removes it
+  (`adds-nothing`, section 8.4); a slice whose lines a later slice rewrote does not merge cleanly,
+  so tidy keeps it.
+
+Exit: 0 done or nothing to add; 1 refused (`land.alone`, a rewritten slice, nothing of its own), a
+conflict, or git refused; 2 the request; 5 git answered in an unexpected shape.
 
 ## 9. Receipts and the baseline: `jst test -- COMMAND`, `jst receipts`, `jst baseline`
 

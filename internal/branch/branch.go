@@ -1,7 +1,8 @@
 // Package branch is `jst sync` (this branch brought up to date with the default branch, merge only),
 // `jst start` (a new branch and worktree on the default branch as fetched) and `jst cards held`
 // (the cards bound to a branch checked out in this clone):
-// docs/design/implementation.md section 8.5. Exit 0 done or nothing to do; 1 a
+// docs/design/implementation.md section 8.5; and `jst batch` (slices gathered on one branch, one
+// commit each: section 8.7, batch.go). Exit 0 done or nothing to do; 1 a
 // conflict (the files named, the merge left to resolve or abort), branches moved apart, git
 // refused; 2 the request (uncommitted work, a detached HEAD, a merge under way, a taken name).
 package branch
@@ -32,6 +33,9 @@ func init() {
 		cli.Command{Name: "sync", Summary: "bring this branch up to date with the default branch", Usage: syncHelp, Run: runSync},
 		cli.Command{Name: "start", Summary: "a new branch and its worktree on the default branch as fetched", Usage: startHelp, Run: runStart},
 		cli.Command{Name: "cards held", Summary: "the cards a branch checked out in this clone is bound to", Usage: heldHelp, Run: runHeld},
+		cli.Command{Name: "batch new", Summary: "a batch: a branch that gathers slices as one commit each", Usage: batchNewHelp, Run: runBatchNew},
+		cli.Command{Name: "batch add", Summary: "add a slice to this batch as one commit, or its new commits again", Usage: batchAddHelp, Run: runBatchAdd},
+		cli.Command{Name: "batch show", Summary: "a batch's members, cards, commits and pull request", Usage: batchShowHelp, Run: runBatchShow},
 	)
 }
 
@@ -43,6 +47,11 @@ func refused(format string, values ...any) error { return project.Fail(format, v
 
 func failed(format string, values ...any) error {
 	return &project.Problem{Code: 1, Message: fmt.Sprintf(format, values...)}
+}
+
+// unexpected is git answering in a shape jackstay does not expect (exit 5).
+func unexpected(format string, values ...any) error {
+	return &project.Problem{Code: 5, Message: fmt.Sprintf(format, values...)}
 }
 
 // finish prints a command's error and is its exit status.

@@ -75,6 +75,16 @@ What changed in each jackstay release, newest first. The form follows
   batch (a change whose commits carry a `Batch-member:` line) whose own diff, from the merge base,
   touches a path of one, naming the set and the paths. An unknown set name is refused listing the
   known sets, and so is a set with a `~/` glob. Default: none.
+- `jst batch`: slices gathered on one branch, one commit each, landing through one change request.
+  `jst batch new NAME` is `jst start NAME` whose branch begins with the commit `Batch: NAME`.
+  `jst batch add SLICE`, in the batch's checkout, squashes the slice into one commit carrying its
+  Card lines, its bound cards (`--closes` writes them `(closes)`, with a warning when a card's file
+  does not say `done` or `verified`) and `Batch-member: SLICE@TIP`; adding it again after review
+  fixes brings only its new commits, as `Batch: update SLICE` (git 2.40 or later), and a
+  rewritten slice is refused. A slice touching a path of a set `land.alone` names is refused.
+  `jst batch show [NAME] [--json]` lists the members, cards, commits and open pull request. Never a
+  rebase; nothing is stored but git's branches and commits. Once the batch lands, `jst tidy` finds
+  its slices finished.
 - `jst cards new --from-review TASK ROUND --finding ID` makes a card of a review's finding (a
   deferred one, say): the number from `jst id next` of `cards.series`, the file a copy of
   `cards.template` with `id` and `from_review` (`task`, `round`, `finding`) set and the finding

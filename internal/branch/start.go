@@ -32,6 +32,9 @@ type startRequest struct {
 	noFetch          bool
 	// cards are the cards the new branch is work for: its binding (internal/cardbinding).
 	cards []string
+	// marker, when set, is the message of an empty commit the branch starts with, on the start
+	// commit (`jst batch new` gives `Batch: NAME`).
+	marker string
 }
 
 func runStart(args []string, _ io.Reader, stdout, stderr io.Writer) int {
@@ -105,6 +108,16 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 			return err
 		}
 	}
+	commit := pinned
+	if request.marker != "" {
+		// Made before the branch, so the branch is born holding it: no worktree, nothing checked out.
+		if commit, err = main.line("commit-tree", pinned+"^{tree}", "-p", pinned, "-m", request.marker); err != nil {
+			return failed("the commit %q cannot be made: %s", request.marker, gitSaid(err, 300))
+		}
+		if !treeID.MatchString(commit) {
+			return unexpected("git commit-tree gave %q, not a commit", commit)
+		}
+	}
 	path := request.path
 	if path == "" {
 		_, loaded, err := config.Load(where.main, []string{"worktrees"})
@@ -155,11 +168,15 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 		}()
 		locks = append(locks, cardLocks...)
 	}
-	if err := makeBranch(ctx, main, request, pinned); err != nil {
+	if err := makeBranch(ctx, main, request, commit); err != nil {
 		return err
 	}
 	short, _ := main.line("rev-parse", "--short", pinned)
 	fmt.Fprintf(stdout, "branch %s on %s (%s)\n", request.name, base, short)
+	if request.marker != "" {
+		marked, _ := main.line("rev-parse", "--short", commit)
+		fmt.Fprintf(stdout, "%s: its first commit %s\n", request.marker, marked)
+	}
 	if len(request.cards) > 0 {
 		fmt.Fprintf(stdout, "branch %s is work for %s (jst land, jst review and jst brief read it)\n", request.name, strings.Join(request.cards, ", "))
 	}

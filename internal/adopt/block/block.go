@@ -87,6 +87,11 @@ var items = []item{
 		return outputMode(config) != ""
 	}, text: outText},
 	{id: "land", commands: []string{"land"}, wanted: hasSection("land"), text: landText},
+	{id: "batch", commands: []string{"batch new", "batch add", "batch show", "land"}, wanted: hasSection("land"), text: fixed(
+		"- **Several slices in one change request**: `jst batch new NAME`, then in its worktree\n" +
+			"  `jst batch add SLICE` once per slice, and again after the slice's review fixes (only its new\n" +
+			"  commits go in); `jst batch show` lists the members. Land the batch with `jst land`; never rebase\n" +
+			"  a slice that is in a batch.")},
 	// Advertise review where the project declares a review section.
 	{id: "review", commands: []string{"review", "review check"}, wanted: hasSection("review"), text: fixed(
 		"- **Review**, outside the agent sandbox (it records the round): `jst review BASE..REV --task NAME`\n" +

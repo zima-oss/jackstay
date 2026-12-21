@@ -1,0 +1,323 @@
+//go:build integration
+
+package branch
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/zima-oss/jackstay/internal/cardbinding"
+	"github.com/zima-oss/jackstay/internal/hosting"
+)
+
+// batchFixture is a fixture whose pushed main has cards T-1 and T-2 (active), a path set `ci`
+// that land.alone names, and a batch `int` made by jst batch new in its own worktree.
+type batchFixture struct {
+	*fixture
+	batch string
+}
+
+func newBatchFixture(t *testing.T) *batchFixture {
+	t.Helper()
+	fix := newFixture(t, "origin")
+	fix.commitHere("cards", map[string]string{
+		"jackstay.json": `{"jackstay_schema": 6, "cards": {"dir": "docs/cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"},` +
+			` "paths": {"sets": {"ci": [".github/**"]}}, "land": {"autonomy": "prepare", "alone": ["ci"]}}`,
+		"docs/cards/T-1-a.md": "---\n{\"id\": \"T-1\", \"state\": \"active\"}\n---\n# One\n",
+		"docs/cards/T-2-b.md": "---\n{\"id\": \"T-2\", \"state\": \"active\"}\n---\n# Two\n",
+	})
+	fix.git(fix.root, "push", "-q", "origin", "main")
+	saved := openPulls
+	t.Cleanup(func() { openPulls = saved })
+	openPulls = func(context.Context, string, string) ([]hosting.Change, error) {
+		return nil, errors.New("no host in this test")
+	}
+	batch := filepath.Join(fix.base, "int")
+	fix.in(fix.root, runBatchNew, "int", "--no-fetch", "--path", batch).want(t, 0, "Batch: int: its first commit", "worktree "+batch)
+	return &batchFixture{fixture: fix, batch: batch}
+}
+
+// in runs a command in dir.
+func (fix *fixture) in(dir string, run func([]string, io.Reader, io.Writer, io.Writer) int, args ...string) outcome {
+	fix.t.Helper()
+	fix.t.Chdir(dir)
+	var stdout, stderr bytes.Buffer
+	code := run(args, nil, &stdout, &stderr)
+	return outcome{code: code, stdout: stdout.String(), stderr: stderr.String()}
+}
+
+func (fix *batchFixture) add(args ...string) outcome {
+	fix.t.Helper()
+	return fix.in(fix.batch, runBatchAdd, args...)
+}
+
+// slice starts a branch from main (bound to cards) in a worktree of its own, with one commit per
+// message, each writing its files.
+func (fix *batchFixture) slice(name string, bound []string, commits ...sliceCommit) string {
+	fix.t.Helper()
+	place := filepath.Join(fix.base, "slice-"+name)
+	args := []string{name, "--no-fetch", "--path", place}
+	for _, id := range bound {
+		args = append(args, "--card", id)
+	}
+	fix.in(fix.root, runStart, args...).want(fix.t, 0)
+	fix.commitIn(place, commits...)
+	return place
+}
+
+type sliceCommit struct {
+	message string
+	files   map[string]string
+}
+
+func (fix *fixture) commitIn(place string, commits ...sliceCommit) string {
+	fix.t.Helper()
+	for _, commit := range commits {
+		for file, text := range commit.files {
+			fix.write(place, file, text)
+		}
+		fix.git(place, "add", "-A")
+		fix.git(place, "commit", "-qm", commit.message)
+	}
+	return fix.git(place, "rev-parse", "HEAD")
+}
+
+func (fix *fixture) message(dir, revision string) string {
+	fix.t.Helper()
+	return fix.git(dir, "log", "-1", "--format=%B", revision)
+}
+
+// A batch gathers each slice as one commit carrying its Card lines and its member line; adding a
+// slice the batch holds at its tip adds nothing; show lists the members, cards and commits.
+func TestBatchAddSquashesEachSliceIntoOneCommit(t *testing.T) {
+	fix := newBatchFixture(t)
+	first := fix.slice("parser", []string{"T-1"},
+		sliceCommit{"parser: read the header\n\nCard: T-1", map[string]string{"parser.txt": "header\n"}},
+		sliceCommit{"parser: read the body", map[string]string{"parser.txt": "header\nbody\n"}})
+	firstTip := fix.git(first, "rev-parse", "HEAD")
+	second := fix.slice("docs", nil,
+		sliceCommit{"docs: the parser\n\nCard: T-2 (closes)", map[string]string{"docs.txt": "parser\n", "docs/cards/T-2-b.md": "---\n{\"id\": \"T-2\", \"state\": \"done\"}\n---\n# Two\n"}})
+	secondTip := fix.git(second, "rev-parse", "HEAD")
+
+	fix.add("parser").want(t, 0, "parser at "+firstTip[:10]+" added to batch int")
+	got := fix.message(fix.batch, "HEAD")
+	if want := "parser: read the header\n\nCard: T-1\nBatch-member: parser@" + firstTip; got != want {
+		t.Fatalf("message %q, want %q", got, want)
+	}
+	fix.add("docs", "--subject", "docs for the parser").want(t, 0)
+	if got, want := fix.message(fix.batch, "HEAD"), "docs for the parser\n\nCard: T-2 (closes)\nBatch-member: docs@"+secondTip; got != want {
+		t.Fatalf("message %q, want %q", got, want)
+	}
+	if count := fix.git(fix.batch, "rev-list", "--count", "origin/main..HEAD"); count != "3" {
+		t.Fatalf("%s commits on the batch, want the mark and one per slice", count)
+	}
+	if data, err := os.ReadFile(filepath.Join(fix.batch, "parser.txt")); err != nil || string(data) != "header\nbody\n" {
+		t.Fatalf("parser.txt in the batch: %q, %v", data, err)
+	}
+	fix.add("parser").want(t, 0, "nothing to add")
+
+	shown := fix.in(fix.batch, runBatchShow, "--json")
+	shown.want(t, 0)
+	var view batchView
+	if err := json.Unmarshal([]byte(shown.stdout), &view); err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Members) != 2 || view.Members[0].Branch != "parser" || view.Members[0].Tip != firstTip ||
+		view.Members[1].Branch != "docs" || view.Members[1].Tip != secondTip || *view.Members[0].Newer != 0 {
+		t.Fatalf("members %+v", view.Members)
+	}
+	if view.Card != "Card: T-1, T-2 (closes)" || len(view.Cards) != 2 || view.Cards[0] != (cardView{ID: "T-1"}) ||
+		view.Cards[1] != (cardView{ID: "T-2", Closes: true}) {
+		t.Fatalf("cards %q %+v", view.Card, view.Cards)
+	}
+	if view.Ahead != 3 || view.Behind != 0 || len(view.Commits) != 3 || view.Commits[0].Subject != "Batch: int" {
+		t.Fatalf("ahead %d behind %d commits %+v", view.Ahead, view.Behind, view.Commits)
+	}
+	if view.PullRequest != nil || !strings.HasPrefix(view.PullRequestNote, "unknown: no host") {
+		t.Fatalf("pull request %+v %q", view.PullRequest, view.PullRequestNote)
+	}
+	openPulls = func(context.Context, string, string) ([]hosting.Change, error) {
+		return []hosting.Change{{Number: 7, URL: "https://example.invalid/pull/7"}}, nil
+	}
+	fix.in(fix.root, runBatchShow, "int").want(t, 0, "parser at "+firstTip[:10]+" (up to date)", "cards: Card: T-1, T-2 (closes)",
+		"pull request: #7 https://example.invalid/pull/7")
+}
+
+// A review fix on a slice goes in as one commit holding only the delta since the tip the batch
+// holds; a rewritten slice is refused; a delta that conflicts changes nothing.
+func TestBatchReAddAppliesOnlyTheNewCommits(t *testing.T) {
+	fix := newBatchFixture(t)
+	place := fix.slice("parser", []string{"T-1"},
+		sliceCommit{"parser: first\n\nCard: T-1", map[string]string{"parser.txt": "one\ntwo\nthree\n"}})
+	before := fix.git(place, "rev-parse", "HEAD")
+	fix.add("parser").want(t, 0)
+	// The batch moves on: another slice edits the line the delta does not touch.
+	fix.slice("other", nil, sliceCommit{"other: edit", map[string]string{"other.txt": "x\n"}})
+	fix.add("other").want(t, 0)
+	fix.in(fix.root, runBatchShow, "int").want(t, 0, "parser at "+before[:10]+" (up to date)")
+
+	tip := fix.commitIn(place, sliceCommit{"parser: review fix\n\nCard: T-2", map[string]string{"parser.txt": "one\ntwo\nthree\nfour\n"}})
+	fix.in(fix.root, runBatchShow, "int").want(t, 0, "1 newer commits: jst batch add parser")
+	fix.add("parser", "--subject", "x").want(t, 2, "re-add is `Batch: update parser`")
+	fix.add("parser").want(t, 0, "Batch: update parser")
+	if got, want := fix.message(fix.batch, "HEAD"), "Batch: update parser\n\nCard: T-1, T-2\nBatch-member: parser@"+tip; got != want {
+		t.Fatalf("message %q, want %q", got, want)
+	}
+	if got := fix.git(fix.batch, "diff", "--name-only", "HEAD~1", "HEAD"); got != "parser.txt" {
+		t.Fatalf("the update changed %q, want parser.txt only", got)
+	}
+	if got := fix.git(fix.batch, "diff", "--numstat", "HEAD~1", "HEAD"); got != "1\t0\tparser.txt" {
+		t.Fatalf("the update is not the delta (one line added): %q", got)
+	}
+
+	// The batch edits the slice's line; the slice's next fix edits it too: nothing changes.
+	fix.write(fix.batch, "parser.txt", "one\nTWO\nthree\nfour\n")
+	fix.git(fix.batch, "commit", "-qam", "batch: fix by hand")
+	head := fix.git(fix.batch, "rev-parse", "HEAD")
+	fix.commitIn(place, sliceCommit{"parser: another fix", map[string]string{"parser.txt": "one\n2\nthree\nfour\n"}})
+	fix.add("parser").want(t, 1, `"parser.txt"`, "nothing changed")
+	if fix.git(fix.batch, "rev-parse", "HEAD") != head || fix.git(fix.batch, "status", "--porcelain") != "" {
+		t.Fatal("a conflicting re-add changed the batch")
+	}
+
+	// The advised recovery: the slice merges the batch and resolves the conflict there, here by
+	// restoring the line the batch changed; the re-add brings that resolution in.
+	if out, err := fix.gitMay(place, "merge", "-q", "--no-edit", "int"); err == nil {
+		t.Fatalf("the merge of the batch into the slice did not conflict:\n%s", out)
+	}
+	resolved := fix.commitIn(place, sliceCommit{"parser: merge the batch", map[string]string{"parser.txt": "one\ntwo\nthree\nfour\n"}})
+	fix.add("parser").want(t, 0, "Batch: update parser")
+	if data, err := os.ReadFile(filepath.Join(fix.batch, "parser.txt")); err != nil || string(data) != "one\ntwo\nthree\nfour\n" {
+		t.Fatalf("parser.txt after the recovery: %q, %v", data, err)
+	}
+	if got := fix.git(fix.batch, "diff", "--name-only", "HEAD~1", "HEAD"); got != "parser.txt" {
+		t.Fatalf("the recovery changed %q, want parser.txt only", got)
+	}
+	fix.add("parser").want(t, 0, "nothing to add")
+	head = fix.git(fix.batch, "rev-parse", "HEAD")
+
+	// The slice is rewritten: its new commits cannot be told apart.
+	fix.git(place, "reset", "-q", "--hard", before)
+	fix.commitIn(place, sliceCommit{"parser: again", map[string]string{"parser.txt": "rewritten\n"}})
+	fix.add("parser").want(t, 1, "does not descend from "+resolved[:10], "rewritten")
+	if fix.git(fix.batch, "rev-parse", "HEAD") != head {
+		t.Fatal("a rewritten slice changed the batch")
+	}
+}
+
+// A slice touching a path of a set land.alone names is refused; --closes warns of a card not done
+// and writes it (closes); a first add's conflict is left with the message ready.
+func TestBatchAddRefusesAloneWarnsOpenCardsAndLeavesAConflict(t *testing.T) {
+	fix := newBatchFixture(t)
+	fix.slice("ci", nil, sliceCommit{"ci: a workflow", map[string]string{".github/workflows/ci.yml": "on: push\n"}})
+	head := fix.git(fix.batch, "rev-parse", "HEAD")
+	fix.add("ci").want(t, 1, "set `ci`", ".github/workflows/ci.yml", "land it by itself")
+	if fix.git(fix.batch, "rev-parse", "HEAD") != head {
+		t.Fatal("a refused slice changed the batch")
+	}
+
+	fix.slice("open", []string{"T-1"}, sliceCommit{"open: work", map[string]string{"a.txt": "open\n"}})
+	got := fix.add("open", "--closes")
+	got.want(t, 0, "warning: T-1 is written `(closes)`")
+	if message := fix.message(fix.batch, "HEAD"); !strings.Contains(message, "\nCard: T-1 (closes)\n") {
+		t.Fatalf("message %q", message)
+	}
+	fix.slice("plain", nil, sliceCommit{"plain: work", map[string]string{"b.txt": "b\n"}})
+	fix.add("plain", "--closes").want(t, 2, "bound to none")
+
+	fix.slice("clash", nil, sliceCommit{"clash: a.txt\n\nCard: T-2", map[string]string{"a.txt": "clash\n"}})
+	fix.add("clash").want(t, 1, `conflict in: "a.txt"`, "git commit --no-edit")
+	squash := fix.git(fix.batch, "rev-parse", "--path-format=absolute", "--git-path", "SQUASH_MSG")
+	if data, err := os.ReadFile(squash); err != nil || !strings.Contains(string(data), "Card: T-2\nBatch-member: clash@") {
+		t.Fatalf("SQUASH_MSG %q, %v", data, err)
+	}
+	fix.add("plain").want(t, 2, "uncommitted")
+}
+
+// Only a batch takes members; a plain branch is shown as none; a member line of another shape is
+// exit 5.
+func TestBatchCommandsRefuseWhatIsNotABatch(t *testing.T) {
+	fix := newBatchFixture(t)
+	place := fix.slice("plain", nil, sliceCommit{"plain: work", map[string]string{"b.txt": "b\n"}})
+	fix.in(place, runBatchAdd, "int").want(t, 2, "plain is not a batch", "jst batch new plain")
+	fix.in(fix.root, runBatchShow, "plain").want(t, 2, "plain is not a batch")
+	fix.in(fix.root, runBatchShow, "nowhere").want(t, 2, "no branch nowhere")
+	fix.add("nowhere").want(t, 2, "no branch nowhere")
+	fix.add("int").want(t, 2, "not a slice")
+	fix.add("a", "b").want(t, 2, "one slice branch")
+	// A member whose recorded tip this clone lacks, its branch here: the count fails, said.
+	fix.git(fix.batch, "commit", "-q", "--allow-empty", "-m", "by hand\n\nBatch-member: plain@"+strings.Repeat("0", 40))
+	fix.in(fix.batch, runBatchShow).want(t, 1, "commits of plain past 0000000000", "cannot be counted")
+	fix.git(fix.batch, "commit", "-q", "--allow-empty", "-m", "by hand\n\nBatch-member: nothing")
+	fix.in(fix.batch, runBatchShow).want(t, 5, "another shape")
+}
+
+// Two adds in one batch checkout run one after the other: the second waits for the first's lock,
+// so each slice is its own commit with its own member line and only its own files.
+func TestTwoAddsOfOneBatchRunOneAfterTheOther(t *testing.T) {
+	fix := newBatchFixture(t)
+	fix.slice("left", nil, sliceCommit{"left: work", map[string]string{"left.txt": "l\n"}})
+	fix.slice("right", nil, sliceCommit{"right: work", map[string]string{"right.txt": "r\n"}})
+	savedLocked, savedWaiting := batchLocked, cardbinding.LockWaiting
+	t.Cleanup(func() { batchLocked, cardbinding.LockWaiting = savedLocked, savedWaiting })
+	waiting := make(chan string, 1)
+	cardbinding.LockWaiting = func(name string) {
+		select {
+		case waiting <- name:
+		default:
+		}
+	}
+	second := make(chan outcome, 1)
+	started := false
+	batchLocked = func(string) {
+		if started {
+			return
+		}
+		started = true
+		go func() {
+			var out bytes.Buffer
+			err := batchAdd(addRequest{slice: "right"}, fix.batch, &out, &out)
+			second <- outcome{code: finish("batch add", err, &out), stdout: out.String()}
+		}()
+		// The first add goes on only once the second waits for its lock.
+		if name := <-waiting; name != "int" {
+			t.Errorf("the second add waits for %q, want the batch's name", name)
+		}
+	}
+	var out bytes.Buffer
+	if code := finish("batch add", batchAdd(addRequest{slice: "left"}, fix.batch, &out, &out), &out); code != 0 {
+		t.Fatalf("the first add: exit %d\n%s", code, out.String())
+	}
+	if got := <-second; got.code != 0 {
+		t.Fatalf("the second add: exit %d\n%s", got.code, got.stdout)
+	}
+	for revision, slice := range map[string]string{"HEAD~1": "left", "HEAD": "right"} {
+		if got := fix.git(fix.batch, "diff", "--name-only", revision+"~1", revision); got != slice+".txt" {
+			t.Errorf("%s (%s) changed %q", revision, slice, got)
+		}
+		if message := fix.message(fix.batch, revision); !strings.Contains(message, "Batch-member: "+slice+"@") ||
+			strings.Count(message, "Batch-member:") != 1 {
+			t.Errorf("%s: %q", revision, message)
+		}
+	}
+}
+
+// When the prepared message cannot be put where git commit takes it, the conflict says so and
+// prints the message to commit with.
+func TestAConflictWhoseMessageCannotBeWrittenSaysSo(t *testing.T) {
+	fix := newBatchFixture(t)
+	fix.slice("one", nil, sliceCommit{"one: a.txt", map[string]string{"a.txt": "uno\n"}})
+	fix.add("one").want(t, 0)
+	fix.slice("two", nil, sliceCommit{"two: a.txt", map[string]string{"a.txt": "dos\n"}})
+	saved := writeMessage
+	t.Cleanup(func() { writeMessage = saved })
+	writeMessage = func(string, string) error { return errors.New("disk full") }
+	fix.add("two").want(t, 1, "could not be written to SQUASH_MSG (disk full)", "two: a.txt\n\nBatch-member: two@")
+}
