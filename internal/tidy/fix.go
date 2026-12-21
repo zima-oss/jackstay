@@ -56,61 +56,32 @@ func (tidy *tidier) fix(ctx context.Context, found *report, say func(action)) in
 			say(done)
 		}
 	}
-	gone := map[string]bool{}
+	// Every change to a branch's name happens holding that name's lock (cardbinding.Lock), which
+	// `jst start` holds from making a branch to checking it out: a worktree on a branch is judged
+	// again, removed, and its branch judged again and deleted in one hold of the branch's lock.
+	gone, settled := map[string]bool{}, map[string]bool{}
 	for _, item := range found.Worktrees {
 		if !item.Remove {
 			continue
 		}
-		fresh, whyNot := again(scope{worktrees: []string{item.Path}})
-		var now *treeItem
-		if fresh != nil {
-			for index := range fresh.Worktrees {
-				if fresh.Worktrees[index].Path == item.Path {
-					now = &fresh.Worktrees[index]
-				}
+		for _, done := range tidy.fixTree(ctx, here, found, item, again) {
+			switch done.ID {
+			case didRemoveTree:
+				gone[item.Path] = true
+			case didDeleteBranch, didKeepBranch, didFailBranch:
+				settled[done.Target] = true
 			}
-		}
-		switch {
-		case whyNot != "":
-		case now == nil:
-			whyNot = "not found again"
-		case now.Head != item.Head:
-			whyNot = "its commit moved"
-		case !now.Remove:
-			whyNot = details(now.Keep)
-		}
-		if whyNot != "" {
-			failures++
-			say(action{ID: didKeepTree, Target: item.Path, Detail: "it changed since the survey (" + whyNot + ")"})
-			continue
-		}
-		kept, err := salvage(main, *now)
-		if err != nil {
-			failures++
-			say(action{ID: didKeepTree, Target: item.Path, Detail: "moving its ignored files into jst trash failed (" + err.Error() +
-				"): the worktree is kept"})
-			continue
-		}
-		if kept != "" {
-			say(action{ID: didSalvage, Target: item.Path, Detail: kept})
-		}
-		if _, err := here.run(ctx, "worktree", "remove", item.Path); err != nil {
-			failures++
-			detail := gitSaid(err, 300)
-			if kept != "" {
-				detail += " (its salvaged files stay in jst trash: " + kept + ")"
+			if done.ID != didRemoveTree && done.ID != didSalvage && done.ID != didDeleteBranch {
+				failures++
 			}
-			say(action{ID: didFailTree, Target: item.Path, Detail: detail})
-			continue
+			say(done)
 		}
-		gone[item.Path] = true
-		say(action{ID: didRemoveTree, Target: item.Path, Detail: item.Why.Detail})
 	}
 	for _, item := range found.Branches {
-		if !item.Remove || (item.WithWorktree != "" && !gone[item.WithWorktree]) {
+		if !item.Remove || settled[item.Name] || (item.WithWorktree != "" && !gone[item.WithWorktree]) {
 			continue
 		}
-		id, detail := fixBranch(ctx, here, item, gone, again)
+		id, detail := fixBranch(ctx, here, item, again)
 		if id != didDeleteBranch {
 			failures++
 		}
@@ -119,19 +90,88 @@ func (tidy *tidier) fix(ctx context.Context, found *report, say func(action)) in
 	return failures
 }
 
+// fixTree removes a finished worktree and then the finished branch checked out there, holding the
+// branch's lock (none for a detached worktree) from the worktree's last look to the branch's
+// deletion. The worktree is judged again under the lock and removed only if it is still the one
+// judged: the same branch at the same commit, still finished. No other worktree can have been made
+// at its path since the survey: this is the clone's one `jst tidy --fix` (lockFix), the only one
+// that frees a path, and `jst start` refuses a path that is taken. What was done, in order.
+func (tidy *tidier) fixTree(ctx context.Context, here repo, found *report, item treeItem, again func(scope) (*report, string)) []action {
+	revisitingTree(item.Path)
+	if item.Branch != "" {
+		held, err := cardbinding.Lock(ctx, here.git(), item.Branch)
+		if err != nil {
+			return []action{{ID: didKeepTree, Target: item.Path, Detail: err.Error()}}
+		}
+		defer held.Release()
+	}
+	fresh, whyNot := again(scope{worktrees: []string{item.Path}})
+	var now *treeItem
+	if fresh != nil {
+		for index := range fresh.Worktrees {
+			if fresh.Worktrees[index].Path == item.Path {
+				now = &fresh.Worktrees[index]
+			}
+		}
+	}
+	switch {
+	case whyNot != "":
+	case now == nil:
+		whyNot = "not found again"
+	case now.Branch != item.Branch:
+		whyNot = "another branch is checked out there"
+	case now.Head != item.Head:
+		whyNot = "its commit moved"
+	case !now.Remove:
+		whyNot = details(now.Keep)
+	}
+	if whyNot != "" {
+		return []action{{ID: didKeepTree, Target: item.Path, Detail: "it changed since the survey (" + whyNot + ")"}}
+	}
+	var done []action
+	kept, err := salvage(found.Repository, *now)
+	if err != nil {
+		return []action{{ID: didKeepTree, Target: item.Path, Detail: "moving its ignored files into jst trash failed (" + err.Error() +
+			"): the worktree is kept"}}
+	}
+	if kept != "" {
+		done = append(done, action{ID: didSalvage, Target: item.Path, Detail: kept})
+	}
+	if _, err := here.run(ctx, "worktree", "remove", item.Path); err != nil {
+		detail := gitSaid(err, 300)
+		if kept != "" {
+			detail += " (its salvaged files stay in jst trash: " + kept + ")"
+		}
+		return append(done, action{ID: didFailTree, Target: item.Path, Detail: detail})
+	}
+	done = append(done, action{ID: didRemoveTree, Target: item.Path, Detail: item.Why.Detail})
+	for _, branch := range found.Branches {
+		if item.Branch != "" && branch.Name == item.Branch && branch.Remove && branch.WithWorktree == item.Path {
+			id, detail := judgeAndDelete(ctx, here, branch, again)
+			done = append(done, action{ID: id, Target: branch.Name, Detail: detail})
+		}
+	}
+	return done
+}
+
 // fixBranch deletes a finished branch and unsets its card binding (update-ref leaves the branch's
 // config, and a new branch of the name would be bound to the old cards), holding the name's
 // clone-wide lock from its last look at the branch: `jst start` holds the lock from making a
 // branch to checking it out, so a branch a start has made is judged only once it is checked out,
-// and a start of the name waits until the old binding is gone. The branch is judged again under
-// the lock (without fetching) and deleted only at the tip that was judged (`git update-ref -d`,
-// which git refuses when the branch has moved). What was done, and its detail.
-func fixBranch(ctx context.Context, here repo, item branchItem, gone map[string]bool, again func(scope) (*report, string)) (string, string) {
+// and a start of the name waits until the old binding is gone. What was done, and its detail.
+func fixBranch(ctx context.Context, here repo, item branchItem, again func(scope) (*report, string)) (string, string) {
 	held, err := cardbinding.Lock(ctx, here.git(), item.Name)
 	if err != nil {
 		return didFailBranch, err.Error()
 	}
 	defer held.Release()
+	return judgeAndDelete(ctx, here, item, again)
+}
+
+// judgeAndDelete judges the branch again (without fetching), its name's lock held, and deletes it
+// only at the tip that was judged (`git update-ref -d`, which git refuses when the branch has
+// moved), then unsets its binding.
+func judgeAndDelete(ctx context.Context, here repo, item branchItem, again func(scope) (*report, string)) (string, string) {
 	fresh, whyNot := again(scope{branches: []string{item.Name}})
 	var now *branchItem
 	if fresh != nil {
@@ -147,7 +187,9 @@ func fixBranch(ctx context.Context, here repo, item branchItem, gone map[string]
 		whyNot = "not found again"
 	case now.Why.ID == whyCheckedOut:
 		whyNot = "it is " + now.Why.Detail + " now"
-	case now.WithWorktree != "" && !gone[now.WithWorktree]:
+	case now.WithWorktree != "":
+		// Any worktree now, a path this sweep removed included: a branch made again since, of the
+		// name and at the tip, may be checked out there.
 		whyNot = "it is checked out in " + now.WithWorktree + " now"
 	case !now.Remove || item.Tip == "" || now.Tip != item.Tip:
 		whyNot = "its tip moved or it is no longer finished"
@@ -164,6 +206,10 @@ func fixBranch(ctx context.Context, here repo, item branchItem, gone map[string]
 	}
 	return didDeleteBranch, item.Why.Detail
 }
+
+// revisitingTree runs when a worktree is about to be judged again, before its branch's lock (a
+// test replaces it there).
+var revisitingTree = func(string) {}
 
 // refDeleted runs between the ref's deletion and the binding's (a test starts the name there).
 var refDeleted = func(string) {}

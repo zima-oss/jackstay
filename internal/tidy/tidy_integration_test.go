@@ -355,6 +355,62 @@ func TestAStartOfTheNameWaitsForTidyAndKeepsItsBinding(t *testing.T) {
 	}
 }
 
+// A clone has one `jst tidy --fix` at a time, survey to last removal: a second one waits, so no
+// other sweep can free a path the first has judged and let a start make a worktree there before
+// the first removes it. The first is paused before its last look at the worktree; the second must
+// wait for it, and then finds nothing left to remove.
+func TestASecondTidyFixWaitsForTheFirst(t *testing.T) {
+	fix := newFixture(t)
+	t.Chdir(fix.root)
+	place := fix.add("done", nil)
+	fix.repo.Git("config", "--add", "branch.done.jstCard", "T-1")
+	savedTree, savedWaiting := revisitingTree, fixWaiting
+	t.Cleanup(func() { revisitingTree, fixWaiting = savedTree, savedWaiting })
+	waiting := make(chan struct{}, 1)
+	fixWaiting = func() {
+		select {
+		case waiting <- struct{}{}:
+		default:
+		}
+	}
+	type ended struct {
+		code   int
+		stdout string
+		stderr string
+	}
+	second := make(chan ended, 1)
+	sweep := func() ended {
+		var stdout, stderr bytes.Buffer
+		code := fix.tidier(nil, nobody).main(context.Background(), request{fix: true, noFetch: true, noGitHub: true, dir: fix.root}, &stdout, &stderr)
+		return ended{code, stdout.String(), stderr.String()}
+	}
+	revisitingTree = func(string) {
+		revisitingTree = savedTree
+		go func() { second <- sweep() }()
+		select {
+		case <-waiting:
+		case got := <-second:
+			t.Errorf("the second sweep did not wait for the first: %+v", got)
+			second <- got
+		}
+	}
+	first := sweep()
+	if first.code != 0 || !strings.Contains(first.stdout, "deleted branch done") {
+		t.Fatalf("the first sweep: %+v", first)
+	}
+	got := <-second
+	if got.code != 0 || !strings.Contains(got.stderr, "waiting for another `jst tidy --fix` of this clone") ||
+		strings.Contains(got.stdout, "REMOVE") || strings.Contains(got.stdout, "removed") {
+		t.Fatalf("the second sweep: %+v", got)
+	}
+	if _, err := os.Stat(place); err == nil || slices.Contains(heads(fix), "done") {
+		t.Fatal("the worktree or the branch is still there")
+	}
+	if listed := fix.repo.Git("config", "--local", "--list"); strings.Contains(strings.ToLower(listed), "branch.done.jstcard") {
+		t.Fatalf("the binding outlived its branch: %q", listed)
+	}
+}
+
 func TestGitHubCommitsAfterTheMergeOrAnOpenPullRequestKeepIt(t *testing.T) {
 	fix := newFixture(t)
 	old := fix.branch("later", map[string]string{"g.txt": "g\n"}, "main")
@@ -1190,5 +1246,17 @@ func TestMergedPullRequestOfABranchInAWorktreeIsFinished(t *testing.T) {
 	}
 	if got := branchVerdicts(found)["feature"]; got.Why.ID != whyPullMerged && got.Why.ID != whyCheckedOut {
 		t.Errorf("branch: %+v", got)
+	}
+}
+
+// Outside any git repository `jst tidy` is asked something wrong, with --fix as without (exit 2):
+// taking the clone's --fix lock keeps the survey's answer.
+func TestTidyOutsideARepositoryIsARequestError(t *testing.T) {
+	outside := t.TempDir()
+	for _, args := range [][]string{{"--no-fetch", outside}, {"--fix", "--no-fetch", outside}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, nil, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), "is not in a git repository") {
+			t.Errorf("jst tidy %v: exit %d, %q", args, code, stderr.String())
+		}
 	}
 }
