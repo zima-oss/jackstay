@@ -58,6 +58,8 @@
   Next card in this worktree once its branch has landed and it is clean: `jst start NAME --card ID --here`.
 - **A review finding left for later** becomes a card: `jst cards new --from-review TASK ROUND --finding ID`
   (the ids are in `jst review show TASK ROUND --json`, `outcome.ledger`); never number a card by hand.
+- **Where a stage stands**, after a compaction too: `jst stage show STAGE` lists its cards as their
+  branches have them, who holds each, `next:` and `blocked:`.
 - **Numbers** come from `jst id next SERIES`, never by hand; `jst new SERIES --slug S` makes a
   record, `jst view SERIES` prints their table.
 - **A user-facing change** gets a changelog entry: `jst changes new --slug S`; `jst changes check`.

@@ -32,6 +32,9 @@ With no path, `jst status` covers the repository you are in (or, with one path, 
 - **gate** and **receipt**: the last recorded gate and stored passed run of this checkout, and
   whether each is for its HEAD (`current`) or an older commit (`stale`).
 - **cards**: the active cards and their states, when the project uses cards.
+- **stages**: a line for each stage with open cards (not done, verified, closed by a landing or
+  dropped), read as `jst stage show` reads it: how many are open, by state, which to start next
+  and which are blocked.
 
 `--since` sets the window for sessions and events (default 24h, at most 720h).
 

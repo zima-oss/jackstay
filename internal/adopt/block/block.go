@@ -108,6 +108,9 @@ var items = []item{
 	}, text: fixed(
 		"- **A review finding left for later** becomes a card: `jst cards new --from-review TASK ROUND --finding ID`\n" +
 			"  (the ids are in `jst review show TASK ROUND --json`, `outcome.ledger`); never number a card by hand.")},
+	{id: "stage", commands: []string{"stage show"}, wanted: hasSection("cards"), text: fixed(
+		"- **Where a stage stands**, after a compaction too: `jst stage show STAGE` lists its cards as their\n" +
+			"  branches have them, who holds each, `next:` and `blocked:`.")},
 	{id: "ids", commands: []string{"id"}, wanted: hasSection("ids"), text: idsText},
 	{id: "changes", commands: []string{"changes new", "changes check"}, wanted: hasSection("changes"), text: fixed(
 		"- **A user-facing change** gets a changelog entry: `jst changes new --slug S`; `jst changes check`.")},

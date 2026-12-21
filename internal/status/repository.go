@@ -1,6 +1,7 @@
 // Package status is `jst status`: one read-only overview of local work. For one repository it
 // shows its worktrees and sessions, recent delivery events from the journal, chat counts, the
-// brief, background jobs, the last gate and receipt and active cards; for several, one row each.
+// brief, background jobs, the last gate and receipt, active cards and the stages with open cards;
+// for several, one row each.
 // It writes nothing: no state file, lock, Git ref or checkout.
 package status
 
@@ -55,6 +56,7 @@ type Repository struct {
 	Gate         RunStatus        `json:"gate"`
 	Receipt      RunStatus        `json:"receipt"`
 	Cards        CardStatus       `json:"cards"`
+	Stages       StagesStatus     `json:"stages"`
 }
 
 // Counts are the sizes of the lists, also given when the lists are not.
@@ -78,7 +80,8 @@ func (repository Repository) complete() bool {
 	return repository.Status == "ok" && repository.Journal.Status == "complete" &&
 		repository.Brief.Status != stateUnknown && repository.Chat.Status != stateUnknown &&
 		repository.Background.Status != stateUnknown && repository.Gate.Status != stateUnknown &&
-		repository.Receipt.Status != stateUnknown && repository.Cards.Status != stateUnknown
+		repository.Receipt.Status != stateUnknown && repository.Cards.Status != stateUnknown &&
+		repository.Stages.Status != stateUnknown
 }
 
 // Read observes each repository independently: one that cannot be read does not hide the others.
@@ -105,7 +108,8 @@ func readRepository(parent context.Context, supplied string, asked window, now t
 	result := Repository{Path: supplied, Status: stateUnknown, Journal: JournalStatus{Status: stateUnknown},
 		Brief: BriefStatus{Status: stateUnknown}, Chat: ChatStatus{Status: stateUnknown},
 		Background: BackgroundStatus{Status: stateUnknown}, Gate: RunStatus{Status: stateUnknown, Freshness: stateUnknown},
-		Receipt: RunStatus{Status: stateUnknown, Freshness: stateUnknown}, Cards: CardStatus{Status: stateUnknown}}
+		Receipt: RunStatus{Status: stateUnknown, Freshness: stateUnknown}, Cards: CardStatus{Status: stateUnknown},
+		Stages: StagesStatus{Status: stateUnknown}}
 	path, err := filepath.Abs(supplied)
 	if err == nil {
 		path, err = filepath.EvalSymlinks(path)
@@ -151,17 +155,21 @@ func readRepository(parent context.Context, supplied string, asked window, now t
 	configRoot, _, err := config.Load(found.Root, []string{})
 	if err != nil {
 		result.Cards = CardStatus{Status: stateUnknown, Error: err.Error()}
+		result.Stages = StagesStatus{Status: stateUnknown, Error: err.Error()}
 		result.Chat = ChatStatus{Status: stateUnknown, Error: err.Error()}
 		return result
 	}
 	if configRoot != found.Root {
 		result.Cards, result.Chat = CardStatus{Status: stateDisabled}, ChatStatus{Status: stateDisabled}
+		result.Stages = StagesStatus{Status: stateDisabled}
 		return result
 	}
 	if _, loaded, err := config.Load(found.Root, []string{"cards"}); err != nil {
 		result.Cards = CardStatus{Status: stateUnknown, Error: err.Error()}
+		result.Stages = StagesStatus{Status: stateUnknown, Error: err.Error()}
 	} else {
 		result.Cards = readCards(found.Root, loaded)
+		result.Stages = readStages(ctx, found.Root, loaded)
 	}
 	if _, loaded, err := config.Load(found.Root, []string{"chat"}); err != nil {
 		result.Chat = ChatStatus{Status: stateUnknown, Error: err.Error()}

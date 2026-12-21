@@ -446,7 +446,7 @@ func (work slice) dependencies() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	entries, _, err := landings(work.proj.Root, work.here, work.section, ref, paths)
+	entries, _, err := work.here.landings(work.section, ref, paths)
 	if err != nil {
 		return "", err
 	}

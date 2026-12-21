@@ -1238,8 +1238,8 @@ What is going on locally, read without writing anything and without contacting a
 With no REPO it covers this repository, in detail: its worktrees, the agent sessions and delivery
 events (pull requests, tests, reviews, background jobs) the journal recorded in the window, chat
 counts, the brief, background jobs, the last gate and stored receipt (and whether they are for
-HEAD) and active cards. When this project's jackstay.json lists repositories in status.repos, no
-REPO means those instead.
+HEAD), active cards and a line for each stage with open cards (as jst stage show reads them).
+When this project's jackstay.json lists repositories in status.repos, no REPO means those instead.
 
 With one REPO it is that repository in detail; with several, one row per repository (at most 32).
 No message, receipt, card or brief text is shown, and events carry no arguments or prompts.
@@ -1620,6 +1620,7 @@ example: jst help test last
 | [`jst cards held`](#jst-cards-held) | the cards a branch checked out in this clone is bound to |
 | [`jst cards new`](#jst-cards-new) | a card made from a review's finding |
 | [`jst cards report`](#jst-cards-report) | whether a card's branch has the passes its brief asks for, from the run log |
+| [`jst stage show`](#jst-stage-show) | a stage's cards as their branches have them, with next and blocked |
 | [`jst lint pr`](#jst-lint-pr) | a pull request's Card lines, its changelog entry and the tree's rules |
 | [`jst lint range`](#jst-lint-range) | every commit in A..B has valid Card lines |
 | [`jst lint tree`](#jst-lint-tree) | the tree's rules (numbers, new cards, snapshots, records) |
@@ -1926,6 +1927,35 @@ required scope has no pass at the tip; 2 the request, jackstay.json, the card fi
 bound branches, git, or the report (missing, not a file, larger than 256 KiB) cannot be used.
 
 example: jst cards report T-140
+```
+
+### jst stage show
+
+A stage's cards as their branches have them, with next and blocked.
+
+```text
+usage: jst stage show STAGE [--json]
+
+The cards whose file says "stage": "STAGE", one row each: ID, state, wave, the branch that holds
+it, the batches that take it in, what landed for it, where its file was read, and its title; then
+next: (the cards to start) and blocked:. Files and git only: nothing is fetched or written.
+
+A card's file is cards.branch's (the remote-tracking copy unless the local branch is ahead), unless
+a branch bound to it (jst start --card) has not landed and changed the file since it left
+cards.branch while cards.branch did not: then that branch's copy is shown, and a card file only on
+such a branch too. A card is held while a bound branch is checked out in a worktree of this clone.
+Its wave is 1, or one more than the highest wave of the stage's cards in its depends_on. next: are
+the cards ready, not blocked_on anything, not held, every depends_on done, verified or closed by a
+landing, by wave and then ID.
+
+  --json   as JSON: stage, ref, cards (each with wave, from, held_by with the worktree,
+           batches, landings and closed_by), next and blocked
+
+exit: 0 shown; 1 the stage's depends_on go round in a cycle (the cards are shown without waves);
+2 the request, jackstay.json (no cards section), a card file or git cannot be used, or no card
+names STAGE (the stages it finds are named); 5 git gave output of an unexpected shape.
+
+example: jst stage show 0.8.0
 ```
 
 ### jst lint pr
