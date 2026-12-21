@@ -37,6 +37,10 @@ const (
 	opRunsList         = "runs.list"
 	opBranchStart      = "branch.start"
 	opCardsFromReview  = "cards.new_from_review"
+	opCardsHeld        = "cards.held"
+	opBatchNew         = "batch.new"
+	opBatchAdd         = "batch.add"
+	opBatchShow        = "batch.show"
 )
 
 // keyLand is the busy key of every landing: one at a time in a worktree.
@@ -71,6 +75,9 @@ type arguments struct {
 	Round     int      `json:"round"`
 	Finding   string   `json:"finding"`
 	Slug      string   `json:"slug"`
+	NoFetch   bool     `json:"no_fetch"`
+	Slice     string   `json:"slice"`
+	Subject   string   `json:"subject"`
 	// span is the call's (mcp.call): what the call runs goes under it.
 	span *telemetry.Span
 }
@@ -141,7 +148,7 @@ var (
 		"outcome_line": map[string]any{"type": "string"},
 		"lines":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 		"log":          map[string]any{"type": "string"},
-		"start": map[string]any{"type": "object", "description": "what a branch.start run made, once it ended with exit status 0",
+		"start": map[string]any{"type": "object", "description": "what a branch.start or batch.new run made, once it ended with exit status 0",
 			"properties": map[string]any{
 				"branch":   map[string]any{"type": "string", "description": "the branch made"},
 				"worktree": map[string]any{"type": "string", "description": "its worktree's absolute path"},
@@ -327,7 +334,7 @@ var operations = []operation{
 			return server.run(input, opReviewCheck, []string{"review", "check", "--task", input.Task, input.Range}, false)
 		}},
 	{name: opBranchStart, title: "Start a branch",
-		description: "Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file.",
+		description: "Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file. A held card (bound to a branch checked out in a worktree of this clone; cards.held lists them) is refused with exit 1, naming the branch and the worktree that hold it.",
 		properties: map[string]field{"repo": repoField, "name": patternField("the new branch's name", branchPattern),
 			"cards": arrayField("the cards the branch is work for (jst land, jst review and jst brief read them)", cardIDField, 0, 16),
 			"from":  patternField("the commit or branch to start from (default: the default branch as fetched)", revisionPattern)},
@@ -380,6 +387,102 @@ var operations = []operation{
 				result.ID, result.Path = card.ID, card.Path
 			}
 			return result, text, nil
+		}},
+	{name: opCardsHeld, title: "Held cards",
+		description: "`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start refuses a held card); held lists them as card, branch and worktree. Reads local git state only.",
+		properties:  map[string]field{"repo": repoField},
+		output: withOutput(map[string]any{"held": map[string]any{"type": "array", "description": "the held cards (empty: none), once listed",
+			"items": map[string]any{"type": "object", "properties": map[string]any{
+				"card":     map[string]any{"type": "string"},
+				"branch":   map[string]any{"type": "string", "description": "the branch bound to it"},
+				"worktree": map[string]any{"type": "string", "description": "the worktree that branch is checked out in"}},
+				"required": []string{"card", "branch", "worktree"}}}}),
+		readOnly: true, idempotent: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			place, problem := server.place(input)
+			if problem != nil {
+				return nil, "", problem
+			}
+			result, text, problem := server.command(place, opCardsHeld, []string{"cards", "held", "--json"}, true)
+			if problem != nil {
+				return nil, "", problem
+			}
+			listed := heldResult{commandResult: result}
+			if result.ExitStatus == 0 && result.Report != nil && json.Unmarshal(result.Report, &listed.Held) == nil && listed.Held == nil {
+				listed.Held = []cardbinding.Holding{}
+			}
+			return listed, text, nil
+		}},
+	{name: opBatchNew, title: "Start a batch",
+		description: "Start `jst batch new NAME` as a run: `jst start NAME` whose branch begins with the empty commit `Batch: NAME`, in a worktree of its own, from the default branch as fetched (or from). A batch gathers slices, one commit each, and lands through one change request. Answers with the run's id at once; once it ended with exit status 0, runs.status gives `start`: the branch and its worktree's path (cards empty). Add slices with batch.add in that worktree (give it as repo). A branch or folder that is already there is refused (exit 2).",
+		properties: map[string]field{"repo": repoField, "name": patternField("the batch's branch name", branchPattern),
+			"from":     patternField("the commit or branch to start from (default: the default branch as fetched)", revisionPattern),
+			"no_fetch": booleanField("do not fetch the remote first")},
+		required: []string{"name"}, output: runOutput, openWorld: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			place, problem := server.place(input)
+			if problem != nil {
+				return nil, "", problem
+			}
+			words, problem := batchNewWords(input)
+			if problem != nil {
+				return nil, "", problem
+			}
+			return server.start(place, opBatchNew, "start "+input.Name, words, 0, nil)
+		}},
+	{name: opBatchAdd, title: "Add a slice to a batch",
+		description: "`jst batch add SLICE`, in the batch's checkout (repo), clean: the slice's first add squashes it into one commit (never a rebase) with its Card lines and `Batch-member: SLICE@TIP`; an add after review fixes applies only its new commits, as `Batch: update SLICE`. Local git only; one add of a batch at a time (a second waits). outcome: `added`, `nothing to add` (the batch holds the slice at its tip), `conflict` (a first add stopped at a conflict: the checkout is mid-squash, conflict names the files and what to run), `not added` (exit 1: a slice touching land.alone paths, a rewritten slice, nothing of its own, a re-add's conflict, which changes nothing, or git refused), `refused` (exit 2: not a batch, uncommitted work, no such branch, closes_all with no bound card, a slice of several commits without subject).",
+		properties: map[string]field{"repo": repoField, "slice": patternField("the slice's branch", branchPattern),
+			"closes_all": booleanField("write the cards the slice is bound to as (closes): the batch finishes them (`--closes`)"),
+			"subject":    stringField("the first add's subject, one line; needed unless the slice has one commit of its own (never recorded in the journal)", 200)},
+		required: []string{"slice"},
+		output: withOutput(map[string]any{"conflict": map[string]any{"type": "object",
+			"description": "a first add that stopped at a conflict: the checkout is mid-squash",
+			"properties": map[string]any{
+				"files": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the conflicted files"},
+				"next":  map[string]any{"type": "string", "description": "what to run to finish the add, or to drop it"}},
+			"required": []string{"files", "next"}}}),
+		idempotent: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			words, problem := batchAddWords(input)
+			if problem != nil {
+				return nil, "", problem
+			}
+			place, problem := server.place(input)
+			if problem != nil {
+				return nil, "", problem
+			}
+			result, text, problem := server.command(place, opBatchAdd, words, false)
+			if problem != nil {
+				return nil, "", problem
+			}
+			said := result.Outcome
+			switch {
+			case result.ExitStatus == 0 && strings.HasSuffix(strings.TrimSpace(result.Stdout), ": nothing to add"):
+				result.Outcome = "nothing to add"
+			case result.ExitStatus == 1:
+				if files := unmergedFiles(place); len(files) > 0 {
+					result.Outcome = "conflict"
+					result.Conflict = &squashConflict{Files: files, Next: squashNext}
+					text += "\n\nthe checkout is mid-squash: " + squashNext
+				}
+			}
+			text = strings.Replace(text, "("+said+")", "("+result.Outcome+")", 1)
+			return result, text, nil
+		}},
+	{name: opBatchShow, title: "A batch",
+		description: "`jst batch show [NAME] --json`: the batch NAME (default: the checkout's branch) over the default branch as it is here: commits ahead and behind, each member at the tip the batch holds and how many newer commits its branch has, the cards its commits name (closes marked), its commits, and its open pull request (best effort: the host is asked; pull_request_note says why it is not known). A branch with no `Batch: NAME` commit is refused (exit 2).",
+		properties:  map[string]field{"repo": repoField, "name": patternField("the batch's branch (default: the checkout's)", branchPattern)},
+		output:      commandOutput, readOnly: true, idempotent: true, openWorld: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			words := []string{"batch", "show"}
+			if input.Name != "" {
+				if !branchPattern.MatchString(input.Name) {
+					return nil, "", refuse(codeInvalidArgument, "name %q is not a branch name", input.Name)
+				}
+				words = append(words, input.Name)
+			}
+			return server.run(input, opBatchShow, append(words, "--json"), true)
 		}},
 	{name: opLandStatus, title: "Landing status",
 		description: "`jst land status`: where this branch and its change request stand on the host, with the change's `head` commit.",
@@ -752,4 +855,69 @@ func startWords(input arguments) ([]string, *opError) {
 		words = append(words, "--from", input.From)
 	}
 	return words, nil
+}
+
+// batchNewWords are `jst batch new`'s words for input.
+func batchNewWords(input arguments) ([]string, *opError) {
+	words, problem := startWords(arguments{Name: input.Name, From: input.From})
+	if problem != nil {
+		return nil, problem
+	}
+	words = append([]string{"batch", "new"}, words[1:]...)
+	if input.NoFetch {
+		words = append(words, "--no-fetch")
+	}
+	return words, nil
+}
+
+// batchAddWords are `jst batch add`'s words for input.
+func batchAddWords(input arguments) ([]string, *opError) {
+	if !branchPattern.MatchString(input.Slice) {
+		return nil, refuse(codeInvalidArgument, "slice %q is not a branch name", input.Slice)
+	}
+	words := []string{"batch", "add", input.Slice}
+	if input.ClosesAll {
+		words = append(words, "--closes")
+	}
+	if input.Subject != "" {
+		if problem := checkText("subject", input.Subject); problem != nil {
+			return nil, problem
+		}
+		words = append(words, "--subject", input.Subject)
+	}
+	return words, nil
+}
+
+// heldResult is cards.held's answer: the command's result and the cards it listed.
+type heldResult struct {
+	commandResult
+	// Held is nil (left out) unless the command listed them; empty when none is held.
+	Held []cardbinding.Holding `json:"held,omitzero"`
+}
+
+// squashConflict is a first batch add stopped at a conflict, the checkout mid-squash.
+type squashConflict struct {
+	Files []string `json:"files"`
+	Next  string   `json:"next"`
+}
+
+// squashNext is what finishes, or drops, a batch add stopped at a conflict (jst batch add --help).
+const squashNext = "resolve the conflicted files, `git add` them and `git commit --no-edit --cleanup=strip` " +
+	"(the message with the slice's lines is ready), or drop the add with `git reset --merge`"
+
+// unmergedFiles are the checkout's conflicted files, at most 100 (none when git cannot say).
+func unmergedFiles(place checkout) []string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	listed, err := (gitcli.Git{Dir: place.dir}).Run(ctx, "diff", "-z", "--name-only", "--diff-filter=U")
+	if err != nil {
+		return nil
+	}
+	var files []string
+	for _, name := range strings.Split(string(listed), "\x00") {
+		if name != "" && len(files) < 100 {
+			files = append(files, name)
+		}
+	}
+	return files
 }

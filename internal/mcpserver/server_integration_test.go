@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/zima-oss/jackstay/internal/branch" // the real jst batch and jst cards held
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/flock"
 	_ "github.com/zima-oss/jackstay/internal/procs/background" // the real jst bg
@@ -325,14 +326,15 @@ func TestConfirmRunsTheLandingWithTheApprovedNumber(t *testing.T) {
 }
 
 // TestMain lets this test binary stand for `jst mcp hold`, the holder a launched run lives in,
-// and, given as the server's jst, for the real `jst bg` with the fake for every other command.
+// and, given as the server's jst, for the real `jst bg` with the fake for every other command
+// (with MCP_TEST_REAL, the real command).
 func TestMain(m *testing.M) {
 	if os.Getenv("MCP_TEST_HOLDER") == "1" {
 		switch {
-		case len(os.Args) > 1 && os.Args[1] == "bg":
-			os.Exit(cli.Dispatch(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 		case len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "--"):
 			os.Exit(holdMain(os.Args[1:], os.Stderr))
+		case len(os.Args) > 1 && (os.Args[1] == "bg" || os.Getenv("MCP_TEST_REAL") == "1"):
+			os.Exit(cli.Dispatch(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 		default:
 			fake := os.Getenv("MCP_TEST_FAKE_JST")
 			err := syscall.Exec("/bin/sh", append([]string{"sh", fake}, os.Args[1:]...), os.Environ()) // #nosec G204 -- the test's fake
@@ -801,6 +803,135 @@ func TestARenamedExecutableKeepsTheCommandMasked(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("no exec span of the landing")
+	}
+}
+
+// The batch operations and cards.held run the real commands in a repository: batch.new is a run
+// that answers with the batch's worktree, batch.add squashes a slice there (nothing to add the
+// second time, refused without a subject for several commits, a conflict left mid-squash and said
+// so), batch.show reads the batch, and no span or journal holds a subject.
+func TestBatchOperationsRunTheRealCommands(t *testing.T) {
+	harness := newHarness(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness.server.executable = self
+	t.Setenv("MCP_TEST_REAL", "1")
+	home := telemetrytest.Begin(t, "mcp", nil, nil)
+	client := harness.client
+
+	held, isError := client.call(opCardsHeld, map[string]any{})
+	if list, isList := held["held"].([]any); isError || held["outcome"] != "listed" || !isList || len(list) != 0 {
+		t.Fatalf("cards.held with none held: %v", held)
+	}
+	harness.repo.Git("config", "branch.main.jstCard", "T-1")
+	held, isError = client.call(opCardsHeld, map[string]any{})
+	if list, _ := held["held"].([]any); isError || len(list) != 1 ||
+		fmt.Sprint(list[0]) != fmt.Sprint(map[string]any{"card": "T-1", "branch": "main", "worktree": harness.repo.Root}) {
+		t.Fatalf("cards.held with main bound to T-1: %v", held)
+	}
+	harness.repo.Git("config", "--unset", "branch.main.jstCard")
+
+	started, isError := client.call(opBatchNew, map[string]any{"name": "int", "no_fetch": true})
+	if isError {
+		t.Fatalf("batch.new: %v", started)
+	}
+	run := client.runUntilEnded(started["run"].(map[string]any)["id"].(string))
+	made, _ := run["start"].(map[string]any)
+	if run["outcome"] != "started" || made["branch"] != "int" || made["worktree"] == "" || fmt.Sprint(made["cards"]) != "[]" {
+		t.Fatalf("batch.new: %v", run)
+	}
+	batch := made["worktree"].(string)
+
+	slice := func(name string, commits ...map[string]string) {
+		t.Helper()
+		place := filepath.Join(t.TempDir(), name)
+		harness.repo.Git("worktree", "add", "-q", "-b", name, place, "main")
+		for index, files := range commits {
+			for file, text := range files {
+				if err := os.WriteFile(filepath.Join(place, file), []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			harness.repo.GitIn(place, "add", "-A")
+			harness.repo.GitIn(place, "commit", "-q", "-m", fmt.Sprintf("%s: step %d", name, index+1))
+		}
+	}
+	add := func(arguments map[string]any) map[string]any {
+		t.Helper()
+		arguments["repo"] = batch
+		added, isError := client.call(opBatchAdd, arguments)
+		if isError {
+			t.Fatalf("batch.add %v: %v", arguments, added)
+		}
+		return added
+	}
+	slice("one", map[string]string{"shared.txt": "one\n"})
+	if added := add(map[string]any{"slice": "one"}); added["exit_status"] != 0.0 || added["outcome"] != "added" {
+		t.Fatalf("batch.add one: %v", added)
+	}
+	if added := add(map[string]any{"slice": "one"}); added["exit_status"] != 0.0 || added["outcome"] != "nothing to add" {
+		t.Fatalf("batch.add one again: %v", added)
+	}
+	slice("two", map[string]string{"two.txt": "a\n"}, map[string]string{"two.txt": "a\nb\n"})
+	if added := add(map[string]any{"slice": "two"}); added["exit_status"] != 2.0 || added["outcome"] != "refused" ||
+		!strings.Contains(added["stderr"].(string), "--subject") {
+		t.Fatalf("batch.add of two commits without a subject: %v", added)
+	}
+	if added := add(map[string]any{"slice": "two", "subject": "two: a secret subject"}); added["outcome"] != "added" {
+		t.Fatalf("batch.add two with a subject: %v", added)
+	}
+	if got := harness.repo.GitIn(batch, "log", "-1", "--format=%s"); got != "two: a secret subject" {
+		t.Fatalf("the member's subject %q", got)
+	}
+
+	shown, isError := client.call(opBatchShow, map[string]any{"repo": batch})
+	report, _ := shown["report"].(map[string]any)
+	if isError || shown["outcome"] != "shown" || report["batch"] != "int" || len(report["members"].([]any)) != 2 {
+		t.Fatalf("batch.show: %v", shown)
+	}
+	if code := client.errorCode(opBatchShow, map[string]any{"name": "-x"}); code != codeInvalidArgument {
+		t.Fatalf("batch.show of -x: %s", code)
+	}
+	if shown, _ := client.call(opBatchShow, map[string]any{"name": "main"}); shown["exit_status"] != 2.0 || shown["outcome"] != "refused" {
+		t.Fatalf("batch.show of a branch that is no batch: %v", shown)
+	}
+
+	slice("three", map[string]string{"shared.txt": "three\n"})
+	conflicted := add(map[string]any{"slice": "three"})
+	conflict, _ := conflicted["conflict"].(map[string]any)
+	if conflicted["exit_status"] != 1.0 || conflicted["outcome"] != "conflict" || fmt.Sprint(conflict["files"]) != "[shared.txt]" ||
+		!strings.Contains(fmt.Sprint(conflict["next"]), "git commit --no-edit --cleanup=strip") {
+		t.Fatalf("batch.add of a conflicting slice: %v", conflicted)
+	}
+	if unmerged := harness.repo.GitIn(batch, "diff", "--name-only", "--diff-filter=U"); unmerged != "shared.txt" {
+		t.Fatalf("the batch's checkout is not mid-squash: %q", unmerged)
+	}
+
+	telemetry.Finish(0)
+	masked := false
+	for _, span := range telemetrytest.Spans(t, home) {
+		for name, value := range span.Attributes {
+			if strings.Contains(fmt.Sprint(value), "secret") {
+				t.Fatalf("%s carries the subject: %s=%v", span.Name, name, value)
+			}
+		}
+		masked = masked || strings.Contains(fmt.Sprint(span.Attributes[telemetry.AttrChildArgv]), "--subject <21 bytes>")
+	}
+	if !masked {
+		t.Fatal("no exec span of the add with a subject")
+	}
+	folders, _ := filepath.Glob(filepath.Join(home, "*", telemetry.FolderName))
+	for _, folder := range folders {
+		_ = filepath.WalkDir(folder, func(path string, entry os.DirEntry, err error) error {
+			if err == nil && !entry.IsDir() {
+				if data, _ := os.ReadFile(path); strings.Contains(string(data), "secret") { // #nosec G304 -- the test's journal
+					t.Errorf("%s holds the subject", path)
+				}
+			}
+			return nil
+		})
 	}
 }
 

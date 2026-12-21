@@ -650,9 +650,9 @@ func optionsOf(program, subcommand string) options {
 		return options{contentShort: "bt", contentLong: []string{"--body", "--title", "--notes"}}
 	case "jst", "jackstay":
 		// jst's free-text options, whichever command and wherever in its words (after `jst bg --`
-		// too), with one dash or two: a change's title and description, a reason, a review's focus.
-		// --body-file's path stays.
-		return options{contentLong: []string{"--title", "--body", "--reason", "--focus"}, goFlags: true}
+		// too), with one dash or two: a change's title and description, a reason, a review's focus,
+		// a batch member's subject. --body-file's path stays.
+		return options{contentLong: []string{"--title", "--body", "--reason", "--focus", "--subject"}, goFlags: true}
 	case "sed":
 		return options{contentShort: "e", contentLong: []string{"--expression"}}
 	case "perl", "ruby", "node":

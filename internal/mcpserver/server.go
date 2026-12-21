@@ -42,8 +42,8 @@ import (
 const usage = `usage: jst mcp [--repo PATH]
 
 Serve jackstay's commands to an agent over stdio MCP (docs/guide/mcp.md): tests, checks, review,
-status, doctor, starting a branch, cards from review findings and landing, each run as the CLI runs
-it in the checkout. A long operation returns
+status, doctor, starting a branch, batches, held cards, cards from review findings and landing, each
+run as the CLI runs it in the checkout. A long operation returns
 a run id at once and runs.status reads it. land.confirm merges on the host: the client must have a
 person approve each call.
   --repo PATH   the checkout a call uses when it names none (default: the working folder)
@@ -146,7 +146,7 @@ func (server *Server) Serve(input io.Reader, output, diagnostics io.Writer) int 
 }
 
 const instructions = "jackstay's commands for this checkout, run as the jst CLI runs them. " +
-	"test.run, checks.wait, review.run, land.run and land.confirm start a run and answer with its id at once: " +
+	"test.run, checks.wait, review.run, branch.start, batch.new, land.run and land.confirm start a run and answer with its id at once: " +
 	"call runs.status with that id until its state is not running; its outcome_line is the line the CLI ends with. " +
 	"land.confirm merges the change on the host: call it only after a person approved that merge."
 
@@ -223,6 +223,8 @@ func (server *Server) call(params json.RawMessage) any {
 	switch made := result.(type) {
 	case commandResult:
 		span.Set(attribute.Int(telemetry.AttrExitCode, made.ExitStatus))
+	case heldResult:
+		span.Set(attribute.Int(telemetry.AttrExitCode, made.ExitStatus))
 	case map[string]any:
 		if run, found := made["run"].(runView); found {
 			span.Set(attribute.String(telemetry.AttrMCPRunID, run.ID))
@@ -232,7 +234,7 @@ func (server *Server) call(params json.RawMessage) any {
 }
 
 // recordCall puts a call's operation and its safe arguments on its span: names, numbers and ids,
-// never free text (title, body, reason, focus), the environment or a token. The checkout is
+// never free text (title, body, reason, focus, subject), the environment or a token. The checkout is
 // recorded by place, once it is one: a refused repo is never written.
 func recordCall(span *telemetry.Span, operation string, input arguments) {
 	attributes := []attribute.KeyValue{attribute.String(telemetry.AttrMCPOperation, operation)}
@@ -406,6 +408,8 @@ type commandResult struct {
 	// ID and Path are cards.new_from_review's.
 	ID   string `json:"id,omitempty"`
 	Path string `json:"path,omitempty"`
+	// Conflict is batch.add's, when its first add stopped mid-squash.
+	Conflict *squashConflict `json:"conflict,omitempty"`
 }
 
 // command runs `jst WORDS` in the checkout within the server's bound. With report, standard

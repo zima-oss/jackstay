@@ -59,6 +59,10 @@ refusal before anything ran, with ` + "`isError`" + ` true and a code below.
 			page.WriteString("\nResult: `run`, [a run](#a-run).\n")
 		case each.output["path"] != nil:
 			page.WriteString("\nResult: [a command's result](#a-commands-result), with the new card's `id` and `path` (from the repository's root), once it is written.\n")
+		case each.output["held"] != nil:
+			page.WriteString("\nResult: [a command's result](#a-commands-result), with `held`, the held cards (`card`, `branch`, `worktree`; empty: none), once listed.\n")
+		case each.output["conflict"] != nil:
+			page.WriteString("\nResult: [a command's result](#a-commands-result), with `conflict` when a first add stopped at a conflict: the checkout is mid-squash, `files` the conflicted files and `next` what to run.\n")
 		case each.output["scopes"] != nil:
 			page.WriteString("\nResult: [a command's result](#a-commands-result), with `scopes`, the scopes' names.\n")
 		default:
@@ -94,7 +98,7 @@ newest 50 of a project, for 7 days; a running one is never removed.
 | ` + "`outcome`" + ` | that line's outcome word, or the exit status as a word |
 | ` + "`lines`" + ` | the last lines of its output (` + "`runs.status`" + `'s ` + "`lines`" + `, default 40) |
 | ` + "`log`" + ` | the file its whole output is in |
-| ` + "`start`" + ` | a ` + "`branch.start`" + ` run's ` + "`branch`" + `, ` + "`worktree`" + ` (its absolute path) and ` + "`cards`" + ` (the cards it is bound to; empty: none), once it ended with exit status 0 |
+| ` + "`start`" + ` | a ` + "`branch.start`" + ` or ` + "`batch.new`" + ` run's ` + "`branch`" + `, ` + "`worktree`" + ` (its absolute path) and ` + "`cards`" + ` (the cards it is bound to; empty: none), once it ended with exit status 0 |
 
 ## Error codes
 

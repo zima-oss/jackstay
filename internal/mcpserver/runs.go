@@ -167,7 +167,7 @@ type runView struct {
 	OutcomeLine string   `json:"outcome_line,omitempty"`
 	Lines       []string `json:"lines,omitempty"`
 	Log         string   `json:"log"`
-	// Start is what a branch.start run made, once it ended with exit status 0.
+	// Start is what a branch.start or batch.new run made, once it ended with exit status 0.
 	Start *startMade `json:"start,omitempty"`
 }
 
@@ -233,7 +233,7 @@ func (store runStore) view(record runRecord, lines int) runView {
 		// has said passed once already.
 		view.OutcomeLine, view.Outcome = outcomeLine(record.Operation, tail), stateLost
 	}
-	if record.Operation == opBranchStart && view.ExitStatus != nil && *view.ExitStatus == 0 {
+	if (record.Operation == opBranchStart || record.Operation == opBatchNew) && view.ExitStatus != nil && *view.ExitStatus == 0 {
 		view.Start = madeBy(tail)
 	}
 	lines = max(lines, 0)

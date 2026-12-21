@@ -1,8 +1,8 @@
 # The MCP server
 
-`jst mcp` gives an agent jackstay's commands as MCP tools: start a branch for its cards, run a test
-scope, read the checks, ask for a review, make a card of a review finding, read the repository's
-status and land a change, each with a typed input and a structured result. The tools run the same `jst` commands you run in a terminal, in the same
+`jst mcp` gives an agent jackstay's commands as MCP tools: start a branch for its cards, gather
+slices in a batch, run a test scope, read the checks, ask for a review, make a card of a review
+finding, read the repository's status and land a change, each with a typed input and a structured result. The tools run the same `jst` commands you run in a terminal, in the same
 checkout, so every rule of the project holds as it does there. Every operation, its inputs, results
 and error codes: [MCP operations](../reference/mcp.md).
 
@@ -26,7 +26,8 @@ inside it is refused with `not_a_checkout`, and nothing runs.
 |---|---|
 | Status | `status.repository` (`jst status`), `status.doctor` (`jst doctor`) |
 | Branches | `branch.start` (`jst start NAME --card ID`) |
-| Cards | `cards.new_from_review` (`jst cards new --from-review`) |
+| Batches | `batch.new`, `batch.add`, `batch.show` (`jst batch`) |
+| Cards | `cards.new_from_review` (`jst cards new --from-review`), `cards.held` (`jst cards held`) |
 | Tests | `test.list`, `test.last`, `test.run` (a scope, `changed` or `uncovered`) |
 | Checks | `checks.status`, `checks.wait` |
 | Review | `review.run`, `review.check` |
@@ -39,7 +40,8 @@ stable code such as `unknown_scope` or `busy`.
 
 ## Long operations
 
-`test.run`, `checks.wait`, `review.run`, `land.run` and `land.confirm` answer at once with a run:
+`test.run`, `checks.wait`, `review.run`, `branch.start`, `batch.new`, `land.run` and `land.confirm`
+answer at once with a run:
 
 ```json
 {"run": {"id": "20261221T101500-3fa9c2", "command": "jst test gate", "state": "running", "...": "..."}}
@@ -80,7 +82,9 @@ exit status 0, `runs.status` gives `start`: `branch`, `worktree` (an absolute pa
 empty list for a branch bound to none); give that worktree as `repo` to the calls that do the
 work. `jst land`, `jst review` and `jst brief` read the binding there, so `land.run`
 needs no `cards` for a bound branch. A name already taken, or a card with no file at the start
-commit, ends the command with exit 2 (`outcome` `refused`), and nothing is made.
+commit, ends the command with exit 2 (`outcome` `refused`), and nothing is made. A held card, one
+bound to a branch checked out in a worktree of this clone, ends it with exit 1, naming that branch
+and worktree; `cards.held` lists the held cards (`card`, `branch`, `worktree`).
 
 `cards.new_from_review` is `jst cards new --from-review TASK ROUND --finding ID`: a card made of a
 review finding left for later. It answers with the card's `id` and `path`; each call spends a
@@ -91,6 +95,23 @@ finishes every card (those in `cards`, else those the branch is bound to), `clos
 it finishes (`--closes ID`, repeated). Giving both, `closes` naming a card that is not among those
 cards, or either one with no cards to finish is refused with `invalid_argument` before anything
 runs.
+
+## Batches
+
+Several slices can land in one change request. `batch.new` is `jst batch new NAME`, a run like
+`branch.start`: its `start` names the batch's branch and worktree. Give that worktree as `repo` to
+`batch.add` with each `slice`, and again after a slice's review fixes (only its new commits go
+in); `batch.show` lists the members, cards, commits and open pull request. Land the batch with
+`land.run` from its worktree.
+
+`batch.add` is local git only, so it answers in the call. `closes_all` writes the cards the slice
+is bound to as finished (`--closes`); `subject` is the first add's one-line subject, needed for a
+slice of several commits of its own. Its `outcome` says what happened: `added`, `nothing to add`,
+`refused` (exit 2: not a batch, uncommitted work, no such branch, no subject where one is needed),
+`not added` (exit 1 with nothing changed: a slice that lands alone, a rewritten slice, a re-add
+that conflicts), or `conflict`: a first add stopped at a conflict and left the checkout
+mid-squash. Then `conflict` names the `files` and `next` what to run: resolve them, `git add` them
+and `git commit --no-edit --cleanup=strip` (the message is ready), or `git reset --merge`.
 
 ## Landing and the person's merge
 
@@ -141,7 +162,7 @@ operation, its outcome (`ok`, `refused` with its code, `failed`), the exit statu
 ran or the id of the run it started, the checkout once it is one, and only the arguments that are
 names or numbers (the scope, the change, the task, the card ids), masked like any free text. The
 commands a call runs, and a run's processes, are recorded under its span. No span of a call holds
-a title, a description, a reason or a focus: the journal keeps only their size, in every `jst`
+a title, a description, a reason, a focus or a subject: the journal keeps only their size, in every `jst`
 command's words, run from MCP or from a shell.
 
 No operation prints the environment, a token or a Keychain value; a command's output is what that

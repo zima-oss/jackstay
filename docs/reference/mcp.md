@@ -22,6 +22,10 @@ refusal before anything ran, with `isError` true and a code below.
 | `review.check` | in the call | yes | no | yes | no |
 | `branch.start` | a run id | no | no | no | yes |
 | `cards.new_from_review` | in the call | no | no | no | no |
+| `cards.held` | in the call | yes | no | yes | no |
+| `batch.new` | a run id | no | no | no | yes |
+| `batch.add` | in the call | no | no | yes | no |
+| `batch.show` | in the call | yes | no | yes | yes |
 | `land.status` | in the call | yes | no | yes | yes |
 | `land.plan` | in the call | yes | no | yes | yes |
 | `land.run` | a run id | no | yes | no | yes |
@@ -137,7 +141,7 @@ Result: [a command's result](#a-commands-result).
 
 ## branch.start
 
-Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file.
+Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file. A held card (bound to a branch checked out in a worktree of this clone; cards.held lists them) is refused with exit 1, naming the branch and the worktree that hold it.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
@@ -161,6 +165,53 @@ Result: `run`, [a run](#a-run).
 | `task` | string | yes | the task the review rounds belong to (a card id, or a branch's name) |
 
 Result: [a command's result](#a-commands-result), with the new card's `id` and `path` (from the repository's root), once it is written.
+
+## cards.held
+
+`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start refuses a held card); held lists them as card, branch and worktree. Reads local git state only.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+
+Result: [a command's result](#a-commands-result), with `held`, the held cards (`card`, `branch`, `worktree`; empty: none), once listed.
+
+## batch.new
+
+Start `jst batch new NAME` as a run: `jst start NAME` whose branch begins with the empty commit `Batch: NAME`, in a worktree of its own, from the default branch as fetched (or from). A batch gathers slices, one commit each, and lands through one change request. Answers with the run's id at once; once it ended with exit status 0, runs.status gives `start`: the branch and its worktree's path (cards empty). Add slices with batch.add in that worktree (give it as repo). A branch or folder that is already there is refused (exit 2).
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `from` | string | no | the commit or branch to start from (default: the default branch as fetched) |
+| `name` | string | yes | the batch's branch name |
+| `no_fetch` | boolean | no | do not fetch the remote first |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+
+Result: `run`, [a run](#a-run).
+
+## batch.add
+
+`jst batch add SLICE`, in the batch's checkout (repo), clean: the slice's first add squashes it into one commit (never a rebase) with its Card lines and `Batch-member: SLICE@TIP`; an add after review fixes applies only its new commits, as `Batch: update SLICE`. Local git only; one add of a batch at a time (a second waits). outcome: `added`, `nothing to add` (the batch holds the slice at its tip), `conflict` (a first add stopped at a conflict: the checkout is mid-squash, conflict names the files and what to run), `not added` (exit 1: a slice touching land.alone paths, a rewritten slice, nothing of its own, a re-add's conflict, which changes nothing, or git refused), `refused` (exit 2: not a batch, uncommitted work, no such branch, closes_all with no bound card, a slice of several commits without subject).
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `closes_all` | boolean | no | write the cards the slice is bound to as (closes): the batch finishes them (`--closes`) |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `slice` | string | yes | the slice's branch |
+| `subject` | string, at most 200 characters | no | the first add's subject, one line; needed unless the slice has one commit of its own (never recorded in the journal) |
+
+Result: [a command's result](#a-commands-result), with `conflict` when a first add stopped at a conflict: the checkout is mid-squash, `files` the conflicted files and `next` what to run.
+
+## batch.show
+
+`jst batch show [NAME] --json`: the batch NAME (default: the checkout's branch) over the default branch as it is here: commits ahead and behind, each member at the tip the batch holds and how many newer commits its branch has, the cards its commits name (closes marked), its commits, and its open pull request (best effort: the host is asked; pull_request_note says why it is not known). A branch with no `Batch: NAME` commit is refused (exit 2).
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | string | no | the batch's branch (default: the checkout's) |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+
+Result: [a command's result](#a-commands-result).
 
 ## land.status
 
@@ -277,7 +328,7 @@ newest 50 of a project, for 7 days; a running one is never removed.
 | `outcome` | that line's outcome word, or the exit status as a word |
 | `lines` | the last lines of its output (`runs.status`'s `lines`, default 40) |
 | `log` | the file its whole output is in |
-| `start` | a `branch.start` run's `branch`, `worktree` (its absolute path) and `cards` (the cards it is bound to; empty: none), once it ended with exit status 0 |
+| `start` | a `branch.start` or `batch.new` run's `branch`, `worktree` (its absolute path) and `cards` (the cards it is bound to; empty: none), once it ended with exit status 0 |
 
 ## Error codes
 

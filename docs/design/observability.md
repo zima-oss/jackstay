@@ -100,7 +100,7 @@ recorded (one machine), `jackstay.project` (the project's name, `config.ProjectN
 | `jackstay.lock.name`, `jackstay.lock.path`, `jackstay.wait.gave_up` | string/bool | wait spans |
 | `jackstay.guard.command` | string | guard: the masked command, at most 1,000 bytes; `jackstay.guard.command_sha256` of the unmasked text so equal commands stay equal |
 | `jackstay.git.calls`, `jackstay.git.seconds` | int/double | phases and command |
-| `jackstay.mcp.operation`, `jackstay.mcp.repo`, `jackstay.mcp.scope`, `jackstay.mcp.change`, `jackstay.mcp.task`, `jackstay.mcp.cards` | string, int, string list | `mcp.call`: the operation and its safe arguments (the checkout's path once it is one, the scope, the change's number, the review task, the card ids of `cards` and `closes`), the caller's strings masked as free text (the checkout's path part by part, as a path); never `title`, `body`, `reason`, `focus` or other free text, nor do the spans of the commands it runs (below) |
+| `jackstay.mcp.operation`, `jackstay.mcp.repo`, `jackstay.mcp.scope`, `jackstay.mcp.change`, `jackstay.mcp.task`, `jackstay.mcp.cards` | string, int, string list | `mcp.call`: the operation and its safe arguments (the checkout's path once it is one, the scope, the change's number, the review task, the card ids of `cards` and `closes`), the caller's strings masked as free text (the checkout's path part by part, as a path); never `title`, `body`, `reason`, `focus`, `subject` or other free text, nor do the spans of the commands it runs (below) |
 | `jackstay.mcp.run_id`, `jackstay.mcp.error_code` | string | `mcp.call`: the run it started or read; the stable code of a refusal. `jackstay.outcome` is `ok`, `refused` (status Unset) or `failed` (codes `failed` and `timeout`, status Error); `jackstay.exit_code` the exit status of a command it ran in the call |
 
 The raw Claude and Codex ids are kept under `jackstay.*` beside the adapter's `gen_ai.*` names, so
@@ -253,7 +253,7 @@ what they run is classified as a command of its own: `env`, `nohup`, `time`, `ti
   JWTs, PEM markers) or a run of 32 or more hex or base64 characters. Such a value becomes `***`.
 - **Known content positions** become `<N bytes>`: every argument of `echo`/`printf`; here-documents
   and here-strings; `-m`/`--message`/`-F` of `git commit`/`git tag`/`git notes`; `--body`/`--title`
-  of `gh`; `--title`/`--body`/`--reason`/`--focus` (or with one dash) of any `jst` command, after `jst bg --` too
+  of `gh`; `--title`/`--body`/`--reason`/`--focus`/`--subject` (or with one dash) of any `jst` command, after `jst bg --` too
   (`--body-file`'s path stays); the positional words of an agent (`codex`, `claude`, `llm`, `aider`) after its
   subcommand; the script of `sed`/`awk`/`perl -e`/`python -c`/`node -e`/`ruby -e`/`jq`;
   `-d`/`--data*`/`-F`/`--form`/`--json` of `curl`; any word longer than 200 bytes or holding a
