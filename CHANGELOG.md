@@ -14,6 +14,13 @@ What changed in each jackstay release, newest first. The form follows
   hold it, and `jst cards held` (`--json`) lists them. Nothing is stored: once `jst tidy --fix`
   removes the worktree, the card is free. Two starts of one card at once take turns on a
   clone-wide lock of the card, and the second finds it held. Other clones are not seen.
+- `jst start NAME --card ID --here` reuses the worktree it runs in for the next card: when the
+  checkout is clean and its branch has landed (finished by git as `jst tidy` judges it) or has no
+  commit since it was made, it makes NAME on the default branch as fetched, binds it, and switches
+  the checkout to it; otherwise exit 1 naming `jst start NAME --card ID` for a new worktree. The old
+  branch keeps its binding, frees its card, and `jst tidy --fix` removes it; an existing NAME is
+  exit 2. The guard hint `card-worktree-switch` (schema 6, `warn` by default) names it to a
+  `git switch -c` or `git checkout -b` in a checkout whose branch is bound to a card.
 - Release candidates: a tag `vX.Y.Z-rc.N` publishes a GitHub prerelease, signed, notarised and
   attested as a release, never the latest release and without the documentation site;
   `install.sh` installs one only when `JACKSTAY_VERSION` names it. A candidate counts as its

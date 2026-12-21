@@ -74,8 +74,8 @@ type gitCheck struct {
 // gitChecks are the rows each git subcommand is judged for, one check per row.
 var gitChecks = map[string][]gitCheck{
 	"reset":    {{"git-reset-hard", (*gitJob).resetHard}},
-	"checkout": {{"git-branch-reset", (*gitJob).checkoutMovesBranch}, {"git-checkout-force", (*gitJob).checkoutForce}, {"git-checkout-path", (*gitJob).checkoutPath}},
-	"switch":   {{"git-switch-discard", (*gitJob).switchDiscards}, {"git-branch-reset", (*gitJob).switchMovesBranch}},
+	"checkout": {{"git-branch-reset", (*gitJob).checkoutMovesBranch}, {"git-checkout-force", (*gitJob).checkoutForce}, {"git-checkout-path", (*gitJob).checkoutPath}, {hintCardSwitch, (*gitJob).cardSwitchHint}},
+	"switch":   {{"git-switch-discard", (*gitJob).switchDiscards}, {"git-branch-reset", (*gitJob).switchMovesBranch}, {hintCardSwitch, (*gitJob).cardSwitchHint}},
 	"restore":  {{"git-restore-worktree", (*gitJob).restore}},
 	"clean":    {{"git-clean-force", (*gitJob).cleanForced}},
 	"rm":       {{"git-rm-force", (*gitJob).rmForced}},

@@ -439,7 +439,7 @@
             "description": "Sets one built-in rule's level and, for `rm-recursive` and `find-delete`, its path exceptions.",
             "properties": {
               "level": {
-                "description": "Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`; `large-output` is `warn` or `off`).",
+                "description": "Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree`, `gh-watch` and `card-worktree-switch`; `large-output` is `warn` or `off`).",
                 "enum": [
                   "refuse",
                   "warn",

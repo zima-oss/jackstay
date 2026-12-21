@@ -70,7 +70,7 @@ the installed folder (section 7.1).
 | `contextbrief` | `jst brief` | [context-brief.md](context-brief.md) |
 | `choices` | the questions `jst setup` and `jst adopt` both put to a person (reviewer, chat) | [adopt.md](adopt.md) |
 | `durable`, `testreport` | whole-or-nothing writes of small state files under a bounded lock; structured test reports carried from a run | sections 10, 9 |
-| `gh`, `githubapi`, `remote`, `branch`, `tidy`, `owner` | `jst checks` and the GitHub adapter of `jst land`; the one GitHub client (`githubfake` for tests); the remote and default branch; `jst start`, `jst sync`, `jst batch`, `jst tidy`, `jst owner` | section 8 |
+| `gh`, `githubapi`, `remote`, `branch`, `branchdone`, `tidy`, `owner` | `jst checks` and the GitHub adapter of `jst land`; the one GitHub client (`githubfake` for tests); the remote and default branch; `jst start`, `jst sync`, `jst batch`; git's rule that a branch is finished, shared by `jst tidy` and `jst start --here`; `jst tidy`, `jst owner` | section 8 |
 | `gitcli` | the one adapter that runs git: a deadline, a stated environment, typed errors | section 5.2 |
 | `telemetry`, `logs`, `stats` | the journal, `jst log`, `jst stats` | [observability.md](observability.md) |
 | `cli` | the command table, `jst help`, `--help`, `jst version` | section 2 |
@@ -1271,7 +1271,29 @@ have seen it while a start was still publishing it. A clone has one
 `<git common dir>/jackstay/locks/tidy.lock`; a second one says it waits, and waits; a plain
 `jst tidy` takes no lock). So a worktree path a sweep judged is freed only by that sweep, and
 `jst start` refuses a path that is taken: no other worktree can be made at it before the sweep
-removes it, and tidy need not tell one worktree at a path from another. The reader is strict: a key with more than one value, an empty item or
+removes it, and tidy need not tell one worktree at a path from another.
+
+**`jst start NAME --here`** ([W-152](../decisions/W-152-one-release-with-candidates.md)) reuses the
+checkout it runs in for the next branch, in place of a new worktree. It is refused (exit 1, naming
+`jst start NAME` with the same cards for a new worktree) unless the checkout is clean (`git status`
+shows nothing: no uncommitted change, no untracked file git does not ignore) and its branch may be
+left: finished by git as tidy judges it (`internal/branchdone`, which tidy asks first: every commit
+on the default ref or the local branch of its name, or merging it there changes no file), or still
+at the commit it was made on (the oldest entry of its reflog is git's `branch: Created from …` at
+its tip). The default branch and a detached HEAD are never left. It fetches as start does, then
+runs steps 1 to 5 above under the same locks in the same order; at step 2 a card held only by this
+checkout's branch is not refused, since the switch frees it. Step 6 is `git switch NAME` in the
+checkout, which inherits the locks. The branch and its binding are made before the switch, so a
+switch that fails leaves the checkout on its old branch (and that branch's card held) and the new
+branch bound but checked out nowhere, holding nothing: `jst start` says so and names `git switch
+NAME` and `jst tidy --fix --branch NAME` (exit 1); a switch git reports failed after a hook, with
+the checkout on NAME, is said as done. The old branch keeps its binding, is checked out nowhere, so
+its card is free, and `jst tidy --fix` removes it as any finished branch. An existing NAME is
+exit 2, as for start: a branch is never re-bound. The guard's `card-worktree-switch` (warns by
+default) names `jst start NAME --card ID --here` to a `git switch -c`, `git switch --create` or
+`git checkout -b` in a checkout whose branch is bound ([guard.md](guard.md) section 4).
+
+The reader is strict: a key with more than one value, an empty item or
 an item with a space is an error, never read as a binding. A branch is never re-bound.
 `internal/cardbinding` reads and writes it; a lookup that fails is said, never taken for no binding (a detached HEAD is no binding).
 Its readers:

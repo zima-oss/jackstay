@@ -53,6 +53,30 @@ Three commands take the binding as their default:
 jst start fix-parser --card T-140
 ```
 
+### The next card in the same worktree: `--here`
+
+```sh
+jst start fix-lexer --card T-141 --here
+```
+
+Once a worktree's branch has landed, `--here` reuses the worktree for the next branch instead of
+making a new one: it fetches, makes `fix-lexer` on the default branch as fetched, binds it to
+T-141, and switches this checkout to it. It is refused (exit 1) unless the checkout is clean
+(nothing uncommitted, no untracked file git does not ignore) and its branch is finished as
+`jst tidy` judges it by git (every commit is on the default branch, or merging it would change no
+file) or has no commit since it was made; the refusal names `jst start NAME --card ID` for a new
+worktree instead. The default branch and a detached HEAD are never left. A card held by another
+worktree's branch is refused as for any start; the card of the branch this checkout leaves is
+free, and may be bound again. The old branch keeps its binding and is checked out nowhere, so it
+holds nothing, and `jst tidy --fix` removes it. A NAME that is already a branch is exit 2: a branch
+is never bound again. If the switch fails, the checkout stays on its old branch and the new branch
+is kept, bound and checked out nowhere; `jst start` says how to go on.
+
+The guard's hint `card-worktree-switch` (a warning by default; set it in `guard.rules`) names
+`jst start NAME --card ID --here` when an agent runs `git switch -c`, `git switch --create` or
+`git checkout -b` in a checkout whose branch is bound to a card: git's new branch would be bound to
+none. A checkout with no binding is told nothing.
+
 ## Bring a branch up to date: `jst sync`
 
 ```sh

@@ -132,3 +132,6 @@ func (NoGit) RefExists(string, string) answer { return answerYes }
 
 // CardsPush cannot be said.
 func (NoGit) CardsPush(string, CardPush) ([]string, bool) { return nil, false }
+
+// BranchCards cannot be said.
+func (NoGit) BranchCards(string) (string, []string, bool) { return "", nil, false }

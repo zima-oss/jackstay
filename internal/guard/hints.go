@@ -2,6 +2,7 @@ package guard
 
 import (
 	"bytes"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ const (
 	hintTestRunner = "test-runner"
 	hintWorktree   = "git-worktree"
 	hintGhWatch    = "gh-watch"
+	hintCardSwitch = "card-worktree-switch"
 )
 
 const waitAdvice = "`jst wait … --timeout S` returns as soon as what you wait for happens: " +
@@ -214,6 +216,40 @@ func (job *gitJob) worktreeHint(found report) {
 			return // git-worktree-force's row, which names jst tidy, judges a forced remove
 		}
 		found("", "`jst tidy --fix --worktree PATH` (or `--branch NAME`) removes a worktree and its branch once its work is merged")
+	}
+}
+
+// cardSwitchHint warns of `git switch -c`/`--create NAME` and `git checkout -b NAME` in a checkout
+// whose branch is bound to a card (`jst start --card`): the new branch is bound to none, and git
+// does not ask whether the old branch's work is done. `jst start NAME --card ID --here` does both.
+// A checkout with no binding, or one git cannot read, is told nothing.
+func (job *gitJob) cardSwitchHint(found report) {
+	option := "--create"
+	if job.call.sub == "checkout" {
+		option = "-b"
+	}
+	name, creating := job.opts.value(option)
+	if !creating || name == "" || job.opts.any("-h", "--help") {
+		return // git itself refuses a create with no name
+	}
+	if strings.HasPrefix(name, "-") || strings.ContainsAny(name, " `") {
+		name = "NAME"
+	}
+	for _, where := range job.wheres {
+		if where == "" {
+			continue
+		}
+		branch, cards, ok := job.reader.questions.branchCards(where)
+		if !ok || len(cards) == 0 {
+			continue
+		}
+		found(fmt.Sprintf("this checkout's branch %s is work for %s (jst start --card): a branch git makes is bound to no card, "+
+			"so jst land, jst review and jst brief do not know its card, and git does not ask whether %s's work is done",
+			branch, strings.Join(cards, ", "), branch),
+			fmt.Sprintf("`jst start %s --card ID --here` makes it from the default branch as fetched, bound to card ID, once %s "+
+				"is landed or has no commits and the checkout is clean; `jst start %s --card ID` makes it in a new worktree",
+				name, branch, name))
+		return
 	}
 }
 

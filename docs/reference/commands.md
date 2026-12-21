@@ -620,7 +620,7 @@ example: jst out show 18f31b0d76c40310-24998 --lines 120-180
 A new branch and its worktree on the default branch as fetched.
 
 ```text
-usage: jst start NAME [--card ID]... [--from REF] [--path DIR] [--no-fetch]
+usage: jst start NAME [--card ID]... [--from REF] [--path DIR | --here] [--no-fetch]
 
   --card ID     the card the branch is work for (repeatable): written to git config as
                 branch.NAME.jstCard (the IDs joined by commas, in one write, by the start that
@@ -632,10 +632,20 @@ usage: jst start NAME [--card ID]... [--from REF] [--path DIR] [--no-fetch]
   --path DIR    the worktree's folder (default worktrees.dir/NAME when jackstay.json sets it,
                 relative to the main checkout; else .claude/worktrees/NAME when git ignores it
                 there, else a folder beside the checkout, CHECKOUT-worktrees/NAME)
+  --here        no new worktree: switch the checkout the command runs in to the new branch, made
+                and bound as above. Allowed only when the checkout is clean (nothing uncommitted,
+                no untracked file git does not ignore) and its branch is finished as jst tidy
+                judges it by git (every commit on the default branch, or merging it would change
+                no file) or has no commit since it was made; never from the default branch or a
+                detached HEAD. The old branch keeps its binding, is checked out nowhere (so its
+                card is free), and jst tidy --fix removes it. A card held only by the old branch
+                may be bound again. Takes no --path
   --no-fetch    do not fetch the remote first
 
-exit: 0 made; 1 git refused, or a card is held (the branch and worktree holding it named); 2 the
-request (a taken name or folder, a REF that is not a commit, a card with no card file).
+exit: 0 made; 1 git refused, a card is held (the branch and worktree holding it named), or --here
+refused (uncommitted work, an unlanded branch, the default branch, a detached HEAD: jst start NAME
+without --here is named instead); 2 the request (a taken name or folder, a REF that is not a commit,
+a card with no card file, --here with --path).
 
 example: jst start fix-parser --card T-140
 ```
