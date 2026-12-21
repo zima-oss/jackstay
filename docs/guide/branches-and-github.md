@@ -179,6 +179,18 @@ checks required in addition to the base's rules. `--prepare` stops before the me
 whatever `autonomy` says. `autonomy` and `checks` are read from the base's `jackstay.json`, never
 the change's.
 
+`alone` (schema 6) names path sets from `paths.sets` whose paths land by themselves, never in a
+batch: `jst land` refuses a change with a `Batch-member:` line in its commits whose own diff, from
+the merge base to the head, touches a path of one, naming the set and the paths (exit 1). A batch
+that merged the base in is judged on its own diff, so what the base changed does not count. It
+reads the base's file and the change's, as `human_paths` does; a set with a `~/` glob cannot be
+named here. Default: none, so nothing lands alone.
+
+```json
+"paths": {"sets": {"ci": [".github/**"]}},
+"land": {"autonomy": "merge-when-green", "alone": ["ci"]}
+```
+
 `jst adopt` asks who merges before it writes the section, the recommended answer first (at a
 terminal; elsewhere `--apply` needs `--autonomy merge-when-green|prepare`); it changes an
 `autonomy` the file has only when given `--autonomy`. `jst setup` asks the same once per machine and keeps the answer adopt

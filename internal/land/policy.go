@@ -2,12 +2,13 @@ package land
 
 import (
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 
+	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/hosting"
+	"github.com/zima-oss/jackstay/internal/lint"
 )
 
 // policy is step 2's decision, bound to the base and head it was made for.
@@ -100,9 +101,12 @@ func (work *session) judgePolicy(change hosting.Change) (policy, error) {
 	}
 	decision.baseFile = work.fileAt(change.BaseSHA)
 	decision.cards = cardsSectionOf(decision.baseFile)
-	touched, err := work.humanPathsTouched(decision.base, decision.hasBase, change.BaseSHA, change.HeadSHA)
+	touched, alone, err := work.pathsTouched(decision.base, decision.hasBase, change.BaseSHA, change.HeadSHA)
 	if err != nil {
 		return policy{}, failf(exitRefused, "#%d: %v", change.Number, err)
+	}
+	if err := work.judgeAlone(change, alone); err != nil {
+		return policy{}, err
 	}
 	switch {
 	case !decision.hasBase:
@@ -124,61 +128,86 @@ func (work *session) judgePolicy(change hosting.Change) (policy, error) {
 	return decision, nil
 }
 
-// humanPathsTouched are the paths from the merge base of base and head to head that match the
-// `human_paths` of the base's policy and of head's own file.
-func (work *session) humanPathsTouched(basePolicy config.Land, hasBase bool, base, head string) ([]string, error) {
+// aloneTouched are the paths of one set `land.alone` names that a change touches.
+type aloneTouched struct {
+	set   string
+	paths []string
+}
+
+// pathsTouched judges the paths from the merge base of base and head to head against the policy
+// of the base's file and of head's own: those `human_paths` matches, and, set by set, those of the
+// sets `land.alone` names. From the merge base, so a head that merged the base in is judged on its
+// own diff only.
+func (work *session) pathsTouched(basePolicy config.Land, hasBase bool, base, head string) ([]string, []aloneTouched, error) {
 	changed, hasChanged, err := work.policyAt(head)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	mergeBase, err := work.gitLine("merge-base", base, head)
 	if err != nil {
-		return nil, failf(exitRefused, "the merge base of %s and %s cannot be found: %v", short(base, 10), short(head, 10), err)
+		return nil, nil, failf(exitRefused, "the merge base of %s and %s cannot be found: %v", short(base, 10), short(head, 10), err)
 	}
 	out, err := work.git.Run(work.ctx, "diff", "--name-only", "--no-renames", "-z", mergeBase, head, "--")
 	if err != nil {
-		return nil, failf(exitRefused, "the paths %s touches cannot be listed: %v", short(head, 10), err)
+		return nil, nil, failf(exitRefused, "the paths %s touches cannot be listed: %v", short(head, 10), err)
 	}
 	var patterns []string
+	var sets []config.PathSet
 	if hasBase {
 		patterns = append(patterns, basePolicy.HumanPaths...)
+		sets = append(sets, basePolicy.Alone...)
 	}
 	if hasChanged {
 		patterns = append(patterns, changed.HumanPaths...)
+		sets = append(sets, changed.Alone...)
 	}
 	var touched []string
+	var alone []aloneTouched
 	for _, file := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
-		if file != "" && slices.ContainsFunc(patterns, func(pattern string) bool { return humanPathMatches(pattern, file) }) {
+		if file == "" {
+			continue
+		}
+		if slices.ContainsFunc(patterns, func(pattern string) bool { return config.PathMatches(pattern, file) }) {
 			touched = append(touched, file)
 		}
-	}
-	return touched, nil
-}
-
-// humanPathMatches matches a path against a human-path glob: `**` is any number of whole path
-// segments; other wildcards stay inside one segment (path.Match).
-func humanPathMatches(pattern, file string) bool {
-	return segmentsMatch(strings.Split(pattern, "/"), strings.Split(file, "/"))
-}
-
-func segmentsMatch(pattern, file []string) bool {
-	for len(pattern) > 0 {
-		if pattern[0] == "**" {
-			rest := pattern[1:]
-			for skip := 0; skip <= len(file); skip++ {
-				if segmentsMatch(rest, file[skip:]) {
-					return true
-				}
+		for _, set := range sets {
+			if !set.Matches(file) {
+				continue
 			}
-			return false
+			at := slices.IndexFunc(alone, func(each aloneTouched) bool { return each.set == set.Name })
+			if at < 0 {
+				alone, at = append(alone, aloneTouched{set: set.Name}), len(alone)
+			}
+			if !slices.Contains(alone[at].paths, file) {
+				alone[at].paths = append(alone[at].paths, file)
+			}
 		}
-		if len(file) == 0 {
-			return false
-		}
-		if matched, err := path.Match(pattern[0], file[0]); err != nil || !matched {
-			return false
-		}
-		pattern, file = pattern[1:], file[1:]
 	}
-	return len(file) == 0
+	return touched, alone, nil
+}
+
+// judgeAlone refuses a batch, a head with a `Batch-member:` line in base..head, whose own diff
+// touches a path of a set `land.alone` names: such a change lands by itself, not in a batch.
+func (work *session) judgeAlone(change hosting.Change, alone []aloneTouched) error {
+	if len(alone) == 0 {
+		return nil
+	}
+	commits, err := lint.CommitsBetween(work.ctx, work.git, change.BaseSHA, change.HeadSHA)
+	if err != nil {
+		return failf(exitRefused, "#%d: whether it is a batch cannot be read: %v", change.Number, err)
+	}
+	if !slices.ContainsFunc(commits, func(commit cards.Commit) bool { return len(cards.BatchMembers(commit.Message)) > 0 }) {
+		return nil
+	}
+	var named []string
+	for _, each := range alone {
+		shown := each.paths[:min(len(each.paths), 5)]
+		more := ""
+		if len(each.paths) > len(shown) {
+			more = fmt.Sprintf(" (+%d)", len(each.paths)-len(shown))
+		}
+		named = append(named, fmt.Sprintf("set `%s`: %s%s", each.set, strings.Join(shown, ", "), more))
+	}
+	return failf(exitRefused, "#%d is a batch (a commit has a `Batch-member:` line) and its own diff touches paths that "+
+		"land alone (`land.alone`):\n- %s\nland the slice that touches them by itself, not in a batch", change.Number, strings.Join(named, "\n- "))
 }

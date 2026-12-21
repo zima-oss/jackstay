@@ -1534,3 +1534,52 @@ func TestAMergeRevertsTwoLinesTravelTogether(t *testing.T) {
 		t.Fatalf("opens %+v, want a description %q", land.host.opens, want)
 	}
 }
+
+// --- paths that land alone -----------------------------------------------------------------------
+
+const aloneSettings = `{"jackstay_schema": 6, "github": {"account": "someone", "repository": "owner/checkout"},
+ "paths": {"sets": {"ci": [".github/**"]}}, "land": {"autonomy": "merge-when-green", "alone": ["ci"]}}`
+
+// batchCommit commits files on feat with a `Batch-member:` line, and points the host's change at
+// feat's new tip and origin's main.
+func (land *landRepo) batchCommit(files map[string]string) {
+	land.T.Helper()
+	land.Commit("a slice\n\nBatch-member: slice-one@0123456789abcdef0123456789abcdef01234567", files)
+	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
+	land.host.template.BaseSHA = land.remoteBranch("main")
+}
+
+// A batch whose own diff touches a path of a set land.alone names is refused, naming the set and
+// the path; the same paths in a change that is no batch land.
+func TestABatchTouchingAPathThatLandsAloneIsRefused(t *testing.T) {
+	land := newLandRepo(t, aloneSettings, nil, nil)
+	land.batchCommit(map[string]string{".github/workflows/ci.yml": "on: push\n"})
+	out := land.expect(1, "refused", "--title", "a batch")
+	contains(t, out, "land alone (`land.alone`)")
+	contains(t, out, "set `ci`: .github/workflows/ci.yml")
+	land.noMerge()
+
+	single := newLandRepo(t, aloneSettings, nil, map[string]string{".github/workflows/ci.yml": "on: push\n"})
+	single.expect(0, "landed", "--title", "a slice")
+}
+
+// A batch is judged on its own diff: one that merged a main that changed a path of an alone set,
+// and touches none itself, lands.
+func TestABatchSyncedWithAMainThatTouchedAnAlonePathLands(t *testing.T) {
+	land := newLandRepo(t, aloneSettings, nil, nil)
+	place := land.side()
+	land.GitIn(place, "checkout", "-q", "main")
+	if err := os.MkdirAll(filepath.Join(place, ".github"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(place, ".github", "ci.yml"), []byte("on: push\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	land.GitIn(place, "add", "-A")
+	land.GitIn(place, "commit", "-q", "-m", "workflow on main")
+	land.GitIn(place, "push", "-q", "origin", "main")
+	land.Git("fetch", "-q", "origin", "main")
+	land.Git("merge", "-q", "--no-edit", "origin/main")
+	land.batchCommit(map[string]string{"c.txt": "three\n"})
+	land.expect(0, "landed", "--title", "a batch")
+}

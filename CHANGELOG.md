@@ -50,6 +50,14 @@ What changed in each jackstay release, newest first. The form follows
   gives, naming the commit that brought each and the full lines to paste. `jst lint pr` judges it
   with an event, `--pr`, or `--base` and `--head`; with `--body-file` alone it notes that it
   does not.
+- Named path sets: `paths.sets` (schema 6) names lists of path globs that other keys refer to by
+  name. A glob is written from the project's root (`**` whole segments, other wildcards within
+  one) or begins `~/`; a bad name, an empty set or a glob with `..`, a leading `/` or a bad pattern
+  is refused. Layers of `extends` merge sets by name.
+- `land.alone` (schema 6) names path sets whose paths land by themselves: `jst land` refuses a
+  batch (a change whose commits carry a `Batch-member:` line) whose own diff, from the merge base,
+  touches a path of one, naming the set and the paths. An unknown set name is refused listing the
+  known sets, and so is a set with a `~/` glob. Default: none.
 ### Changed
 - `jst mcp`, a stdio MCP server that gives an agent jackstay's commands as operations with typed
   inputs and structured results: `status.repository`, `status.doctor`, `test.list`, `test.last`,
@@ -64,6 +72,9 @@ What changed in each jackstay release, newest first. The form follows
   print the change's head. `jst land --confirm` in a
   terminal is unchanged. `jst chat serve` now shares its MCP transport with it.
 
+- `test.selection`, `land.human_paths` and the guard's `guard.rules.<id>.paths` match paths with one
+  shared matcher, the one `test.selection` used: the same meaning as before (`**` whole segments,
+  other wildcards within one), and linear in the path's length however many `**` a glob has.
 - The top scope of `test.selection` is the last entry of its `order`, whatever its name: no scope
   named `gate` is required, and an unmatched path or an empty range selects the top. Without
   `test.selection` the top is still `gate`. `jst land`'s local pass counts a pass of the base's top

@@ -499,6 +499,14 @@
       "additionalProperties": false,
       "description": "Says how `jst land` lands a change: who merges, which method, which checks are required and which paths only a person lands.",
       "properties": {
+        "alone": {
+          "description": "Names path sets (`paths.sets`) whose paths land alone (schema 6): `jst land` refuses a batch, a change with a `Batch-member:` line, whose own diff touches one; a set with a `~/` glob is refused here. Default: none.",
+          "items": {
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "type": "array"
+        },
         "autonomy": {
           "description": "Chooses who merges: `merge-when-green` (the agent, when the required checks pass and no human path is touched) or `prepare` (a person).",
           "enum": [
@@ -594,7 +602,7 @@
     },
     "paths": {
       "additionalProperties": false,
-      "description": "Classes the project's ignored folders and files: what may be deleted without a word and what is kept in the trash (schema 5).",
+      "description": "Classes the project's ignored folders and files: what may be deleted without a word and what is kept in the trash (schema 5); names sets of paths other keys refer to (schema 6).",
       "properties": {
         "classes": {
           "additionalProperties": {
@@ -615,6 +623,18 @@
           "maximum": 100000,
           "minimum": 1,
           "type": "integer"
+        },
+        "sets": {
+          "additionalProperties": {
+            "description": "Lists one set's globs, at least one.",
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": "Names sets of path globs other keys refer to by name (schema 6): a name is lowercase letters, digits and `-`, beginning with a letter; each set lists at least one glob, written from the project's root (`**` stands for whole path segments, other wildcards stay within one) or beginning `~/`. A set may match nothing yet. Layers of `extends` merge sets by name, the later layer's winning.",
+          "type": "object"
         }
       },
       "type": "object"

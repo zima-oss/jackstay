@@ -2,7 +2,6 @@ package scopes
 
 import (
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 
@@ -77,37 +76,6 @@ func selectionProblems(section map[string]any) []string {
 	return problems
 }
 
-// selectionMatches treats ** as zero or more complete path segments. Other wildcards stay
-// within one segment, so docs/* does not silently cover docs/nested/file.
-func selectionMatches(pattern, file string) bool {
-	parts := strings.Split(pattern, "/")
-	pathParts := strings.Split(file, "/")
-	type position struct {
-		patternIndex int
-		pathIndex    int
-	}
-	results := make(map[position]bool)
-	var match func(int, int) bool
-	match = func(patternIndex, pathIndex int) bool {
-		current := position{patternIndex, pathIndex}
-		if result, found := results[current]; found {
-			return result
-		}
-		var matched bool
-		if patternIndex == len(parts) {
-			matched = pathIndex == len(pathParts)
-		} else if parts[patternIndex] == "**" {
-			matched = match(patternIndex+1, pathIndex) || pathIndex < len(pathParts) && match(patternIndex, pathIndex+1)
-		} else if pathIndex < len(pathParts) {
-			segmentMatches, _ := path.Match(parts[patternIndex], pathParts[pathIndex])
-			matched = segmentMatches && match(patternIndex+1, pathIndex+1)
-		}
-		results[current] = matched
-		return matched
-	}
-	return match(0, 0)
-}
-
 func (proj *project) selectScope() (selectionResult, error) {
 	selection := objectOf(proj.section["selection"])
 	if selection == nil {
@@ -161,7 +129,7 @@ func (proj *project) selectScope() (selectionResult, error) {
 		rule := objectOf(rawRule)
 		matched := selectionMatch{pattern: textOf(rule["glob"]), scope: textOf(rule["scope"])}
 		for _, file := range paths {
-			if selectionMatches(matched.pattern, file) {
+			if config.PathMatches(matched.pattern, file) {
 				matched.paths = append(matched.paths, file)
 			}
 		}
