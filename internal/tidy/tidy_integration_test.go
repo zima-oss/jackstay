@@ -412,7 +412,14 @@ func TestTheSlicesOfABatchWhoseMergeWasRevertedAreKept(t *testing.T) {
 				fix.repo.Git("revert", "--no-edit", "HEAD")
 			}
 			fix.repo.Git("push", "-q", "origin", "main")
-			got := branchVerdicts(fix.plain(scope{}))
+			found := fix.plain(scope{})
+			got := branchVerdicts(found)
+			if landing == mergeCommitWithBatch {
+				tree := treeVerdicts(found)["int"]
+				if (reverts == 1 && (tree.Remove || tree.Why.ID != whyBatchUndone)) || (reverts == 2 && !tree.Remove) {
+					t.Errorf("%d reverts, the batch: %+v", reverts, tree)
+				}
+			}
 			for _, name := range []string{"left", "right"} {
 				landed := got[name].Remove && got[name].Why.ID == whyBatchLanded
 				kept := !got[name].Remove && got[name].Why.ID == whyOwnWork
@@ -424,13 +431,67 @@ func TestTheSlicesOfABatchWhoseMergeWasRevertedAreKept(t *testing.T) {
 	}
 }
 
-// A batch squashed into main and then reverted there adds something again, so neither it nor its
-// slices are finished.
+// A batch squashed into main and then reverted there adds something again. Without GitHub its
+// slices are kept, and the reason says only GitHub could tell; with it, the pull request was
+// merged but its squash (#7) is reverted on main, so they are kept as work of their own.
 func TestTheSlicesOfASquashRevertedOnMainAreKept(t *testing.T) {
 	fix := newFixture(t)
-	batch, _ := fix.overlappingBatch()
-	fix.landInt(batch, squashWithBatch)
+	fix.overlappingBatch()
+	fix.landBatch(squashed7)
 	fix.repo.Git("revert", "--no-edit", "HEAD")
+	fix.repo.Git("push", "-q", "origin", "main")
+	found := fix.plain(scope{})
+	got := branchVerdicts(found)
+	for _, name := range []string{"left", "right"} {
+		if got[name].Remove || got[name].Why.ID != whyBatchUnknown {
+			t.Errorf("%s without GitHub: %+v", name, got[name])
+		}
+	}
+	if tree := treeVerdicts(found)["int"]; tree.Remove || tree.Why.ID != whyOwnWork {
+		t.Errorf("the batch: %+v", tree)
+	}
+	github := fix.hub(map[string][]githubapi.PullRequest{"int": {merged(7, fix.repo.Git("rev-parse", "int"), "int")}}, nil, nil)
+	found = fix.survey(fix.tidier(github, nobody), scope{fetch: true})
+	got = branchVerdicts(found)
+	for _, name := range []string{"left", "right"} {
+		if got[name].Remove || got[name].Why.ID != whyOwnWork {
+			t.Errorf("%s with GitHub: %+v", name, got[name])
+		}
+	}
+	if tree := treeVerdicts(found)["int"]; tree.Remove || tree.Why.ID != whyBatchUndone || !strings.Contains(tree.Why.Detail, "#7") {
+		t.Errorf("the batch with GitHub: %+v", tree)
+	}
+}
+
+// A batch whose pull request was merged but whose landed commit is not on main (a rebase landing,
+// an edited title) cannot be told landed: its slices and the batch are kept, and the reason says
+// the landed commit of #7 was not found.
+func TestABatchWhoseLandedCommitIsNotFoundIsKept(t *testing.T) {
+	fix := newFixture(t)
+	fix.overlappingBatch()
+	fix.landBatch("the batch, its title edited\n\n* Batch: int\n")
+	fix.repo.Commit("main moves on", map[string]string{"a.txt": "main moved on\n"})
+	fix.repo.Git("push", "-q", "origin", "main")
+	github := fix.hub(map[string][]githubapi.PullRequest{"int": {merged(7, fix.repo.Git("rev-parse", "int"), "int")}}, nil, nil)
+	found := fix.survey(fix.tidier(github, nobody), scope{fetch: true})
+	got := branchVerdicts(found)
+	for _, name := range []string{"left", "right"} {
+		if got[name].Remove || got[name].Why.ID != whyBatchUnknown || !strings.Contains(got[name].Why.Detail, "(#7)") {
+			t.Errorf("%s: %+v", name, got[name])
+		}
+	}
+	if tree := treeVerdicts(found)["int"]; tree.Remove || tree.Why.ID != whyBatchUnknown || !strings.Contains(tree.Why.Detail, "#7") {
+		t.Errorf("the batch: %+v", tree)
+	}
+}
+
+// Without GitHub, a batch nothing on main names (no `Batch: NAME`, no member line) is no more
+// likely landed than any branch: its slices are work of their own, and no note is written.
+func TestABatchNothingOnMainNamesIsNotAskedAbout(t *testing.T) {
+	fix := newFixture(t)
+	fix.overlappingBatch()
+	fix.landBatch("something else (#7)")
+	fix.repo.Commit("main moves on", map[string]string{"a.txt": "main moved on\n"})
 	fix.repo.Git("push", "-q", "origin", "main")
 	found := fix.plain(scope{})
 	got := branchVerdicts(found)
@@ -439,8 +500,91 @@ func TestTheSlicesOfASquashRevertedOnMainAreKept(t *testing.T) {
 			t.Errorf("%s: %+v", name, got[name])
 		}
 	}
-	if tree := treeVerdicts(found)["int"]; tree.Remove || tree.Why.ID != whyOwnWork {
+	if slices.ContainsFunc(found.Notes, func(one note) bool { return one.ID == noteBatchUnknown }) {
+		t.Errorf("notes: %+v", found.Notes)
+	}
+}
+
+// squashed7 is the message a host writes for the squash of batch int's pull request #7: the title,
+// then the batch's commit subjects as a list.
+const squashed7 = "the batch (#7)\n\n* Batch: int\n* left\n* right\n"
+
+// squashedThenBuiltOn is batch int squashed into main as pull request #7 (right's member commit
+// reverted on the batch first, with revertRight), then main changing the lines the batch resolved:
+// the batch branch neither is merged nor adds nothing any more.
+func squashedThenBuiltOn(t *testing.T, revertRight bool) (*fixture, string) {
+	fix := newFixture(t)
+	batch, _ := fix.overlappingBatch()
+	if revertRight {
+		member := fix.repo.Git("log", "-1", "--format=%H", "--fixed-strings", "--grep=Batch-member: right@", "int")
+		fix.repo.GitIn(batch, "revert", "--no-edit", member)
+	}
+	fix.landBatch(squashed7)
+	fix.repo.Commit("main moves on", map[string]string{"a.txt": "main moved on\n"})
+	fix.repo.Git("push", "-q", "origin", "main")
+	return fix, batch
+}
+
+// A squashed batch main has built on since is known by its merged pull request: with GitHub its
+// slices and the batch are finished, and one --fix removes them; without GitHub they are kept, and
+// the reason and a note say GitHub could not be asked.
+func TestASquashedBatchMainBuiltOnIsKnownByItsMergedPullRequest(t *testing.T) {
+	fix, batch := squashedThenBuiltOn(t, false)
+	found := fix.plain(scope{})
+	got := branchVerdicts(found)
+	for _, name := range []string{"left", "right"} {
+		if got[name].Remove || got[name].Why.ID != whyBatchUnknown || !strings.Contains(got[name].Why.Detail, "GitHub") {
+			t.Errorf("%s without GitHub: %+v", name, got[name])
+		}
+	}
+	if !slices.ContainsFunc(found.Notes, func(one note) bool { return one.ID == noteBatchUnknown }) {
+		t.Errorf("notes: %+v", found.Notes)
+	}
+	github := fix.hub(map[string][]githubapi.PullRequest{"int": {merged(7, fix.repo.Git("rev-parse", "int"), "int")}}, nil, nil)
+	tidy := fix.tidier(github, nobody)
+	found = fix.survey(tidy, scope{fetch: true})
+	got = branchVerdicts(found)
+	for _, name := range []string{"left", "right"} {
+		if !got[name].Remove || got[name].Why.ID != whyBatchLanded || !strings.Contains(got[name].Why.Detail, "batch int") {
+			t.Errorf("%s with GitHub: %+v", name, got[name])
+		}
+	}
+	if tree := treeVerdicts(found)["int"]; !tree.Remove || tree.Why.ID != whyPullMerged {
 		t.Errorf("the batch: %+v", tree)
+	}
+	var done []action
+	if failures := tidy.fix(context.Background(), found, func(one action) { done = append(done, one) }); failures != 0 {
+		t.Fatalf("failures %d: %+v", failures, done)
+	}
+	if left := heads(fix); slices.Contains(left, "left") || slices.Contains(left, "right") || slices.Contains(left, "int") {
+		t.Errorf("left after --fix: %v", left)
+	}
+	if _, err := os.Stat(batch); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the batch's worktree: %v", err)
+	}
+}
+
+// A batch whose pull request was closed without merging has not landed, and a slice reverted out of
+// a batch whose pull request was merged has not either: both are kept as work of their own.
+func TestABatchClosedUnmergedOrASliceRevertedOutOfItIsKept(t *testing.T) {
+	fix, _ := squashedThenBuiltOn(t, false)
+	closed := githubapi.PullRequest{Number: 7, State: "closed", HeadSHA: fix.repo.Git("rev-parse", "int"), Head: "int"}
+	got := branchVerdicts(fix.survey(fix.tidier(fix.hub(map[string][]githubapi.PullRequest{"int": {closed}}, nil, nil), nobody),
+		scope{fetch: true}))
+	for _, name := range []string{"left", "right"} {
+		if got[name].Remove || got[name].Why.ID != whyOwnWork {
+			t.Errorf("closed unmerged, %s: %+v", name, got[name])
+		}
+	}
+
+	fix, _ = squashedThenBuiltOn(t, true)
+	github := fix.hub(map[string][]githubapi.PullRequest{"int": {merged(7, fix.repo.Git("rev-parse", "int"), "int")}}, nil, nil)
+	got = branchVerdicts(fix.survey(fix.tidier(github, nobody), scope{fetch: true}))
+	if !got["left"].Remove || got["left"].Why.ID != whyBatchLanded {
+		t.Errorf("left: %+v", got["left"])
+	}
+	if got["right"].Remove || got["right"].Why.ID != whyOwnWork {
+		t.Errorf("right, reverted out: %+v", got["right"])
 	}
 }
 
