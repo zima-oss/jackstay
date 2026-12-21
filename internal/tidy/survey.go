@@ -53,7 +53,7 @@ func instanceOf(path string) instance {
 		if !filepath.IsAbs(admin) {
 			admin = filepath.Join(path, admin)
 		}
-		got.admin, _ = os.Stat(admin)
+		got.admin, _ = os.Stat(admin) // #nosec G703 -- the admin folder a worktree names, only looked at
 	}
 	return got
 }
