@@ -355,11 +355,11 @@ func TestAStartOfTheNameWaitsForTidyAndKeepsItsBinding(t *testing.T) {
 	}
 }
 
-// A branch made again, of the name, at the tip and in the worktree path the sweep has just removed,
-// is not the branch the sweep judged: between the worktree's removal and the branch's, the old
-// branch is deleted and `jst start` makes the name again there; tidy keeps the new branch, its
-// worktree and its binding.
-func TestABranchStartedAgainInARemovedWorktreeIsKept(t *testing.T) {
+// A worktree made again at a path a sweep judged, of the branch and at the commit it judged, is not
+// the worktree it judged: between the first sweep's survey and its last look, a second sweep
+// removes the worktree and deletes the branch, and `jst start` makes the name again at the same
+// commit and path with another card. The first sweep keeps the new worktree, branch and binding.
+func TestAWorktreeMadeAgainAtAJudgedPathIsKept(t *testing.T) {
 	fix := newFixture(t)
 	t.Chdir(fix.root)
 	t.Setenv("HOME", t.TempDir())
@@ -368,31 +368,30 @@ func TestABranchStartedAgainInARemovedWorktreeIsKept(t *testing.T) {
 		"docs/cards/T-9-next.md": "---\n{\"id\": \"T-9\", \"state\": \"active\"}\n---\n# Next\n",
 	})
 	place := fix.add("done", nil)
-	tip := fix.repo.Git("rev-parse", "done")
+	fix.repo.Git("config", "--add", "branch.done.jstCard", "T-1")
+	tip := strings.TrimSpace(fix.repo.Git("rev-parse", "done"))
 	found := fix.plain(scope{})
-	if verdict := branchVerdicts(found)["done"]; !verdict.Remove {
-		t.Fatalf("done is not finished: %+v", verdict)
+	if len(found.Worktrees) != 1 || !found.Worktrees[0].Remove || found.Worktrees[0].Branch != "done" {
+		t.Fatalf("the worktree is not finished: %+v", found.Worktrees)
 	}
 	start, _, known := cli.Find([]string{"start"})
 	if !known {
 		t.Fatal("no jst start")
 	}
-	saved := revisiting
-	t.Cleanup(func() { revisiting = saved })
-	revisiting = func(name string) {
-		if _, err := os.Stat(place); err == nil {
-			t.Errorf("the sweep has not removed %s yet", place)
+	saved := revisitingTree
+	t.Cleanup(func() { revisitingTree = saved })
+	revisitingTree = func(string) {
+		revisitingTree = saved
+		if failures, done := fix.fix(fix.plain(scope{})); failures != 0 || slices.Contains(heads(fix), "done") {
+			t.Fatalf("the second sweep: %d %+v", failures, done)
 		}
-		fix.repo.Git("branch", "-D", name)
 		var out bytes.Buffer
-		if code := start.Run([]string{name, "--no-fetch", "--from", strings.TrimSpace(tip), "--card", "T-9", "--path", place}, nil, &out, &out); code != 0 {
+		if code := start.Run([]string{"done", "--no-fetch", "--from", tip, "--card", "T-9", "--path", place}, nil, &out, &out); code != 0 {
 			t.Fatalf("the start again: %d %s", code, out.String())
 		}
 	}
 	failures, done := fix.fix(found)
-	if failures != 1 || !slices.ContainsFunc(done, func(one action) bool {
-		return one.ID == didKeepBranch && one.Target == "done" && strings.Contains(one.Detail, "checked out in")
-	}) {
+	if failures != 1 || len(done) != 1 || done[0].ID != didKeepTree || !strings.Contains(done[0].Detail, "another worktree was made at its path") {
 		t.Fatalf("failures %d: %+v", failures, done)
 	}
 	if !slices.Contains(heads(fix), "done") {
@@ -401,7 +400,7 @@ func TestABranchStartedAgainInARemovedWorktreeIsKept(t *testing.T) {
 	if got := strings.TrimSpace(fix.repo.Git("config", "--get-all", "branch.done.jstCard")); got != "T-9" {
 		t.Fatalf("the new binding became %q", got)
 	}
-	if _, err := os.Stat(place); err != nil {
+	if _, err := os.Stat(filepath.Join(place, ".git")); err != nil {
 		t.Fatalf("the new worktree: %v", err)
 	}
 }

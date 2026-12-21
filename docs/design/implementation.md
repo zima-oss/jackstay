@@ -1235,7 +1235,11 @@ tidy the branch and start again. `jst tidy --fix` takes the same lock before its
 branch, judges it again under the lock (checked out anywhere? still finished at the tip judged?),
 deletes the ref only if it still is (`git update-ref -d` at that tip, which leaves the branch's
 config behind) and unsets the binding, then gives the lock back. So tidy never judges a branch a
-start has made and not yet checked out: it waits, then finds it checked out and keeps it. The reader is strict: a key with more than one value, an empty item or
+start has made and not yet checked out: it waits, then finds it checked out and keeps it. Every change
+tidy makes to a branch's name happens in one hold of that name's lock: a worktree on the branch is
+judged again under it (the same worktree, by its `.git` file and admin folder, not one made since
+at its path; the same branch at the same commit; still finished), removed, and the branch judged
+again and deleted with its binding before the lock is given back. The reader is strict: a key with more than one value, an empty item or
 an item with a space is an error, never read as a binding. A branch is never re-bound.
 `internal/cardbinding` reads and writes it; a lookup that fails is said, never taken for no binding (a detached HEAD is no binding).
 Its readers:
