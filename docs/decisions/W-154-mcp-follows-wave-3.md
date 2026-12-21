@@ -23,9 +23,10 @@ was a yes or no for every card).
   `invalid_argument` before anything runs.
 - Each call is recorded in jackstay's journal as an `mcp.call` span: the operation, its outcome
   (`ok`, `refused` with the stable code, `failed`), the exit status of a command it ran or the run it
-  started, and only the arguments that are names or numbers. Free text (a title, a description, a
-  reason), the environment and tokens are never recorded. The commands a call runs, and a run's
-  processes, are recorded under its span.
+  started, the checkout once it is one, and only the arguments that are names or numbers, masked
+  by the shapes of secrets. The span never holds free text (a title, a description, a reason), the
+  environment or a token. The commands a call runs, and a run's processes, are recorded under its
+  span as those commands always are, their arguments masked as when they run from a shell.
 - This came with the release's other work, before its first candidate.
 
 ## Consequences

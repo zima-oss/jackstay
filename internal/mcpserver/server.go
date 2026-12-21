@@ -232,11 +232,11 @@ func (server *Server) call(params json.RawMessage) any {
 }
 
 // recordCall puts a call's operation and its safe arguments on its span: names, numbers and ids,
-// never free text (title, body, reason, focus), the environment or a token.
+// never free text (title, body, reason, focus), the environment or a token. The checkout is
+// recorded by place, once it is one: a refused repo is never written.
 func recordCall(span *telemetry.Span, operation string, input arguments) {
 	attributes := []attribute.KeyValue{attribute.String(telemetry.AttrMCPOperation, operation)}
-	for _, text := range [][2]string{{telemetry.AttrMCPRepo, input.Repo}, {telemetry.AttrMCPScope, input.Scope},
-		{telemetry.AttrMCPTask, input.Task}} {
+	for _, text := range [][2]string{{telemetry.AttrMCPScope, input.Scope}, {telemetry.AttrMCPTask, input.Task}} {
 		if text[1] != "" {
 			attributes = append(attributes, attribute.String(text[0], text[1]))
 		}
@@ -295,12 +295,28 @@ func readArguments(operation operation, raw json.RawMessage) (arguments, *opErro
 	if err := strictjson.Unmarshal(raw, &input); err != nil {
 		return input, refuse(codeInvalidArgument, "an argument has the wrong type: %v", err)
 	}
+	// A card named twice is one card, as a binding and a Card: line hold it: first seen first.
+	input.Cards, input.Closes = firstSeen(input.Cards), firstSeen(input.Closes)
 	return input, nil
+}
+
+// firstSeen is values without repeats, in the order they first came.
+func firstSeen(values []string) []string {
+	var kept []string
+	for _, value := range values {
+		if !slices.Contains(kept, value) {
+			kept = append(kept, value)
+		}
+	}
+	return kept
 }
 
 // place is the checkout input names, carrying the call's span.
 func (server *Server) place(input arguments) (checkout, *opError) {
 	place, problem := server.checkout(input.Repo)
+	if problem == nil && input.span != nil {
+		input.span.Set(attribute.String(telemetry.AttrMCPRepo, place.dir))
+	}
 	place.span = input.span
 	return place, problem
 }

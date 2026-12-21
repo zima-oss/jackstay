@@ -46,6 +46,7 @@ case "$*" in
 	"start feat/x --card T-404") echo "jst start: card T-404 has no file" >&2; exit 2 ;;
 	"cards new --from-review t 2 --finding r2-codex-F1 --json") echo '{"id":"T-7","path":"cards/T-7-a-finding.md","from_review":{"task":"t","round":2,"finding":"r2-codex-F1"}}' ;;
 	"land --card T-1 --closes T-1 --plan") echo "plan: closes T-1" ;;
+	"land --title a secret title --card T-1 --plan") echo "plan: open" ;;
 	*) echo "unexpected: $*" >&2; exit 64 ;;
 esac
 `
@@ -574,7 +575,7 @@ func TestKillingTheHolderLeavesTheKindBusyUntilTheCommandEnds(t *testing.T) {
 
 func TestStartAndACardFromReviewAnswerWithWhatTheyMade(t *testing.T) {
 	harness := newHarness(t)
-	started, isError := harness.client.call(opBranchStart, map[string]any{"name": "feat/x", "cards": []string{"T-1"}})
+	started, isError := harness.client.call(opBranchStart, map[string]any{"name": "feat/x", "cards": []string{"T-1", "T-1"}})
 	if isError || started["exit_status"] != 0.0 || started["outcome"] != "started" || started["branch"] != "feat/x" ||
 		started["worktree"] != "/w/feat-x" || fmt.Sprint(started["cards"]) != "[T-1]" {
 		t.Fatalf("branch.start: %v", started)
@@ -635,6 +636,15 @@ func TestEachCallIsASpanAndWhatItRunsGoesUnderIt(t *testing.T) {
 	}
 	run := harness.client.runUntilEnded(started["run"].(map[string]any)["id"].(string))
 	harness.client.call(opLandPlan, map[string]any{"title": "a secret title", "cards": []string{"T-1"}, "closes": []string{"T-9"}})
+	planned, isError := harness.client.call(opLandPlan, map[string]any{"title": "a secret title", "cards": []string{"T-1"}})
+	if isError || planned["exit_status"] != 0.0 {
+		t.Fatalf("land.plan with a title: %v", planned)
+	}
+	// A repo that is no checkout is never written, a credential in it least of all.
+	credential := "https://user:tok3n@example.invalid/x"
+	if code := harness.client.errorCode(opTestRun, map[string]any{"scope": "x-fast", "repo": credential}); code != codeNotACheckout {
+		t.Fatalf("code %s", code)
+	}
 	telemetry.Finish(0)
 	spans := telemetrytest.Spans(t, home)
 	calls := telemetrytest.Named(spans, "mcp.call")
@@ -684,11 +694,36 @@ func TestEachCallIsASpanAndWhatItRunsGoesUnderIt(t *testing.T) {
 	if attribute(plan, telemetry.AttrMCPErrorCode) != codeInvalidArgument || attribute(plan, telemetry.AttrMCPCards) != "[T-1 T-9]" {
 		t.Fatalf("the land.plan call: %+v", plan)
 	}
+	// The call spans themselves, a successful landing's among them, carry no title text.
+	succeeded := 0
 	for _, span := range calls {
+		if attribute(span, telemetry.AttrMCPOperation) == opLandPlan && attribute(span, telemetry.AttrOutcome) == "ok" {
+			succeeded++
+		}
 		for name, value := range span.Attributes {
 			if strings.Contains(fmt.Sprint(value), "secret") {
 				t.Fatalf("%s carries free text: %s=%v", span.Name, name, value)
 			}
 		}
+	}
+	if succeeded != 1 {
+		t.Fatalf("%d successful land.plan calls recorded", succeeded)
+	}
+	if attribute(checks, telemetry.AttrMCPRepo) != harness.repo.Root {
+		t.Fatalf("the checkout of the checks call: %v", checks.Attributes)
+	}
+	folders, _ := filepath.Glob(filepath.Join(home, "*", telemetry.FolderName))
+	for _, folder := range folders {
+		_ = filepath.WalkDir(folder, func(path string, entry os.DirEntry, err error) error {
+			if err == nil && !entry.IsDir() {
+				if data, _ := os.ReadFile(path); strings.Contains(string(data), "tok3n") { // #nosec G304 -- the test's journal
+					t.Errorf("%s holds the credential", path)
+				}
+			}
+			return nil
+		})
+	}
+	if len(folders) == 0 {
+		t.Fatal("no journal written")
 	}
 }

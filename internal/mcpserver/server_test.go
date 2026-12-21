@@ -354,3 +354,20 @@ func TestStartWordsAreJstStartsFlags(t *testing.T) {
 		}
 	}
 }
+
+// A card named twice is one card in the command and the answer, in the order first given.
+func TestACardNamedTwiceIsOneCard(t *testing.T) {
+	start, _ := operationNamed(opBranchStart)
+	input, problem := readArguments(start, json.RawMessage(`{"name":"a","cards":["T-2","T-1","T-2"]}`))
+	if problem != nil || !slices.Equal(input.Cards, []string{"T-2", "T-1"}) {
+		t.Fatalf("cards %q (%v)", input.Cards, problem)
+	}
+	landRun, _ := operationNamed(opLandRun)
+	input, problem = readArguments(landRun, json.RawMessage(`{"cards":["T-1","T-1"],"closes":["T-1","T-1"]}`))
+	if problem != nil || !slices.Equal(input.Cards, []string{"T-1"}) || !slices.Equal(input.Closes, []string{"T-1"}) {
+		t.Fatalf("cards %q closes %q (%v)", input.Cards, input.Closes, problem)
+	}
+	if words, _ := landWords(input); !slices.Equal(words, []string{"--card", "T-1", "--closes", "T-1"}) {
+		t.Fatalf("words %q", words)
+	}
+}

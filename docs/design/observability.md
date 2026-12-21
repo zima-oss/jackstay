@@ -100,7 +100,7 @@ recorded (one machine), `jackstay.project` (the project's name, `config.ProjectN
 | `jackstay.lock.name`, `jackstay.lock.path`, `jackstay.wait.gave_up` | string/bool | wait spans |
 | `jackstay.guard.command` | string | guard: the masked command, at most 1,000 bytes; `jackstay.guard.command_sha256` of the unmasked text so equal commands stay equal |
 | `jackstay.git.calls`, `jackstay.git.seconds` | int/double | phases and command |
-| `jackstay.mcp.operation`, `jackstay.mcp.repo`, `jackstay.mcp.scope`, `jackstay.mcp.change`, `jackstay.mcp.task`, `jackstay.mcp.cards` | string, int, string list | `mcp.call`: the operation and its safe arguments (the checkout's path, the scope, the change's number, the review task, the card ids of `cards` and `closes`); never `title`, `body`, `reason`, `focus` or other free text |
+| `jackstay.mcp.operation`, `jackstay.mcp.repo`, `jackstay.mcp.scope`, `jackstay.mcp.change`, `jackstay.mcp.task`, `jackstay.mcp.cards` | string, int, string list | `mcp.call`: the operation and its safe arguments (the checkout's path once it is one, the scope, the change's number, the review task, the card ids of `cards` and `closes`), the caller's strings masked as free text; never `title`, `body`, `reason`, `focus` or other free text. The commands a call runs keep their own spans, argv masked as from a shell |
 | `jackstay.mcp.run_id`, `jackstay.mcp.error_code` | string | `mcp.call`: the run it started or read; the stable code of a refusal. `jackstay.outcome` is `ok`, `refused` (status Unset) or `failed` (codes `failed` and `timeout`, status Error); `jackstay.exit_code` the exit status of a command it ran in the call |
 
 The raw Claude and Codex ids are kept under `jackstay.*` beside the adapter's `gen_ai.*` names, so

@@ -106,8 +106,9 @@ const (
 	AttrGuardMillis      = "jackstay.guard.answer_ms"
 	AttrGuardConfigError = "jackstay.guard.config_error"
 
-	// `jst mcp`'s span of a tools/call (mcp.call): the operation, the safe arguments (never free
-	// text), the run it started or read, the stable code of a refusal.
+	// `jst mcp`'s span of a tools/call (mcp.call): the operation, the checkout once it is one, the
+	// arguments that are names or numbers (never free text), the run it started or read, the stable
+	// code of a refusal.
 	AttrMCPOperation = "jackstay.mcp.operation"
 	AttrMCPRepo      = "jackstay.mcp.repo"
 	AttrMCPScope     = "jackstay.mcp.scope"
@@ -173,8 +174,10 @@ var kinds = map[string]Kind{
 	AttrGuardOutcome: Plain, AttrGuardRules: Plain, AttrGuardWarnings: Plain, AttrGuardCommand: Command,
 	AttrGuardCommandID: Identity, AttrGuardTool: Plain, AttrGuardMillis: Plain, AttrGuardConfigError: Plain,
 	AttrOutLines: Plain, AttrOutCut: Plain,
-	AttrMCPOperation: Plain, AttrMCPRepo: Plain, AttrMCPScope: Plain, AttrMCPChange: Identity, AttrMCPTask: Identity,
-	AttrMCPCards: Plain, AttrMCPRunID: Identity, AttrMCPErrorCode: Plain,
+	// The caller's strings are masked by the shapes of secrets, whatever their checks allowed; the
+	// checkout is a path jst mcp resolved, written only once it is one (as jackstay.cwd).
+	AttrMCPOperation: Plain, AttrMCPRepo: Plain, AttrMCPScope: FreeText, AttrMCPChange: Identity, AttrMCPTask: FreeText,
+	AttrMCPCards: FreeText, AttrMCPRunID: Identity, AttrMCPErrorCode: Plain,
 	AttrServiceName: Plain, AttrServiceVersion: Plain, AttrProcessPID: Identity, AttrProcessParentPID: Identity,
 	AttrErrorType: Plain, AttrExceptionType: Plain, AttrExceptionMessage: FreeText, AttrExceptionStack: FreeText,
 }
