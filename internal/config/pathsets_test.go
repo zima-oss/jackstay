@@ -249,3 +249,46 @@ func TestASetConsumerIsUnusableWithItsPaths(t *testing.T) {
 		t.Errorf("a usable paths section: %v", problems.found)
 	}
 }
+
+// test.checks maps CI checks to path sets (schema 6): an unknown set is refused listing the known
+// sets, a set with a `~/` glob is refused naming the set, a check naming no set is refused; below
+// schema 6 the key names schema 6; the sets read are the check's.
+func TestTestChecksNamePathSets(t *testing.T) {
+	const sets = `"paths":{"sets":{"ci":[".github/**"],"go":["**/*.go"],"home":["~/x/**"]}}`
+	checks := func(value string) string {
+		return `{"jackstay_schema":6,` + sets + `,"test":{"checks":` + value + `}}`
+	}
+	cases := map[string]string{
+		`{"build":["nope"]}`:  "`test.checks.build[0]` (\"nope\") names no set of `paths.sets` (the sets: `ci`, `go`, `home`)",
+		`{"build":["home"]}`:  "`test.checks.build[0]` (\"home\") names a set with a `~/` glob, and `test.checks.build` judges",
+		`{"build":[]}`:        "`test.checks.build` names no set",
+		`{"":["ci"]}`:         "`test.checks` maps an empty check name",
+		`{"build":"ci"}`:      "test.checks.build",
+		`{"build":["ci", 1]}`: "test.checks.build",
+	}
+	for value, want := range cases {
+		problems := SectionProblems(parsed(t, checks(value))).Of("test")
+		if len(problems) != 1 || !strings.Contains(problems[0], want) {
+			t.Errorf("%s: %v, want %q", value, problems, want)
+		}
+	}
+	problems := SectionProblems(parsed(t, `{"jackstay_schema":5,"test":{"checks":{"build":["ci"]}}}`)).Of("")
+	if len(problems) != 1 || !strings.Contains(problems[0], "`test.checks` need `\"jackstay_schema\": 6`") {
+		t.Errorf("test.checks at 5: %v", problems)
+	}
+	// paths that cannot be used leave test out too, rather than read its sets as empty.
+	if problems := SectionProblems(parsed(t, `{"jackstay_schema":6,"paths":{"sets":{"ci":["/x"]}},"test":{"checks":{"build":["ci"]}}}`)).Of("test"); len(problems) == 0 {
+		t.Error("test.checks with unusable paths: no problem")
+	}
+	good := parsed(t, checks(`{"build (linux)":["go","ci"]}`))
+	if problems := SectionProblems(good); len(problems.Sections()) != 0 {
+		t.Fatalf("good checks: %v", problems.found)
+	}
+	found, mapped := good.CheckSets("build (linux)")
+	if got := fmt.Sprint(found, mapped, good.CheckNames()); got != "[{go [**/*.go]} {ci [.github/**]}] true [build (linux)]" {
+		t.Errorf("CheckSets: %s", got)
+	}
+	if _, mapped := good.CheckSets("lint"); mapped {
+		t.Error("an unmapped check has sets")
+	}
+}

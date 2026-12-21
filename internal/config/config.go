@@ -87,6 +87,7 @@ var stage6Keys = []sectionKey{
 	// paths that land alone: land.alone
 	{"land", "alone"},
 	// CI check names mapped to path sets: test.checks
+	{"test", "checks"},
 	// scopes the pre-PR run skips: test.pre_pr
 	{"test", "pre_pr"},
 	// skills adopt writes: adopt.skills
@@ -498,7 +499,7 @@ var testSection = object(
 	"judge", str(), "timeout", number(), "expect", texts(),
 	"selection", object("order", texts(), "rules", list(object("glob", str(), "set", str(), "scope", str()))),
 	"leftovers", list(object("glob", str(), "fail", boolean())),
-	"pre_pr", object("skip", texts()),
+	"pre_pr", object("skip", texts()), "checks", mapOf(texts()),
 	"scopes", mapOf(testScope), "steps", mapOf(testRun),
 )
 
@@ -1069,6 +1070,7 @@ func sectionCheck(section string, config Config) []string {
 	case "test":
 		found = testGraphProblems(config)
 		found = append(found, selectionSetProblems(config)...)
+		found = append(found, checkSetProblems(config)...)
 	}
 	return found
 }

@@ -26,10 +26,16 @@ type batchFixture struct {
 
 func newBatchFixture(t *testing.T) *batchFixture {
 	t.Helper()
+	return newBatchFixtureWith(t, `"paths": {"sets": {"ci": [".github/**"]}}, "land": {"autonomy": "prepare", "alone": ["ci"]}`)
+}
+
+// newBatchFixtureWith is newBatchFixture with these keys of jackstay.json in place of its paths and
+// land.
+func newBatchFixtureWith(t *testing.T, keys string) *batchFixture {
+	t.Helper()
 	fix := newFixture(t, "origin")
 	fix.commitHere("cards", map[string]string{
-		"jackstay.json": `{"jackstay_schema": 6, "cards": {"dir": "docs/cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"},` +
-			` "paths": {"sets": {"ci": [".github/**"]}}, "land": {"autonomy": "prepare", "alone": ["ci"]}}`,
+		"jackstay.json": `{"jackstay_schema": 6, "cards": {"dir": "docs/cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"}, ` + keys + `}`,
 		"docs/cards/T-1-a.md": "---\n{\"id\": \"T-1\", \"state\": \"active\"}\n---\n# One\n",
 		"docs/cards/T-2-b.md": "---\n{\"id\": \"T-2\", \"state\": \"active\"}\n---\n# Two\n",
 	})
@@ -352,4 +358,38 @@ func TestAConflictWhoseMessageCannotBeWrittenSaysSo(t *testing.T) {
 	t.Cleanup(func() { writeMessage = saved })
 	writeMessage = func(string, string) error { return errors.New("disk full") }
 	fix.add("two").want(t, 1, "could not be written to SQUASH_MSG (disk full)", "two: a.txt\n\nBatch-member: two@")
+}
+
+// batch blame names the members whose own diff touches a set test.checks maps the check to: a slice
+// touching .github/** in its first add, and one touching it only in a re-add (its newest member line,
+// every commit the batch holds); not a slice that took the batch's .github commit by a merge, nor one
+// touching nothing of the sets. No member named is exit 1; an unmapped check exit 2 naming the key.
+func TestBatchBlameNamesTheMembersTouchingTheCheckSets(t *testing.T) {
+	fix := newBatchFixtureWith(t, `"paths": {"sets": {"ci": [".github/**"], "notes": ["notes/**"]}}, `+
+		`"test": {"checks": {"ci-ok": ["ci"], "notes": ["notes"]}}, "land": {"autonomy": "prepare"}`)
+	workflow := fix.slice("workflow", nil, sliceCommit{"ci: a workflow", map[string]string{".github/workflows/x.yml": "on: push\n"}})
+	late := fix.slice("late", nil, sliceCommit{"late: a file", map[string]string{"late.txt": "one\n"}})
+	parser := fix.slice("parser", nil, sliceCommit{"parser: a file", map[string]string{"parser.txt": "one\n"}})
+	fix.add("workflow").want(t, 0)
+	fix.add("late").want(t, 0)
+	fix.commitIn(late, sliceCommit{"late: its workflow", map[string]string{".GitHub/late.yml": "on: push\n"}})
+	fix.add("late").want(t, 0)
+	// parser takes the batch, workflow's .github commit with it, by a merge: not its own.
+	fix.git(parser, "merge", "-q", "--no-edit", "int")
+	fix.add("parser", "--subject", "parser: a file").want(t, 0)
+
+	blamed := fix.in(fix.batch, runBatchBlame, "ci-ok")
+	blamed.want(t, 0, "the members of batch int whose own diff touches `ci`, the sets `test.checks` maps \"ci-ok\" to:",
+		"  workflow at "+fix.git(workflow, "rev-parse", "HEAD")[:10]+": set `ci`: \".github/workflows/x.yml\"",
+		"  late at "+fix.git(late, "rev-parse", "HEAD")[:10]+": set `ci`: \".GitHub/late.yml\"")
+	if strings.Contains(blamed.stdout, "parser") {
+		t.Errorf("parser named: %s", blamed.stdout)
+	}
+	// Named from another checkout too.
+	fix.in(fix.root, runBatchBlame, "ci-ok", "int").want(t, 0, "workflow at")
+
+	fix.in(fix.batch, runBatchBlame, "notes").want(t, 1, "no member of batch int touches a path of `notes`")
+	fix.in(fix.batch, runBatchBlame, "lint").want(t, 2, "`test.checks` has no entry for the check \"lint\" (the checks it maps: \"ci-ok\", \"notes\")")
+	fix.in(fix.root, runBatchBlame, "ci-ok").want(t, 2, "main is not a batch")
+	fix.in(fix.batch, runBatchBlame).want(t, 2, "usage: jst batch blame CHECK [NAME]")
 }

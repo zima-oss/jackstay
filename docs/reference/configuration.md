@@ -298,6 +298,7 @@ Declares the project's test scopes and steps, their judges and timeouts, run by 
 
 | Key | Type | What it does |
 |---|---|---|
+| `checks` | map of list of strings | Maps a CI check's name, as the host shows it, to the path sets (`paths.sets`) whose paths it judges (schema 6): `jst batch blame CHECK` names the members of a batch whose own diff touches one; a set with a `~/` glob is refused here. One umbrella check that runs everything maps to every set, and its answer is coarse. Default: none. |
 | `expect` | list of strings | Lists the engines (`xctest`, `swift-testing`) every `swift-test` scope must show markers of, unless the scope sets its own (default `xctest`). |
 | `judge` | string | Judges every scope and step that sets no judge of its own (default `exit`). A `kind: check` scope ignores it. One of `swift-test`, `steps`, `exit`, `go-json`, `junit`, `jest-json`, `trx`, `xcresult-json`. |
 | `leftovers` | list of objects | Lists file globs a test run must not leave behind. |

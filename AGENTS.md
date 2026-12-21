@@ -37,7 +37,7 @@ the same rules hold.
   identifiers and private pilot repository references out of tracked files and commit metadata.
   The one exception is `github.account` in `jackstay.json`: the login jackstay itself acts as.
 
-<!-- jackstay-adopt: begin agents-block sha256:9b728987e7ab — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
+<!-- jackstay-adopt: begin agents-block sha256:65f492c59f40 — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
 ## jst: the tools for working on this project
 
 `jst` is installed here; use it before a hand-written shell loop. `jst help` lists the commands,
@@ -82,7 +82,8 @@ the same rules hold.
 - **Several slices in one change request**: `jst batch new NAME`, then in its worktree
   `jst batch add SLICE` once per slice, and again after the slice's review fixes (only its new
   commits go in); `jst batch show` lists the members. Land the batch with `jst land`; never rebase
-  a slice that is in a batch.
+  a slice that is in a batch. When a CI check fails on it, `jst batch blame CHECK` names the
+  members whose own diff touches what the check judges (`test.checks`).
 - **Review**, outside the agent sandbox (it records the round): `jst review BASE..REV --task NAME`
   (the project's reviewers; `--reviewer claude-code` or `codex,claude-code` for others);
   `--background` returns at once and the result comes as a chat

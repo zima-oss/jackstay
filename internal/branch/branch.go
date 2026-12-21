@@ -36,6 +36,7 @@ func init() {
 		cli.Command{Name: "batch new", Summary: "a batch: a branch that gathers slices as one commit each", Usage: batchNewHelp, Run: runBatchNew},
 		cli.Command{Name: "batch add", Summary: "add a slice to this batch as one commit, or its new commits again", Usage: batchAddHelp, Run: runBatchAdd},
 		cli.Command{Name: "batch show", Summary: "a batch's members, cards, commits and pull request", Usage: batchShowHelp, Run: runBatchShow},
+		cli.Command{Name: "batch blame", Summary: "the members of a batch whose own diff touches what a failing CI check judges", Usage: batchBlameHelp, Run: runBatchBlame},
 	)
 }
 

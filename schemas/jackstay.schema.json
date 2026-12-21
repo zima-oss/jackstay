@@ -1135,6 +1135,17 @@
       "additionalProperties": false,
       "description": "Declares the project's test scopes and steps, their judges and timeouts, run by `jst test \u003cscope\u003e`.",
       "properties": {
+        "checks": {
+          "additionalProperties": {
+            "items": {
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": "Maps a CI check's name, as the host shows it, to the path sets (`paths.sets`) whose paths it judges (schema 6): `jst batch blame CHECK` names the members of a batch whose own diff touches one; a set with a `~/` glob is refused here. One umbrella check that runs everything maps to every set, and its answer is coarse. Default: none.",
+          "type": "object"
+        },
         "expect": {
           "description": "Lists the engines (`xctest`, `swift-testing`) every `swift-test` scope must show markers of, unless the scope sets its own (default `xctest`).",
           "items": {
