@@ -163,6 +163,8 @@ func isObject(value any) bool {
 	return ok && node["type"] == "object" && node["properties"] != nil
 }
 
+// isContainer says whether a map's entry has keys of its own to describe: an object, or a list of
+// objects (a map of plain lists, such as `paths.sets`, has none).
 func isContainer(node map[string]any) bool {
-	return node["type"] == "object" || node["type"] == "array"
+	return node["type"] == "object" || node["type"] == "array" && isObject(node["items"])
 }

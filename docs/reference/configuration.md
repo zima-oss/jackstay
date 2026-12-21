@@ -141,6 +141,7 @@ Says how `jst land` lands a change: who merges, which method, which checks are r
 
 | Key | Type | What it does |
 |---|---|---|
+| `alone` | list of strings | Names path sets (`paths.sets`) whose paths land alone (schema 6): `jst land` refuses a batch, a change with a `Batch-member:` line, whose own diff touches one; a set with a `~/` glob is refused here. Default: none. |
 | `autonomy` | string | Chooses who merges: `merge-when-green` (the agent, when the required checks pass and no human path is touched) or `prepare` (a person). |
 | `changed_pass` | boolean | Requires a passing `jst test changed` on a tree clean at its start and end, for the exact head and base a change merges at; unset, on when `test` has `selection` or a `changed` scope. |
 | `checks` | list of strings | Names checks required in addition to the base's rules, never fewer. |
@@ -162,12 +163,13 @@ Turns on the lock that heavy test runs take in turn: the machine's, or the repos
 
 ## `paths`
 
-Classes the project's ignored folders and files: what may be deleted without a word and what is kept in the trash (schema 5).
+Classes the project's ignored folders and files: what may be deleted without a word and what is kept in the trash (schema 5); names sets of paths other keys refer to (schema 6).
 
 | Key | Type | What it does |
 |---|---|---|
 | `classes` | map of strings | Gives each path entry its class: `disposable` (deleted without a word), `salvage` (moved to `jst trash` before a worktree is removed) or `keep` (the worktree is kept and the entry named). An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's root (`*`, `?`, `**`) and covers what is below it. Where several cover a path, the one with more parts wins, then the safer class. A `keep` or `salvage` entry that can match a path at or below a `disposable` one is refused. The guard reads only the disposable names (entries without `/`). |
 | `salvage_limit_mb` | integer | Keeps a landed worktree, naming its folders, when what would be salvaged from it is larger than this many megabytes. From 1 to 100000; default 200. |
+| `sets` | map of list of strings | Names sets of path globs other keys refer to by name (schema 6): a name is lowercase letters, digits and `-`, beginning with a letter; each set lists at least one glob, written from the project's root (`**` stands for whole path segments, other wildcards stay within one) or beginning `~/`. A set may match nothing yet. Layers of `extends` merge sets by name, the later layer's winning. |
 
 ## `procs`
 

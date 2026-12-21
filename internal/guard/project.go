@@ -372,39 +372,12 @@ func exceptedAt(patterns []exception, place string, here *state) bool {
 	for _, each := range patterns {
 		// A literal pattern names one path; a pattern with a wildcard what is below its fixed folder.
 		inside := under(place, each.anchor) || (place == each.anchor && each.pattern == each.anchor)
-		if !inside || !matchPath(each.pattern, place) {
+		if !inside || !config.PathMatches(each.pattern, place) {
 			continue
 		}
 		return realPathOfExisting(place) == place
 	}
 	return false
-}
-
-// matchPath matches a path against a pattern of `/`-separated parts: `**` any number of parts,
-// other parts as path.Match.
-func matchPath(pattern, name string) bool {
-	return matchParts(strings.Split(pattern, "/"), strings.Split(name, "/"))
-}
-
-func matchParts(pattern, name []string) bool {
-	for len(pattern) > 0 {
-		if pattern[0] == "**" {
-			for skip := 0; skip <= len(name); skip++ {
-				if matchParts(pattern[1:], name[skip:]) {
-					return true
-				}
-			}
-			return false
-		}
-		if len(name) == 0 {
-			return false
-		}
-		if matched, err := path.Match(pattern[0], name[0]); err != nil || !matched {
-			return false
-		}
-		pattern, name = pattern[1:], name[1:]
-	}
-	return len(name) == 0
 }
 
 // aloneCommand says whether a line is one plain `rm` or `find` call and nothing else: one
