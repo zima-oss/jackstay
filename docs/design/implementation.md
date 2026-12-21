@@ -338,7 +338,7 @@ and `jst lint pr` with each missing item, the commit that brought it, and the fu
 #### `jst cards`: what landed, read from history
 
 `jst cards` shows each card's state and what landed; `--check` shows the disagreements below (exit
-1 on one); `--stale` lists `commits` hashes not on the branch (`--commit-map` adds new hashes). It
+1 on one); `--stage S` keeps, in either, only the cards whose file says `"stage": "S"`; `--stale` lists `commits` hashes not on the branch (`--commit-map` adds new hashes). It
 edits no card. History is `cards.branch` (default `main`; the remote-tracking copy unless the local
 one is ahead; `--ref` overrides), first parents for `pr`, every non-merge commit for `commit`,
 dated by **author date**.
@@ -388,11 +388,34 @@ judged says `done` or `verified` (`card-closes-open`; `lint range` applies it on
 
 | Rule | What it refuses |
 |---|---|
-| `duplicate-number` | two files of one series with one number, counted as `jst id` counts (section 4.2), or a number too large to count |
+| `duplicate-number` | two files of one series with one number, counted as `jst id` counts (section 4.2), or a number too large to count; a suffix id (below) is a duplicate only of the same id |
 | `new-card-commits` | a new card whose `commits` is not an empty list |
+| `card-depends-unknown` | a `depends_on` that is not a list of card IDs with files |
+| `card-depends-cycle` | cards whose `depends_on` go round in a cycle (a card on itself included), named once |
+| `card-blocked-shape` | a `blocked_on` of another shape (below), or a new card `blocked` without one |
+| `card-decides-unknown-series` | a `decides` that is not `<S>-<n>` of a series in `ids` |
+| `card-dropped-without-decision` | a `dropped_by` that is not `<S>-<n>` of a series in `ids` with a record file in the tree (named as `ids.<S>.files` says; a backup is not one), or a new card `dropped` without one |
+| `card-stage-shape` | a `stage` that is not a non-empty string |
 | `snapshot-changed`, `snapshot-deleted` | a snapshot file that differs from, or is gone since, the commit that first added it |
 | `record-out-of-place` | a record file (`<S>-<n>[-…].md`) outside its series' `dir` |
 | `frozen-ledger-row` | a row of a series' `before` file naming a number at or above the lowest record file the series ever had |
+
+**A card's fields.** Besides `state` and `commits`, a card's front matter may carry these; each rule
+above fires only where its field, or the state that needs it, is written, and the state rules only
+on a new card:
+
+| field | shape |
+|---|---|
+| `depends_on` | `["ID", …]`: cards that come first |
+| `blocked_on` | exactly one of `"owner": QUESTION` (with `"options": [ANSWER, …]` if the question has them), `"card": ID`, `"external": URL` (http or https); `"since": "YYYY-MM-DD"`; optional `"was": STATE`, the state before |
+| `decides` | `<S>-<n>`: the record of series `S` (in `ids`) this card decides; the record may not exist yet |
+| `dropped_by` | `<S>-<n>`: the record that dropped the card, a file of series `S` in the tree |
+| `stage` | a string: the stage the card belongs to; `jst cards --stage S` lists its cards |
+
+**Suffix ids.** A card split from another takes its id and one lower-case letter (`APP-170a` from
+`APP-170`), when `cards.id` allows it: it counts as its number for `first_new`, and it is no
+duplicate of the card it was split from (only a file that `cards.id` reads as such an id; another
+series' file with a letter after its number is still a duplicate).
 
 An empty `cards.dir` is exit 2. Tree rules follow the judged tree's `jackstay.json`; line rules and
 exemptions follow the base's, so a pull request cannot loosen its check. A head in
@@ -1002,6 +1025,7 @@ the home itself, else narrowing the entry by hand.
 | the guard's spans of the last 7 days in every project's journal | `failed-open`, `config-error` per project; ignored tools as a fact |
 | each project's `guard-seen` mark and the expected list | note `guard-quiet` (quiet over 3 days); `expected-never-called`; `guard-never-called` (no mark, nothing expected); `expected-unreadable` |
 | `~/.claude/settings.json`'s sandbox enabled and a grant (for each adopted project's folder, whose `guard-seen` names a checkout with a jackstay.json, and each expected project) not writable by it | `sandbox-blocks-state` |
+| the sandbox enabled and the clone folder (`<git common dir>/jackstay`) of a known clone of such a project (`<project>/clones`, internal/clonestate) not writable by it | `sandbox-blocks-clone-state` |
 | an `allowWrite` entry covering or reaching into an evidence path no `denyWrite` covers | `sandbox-writes-evidence` |
 | the lock and its queue, or else the lock's folder, can be written | `lock-unwritable` |
 | the project around the working folder is adopted (`adopt.Check`, [adopt.md](adopt.md) section 10) | `adoption` |

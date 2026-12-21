@@ -9,7 +9,7 @@ Runs a scope (` + "`jst test list`" + `) or, after --, any command. Only the out
 the last ` + "`jst test:`" + ` line. A scope with deps runs them first, each once, in declared order. With
 test.selection, ` + "`jst test changed [BASE..REV]`" + ` picks the scope from the changed paths; when a scope
 has ` + "`ci`" + ` or ` + "`systems`" + `, it runs only what CI does not cover and this machine can run.
-` + "`jst test uncovered`" + ` and ` + "`jst test ci`" + `: their own --help.
+` + "`jst test uncovered`" + `, ` + "`jst test pre-pr`" + ` and ` + "`jst test ci`" + `: their own --help.
 
 Names after SCOPE: a scope whose words hold {tests} (focused, for swift test --filter) takes one
 literal name per argument, never a pattern: Target.Class/test is that test, Class/test that test of

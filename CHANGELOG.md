@@ -17,6 +17,14 @@ What changed in each jackstay release, newest first. The form follows
 - `jackstay.json` has schema 6, read by 0.8.0 and later; files at 1 to 5 are read as before. A
   schema-5 file moves to 6 unchanged: `jst adopt --plan` says when it can, and
   `jst adopt --apply --pin` moves it with the pin. A new file that adopt writes is schema 6.
+- The clone folder: `.git/jackstay` of a clone's main checkout, shared by every worktree of the
+  clone, for what an agent keeps per clone (briefs and reports, coming in this release). `jst start`,
+  `jst adopt --apply` and an applied `jst setup` sandbox repair add the clone they run in to the
+  project's known clones (`~/.jackstay/<project>/clones`); `jst setup` lets Claude Code's sandbox write each known clone's
+  folder and the list, `jst doctor` reports `sandbox-blocks-clone-state` while it may not, and
+  `jst start` says to run `jst setup` when it adds a clone whose folder is not granted yet.
+- `adopt.skills` (schema 6) names the agent skills jackstay ships that `jst adopt` writes; a name
+  jackstay does not ship is refused, listing the shipped names (none yet).
 - A `Card:` item can say the change finishes the card: `Card: T-140 (closes)`. `jst land`,
   `jst lint pr` and, for `cards.unit` `commit`, `jst lint range` refuse it while the card's file in
   the tree judged does not say `done` or `verified` (`card-closes-open`); `jst land --closes` writes
@@ -24,6 +32,19 @@ What changed in each jackstay release, newest first. The form follows
   (`This reverts commit H` or `Reverts OWNER/REPO#N`) cancels one, and `jst cards --check` adds
   `open-after-closing-landing`: a card moved back to `active`, `blocked` or `dropped` without a
   revert. A description `jst land` builds from several commits keeps their revert lines.
+- A card's front matter can say `depends_on`, `blocked_on` (a question to the owner, a card or a
+  link, with `since`), `decides`, `dropped_by` and `stage`. `jst lint tree` checks each where it is
+  written (`card-depends-unknown`, `card-depends-cycle`, `card-blocked-shape`,
+  `card-decides-unknown-series`, `card-dropped-without-decision`, `card-stage-shape`), and a new card `blocked` or
+  `dropped` needs the field that says why. `jst cards --stage S`, with or without `--check`, keeps
+  the stage's cards. A suffix id (`T-171a`, split from T-171) counts as its number for `first_new`
+  and is no duplicate of the card it came from.
+- `jst test pre-pr` runs before a pull request what CI covers on no system (#234): on a Mac with
+  CI on Linux, the checks no CI runs and the macOS-only tests, never what Linux CI covers. It
+  starts from the scopes `jst test uncovered` starts from, less those `test.pre_pr.skip` names
+  (schema 6; absent, nothing is skipped; a skipped scope that a scope with `run` needs is refused).
+  `jst test list` names what it would run; `pre-pr`, like `ci` and `uncovered`, is no scope's name.
+  The agents block names it where CI covers some scope. `jst test uncovered` is unchanged.
 - `card-line-incomplete`: where `cards.unit` is `pr`, `jst land` and `jst lint pr` refuse a
   description that lacks a card, a `(closes)` or a `Batch-member:` line one of the change's commits
   gives, naming the commit that brought each and the full lines to paste. `jst lint pr` judges it

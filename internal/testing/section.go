@@ -184,6 +184,7 @@ func Problems(section map[string]any) []string {
 		found = append(found, expectProblems(textsOf(expect), "test.expect")...)
 	}
 	found = append(found, selectionProblems(section)...)
+	found = append(found, prePRProblems(section)...)
 	for _, table := range []struct {
 		kind    string
 		entries map[string]any
