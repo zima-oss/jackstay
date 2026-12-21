@@ -1,6 +1,7 @@
 package branch
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,12 +11,14 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/zima-oss/jackstay/internal/cardbinding"
+	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/doctor"
 )
 
-const startUsage = "usage: jst start NAME [--from REF] [--path DIR] [--no-fetch]"
+const startUsage = "usage: jst start NAME [--card ID]... [--from REF] [--path DIR] [--no-fetch]"
 
 // notInSlug is what a branch name loses in its worktree folder's name.
 var notInSlug = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -24,12 +27,14 @@ var notInSlug = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 type startRequest struct {
 	name, from, path string
 	noFetch          bool
+	// cards are the cards the new branch is work for: its binding (internal/cardbinding).
+	cards []string
 }
 
 func runStart(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	var request startRequest
 	positional, err := parseArgs(args, map[string]*bool{"--no-fetch": &request.noFetch},
-		map[string]*string{"--from": &request.from, "--path": &request.path})
+		map[string]*string{"--from": &request.from, "--path": &request.path}, map[string]*[]string{"--card": &request.cards})
 	switch {
 	case errors.Is(err, errHelp):
 		fmt.Fprintln(stdout, startUsage)
@@ -86,6 +91,15 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	} else if strings.HasPrefix(base, "-") || !main.succeeds("rev-parse", "--verify", "--quiet", base+"^{commit}") {
 		return refused("%s is not a commit here", base)
 	}
+	if len(request.cards) > 0 {
+		_, loaded, err := config.Load(where.main, []string{"cards"})
+		if err != nil {
+			return refused("%v", err)
+		}
+		if err := knownCards(main, loaded.Section("cards"), base, request.cards); err != nil {
+			return err
+		}
+	}
 	path := request.path
 	if path == "" {
 		_, loaded, err := config.Load(where.main, []string{"worktrees"})
@@ -116,8 +130,40 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	}
 	short, _ := main.line("rev-parse", "--short", base)
 	fmt.Fprintf(stdout, "branch %s on %s (%s), worktree %s\n", request.name, base, short, path)
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	// Set even without --card: a binding a deleted branch of this name left behind is not this one's.
+	if err := cardbinding.Set(ctx, main.git, request.name, request.cards); err != nil {
+		return failed("%v", err)
+	}
+	if len(request.cards) > 0 {
+		fmt.Fprintf(stdout, "branch %s is work for %s (jst land, jst review and jst brief read it)\n", request.name, strings.Join(request.cards, ", "))
+	}
 	rememberClone(where.main, stdout)
 	fmt.Fprintf(stdout, "cd %s\n", path)
+	return nil
+}
+
+// knownCards refuses (exit 2) a card that has no card file at base by the `cards` section: a
+// branch is bound only to cards that exist where it starts.
+func knownCards(main repo, section map[string]any, base string, ids []string) error {
+	if section == nil {
+		return refused("--card needs a `cards` section in jackstay.json: this project has not taken up the Card line")
+	}
+	rules, err := cards.FromSection(section)
+	if err != nil {
+		return refused("cards: %v", err)
+	}
+	listed, err := main.run("ls-tree", "-r", "-z", "--name-only", "--full-tree", base, "--", rules.Dir)
+	if err != nil {
+		return refused("the card files at %s cannot be read: %s", base, gitSaid(err, 300))
+	}
+	known := rules.Known(splitNames(listed))
+	for _, id := range ids {
+		if !known[id] {
+			return refused("card %q has no card file in %s at %s", id, rules.Dir, base)
+		}
+	}
 	return nil
 }
 

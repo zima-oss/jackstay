@@ -57,8 +57,9 @@ func finish(command string, err error, stderr io.Writer) int {
 }
 
 // parseArgs reads flags anywhere among the words (`--name value`, `--name=value`; `--` ends them):
-// switches are the flags without a value, values those with one. The rest is returned in order.
-func parseArgs(args []string, switches map[string]*bool, values map[string]*string) ([]string, error) {
+// switches are the flags without a value, values those with one, lists those with one that may be
+// given again (each value added). The rest is returned in order.
+func parseArgs(args []string, switches map[string]*bool, values map[string]*string, lists map[string]*[]string) ([]string, error) {
 	var positional []string
 	for index := 0; index < len(args); index++ {
 		word := args[index]
@@ -76,17 +77,21 @@ func parseArgs(args []string, switches map[string]*bool, values map[string]*stri
 			*target = true
 			continue
 		}
-		target, ok := values[name]
+		target, isValue := values[name]
+		list, isList := lists[name]
 		switch {
-		case !ok:
+		case !isValue && !isList:
 			return nil, fmt.Errorf("unknown option %s", word)
-		case hasValue:
-			*target = given
-		case index+1 < len(args):
+		case !hasValue && index+1 < len(args):
 			index++
-			*target = args[index]
-		default:
+			given = args[index]
+		case !hasValue:
 			return nil, fmt.Errorf("%s needs a value", name)
+		}
+		if isList {
+			*list = append(*list, given)
+		} else {
+			*target = given
 		}
 	}
 	return positional, nil

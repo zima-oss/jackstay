@@ -94,7 +94,7 @@ GitHub ships in 0.6.0; the GitLab and Bitbucket columns show the interface fits,
 ## 3. `jst land`
 
 ```
-jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes] [--reason TEXT]
+jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes [ID]]... [--reason TEXT]
          [--prepare | --confirm] [--plan] [--timeout S] [--interval S] [--lines N]
 jst land status [--change N|URL]
 jst land find (--head BRANCH | --search TEXT) [--repo URL] [--state STATE] [--wait S]
@@ -148,8 +148,15 @@ only when none names a card) and every `Batch-member:` line. Metadata lines are 
 column wherever a message holds them, its subject line included; an indented line is prose. With `--card` and no `--body-file`, the description is those revert lines, the given Card
 line and the `Batch-member:` lines. Whatever its source, a description that lacks a card, a
 `(closes)` or a `Batch-member:` line one of the branch's commits gives is refused with the lines
-to paste (`card-line-incomplete`, [implementation.md](implementation.md) section 4.1). `--closes` writes the `--card` cards `ID (closes)`; each card's file in the
-merge must then say `done` or `verified` (`card-closes-open`).
+to paste (`card-line-incomplete`, [implementation.md](implementation.md) section 4.1). `--closes` writes the `--card` cards `ID (closes)`, `--closes ID` (repeatable) only that
+one; each card's file in the merge must then say `done` or `verified` (`card-closes-open`).
+Without `--card`, the cards the branch is bound to (git config `branch.NAME.jstCard`, written by
+`jst start --card`, [implementation.md](implementation.md) section 8.5) stand in for it: their line
+is read first in the union of the commits' lines, so a card or a `(closes)` a commit gives is kept
+(on an open change, the union replaces its Card line), and with `--body-file` it is added as
+`--card`'s is. Without `--closes`, an open change or a `--body-file` keeps its description, so a
+second call after a pending wait does not undo a `(closes)` the first one wrote. `--closes` with no
+`--card` and no binding, or naming a card that is not among them, is invalid.
 Where the base asks for a Card line, it is judged like one given by a flag, and the change is
 refused only when neither the flags nor the commits give one.
 

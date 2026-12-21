@@ -59,7 +59,7 @@ the installed folder (section 7.1).
 | `receipts`, `baseline` | `jst test -- COMMAND`, `jst test last`, `jst receipts`, `jst baseline` | section 9 |
 | `review` | `jst review` | [review.md](review.md) |
 | `release`, `changes`, `lint`, `delivery` | `jst release`, `jst changes`, `jst lint pr`/`tree`; `delivery`: versioned local checkpoints of `collect` and adoption | [release.md](release.md), section 4 |
-| `cards`, `landed`, `ids`, `series`, `records` | the `Card:` rules (shared with the guard), `jst cards`, `jst lint range`, `jst id`, numbered series, `jst new`, `jst view` | section 4 |
+| `cards`, `cardbinding`, `landed`, `ids`, `series`, `records` | the `Card:` rules (shared with the guard), a branch's bound cards (`branch.NAME.jstCard`), `jst cards`, `jst lint range`, `jst id`, numbered series, `jst new`, `jst view` | sections 4, 8.5 |
 | `config`, `check`, `patterns`, `project`, `strictjson` | `jackstay.json` read strictly against one table; `jst check`; `jst patterns`; the project a command runs in; the strict reader of jackstay's JSON | section 3 |
 | `homedir`, `expected` | `~/.jackstay` and its folders, one log line per write; the expected-projects list | sections 3.1, 7.7 |
 | `supervise`, `proctree`, `procs`, `wait`, `flock`, `lock` | starting and stopping processes; `jst bg`, `jst procs`, `jst wait`; the machine-wide lock, `jst lock` | section 5 |
@@ -1204,6 +1204,21 @@ with no upstream, in a worktree at `.claude/worktrees/<name>` when git ignores t
 `<main checkout>-worktrees/<name>` (`--path` chooses; `/` becomes `-`). With no default branch git
 can name it asks for `--from`. An invalid name, an existing branch or folder, or a `REF` that is
 not a commit is exit 2.
+
+**The binding.** `jst start NAME --card ID` (repeatable) binds the branch to the cards it is work
+for: git config `branch.NAME.jstCard`, one value per card, in the clone's config and nowhere else
+(no file of jackstay's). An ID with no card file in `cards.dir` at the start commit, or a project
+without a `cards` section, is exit 2 before anything is made. `jst start` sets the key even without
+`--card` (unset), and `jst tidy --fix` unsets it when it deletes the branch: `git update-ref -d`
+leaves a branch's config behind, and a new branch of the name must not find the old cards. A branch
+is never re-bound. `internal/cardbinding` reads and writes it; its readers:
+
+- `jst land` without `--card` takes the bound cards for it ([land.md](land.md) section 3);
+- `jst review`, `review last` and `review check` without `--task` take the bound card as the task
+  when there is exactly one, else the branch;
+- `jst brief show` gives `cards`, one `Card: ID — title (state)` per bound card, first, and
+  `jst brief claude-hook` starts its context with those lines (the title is the card's `title`,
+  else its first `# ` heading), even without a saved brief.
 
 Exit for both: 0 done or nothing to do; 1 a conflict or git refused; 2 the request.
 

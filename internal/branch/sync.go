@@ -31,7 +31,7 @@ func runSync(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	var request syncRequest
 	var rebase bool
 	positional, err := parseArgs(args, map[string]*bool{"--no-fetch": &request.noFetch, "--push": &request.push,
-		"--rebase": &rebase}, nil)
+		"--rebase": &rebase}, nil, nil)
 	switch {
 	case errors.Is(err, errHelp):
 		fmt.Fprintln(stdout, syncUsage)

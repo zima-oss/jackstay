@@ -617,17 +617,22 @@ example: jst out show 18f31b0d76c40310-24998 --lines 120-180
 A new branch and its worktree on the default branch as fetched.
 
 ```text
-usage: jst start NAME [--from REF] [--path DIR] [--no-fetch]
+usage: jst start NAME [--card ID]... [--from REF] [--path DIR] [--no-fetch]
 
+  --card ID     the card the branch is work for (repeatable): written to git config as
+                branch.NAME.jstCard; jst land, jst review and jst brief take it as their default.
+                The card needs a file in cards.dir at the start commit; git drops the binding
+                with the branch
   --from REF    start from REF instead of the default branch
   --path DIR    the worktree's folder (default worktrees.dir/NAME when jackstay.json sets it,
                 relative to the main checkout; else .claude/worktrees/NAME when git ignores it
                 there, else a folder beside the checkout, CHECKOUT-worktrees/NAME)
   --no-fetch    do not fetch the remote first
 
-exit: 0 made; 1 git refused; 2 the request (a taken name or folder, a REF that is not a commit).
+exit: 0 made; 1 git refused; 2 the request (a taken name or folder, a REF that is not a commit, a
+card with no card file).
 
-example: jst start fix-parser
+example: jst start fix-parser --card T-140
 ```
 
 ### jst sync
@@ -718,7 +723,7 @@ Push and open a change request, wait for its required checks, merge when the pol
 
 ```text
 usage:
-  jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes] [--reason TEXT]
+  jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes [ID]]... [--reason TEXT]
            [--prepare | --confirm] [--plan] [--timeout S] [--interval S] [--lines N]
   jst land status [--change N|URL]
   jst land find (--head BRANCH | --search TEXT) [--repo URL] [--state STATE] [--wait S]
@@ -755,8 +760,13 @@ moved", never re-checked, and the refusal names what it looked for.
                    Where the base's cards.unit is pr, a description that lacks a card, an ID
                    (closes) or a Batch-member: line one of the branch's commits gives is refused,
                    with the lines to paste (card-line-incomplete)
-  --closes         the change finishes the --card cards: they are written ID (closes), and each
-                   card's file in the merge must say state done or verified (card-closes-open)
+                   Without --card, the cards the branch is bound to (jst start --card, git config
+                   branch.NAME.jstCard) stand in for it: they join the commits' lines in a new
+                   change request's description; an open one, or a --body-file, is left as it is
+                   unless --closes is given
+  --closes [ID]    the change finishes the cards (--card's, else the bound ones): all of them,
+                   or the one named (repeatable); they are written ID (closes), and each card's
+                   file in the merge must say state done or verified (card-closes-open)
   --reason TEXT    why the change is no card's work (with --card none)
   --prepare        stop ready for a person, whatever land.autonomy says
   --confirm        a person at a terminal types the change's number to merge it; the policy and
@@ -836,7 +846,8 @@ usage: jst review [REV | BASE..REV] [--task NAME] [--reviewer NAME,...] [--brief
 
 REV alone is reviewed against its first parent (default HEAD). An empty review.use needs
 --reviewer. Give a revision named like a subcommand after --.
-  --task NAME         the task the rounds belong to (default: the branch)
+  --task NAME         the task the rounds belong to (default: the card the branch is bound to by
+                      jst start --card, when it is bound to one; else the branch)
   --reviewer NAMES    codex, claude-code or both, comma-separated (default: review.use, else codex)
   --brief FILE        a brief file added to the prompt
   --focus TEXT        where to look hardest (it never narrows the round)
@@ -866,7 +877,7 @@ Is this change reviewed and clear?
 ```text
 usage: jst review check [--task NAME] BASE..REV
 
-  --task NAME   the task (default: the branch)
+  --task NAME   the task (default: the branch's one bound card, else the branch)
 
 exit: 0 reviewed and clear; 1 not clear, each reason named; 2 the request or configuration.
 
@@ -880,7 +891,7 @@ The newest round's report, or the newest attempt's failure.
 ```text
 usage: jst review last [--task NAME] [--json]
 
-  --task NAME   the task (default: the branch)
+  --task NAME   the task (default: the branch's one bound card, else the branch)
   --json        as JSON
 
 exit: 0 shown, whatever the round's outcome; 2 the request or configuration, a task with no review,
@@ -1055,7 +1066,7 @@ Restore a brief after Claude Code compaction.
 ```text
 usage: jst brief claude-hook
 
-Use in an opt-in Claude Code SessionStart hook with matcher compact. Emits context only for this exact worktree and a fresh brief.
+Use in an opt-in Claude Code SessionStart hook with matcher compact. Emits context only for this exact worktree: first a `Card: ID — title (state)` line for each card its branch is bound to (jst start --card), then a fresh brief.
 
 exit: 0 context or no context; 2 invalid arguments.
 
@@ -1097,7 +1108,7 @@ Show this worktree's saved task brief.
 ```text
 usage: jst brief show
 
-Print JSON with revision, freshness and brief (null after clear).
+Print JSON with revision, freshness and brief (null after clear); first, cards: a `Card: ID — title (state)` line for each card this worktree's branch is bound to (jst start --card), when it is bound to any.
 
 exit: 0 printed; 2 invalid arguments or unavailable state.
 

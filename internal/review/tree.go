@@ -58,6 +58,11 @@ func (repo gitRepository) run(ctx context.Context, args ...string) ([]byte, erro
 	return captured.Stdout, nil
 }
 
+// Run is run, for the readers of other packages (internal/cardbinding).
+func (repo gitRepository) Run(ctx context.Context, args ...string) ([]byte, error) {
+	return repo.run(ctx, args...)
+}
+
 func (repo gitRepository) line(ctx context.Context, args ...string) (string, error) {
 	out, err := repo.run(ctx, args...)
 	if err != nil {

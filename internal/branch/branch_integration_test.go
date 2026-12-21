@@ -701,6 +701,41 @@ func TestStartTwiceFromTheCommandLine(t *testing.T) {
 	fix.start("cli-made", "--no-fetch").want(t, 2, "jst tidy --branch cli-made")
 }
 
+// --card binds the new branch to its cards in git config (branch.NAME.jstCard), each once; a card
+// with no file at the start commit, or a project without a `cards` section, is exit 2 and makes
+// nothing.
+func TestStartBindsTheBranchToItsCards(t *testing.T) {
+	fix := newFixture(t, "origin")
+	fix.write(fix.root, "jackstay.json", `{"jackstay_schema": 5}`)
+	fix.start("no-section", "--no-fetch", "--card", "T-1").want(t, 2, "`cards` section")
+	fix.commitHere("cards", map[string]string{
+		"jackstay.json":       `{"jackstay_schema": 5, "cards": {"dir": "docs/cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`,
+		"docs/cards/T-1-a.md": "---\n{\"id\": \"T-1\", \"state\": \"active\"}\n---\n# One\n",
+		"docs/cards/T-2-b.md": "---\n{\"id\": \"T-2\", \"state\": \"active\"}\n---\n# Two\n",
+	})
+	fix.git(fix.root, "push", "-q", "origin", "main")
+	fix.start("bound", "--no-fetch", "--card", "T-1", "--card=T-2", "--card", "T-1").want(t, 0, "work for T-1, T-2")
+	if got := fix.git(fix.root, "config", "--get-all", "branch.bound.jstCard"); got != "T-1\nT-2" {
+		t.Fatalf("binding %q", got)
+	}
+	fix.start("unknown", "--no-fetch", "--card", "T-9").want(t, 2, `card "T-9" has no card file`)
+	fix.start("none", "--no-fetch", "--card", "none").want(t, 2, `card "none" has no card file`)
+	if _, err := fix.gitMay(fix.root, "rev-parse", "--verify", "--quiet", "refs/heads/unknown"); err == nil {
+		t.Fatal("a branch was made for an unknown card")
+	}
+	// A binding a deleted branch of the name left behind is not the new branch's.
+	fix.git(fix.root, "config", "--add", "branch.stale.jstCard", "T-2")
+	fix.start("stale", "--no-fetch").want(t, 0)
+	if got, err := fix.gitMay(fix.root, "config", "--get-all", "branch.stale.jstCard"); err == nil {
+		t.Fatalf("a new branch took an old binding: %q", got)
+	}
+	fix.git(fix.root, "config", "--add", "branch.restarted.jstCard", "T-2")
+	fix.start("restarted", "--no-fetch", "--card", "T-1").want(t, 0)
+	if got := fix.git(fix.root, "config", "--get-all", "branch.restarted.jstCard"); got != "T-1" {
+		t.Fatalf("binding %q", got)
+	}
+}
+
 func TestStartARelativePath(t *testing.T) {
 	fix := newFixture(t, "origin")
 	fix.start("rel", "--no-fetch", "--path", "../made-here").want(t, 0, filepath.Join(fix.base, "made-here"))

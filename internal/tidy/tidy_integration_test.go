@@ -275,6 +275,7 @@ func TestWhatPrLandLeavesIsRemovedByFix(t *testing.T) {
 	fix.squashOntoMain(map[string]string{"e.txt": "e\n"})
 	fix.squashOntoMain(map[string]string{"e.txt": "changed on main afterwards\n"})
 	fix.repo.Git("push", "-q", "origin", ":refs/heads/landed")
+	fix.repo.Git("config", "--add", "branch.landed.jstCard", "T-1") // as `jst start landed --card T-1` binds it
 	tidy := fix.tidier(fix.hub(map[string][]githubapi.PullRequest{"landed": {merged(7, tip, "")}}, nil, nil), nobody)
 	found := fix.survey(tidy, scope{})
 	var done []action
@@ -283,6 +284,9 @@ func TestWhatPrLandLeavesIsRemovedByFix(t *testing.T) {
 	}
 	if slices.Contains(heads(fix), "landed") {
 		t.Errorf("landed is still there: %+v", done)
+	}
+	if listed := fix.repo.Git("config", "--local", "--list"); strings.Contains(strings.ToLower(listed), "branch.landed.jstcard") {
+		t.Errorf("the card binding outlived its branch: %q", listed)
 	}
 }
 

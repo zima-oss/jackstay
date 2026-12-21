@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/chatevent"
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/homedir"
@@ -90,7 +91,7 @@ func runReview(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	var options Options
 	reviewers := ""
 	asJSON := false
-	flags.StringVar(&options.Task, "task", "", "the task the rounds belong to (default: the branch)")
+	flags.StringVar(&options.Task, "task", "", "the task the rounds belong to (default: the branch's one bound card, else the branch)")
 	flags.StringVar(&reviewers, "reviewer", "", "reviewers, comma-separated (default: review.use, else codex)")
 	flags.StringVar(&options.BriefFile, "brief", "", "a brief file added to the prompt")
 	flags.StringVar(&options.Focus, "focus", "", "where to look hardest (never narrows the round)")
@@ -127,6 +128,9 @@ func runReview(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	found, ok := openProject(stderr, "review")
 	if !ok {
 		return ExitUsage
+	}
+	if options.Task == "" {
+		options.Task = boundTask(found.project.Root)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -233,9 +237,24 @@ func writeResultJSON(stdout io.Writer, result Result) {
 	fmt.Fprintln(stdout, string(data))
 }
 
+// boundTask is the card the checked-out branch is bound to (`jst start --card`), when it is bound
+// to exactly one: the task of a review without --task. "" otherwise, and the branch is the task.
+func boundTask(root string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, ids, err := cardbinding.Current(ctx, gitRepository{root: root})
+	if err != nil || len(ids) != 1 {
+		return ""
+	}
+	return ids[0]
+}
+
 func taskOf(found opened, task string, stderr io.Writer, name string) (string, bool) {
 	if task != "" {
 		return task, true
+	}
+	if bound := boundTask(found.project.Root); bound != "" {
+		return bound, true
 	}
 	branch, err := RepositoryAt(found.project.Root).Branch(context.Background())
 	if err != nil || branch == "" {
@@ -247,7 +266,7 @@ func taskOf(found opened, task string, stderr io.Writer, name string) (string, b
 
 func runLast(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	flags := flagSet("jst review last", stderr)
-	task := flags.String("task", "", "the task (default: the branch)")
+	task := flags.String("task", "", "the task (default: the branch's one bound card, else the branch)")
 	asJSON := flags.Bool("json", false, "as JSON")
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
 		return ExitUsage
@@ -347,7 +366,7 @@ func CheckReasons(settings Settings, store Store, task, base, commit string) ([]
 
 func runCheck(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	flags := flagSet("jst review check", stderr)
-	task := flags.String("task", "", "the task (default: the branch)")
+	task := flags.String("task", "", "the task (default: the branch's one bound card, else the branch)")
 	positional, err := parseInterspersed(flags, args)
 	if err != nil {
 		return ExitUsage

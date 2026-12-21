@@ -2,7 +2,7 @@ package land
 
 // help is `jst land --help`.
 const help = `usage:
-  jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes] [--reason TEXT]
+  jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes [ID]]... [--reason TEXT]
            [--prepare | --confirm] [--plan] [--timeout S] [--interval S] [--lines N]
   jst land status [--change N|URL]
   jst land find (--head BRANCH | --search TEXT) [--repo URL] [--state STATE] [--wait S]
@@ -39,8 +39,13 @@ moved", never re-checked, and the refusal names what it looked for.
                    Where the base's cards.unit is pr, a description that lacks a card, an ID
                    (closes) or a Batch-member: line one of the branch's commits gives is refused,
                    with the lines to paste (card-line-incomplete)
-  --closes         the change finishes the --card cards: they are written ID (closes), and each
-                   card's file in the merge must say state done or verified (card-closes-open)
+                   Without --card, the cards the branch is bound to (jst start --card, git config
+                   branch.NAME.jstCard) stand in for it: they join the commits' lines in a new
+                   change request's description; an open one, or a --body-file, is left as it is
+                   unless --closes is given
+  --closes [ID]    the change finishes the cards (--card's, else the bound ones): all of them,
+                   or the one named (repeatable); they are written ID (closes), and each card's
+                   file in the merge must say state done or verified (card-closes-open)
   --reason TEXT    why the change is no card's work (with --card none)
   --prepare        stop ready for a person, whatever land.autonomy says
   --confirm        a person at a terminal types the change's number to merge it; the policy and

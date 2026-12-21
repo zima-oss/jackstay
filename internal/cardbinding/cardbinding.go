@@ -1,0 +1,139 @@
+// Package cardbinding is a branch's binding to the cards it is work for: the git config key
+// `branch.<name>.jstCard`, one value per card, which `jst start NAME --card ID` writes
+// (docs/design/implementation.md, section 4.1). The binding lives in the clone's git config and
+// nowhere else; `jst tidy` unsets it with the branch. `jst land`, `jst review` and `jst brief`
+// read it for their defaults.
+package cardbinding
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/zima-oss/jackstay/internal/cards"
+	"github.com/zima-oss/jackstay/internal/gitcli"
+	"github.com/zima-oss/jackstay/internal/project"
+	"github.com/zima-oss/jackstay/internal/series"
+)
+
+// Key is the name of the binding in a branch's git config section.
+const Key = "jstCard"
+
+// Git asks git a question (internal/gitcli.Git is one).
+type Git interface {
+	Run(ctx context.Context, args ...string) ([]byte, error)
+}
+
+func configKey(branch string) string { return "branch." + branch + "." + Key }
+
+// Cards are the cards branch is bound to, in the order they were bound (nil: none).
+func Cards(ctx context.Context, git Git, branch string) ([]string, error) {
+	if branch == "" {
+		return nil, nil
+	}
+	out, err := git.Run(ctx, "config", "--get-all", configKey(branch))
+	var exitErr *gitcli.ExitError
+	if errors.As(err, &exitErr) && exitErr.Code == 1 {
+		return nil, nil // the key is not set
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the cards of branch %s cannot be read: %w", branch, err)
+	}
+	var ids []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if id := strings.TrimSpace(line); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+// Set makes ids (an ID given twice once) the cards branch is bound to; none unbinds it. A branch
+// deleted by `git update-ref -d` (as `jst tidy` deletes one) leaves its config behind, so a new
+// branch of the same name would find a binding it never had: `jst start` sets it, and tidy unsets it.
+func Set(ctx context.Context, git Git, branch string, ids []string) error {
+	_, err := git.Run(ctx, "config", "--unset-all", configKey(branch))
+	var exitErr *gitcli.ExitError
+	if err != nil && (!errors.As(err, &exitErr) || exitErr.Code != 5) { // 5: the key is not set
+		return fmt.Errorf("the cards of branch %s cannot be unset: %w", branch, err)
+	}
+	for index, id := range ids {
+		if slices.Contains(ids[:index], id) {
+			continue
+		}
+		if _, err := git.Run(ctx, "config", "--add", configKey(branch), id); err != nil {
+			return fmt.Errorf("branch %s cannot be bound to card %s: %w", branch, id, err)
+		}
+	}
+	return nil
+}
+
+// Current is the checked-out branch ("" when HEAD is detached) and the cards it is bound to.
+func Current(ctx context.Context, git Git) (string, []string, error) {
+	out, err := git.Run(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
+	var exitErr *gitcli.ExitError
+	if errors.As(err, &exitErr) {
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	branch := strings.TrimSpace(string(out))
+	ids, err := Cards(ctx, git, branch)
+	return branch, ids, err
+}
+
+// Describe is the line that names a bound card: `Card: ID — title (state)`, read from the card's
+// file in the checkout at root by the `cards` section (its `title` member, else its first `# `
+// heading). What cannot be read is left out: `Card: ID (no card file)` when the file is not there.
+func Describe(root string, section map[string]any, id string) string {
+	rules, err := cards.FromSection(section)
+	if err != nil {
+		return "Card: " + id
+	}
+	repo := project.Repo{Root: root}
+	entries, err := repo.ReadDir(rules.Dir)
+	if err != nil {
+		return "Card: " + id + " (no card file)"
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || rules.IDOfFile(entry.Name()) != id {
+			continue
+		}
+		data, err := repo.ReadFile(path.Join(rules.Dir, entry.Name()))
+		if err != nil {
+			return "Card: " + id
+		}
+		matter, err := series.ReadFrontMatter(string(data))
+		if err != nil {
+			return "Card: " + id
+		}
+		line := "Card: " + id
+		if title := titleOf(matter); title != "" {
+			line += " — " + title
+		}
+		if state, _ := matter.Get("state"); state != nil {
+			line += fmt.Sprintf(" (%v)", state)
+		}
+		return line
+	}
+	return "Card: " + id + " (no card file)"
+}
+
+// titleOf is a card's `title` member, else the text of its body's first `# ` heading.
+func titleOf(matter series.FrontMatter) string {
+	if title, _ := matter.Get("title"); title != nil {
+		if text, ok := title.(string); ok && strings.TrimSpace(text) != "" {
+			return strings.TrimSpace(text)
+		}
+	}
+	for _, line := range strings.Split(matter.Body, "\n") {
+		if heading, ok := strings.CutPrefix(line, "# "); ok {
+			return strings.TrimSpace(heading)
+		}
+	}
+	return ""
+}

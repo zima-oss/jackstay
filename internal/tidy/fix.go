@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/trash"
 )
 
@@ -137,6 +138,13 @@ func (tidy *tidier) fix(ctx context.Context, found *report, say func(action)) in
 		if _, err := here.run(ctx, "update-ref", "-d", "refs/heads/"+item.Name, item.Tip); err != nil {
 			failures++
 			say(action{ID: didFailBranch, Target: item.Name, Detail: gitSaid(err, 300)})
+			continue
+		}
+		// update-ref leaves the branch's config: its card binding goes with it, or a new branch of
+		// the name would be bound to the old cards.
+		if err := cardbinding.Set(ctx, here.git(), item.Name, nil); err != nil {
+			failures++
+			say(action{ID: didFailBranch, Target: item.Name, Detail: "deleted, and its card binding stays: " + err.Error()})
 			continue
 		}
 		say(action{ID: didDeleteBranch, Target: item.Name, Detail: item.Why.Detail})
