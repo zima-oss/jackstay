@@ -250,9 +250,6 @@ func batchAdd(request addRequest, workDir string, stdout, stderr io.Writer) erro
 		return refused("--closes finishes the cards %s is bound to (`jst start --card`), and it is bound to none", slice)
 	}
 	settings, _ := loaded.Land()
-	if err := here.judgeAloneSlice(settings.Alone, head, tip, slice); err != nil {
-		return err
-	}
 	// The slice's own commits: neither in the batch, nor on the default branch, nor (re-added) in
 	// the tip the batch holds.
 	exclude := []string{tip, "^" + head, "^" + base.Ref}
@@ -263,12 +260,18 @@ func batchAdd(request addRequest, workDir string, stdout, stderr io.Writer) erro
 	if err != nil {
 		return err
 	}
+	if err := here.judgeAloneSlice(settings.Alone, exclude, slice); err != nil {
+		return err
+	}
 	subject := request.subject
 	switch {
 	case previous != "":
 		subject = batchPrefix + "update " + slice
 	case len(commits) == 0:
 		return failed("%s has no commit of its own that batch %s or %s lacks: nothing to add", slice, name, base.Ref)
+	case subject == "" && len(commits) > 1:
+		// The first commit's subject would name only part of the slice.
+		return refused("%s has %d commits of its own: say what the slice does in one line with --subject", slice, len(commits))
 	case subject == "":
 		subject, _, _ = strings.Cut(commits[0].Message, "\n")
 	}
@@ -345,24 +348,25 @@ func memberMessage(rules cards.Rules, subject string, commits []cards.Commit, bo
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// judgeAloneSlice refuses (exit 1) a slice whose own diff, from merge-base(batch, slice) to its
-// tip, touches a path of a set `land.alone` names: such a slice lands by itself.
-func (here repo) judgeAloneSlice(alone []config.PathSet, head, tip, slice string) error {
+// judgeAloneSlice refuses (exit 1) a slice whose own commits (the revisions: the slice's tip
+// without the batch, the default branch and, on a re-add, the tip the batch holds) touch a path of
+// a set `land.alone` names: such a slice lands by itself. Commits the slice took from the default
+// branch, or merges, are not its own.
+func (here repo) judgeAloneSlice(alone []config.PathSet, revisions []string, slice string) error {
 	if len(alone) == 0 {
 		return nil
 	}
-	mergeBase, err := here.line("merge-base", head, tip)
-	if err != nil {
-		return failed("the merge base of the batch and %s cannot be found: %s", slice, gitSaid(err, 200))
-	}
-	out, err := here.run("diff", "--no-relative", "--name-only", "--no-renames", "-z", mergeBase, tip, "--")
+	out, err := here.run(append([]string{"log", "--no-relative", "--name-only", "--no-renames", "-z", "--format="}, append(revisions, "--")...)...)
 	if err != nil {
 		return failed("the paths %s touches cannot be listed: %s", slice, gitSaid(err, 200))
 	}
+	touched := splitNames(out)
+	slices.Sort(touched)
+	touched = slices.Compact(touched)
 	var named []string
 	for _, set := range alone {
 		var paths []string
-		for _, file := range splitNames(out) {
+		for _, file := range touched {
 			if set.Matches(file) {
 				paths = append(paths, file)
 			}
@@ -428,8 +432,9 @@ func (here repo) squashSlice(head, tip, slice, message string) error {
 				"SQUASH_MSG (%v). Resolve, `git add` them and commit with this message (`git commit -F FILE`), not "+
 				"git's, or `git reset --merge`:\n%s", slice, strings.Join(quoteAll(conflicted), ", "), pathErr, message)
 		}
-		return failed("the squash of %s stopped at a conflict in: %s. Resolve, `git add` them and `git commit --no-edit` "+
-			"(the message with the slice's lines is ready); or `git reset --merge`", slice, strings.Join(quoteAll(conflicted), ", "))
+		return failed("the squash of %s stopped at a conflict in: %s. Resolve, `git add` them and "+
+			"`git commit --no-edit --cleanup=strip` (the message with the slice's lines is ready; --cleanup=strip drops the "+
+			"`# Conflicts:` lines git adds); or `git reset --merge`", slice, strings.Join(quoteAll(conflicted), ", "))
 	}
 	return here.commitMember(message)
 }

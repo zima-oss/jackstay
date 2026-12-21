@@ -1319,16 +1319,20 @@ follows the last one). No file, ref or config key of jackstay's records it.
   refusals (a merge, rebase, cherry-pick or revert under way; uncommitted, staged or untracked
   work; hidden files), on the local branch SLICE, HEAD and SLICE's tip each read once:
   1. the tip the batch holds is SLICE's tip: nothing to add, exit 0;
-  2. `land.alone` (the batch checkout's `jackstay.json`): a path of a named set in
-     `merge-base(HEAD, TIP)..TIP` refuses the slice, exit 1, naming the set and the paths;
-  3. the message: subject, a blank line, the union (`cards.Rules.UnionOf`) of the bound cards
+  2. `land.alone` (the batch checkout's `jackstay.json`): a path of a named set that the slice's
+     own commits change (`git log --name-only TIP ^HEAD ^DEFAULT`, and `^PREV` on a re-add; merges
+     name none) refuses the slice, exit 1, naming the set and the paths;
+  3. the message: subject (`--subject`; without it, a slice of one own commit takes that commit's
+     subject and a slice of several is exit 2), a blank line, the union (`cards.Rules.UnionOf`) of the bound cards
      (`cardbinding`, first; each `(closes)` with `--closes`) and the Card lines of the slice's own
      commits (`TIP ^HEAD ^DEFAULT`, and `^PREV` on a re-add), the slice's revert lines, and
      `Batch-member: SLICE@TIP`. With `--closes`, `card-closes-open` judged at TIP is a warning;
   4. **first add**: the merge's tree (`git merge-tree --write-tree`) must write over no untracked
      file (sync's check), then `git merge --squash --no-overwrite-ignore TIP` and one commit. A
      conflict is left in place, the message written to `SQUASH_MSG`, exit 1 (when it cannot be
-     written, the error says so and prints the message to commit with);
+     written, the error says so and prints the message to commit with). git adds `# Conflicts:`
+     lines when that commit is made, and `--no-edit` keeps them (cleanup `whitespace`), so the
+     advice is `git commit --no-edit --cleanup=strip`;
   5. **re-add** (a member line names `PREV`): PREV must be an ancestor of TIP (else the slice was
      rewritten, exit 1); `git merge-tree --write-tree --merge-base FROM HEAD TIP` (git 2.40 or
      later) gives the tree with only FROM..TIP applied. FROM is PREV, unless the slice has merged

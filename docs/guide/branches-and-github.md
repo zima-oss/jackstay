@@ -86,8 +86,9 @@ its commits; nothing else is stored.
 - `jst batch new NAME` is `jst start NAME` (the same flags) whose branch begins with the empty
   commit `Batch: NAME`.
 - `jst batch add SLICE`, run in the batch's checkout (clean, nothing under way), squashes the
-  slice into one commit (`git merge --squash`, never a rebase). Its message is the slice's first
-  subject (`--subject` replaces it), one `Card:` line naming every card the slice's commits name
+  slice into one commit (`git merge --squash`, never a rebase). Its message is `--subject` (for a
+  slice of one commit, that commit's subject may stand in; a slice of several needs `--subject`,
+  else exit 2), one `Card:` line naming every card the slice's commits name
   and the cards the slice is bound to (`jst start --card`; `--closes` writes them `(closes)`), the
   slice's revert lines, and `Batch-member: SLICE@TIP`. `jst land` copies every `Batch-member:`
   line into the description, so they reach the default branch. `--closes` warns when the card's
@@ -99,9 +100,10 @@ its commits; nothing else is stored.
   another branch name. A conflict on a re-add changes nothing: merge the batch into the slice,
   resolve there, and add it again; the re-add then starts from that merge, so your resolution goes
   in. A conflict on a first add is left in place with the message
-  ready: resolve, `git add`, then `git commit --no-edit`.
-- A slice whose own diff touches a path of a set `land.alone` names is refused (exit 1): it lands
-  by itself.
+  ready: resolve, `git add`, then `git commit --no-edit --cleanup=strip` (without
+  `--cleanup=strip` the commit keeps the `# Conflicts:` lines git adds).
+- A slice whose own commits touch a path of a set `land.alone` names is refused (exit 1): it
+  lands by itself. Commits it took from the default branch or the batch are not its own.
 - One add of a batch runs at a time; a second waits for the first to finish.
 - `jst batch show [NAME]` lists the members at the tips the batch holds (and how many newer
   commits each slice has), the cards and whether the batch closes them, its commits, how far it is

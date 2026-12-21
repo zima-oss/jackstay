@@ -106,13 +106,16 @@ func TestBatchAddSquashesEachSliceIntoOneCommit(t *testing.T) {
 		sliceCommit{"docs: the parser\n\nCard: T-2 (closes)", map[string]string{"docs.txt": "parser\n", "docs/cards/T-2-b.md": "---\n{\"id\": \"T-2\", \"state\": \"done\"}\n---\n# Two\n"}})
 	secondTip := fix.git(second, "rev-parse", "HEAD")
 
-	fix.add("parser").want(t, 0, "parser at "+firstTip[:10]+" added to batch int")
+	// Two commits of its own: the first one's subject would name only part of the slice.
+	fix.add("parser").want(t, 2, "parser has 2 commits of its own", "--subject")
+	fix.add("parser", "--subject", "parser: read the header and the body").want(t, 0, "parser at "+firstTip[:10]+" added to batch int")
 	got := fix.message(fix.batch, "HEAD")
-	if want := "parser: read the header\n\nCard: T-1\nBatch-member: parser@" + firstTip; got != want {
+	if want := "parser: read the header and the body\n\nCard: T-1\nBatch-member: parser@" + firstTip; got != want {
 		t.Fatalf("message %q, want %q", got, want)
 	}
-	fix.add("docs", "--subject", "docs for the parser").want(t, 0)
-	if got, want := fix.message(fix.batch, "HEAD"), "docs for the parser\n\nCard: T-2 (closes)\nBatch-member: docs@"+secondTip; got != want {
+	// One commit: its subject is the slice's.
+	fix.add("docs").want(t, 0)
+	if got, want := fix.message(fix.batch, "HEAD"), "docs: the parser\n\nCard: T-2 (closes)\nBatch-member: docs@"+secondTip; got != want {
 		t.Fatalf("message %q, want %q", got, want)
 	}
 	if count := fix.git(fix.batch, "rev-list", "--count", "origin/main..HEAD"); count != "3" {
@@ -233,12 +236,29 @@ func TestBatchAddRefusesAloneWarnsOpenCardsAndLeavesAConflict(t *testing.T) {
 	fix.add("plain", "--closes").want(t, 2, "bound to none")
 
 	fix.slice("clash", nil, sliceCommit{"clash: a.txt\n\nCard: T-2", map[string]string{"a.txt": "clash\n"}})
-	fix.add("clash").want(t, 1, `conflict in: "a.txt"`, "git commit --no-edit")
+	clash := fix.git(filepath.Join(fix.base, "slice-clash"), "rev-parse", "HEAD")
+	fix.add("clash").want(t, 1, `conflict in: "a.txt"`, "git commit --no-edit --cleanup=strip")
 	squash := fix.git(fix.batch, "rev-parse", "--path-format=absolute", "--git-path", "SQUASH_MSG")
-	if data, err := os.ReadFile(squash); err != nil || !strings.Contains(string(data), "Card: T-2\nBatch-member: clash@") {
+	want := "clash: a.txt\n\nCard: T-2\nBatch-member: clash@" + clash
+	if data, err := os.ReadFile(squash); err != nil || strings.TrimSpace(string(data)) != want {
 		t.Fatalf("SQUASH_MSG %q, %v", data, err)
 	}
 	fix.add("plain").want(t, 2, "uncommitted")
+	// The advised commit after resolving keeps the prepared message and none of git's `#` lines.
+	fix.write(fix.batch, "a.txt", "resolved\n")
+	fix.git(fix.batch, "add", "a.txt")
+	fix.git(fix.batch, "commit", "-q", "--no-edit", "--cleanup=strip")
+	if got := fix.message(fix.batch, "HEAD"); got != want {
+		t.Fatalf("the resolved member's message %q, want %q", got, want)
+	}
+
+	// The default branch moves on with a change to an alone path; a slice started from it touches
+	// none: it is added, the default branch's change not counted as its own.
+	fix.git(fix.other, "pull", "-q", "--ff-only", "origin", "main")
+	fix.advanceMain(".github/workflows/later.yml", "on: push\n")
+	fix.git(fix.root, "fetch", "-q", "origin")
+	fix.slice("fresh", nil, sliceCommit{"fresh: work", map[string]string{"fresh.txt": "f\n"}})
+	fix.add("fresh").want(t, 0, "fresh at")
 }
 
 // Only a batch takes members; a plain branch is shown as none; a member line of another shape is

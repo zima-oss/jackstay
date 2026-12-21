@@ -32,24 +32,30 @@ example: jst batch new r2-int
 const batchAddHelp = batchAddUsage + `
 
 Run in the batch's checkout, clean, with nothing under way. The first add of SLICE squashes it into
-one commit (git merge --squash, never a rebase) whose message is the slice's first subject, one
+one commit (git merge --squash, never a rebase) whose message is --subject (or, for a slice of one
+commit, that commit's subject), one
 Card line naming every card the slice's commits name and the cards SLICE is bound to (jst start
 --card), the slice's revert lines, and "Batch-member: SLICE@TIP". Adding SLICE again, after review
 fixes, applies only what it gained since the tip the batch holds (git merge-tree --merge-base,
 git 2.40 or later), as one commit "Batch: update SLICE" with the new commits' Card lines and the new
 Batch-member line; when the slice has merged the batch since (to resolve a conflict), from that
-merge, so the slice's resolution goes in. One add of a batch runs at a time: a second waits. jst land copies every Batch-member line into the description.
+merge, so the slice's resolution goes in. One add of a batch runs at a time: a second waits.
+jst land copies every Batch-member line into the description.
   --closes        write the bound cards "(closes)": the batch finishes them; a warning when the
                   card file at SLICE's tip does not say done or verified (jst land would refuse)
-  --subject TEXT  the first add's subject, in place of the slice's first commit's
+  --subject TEXT  the first add's subject; needed when the slice has more than one commit of its
+                  own (its first commit's subject would name only part of it)
 
-A slice whose own diff (from its merge base with the batch) touches a path of a set land.alone
-names is refused: it lands by itself. A slice rewritten since the tip the batch holds is refused:
+A slice whose own commits (not those it took from the batch or the default branch) touch a path
+of a set land.alone names is refused: it lands by itself. After a conflict on a first add, resolve,
+git add, and commit with git commit --no-edit --cleanup=strip (it drops the "# Conflicts:" lines
+git adds). A slice rewritten since the tip the batch holds is refused:
 its new commits cannot be told apart.
 
 exit: 0 added, or nothing new to add; 1 refused (land.alone, a rewritten slice, nothing of its own)
 or a conflict (a first add leaves it to resolve, the message ready; a re-add changes nothing), or git
-refused; 2 the request (not a batch, uncommitted work, no such branch, --closes with no bound card);
+refused; 2 the request (not a batch, uncommitted work, no such branch, --closes with no bound card, a slice
+of several commits without --subject);
 5 git answered in an unexpected shape.
 
 example: jst batch add fix-parser --closes
