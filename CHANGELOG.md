@@ -75,12 +75,19 @@ What changed in each jackstay release, newest first. The form follows
   `cards.template` with `id` and `from_review` (`task`, `round`, `finding`) set and the finding
   quoted after the template's text. Both keys are schema 6 with no default; while either is unset
   the command is refused (exit 2).
-### Changed
 - `jst mcp`, a stdio MCP server that gives an agent jackstay's commands as operations with typed
   inputs and structured results: `status.repository`, `status.doctor`, `test.list`, `test.last`,
-  `test.run`, `checks.status`, `checks.wait`, `review.run`, `review.check`, `land.status`,
-  `land.plan`, `land.run`, `land.confirm`, `runs.status` and `runs.list`. Each runs the `jst`
-  command in the checkout. A long one answers with a run id at once and runs under `jst bg`;
+  `test.run`, `checks.status`, `checks.wait`, `review.run`, `review.check`, `branch.start`,
+  `cards.new_from_review`, `land.status`, `land.plan`, `land.run`, `land.confirm`, `runs.status`
+  and `runs.list`. Each runs the `jst` command in the checkout. `branch.start` is
+  `jst start NAME --card ID` and answers with the branch, its worktree and the cards bound;
+  `cards.new_from_review` answers with the new card's id and path; `land.plan` and `land.run` take
+  `closes_all` (every card) or `closes`, the cards finished (`--closes ID`), and refuse a card that
+  is not among the change's or the branch's cards (W-154). Each call is an `mcp.call` span in the
+  journal with its operation, outcome, refusal code, exit status or run id and its arguments that
+  are names or numbers, masked; the commands it runs are recorded under it. No span of a call
+  holds free text: the journal keeps only the size of the value of `--title`, `--body`, `--reason`
+  and `--focus` in every `jst` command's words, run from MCP or a shell. A long one answers with a run id at once and runs under `jst bg`;
   `runs.status` reads its lines and, at the end, the line the command ended with. Runs are kept in
   `~/.jackstay/PROJECT/mcp-runs/` (the newest 50 of a project, for 7 days). `land.confirm` is
   `jst land --confirm` with a person's approval of the change and its head in the client in place
@@ -88,6 +95,8 @@ What changed in each jackstay release, newest first. The form follows
   that needs that approval (W-153). `jst land`'s hand-over to a person and `jst land status` now
   print the change's head. `jst land --confirm` in a
   terminal is unchanged. `jst chat serve` now shares its MCP transport with it.
+
+### Changed
 
 - `test.selection`, `land.human_paths` and the guard's `guard.rules.<id>.paths` match paths with one
   shared matcher, the one `test.selection` used: the same meaning as before (`**` whole segments,

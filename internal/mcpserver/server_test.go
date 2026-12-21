@@ -51,6 +51,8 @@ func TestTheConfirmOperationIsMarkedAMergeAndTheReadersReadOnly(t *testing.T) {
 		opRunsStatus:       {true, false, true, false},
 		opChecksStatus:     {true, false, true, true},
 		opTestRun:          {false, false, false, true},
+		opBranchStart:      {false, false, false, true},
+		opCardsFromReview:  {false, false, false, false},
 	}
 	for name, hints := range want {
 		got := annotations[name]
@@ -113,7 +115,7 @@ func TestValuesThatWouldReadAsFlagsAreRefused(t *testing.T) {
 			t.Errorf("%+v: %v", input, problem)
 		}
 	}
-	words, problem := landWords(arguments{Title: "Fix the parser", Cards: []string{"T-1"}, Closes: true, Change: 7})
+	words, problem := landWords(arguments{Title: "Fix the parser", Cards: []string{"T-1"}, ClosesAll: true, Change: 7})
 	want := []string{"--change", "7", "--title", "Fix the parser", "--card", "T-1", "--closes"}
 	if problem != nil || !slices.Equal(words, want) {
 		t.Fatalf("words %q (%v), want %q", words, problem, want)
@@ -209,6 +211,17 @@ func TestValuesOutsideTheirAdvertisedSchemaAreRefused(t *testing.T) {
 		{opReviewRun, `{"range":"a..b","task":"t","reviewers":["someone"]}`},
 		{opRunsStatus, `{"id":["x"]}`},
 		{opRunsStatus, `{"id":"x","lines":1e3}`},
+		{opLandRun, `{"closes_all":"yes"}`},
+		{opLandRun, `{"closes":true}`},
+		{opLandRun, `{"closes":[]}`},
+		{opLandPlan, `{"closes":["-x"]}`},
+		{opBranchStart, `{}`},
+		{opBranchStart, `{"name":"-x"}`},
+		{opBranchStart, `{"name":"a","cards":"T-1"}`},
+		{opBranchStart, `{"name":"a","from":"--exec"}`},
+		{opCardsFromReview, `{"task":"t","round":0,"finding":"r1-codex-F1"}`},
+		{opCardsFromReview, `{"task":"t","round":1}`},
+		{opCardsFromReview, `{"task":"t","round":1,"finding":"r1-codex-F1","slug":"Not A Slug"}`},
 	}
 	for _, each := range cases {
 		operation, _ := operationNamed(each.operation)
@@ -258,6 +271,10 @@ func TestTheAdvertisedSchemaAndTheCheckAgree(t *testing.T) {
 		{opLandRun, `{"cards":["I-1","none"],"prepare":false,"timeout":21600}`},
 		{opReviewRun, `{"range":"main..HEAD","task":"t","reviewers":["codex","claude-code"]}`},
 		{opRunsStatus, `{"id":"x","lines":0}`},
+		{opLandRun, `{"cards":["I-1","I-2"],"closes":["I-2"]}`},
+		{opLandPlan, `{"closes_all":true}`},
+		{opBranchStart, `{"name":"feat/new-thing","cards":["T-1","T-2"],"from":"origin/main"}`},
+		{opCardsFromReview, `{"task":"fix-login","round":2,"finding":"r2-codex-F3","slug":"login-after-update"}`},
 	}
 	for _, each := range cases {
 		operation, _ := operationNamed(each.operation)
@@ -300,5 +317,57 @@ func TestARunEndingWhileItIsReadIsEndedNotLost(t *testing.T) {
 	view := store.view(record, 0)
 	if view.State != stateEnded || view.ExitStatus == nil || *view.ExitStatus != 0 || view.Outcome != "passed" {
 		t.Fatalf("view %+v", view)
+	}
+}
+
+// closes takes every card (closes_all) or some (closes), never both; each named one is a --closes ID.
+func TestClosesIsAllOrTheCardsNamed(t *testing.T) {
+	words, problem := landWords(arguments{Cards: []string{"T-1", "T-2"}, Closes: []string{"T-2"}})
+	if want := []string{"--card", "T-1", "--card", "T-2", "--closes", "T-2"}; problem != nil || !slices.Equal(words, want) {
+		t.Fatalf("words %q (%v), want %q", words, problem, want)
+	}
+	if _, problem := landWords(arguments{ClosesAll: true, Closes: []string{"T-1"}}); problem == nil || problem.Code != codeInvalidArgument {
+		t.Fatalf("closes_all with closes: %v", problem)
+	}
+	place := checkout{dir: t.TempDir()}
+	for _, input := range []arguments{
+		{Cards: []string{"T-1"}, Closes: []string{"T-9"}},
+		{Cards: []string{"none"}, Reason: "docs", ClosesAll: true},
+	} {
+		if problem := checkCloses(place, input); problem == nil || problem.Code != codeInvalidArgument {
+			t.Errorf("%+v: %v", input, problem)
+		}
+	}
+	if problem := checkCloses(place, arguments{Cards: []string{"T-1", "T-2"}, Closes: []string{"T-1"}}); problem != nil {
+		t.Fatalf("a card among cards: %v", problem)
+	}
+}
+
+func TestStartWordsAreJstStartsFlags(t *testing.T) {
+	words, problem := startWords(arguments{Name: "feat/x", Cards: []string{"T-1", "T-2"}, From: "origin/main"})
+	if want := []string{"start", "feat/x", "--card", "T-1", "--card", "T-2", "--from", "origin/main"}; problem != nil || !slices.Equal(words, want) {
+		t.Fatalf("words %q (%v), want %q", words, problem, want)
+	}
+	for _, input := range []arguments{{Name: "-x"}, {Name: "a", Cards: []string{"none"}}, {Name: "a", From: "a..b"}} {
+		if _, problem := startWords(input); problem == nil || problem.Code != codeInvalidArgument {
+			t.Errorf("%+v: %v", input, problem)
+		}
+	}
+}
+
+// A card named twice is one card in the command and the answer, in the order first given.
+func TestACardNamedTwiceIsOneCard(t *testing.T) {
+	start, _ := operationNamed(opBranchStart)
+	input, problem := readArguments(start, json.RawMessage(`{"name":"a","cards":["T-2","T-1","T-2"]}`))
+	if problem != nil || !slices.Equal(input.Cards, []string{"T-2", "T-1"}) {
+		t.Fatalf("cards %q (%v)", input.Cards, problem)
+	}
+	landRun, _ := operationNamed(opLandRun)
+	input, problem = readArguments(landRun, json.RawMessage(`{"cards":["T-1","T-1"],"closes":["T-1","T-1"]}`))
+	if problem != nil || !slices.Equal(input.Cards, []string{"T-1"}) || !slices.Equal(input.Closes, []string{"T-1"}) {
+		t.Fatalf("cards %q closes %q (%v)", input.Cards, input.Closes, problem)
+	}
+	if words, _ := landWords(input); !slices.Equal(words, []string{"--card", "T-1", "--closes", "T-1"}) {
+		t.Fatalf("words %q", words)
 	}
 }

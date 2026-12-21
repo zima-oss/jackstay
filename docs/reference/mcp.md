@@ -20,6 +20,8 @@ refusal before anything ran, with `isError` true and a code below.
 | `checks.wait` | a run id | no | no | no | yes |
 | `review.run` | a run id | no | no | no | yes |
 | `review.check` | in the call | yes | no | yes | no |
+| `branch.start` | in the call | no | no | no | yes |
+| `cards.new_from_review` | in the call | no | no | no | no |
 | `land.status` | in the call | yes | no | yes | yes |
 | `land.plan` | in the call | yes | no | yes | yes |
 | `land.run` | a run id | no | yes | no | yes |
@@ -133,6 +135,33 @@ Result: `run`, [a run](#a-run).
 
 Result: [a command's result](#a-commands-result).
 
+## branch.start
+
+`jst start NAME`: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the branch, its worktree's path and the cards bound; the worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `cards` | list of string, at most 16 | no | the cards the branch is work for (jst land, jst review and jst brief read them) |
+| `from` | string | no | the commit or branch to start from (default: the default branch as fetched) |
+| `name` | string | yes | the new branch's name |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+
+Result: [a command's result](#a-commands-result), with `branch`, `worktree` (its absolute path) and `cards`, the cards it is bound to, once it started.
+
+## cards.new_from_review
+
+`jst cards new --from-review TASK ROUND --finding ID --json`: a card made of a finding of a review's round (a finding left for later, say), its number from cards.series and its file from cards.template. Answers with the card's id and path (from the repository's root). Each call spends a number.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `finding` | string | yes | the finding's id in that round (r2-codex-F1) |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `round` | integer, 1 to 100000 | yes | the review's round |
+| `slug` | string | no | the file name's words after the number (default: from the finding's title) |
+| `task` | string | yes | the task the review rounds belong to |
+
+Result: [a command's result](#a-commands-result), with the new card's `id` and `path` (from the repository's root), once it is written.
+
 ## land.status
 
 `jst land status`: where this branch and its change request stand on the host, with the change's `head` commit.
@@ -153,7 +182,8 @@ Result: [a command's result](#a-commands-result).
 | `body` | string, at most 65536 characters | no | its description (default: one from the branch's commits) |
 | `cards` | list of string, at most 16 | no | the cards the change is for |
 | `change` | integer, 1 to 2147483647 | no | an existing open change request from this branch |
-| `closes` | boolean | no | the change finishes the cards |
+| `closes` | list of string, at most 16 | no | the cards, among cards (else those the branch is bound to), the change finishes (not with closes_all) |
+| `closes_all` | boolean | no | the change finishes every card: cards, else those the branch is bound to (not with closes) |
 | `prepare` | boolean | no | stop ready for a person, whatever land.autonomy says |
 | `reason` | string, at most 500 characters | no | why the change is no card's work (with cards [none]) |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
@@ -171,7 +201,8 @@ Start `jst land` as a run: push the branch, open the change request, wait for it
 | `body` | string, at most 65536 characters | no | its description (default: one from the branch's commits) |
 | `cards` | list of string, at most 16 | no | the cards the change is for |
 | `change` | integer, 1 to 2147483647 | no | an existing open change request from this branch |
-| `closes` | boolean | no | the change finishes the cards |
+| `closes` | list of string, at most 16 | no | the cards, among cards (else those the branch is bound to), the change finishes (not with closes_all) |
+| `closes_all` | boolean | no | the change finishes every card: cards, else those the branch is bound to (not with closes) |
 | `prepare` | boolean | no | stop ready for a person, whatever land.autonomy says |
 | `reason` | string, at most 500 characters | no | why the change is no card's work (with cards [none]) |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |

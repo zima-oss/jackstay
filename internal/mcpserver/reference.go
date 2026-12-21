@@ -57,6 +57,10 @@ refusal before anything ran, with ` + "`isError`" + ` true and a code below.
 			page.WriteString("\nResult: `runs`, a list of [runs](#a-run), newest first.\n")
 		case each.output["run"] != nil:
 			page.WriteString("\nResult: `run`, [a run](#a-run).\n")
+		case each.output["worktree"] != nil:
+			page.WriteString("\nResult: [a command's result](#a-commands-result), with `branch`, `worktree` (its absolute path) and `cards`, the cards it is bound to, once it started.\n")
+		case each.output["path"] != nil:
+			page.WriteString("\nResult: [a command's result](#a-commands-result), with the new card's `id` and `path` (from the repository's root), once it is written.\n")
 		case each.output["scopes"] != nil:
 			page.WriteString("\nResult: [a command's result](#a-commands-result), with `scopes`, the scopes' names.\n")
 		default:

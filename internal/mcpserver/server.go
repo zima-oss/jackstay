@@ -22,6 +22,8 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/durable"
@@ -33,13 +35,15 @@ import (
 	"github.com/zima-oss/jackstay/internal/project"
 	"github.com/zima-oss/jackstay/internal/strictjson"
 	"github.com/zima-oss/jackstay/internal/supervise"
+	"github.com/zima-oss/jackstay/internal/telemetry"
 	"github.com/zima-oss/jackstay/internal/version"
 )
 
 const usage = `usage: jst mcp [--repo PATH]
 
 Serve jackstay's commands to an agent over stdio MCP (docs/guide/mcp.md): tests, checks, review,
-status, doctor and landing, each run as the CLI runs it in the checkout. A long operation returns
+status, doctor, starting a branch, cards from review findings and landing, each run as the CLI runs
+it in the checkout. A long operation returns
 a run id at once and runs.status reads it. land.confirm merges on the host: the client must have a
 person approve each call.
   --repo PATH   the checkout a call uses when it names none (default: the working folder)
@@ -187,26 +191,79 @@ func answer(result any, text string) map[string]any {
 }
 
 func (server *Server) call(params json.RawMessage) any {
+	_, span := telemetry.Start(context.Background(), "mcp.call", telemetry.Options{}) // under the command span
+	var refused *opError
+	defer func() { endCall(span, refused) }()
+	refusal := func(problem *opError) map[string]any {
+		refused = problem
+		return failure(problem)
+	}
 	var asked struct {
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
 	}
 	if strictjson.UnmarshalOpen(params, &asked) != nil {
-		return failure(refuse(codeInvalidArgument, "the call's parameters cannot be read"))
+		return refusal(refuse(codeInvalidArgument, "the call's parameters cannot be read"))
 	}
 	operation, found := operationNamed(asked.Name)
 	if !found {
-		return failure(refuse(codeUnknownOperation, "no operation %q; tools/list names them", asked.Name))
+		return refusal(refuse(codeUnknownOperation, "no operation %q; tools/list names them", asked.Name))
 	}
+	recordCall(span, operation.name, arguments{})
 	input, problem := readArguments(operation, asked.Arguments)
 	if problem != nil {
-		return failure(problem)
+		return refusal(problem)
 	}
+	recordCall(span, operation.name, input)
+	input.span = span
 	result, text, problem := operation.handle(server, input)
 	if problem != nil {
-		return failure(problem)
+		return refusal(problem)
+	}
+	switch made := result.(type) {
+	case commandResult:
+		span.Set(attribute.Int(telemetry.AttrExitCode, made.ExitStatus))
+	case map[string]any:
+		if run, found := made["run"].(runView); found {
+			span.Set(attribute.String(telemetry.AttrMCPRunID, run.ID))
+		}
 	}
 	return answer(result, text)
+}
+
+// recordCall puts a call's operation and its safe arguments on its span: names, numbers and ids,
+// never free text (title, body, reason, focus), the environment or a token. The checkout is
+// recorded by place, once it is one: a refused repo is never written.
+func recordCall(span *telemetry.Span, operation string, input arguments) {
+	attributes := []attribute.KeyValue{attribute.String(telemetry.AttrMCPOperation, operation)}
+	for _, text := range [][2]string{{telemetry.AttrMCPScope, input.Scope}, {telemetry.AttrMCPTask, input.Task}} {
+		if text[1] != "" {
+			attributes = append(attributes, attribute.String(text[0], text[1]))
+		}
+	}
+	if input.Change > 0 {
+		attributes = append(attributes, attribute.Int(telemetry.AttrMCPChange, input.Change))
+	}
+	if cards := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(input.Cards), input.Closes...)))); len(cards) > 0 {
+		attributes = append(attributes, attribute.StringSlice(telemetry.AttrMCPCards, cards))
+	}
+	span.Set(attributes...)
+}
+
+// endCall ends a call's span: ok, refused with its code, or failed (the code failed or timeout:
+// the server could not do what was asked; only that is an error).
+func endCall(span *telemetry.Span, problem *opError) {
+	switch {
+	case problem == nil:
+		span.End("ok")
+	case problem.Code == codeFailed || problem.Code == codeTimeout:
+		span.Set(attribute.String(telemetry.AttrMCPErrorCode, problem.Code))
+		span.Fail(problem.Code, "the operation failed") // its message may quote a command's words
+		span.End("failed")
+	default:
+		span.Set(attribute.String(telemetry.AttrMCPErrorCode, problem.Code))
+		span.End("refused")
+	}
 }
 
 // readArguments are a call's arguments, refused when one is not the operation's or is missing.
@@ -238,11 +295,36 @@ func readArguments(operation operation, raw json.RawMessage) (arguments, *opErro
 	if err := strictjson.Unmarshal(raw, &input); err != nil {
 		return input, refuse(codeInvalidArgument, "an argument has the wrong type: %v", err)
 	}
+	// A card named twice is one card, as a binding and a Card: line hold it: first seen first.
+	input.Cards, input.Closes = firstSeen(input.Cards), firstSeen(input.Closes)
 	return input, nil
+}
+
+// firstSeen is values without repeats, in the order they first came.
+func firstSeen(values []string) []string {
+	var kept []string
+	for _, value := range values {
+		if !slices.Contains(kept, value) {
+			kept = append(kept, value)
+		}
+	}
+	return kept
+}
+
+// place is the checkout input names, carrying the call's span.
+func (server *Server) place(input arguments) (checkout, *opError) {
+	place, problem := server.checkout(input.Repo)
+	if problem == nil && input.span != nil {
+		input.span.Set(attribute.String(telemetry.AttrMCPRepo, place.dir))
+	}
+	place.span = input.span
+	return place, problem
 }
 
 // checkout is the repository a call runs in.
 type checkout struct {
+	// span is the call's (nil outside one): the commands it runs go under it.
+	span *telemetry.Span
 	// dir is the folder commands run in; top is its git checkout's top.
 	dir, top string
 	name     string
@@ -321,12 +403,22 @@ type commandResult struct {
 	Truncated  bool            `json:"truncated,omitempty"`
 	Report     json.RawMessage `json:"report,omitempty"`
 	Scopes     []string        `json:"scopes,omitempty"`
+	// Branch, Worktree and Cards are branch.start's; ID and Path cards.new_from_review's.
+	Branch   string   `json:"branch,omitempty"`
+	Worktree string   `json:"worktree,omitempty"`
+	Cards    []string `json:"cards,omitempty"`
+	ID       string   `json:"id,omitempty"`
+	Path     string   `json:"path,omitempty"`
 }
 
 // command runs `jst WORDS` in the checkout within the server's bound. With report, standard
 // output that is one JSON value is given as the report.
 func (server *Server) command(place checkout, operation string, words []string, report bool) (commandResult, string, *opError) {
-	ctx, cancel := context.WithTimeout(context.Background(), server.bound)
+	parent := context.Background()
+	if place.span != nil {
+		parent = place.span.Context() // the command's exec span goes under the call's
+	}
+	ctx, cancel := context.WithTimeout(parent, server.bound)
 	defer cancel()
 	captured, err := supervise.Capture(ctx, append([]string{server.executable}, words...), place.dir, environment(), nil)
 	if errors.Is(err, supervise.ErrDeadline) {
@@ -404,7 +496,11 @@ func (server *Server) start(place checkout, operation, key string, words []strin
 		argv = append(argv, "--for", strconv.Itoa(minutes))
 	}
 	argv = append(append(argv, "--name", "mcp-"+record.ID, "--", server.executable), record.Command[1:]...)
-	pid, report, err := store.launch(record.ID, server.holder, argv, store.lockFile(place.top, key), place.dir, environment(), server.holdWait)
+	env := environment()
+	if place.span != nil {
+		env = telemetry.ChildEnv(env, place.span) // the run's processes go under the call's span
+	}
+	pid, report, err := store.launch(record.ID, server.holder, argv, store.lockFile(place.top, key), place.dir, env, server.holdWait)
 	switch {
 	case err != nil:
 		store.remove(record.ID) // nothing ran
