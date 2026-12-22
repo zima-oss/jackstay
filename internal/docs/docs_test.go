@@ -43,8 +43,8 @@ func markdownFiles(t *testing.T, root string) []string {
 var link = regexp.MustCompile(`\]\(([^)\s]+)\)`)
 
 // cutSurfaces are the words of what W-157 cut before 0.8.0: no source, help, guide, reference or
-// block names them.
-var cutSurfaces = regexp.MustCompile(`adopt\.skills|ShippedSkills|jst-stage|jst-card:|cards (brief|report)\b|--here\b|card-worktree-switch|` +
+// block names them. (`#jst-stage-show` is the anchor of a command's help.)
+var cutSurfaces = regexp.MustCompile(`adopt\.skills|ShippedSkills|jst-stage(?:[^-]|$)|jst-card:|cards (brief|report)\b|--here\b|card-worktree-switch|` +
 	`briefs (and|or) reports|subagent reports|bound card, else|rounds under|jst review.? and .?jst brief.? read|refuses a held card|` +
 	`held card[^.]*refused with exit 1|must not be held`)
 
@@ -76,6 +76,39 @@ func TestNoTextNamesWhatWasCut(t *testing.T) {
 		text := strings.Join(strings.Fields(joinedLiteral.ReplaceAllString(string(data), " ")), " ")
 		if found := append(cutSurfaces.FindAllString(text, -1), configBindings.FindAllString(text, -1)...); len(found) > 0 {
 			t.Errorf("%s names %q", file, found)
+		}
+	}
+}
+
+// orderOfWork are the words of a text that tells an agent what to do next, where these are to state
+// facts (W-157).
+var orderOfWork = regexp.MustCompile(`(?i)work for a card|starts with|work there|files the rounds under|ask the owner to run|to start|next step|` +
+	`after a compaction|as their branches have them|, then in its worktree|once per slice|then land|land the batch with|instead of .git worktree`)
+
+func TestTheTextsAboutTheBoardStateFacts(t *testing.T) {
+	root := repoRoot(t)
+	for _, text := range []struct{ file, from, to string }{
+		{"docs/reference/commands.md", "### jst stage show\n", "\n### "},
+		{"docs/reference/commands.md", "### jst cards next\n", "\n### "},
+		{"docs/reference/commands.md", "### jst cards show\n", "\n### "},
+		{"docs/guide/records.md", "", ""},
+		{"docs/guide/status.md", "", ""},
+		{"docs/design/implementation.md", "### 4.6 The board", "\n## "},
+	} {
+		data, err := os.ReadFile(filepath.Join(root, text.file)) // #nosec G304 -- a tracked file
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, part, found := strings.Cut(string(data), text.from)
+		if !found {
+			t.Errorf("%s has no %q", text.file, text.from)
+			continue
+		}
+		if text.to != "" {
+			part, _, _ = strings.Cut(part, text.to)
+		}
+		if words := orderOfWork.FindAllString(strings.Join(strings.Fields(part), " "), -1); len(words) > 0 {
+			t.Errorf("%s %s says %q", text.file, strings.TrimSpace(text.from), words)
 		}
 	}
 }

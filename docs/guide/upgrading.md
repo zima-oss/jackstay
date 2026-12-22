@@ -88,6 +88,10 @@ move to 6 drops it with a note. In a file you move by hand, delete the entry.
 bound to (`--card`), in the clone's `.git/jackstay`, and makes no branch while it cannot write there.
 In a sandboxed Claude Code session, `jst setup`, run once outside the sandbox, grants the folder.
 
+**`jst status` has stages.** For a project whose cards name a `stage`, `jst status` shows a line for
+each stage with open cards, and `--json` a `stages` member for each repository. Neither changes its
+exit status.
+
 **Bound cards in the `Card:` line.** `jst land` without `--card`, and `jst batch add`, take the cards
 a branch is bound to; a branch nobody bound lands as before. `"binding_defaults": false` in `cards`
 turns that off for the project, and `--no-binding-defaults` for one call

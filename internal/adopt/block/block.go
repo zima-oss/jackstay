@@ -102,7 +102,7 @@ var items = []item{
 			"  event; `jst review check BASE..REV --task NAME` says if it is clear.\n" +
 			"  Before calling a finding a blocker, check its rating: an unusual one blocks only with an ordinary-work path.")},
 	{id: "mcp", commands: []string{"mcp"}, wanted: always, text: mcpText},
-	{id: "cards", commands: []string{"lint pr", "lint range", "cards", "start", "cards held"}, wanted: hasSection("cards"), text: cardsText},
+	{id: "cards", commands: []string{"lint pr", "lint range", "cards", "start", "cards held", "cards show", "cards next", "stage show"}, wanted: hasSection("cards"), text: cardsText},
 	{id: "cards-from-review", commands: []string{"cards new"}, wanted: func(config map[string]any) bool {
 		series, _ := section(config, "cards")["series"].(string)
 		template, _ := section(config, "cards")["template"].(string)
@@ -393,7 +393,10 @@ func cardsText(config map[string]any) string {
 	if section(config, "land") != nil {
 		text += "`jst land` names bound cards in the `Card:` line (off: `cards.binding_defaults`\n  or `--no-binding-defaults`); "
 	}
-	return text + "`jst cards held` lists cards a\n  checked-out branch is bound to."
+	return text + "`jst cards held` lists cards a\n  checked-out branch is bound to.\n" +
+		"- **Cards as `" + branch + "` has them**: `jst cards show ID` prints a card's fields, bound branches, holders\n" +
+		"  and landings; `jst cards next` lists the ready cards whose dependencies are closed, each with its\n" +
+		"  holder (`--free` leaves the held ones out); `jst stage show STAGE` lists a stage's cards."
 }
 
 func idsText(config map[string]any) string {

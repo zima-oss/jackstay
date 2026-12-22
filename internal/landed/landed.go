@@ -42,6 +42,11 @@ func SectionOf(proj project.Project) (Section, error) {
 	if members == nil {
 		return Section{}, project.Fail("jackstay.json has no `cards` section: this project has not taken up the `Card:` line")
 	}
+	return sectionFrom(members)
+}
+
+// sectionFrom reads the members of a `cards` section.
+func sectionFrom(members map[string]any) (Section, error) {
 	rules, err := cards.FromSection(members)
 	if err != nil {
 		return Section{}, project.Fail("%v", err)
@@ -76,10 +81,21 @@ type repo struct {
 	git gitcli.Git
 	// remote is github.remote ("" when not set): resolveBranch looks at its branches first.
 	remote string
+	// within ends every question early when it ends (nil: only gitTimeout does).
+	within context.Context
+}
+
+// bounded is the context of one question to git.
+func (here repo) bounded() (context.Context, context.CancelFunc) {
+	within := here.within
+	if within == nil {
+		within = context.Background()
+	}
+	return context.WithTimeout(within, gitTimeout)
 }
 
 func (here repo) run(input []byte, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	ctx, cancel := here.bounded()
 	defer cancel()
 	out, err := here.git.RunInput(ctx, input, args...)
 	if err != nil {
@@ -90,11 +106,32 @@ func (here repo) run(input []byte, args ...string) (string, error) {
 
 // succeeds says whether git answers 0 (an ancestor, a ref that exists).
 func (here repo) succeeds(args ...string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	ctx, cancel := here.bounded()
 	defer cancel()
 	_, err := here.git.Run(ctx, args...)
 	return err == nil
 }
+
+// answers is git's yes (exit 0) or no (exit 1) to a question; an error when git gave neither.
+func (here repo) answers(args ...string) (bool, error) {
+	ctx, cancel := here.bounded()
+	defer cancel()
+	_, err := here.git.Run(ctx, args...)
+	var exitErr *gitcli.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &exitErr) && exitErr.Code == 1:
+		return false, nil
+	}
+	return false, project.Fail("%v", err)
+}
+
+// noBranchError is a cards.branch that is not here. It unwraps to its *project.Problem (exit 2).
+type noBranchError struct{ problem error }
+
+func (none *noBranchError) Error() string { return none.problem.Error() }
+func (none *noBranchError) Unwrap() error { return none.problem }
 
 // resolveBranch is the ref `cards.branch` is read from: the remote-tracking copy where it is at or
 // ahead of the local branch (a worktree's local `main` is often behind), the local branch where that
@@ -115,21 +152,33 @@ func (here repo) resolveBranch(branch string) (string, error) {
 	tracking := ""
 	for _, remote := range ordered {
 		ref := "refs/remotes/" + remote + "/" + branch
-		if here.succeeds("rev-parse", "--verify", "--quiet", ref+"^{commit}") {
+		found, err := here.answers("rev-parse", "--verify", "--quiet", ref+"^{commit}")
+		if err != nil {
+			return "", err
+		}
+		if found {
 			tracking = ref
 			break
 		}
 	}
 	local := "refs/heads/" + branch
-	hasLocal := here.succeeds("rev-parse", "--verify", "--quiet", local+"^{commit}")
+	hasLocal, err := here.answers("rev-parse", "--verify", "--quiet", local+"^{commit}")
+	if err != nil {
+		return "", err
+	}
 	switch {
 	case tracking == "" && !hasLocal:
-		return "", project.Fail("there is no branch %s here (cards.branch), local or fetched", branch)
+		return "", &noBranchError{project.Fail("there is no branch %s here (cards.branch), local or fetched", branch)}
 	case tracking == "":
 		return local, nil
 	case !hasLocal:
 		return tracking, nil
-	case here.succeeds("merge-base", "--is-ancestor", tracking, local):
+	}
+	ahead, err := here.answers("merge-base", "--is-ancestor", tracking, local)
+	if err != nil {
+		return "", err
+	}
+	if ahead {
 		return local, nil
 	}
 	return tracking, nil

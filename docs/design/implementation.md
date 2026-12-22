@@ -59,7 +59,7 @@ the installed folder (section 7.1).
 | `receipts`, `baseline` | `jst test -- COMMAND`, `jst test last`, `jst receipts`, `jst baseline` | section 9 |
 | `review` | `jst review` | [review.md](review.md) |
 | `release`, `changes`, `lint`, `delivery` | `jst release`, `jst changes`, `jst lint pr`/`tree`; `delivery`: versioned local checkpoints of `collect` and adoption | [release.md](release.md), section 4 |
-| `cards`, `cardbinding`, `landed`, `ids`, `series`, `records` | the `Card:` rules (shared with the guard), a branch's bound cards (`<git common dir>/jackstay/bindings`), `jst cards`, `jst lint range`, `jst id`, numbered series, `jst new`, `jst view` | sections 4, 8.5 |
+| `cards`, `cardbinding`, `landed`, `stage`, `ids`, `series`, `records` | the `Card:` rules (shared with the guard), a branch's bound cards (`<git common dir>/jackstay/bindings`), `jst cards`, `jst lint range`, the board of cards (`jst stage show`, `jst cards next`, `jst cards show`), `jst id`, numbered series, `jst new`, `jst view` | sections 4, 8.5 |
 | `config`, `check`, `patterns`, `project`, `strictjson` | `jackstay.json` read strictly against one table; `jst check`; `jst patterns`; the project a command runs in; the strict reader of jackstay's JSON | section 3 |
 | `homedir`, `expected` | `~/.jackstay` and its folders, one log line per write; the expected-projects list | sections 3.1, 7.7 |
 | `supervise`, `proctree`, `procs`, `wait`, `flock`, `lock` | starting and stopping processes; `jst bg`, `jst procs`, `jst wait`; the machine-wide lock, `jst lock` | section 5 |
@@ -591,6 +591,52 @@ and subject and no number are one.
 | `<changes.dir>/<slug>.md` (committed) | an entry: [release.md](release.md) section 2 |
 
 `jst cards`, `jst lint`, `jst view` and `jst check` keep no state.
+
+### 4.6 The board: `jst stage show`, `jst cards next`, `jst cards show`
+
+The board (`internal/stage`) is what is known of the project's cards, for whoever asks
+([W-158](../decisions/W-158-what-0-8-0-adds-for-a-harness.md)). It is read from local git and the
+clone's bindings alone; nothing is fetched, nothing in the repository is written, and no host is
+asked. Git runs with `GIT_NO_LAZY_FETCH=1`, so in a partial clone an object that is not here is an
+error, not a fetch. A shallow clone is refused (exit 2): a closing landing outside its history would
+leave a finished card ready.
+
+- **Which copy.** One commit gives everything: the tip of `cards.branch` as `jst cards` resolves it
+  (`landed.ResolveBranch`: the remote-tracking copy unless the local branch is ahead). `cards.dir`,
+  `cards.id` and the rest of the `cards` section come from its `jackstay.json` (`landed.ReadPolicy`),
+  the card files and snapshots from its tree, the landings from its history. The checkout only says
+  which branch and which remote. No work branch's copy of a card is looked at, with one exception:
+  `jst cards show` of a card with no file at that commit reads it from a branch bound to it (one that
+  holds it first, then by name) and says so: `source` is `branch B` in place of `cards.branch`, and
+  `ref` and `commit` are those of the branch. Its landings are still those on `cards.branch`. Such a
+  card is in no list.
+- **Bound branches and holders**: `cardbinding.Bound` and `cardbinding.Held` (section 8.5). A binding
+  that cannot be read is an error naming its file.
+- **Batches**: each local branch NAME with a commit past `cards.branch` whose subject is
+  `Batch: NAME` (section 8.7) is a batch; a card is in it when a commit of the batch that carries
+  a `Batch-member:` line names the card on a Card line.
+- **Landed**: the landings of section 4.1, and the commit of a closing landing no revert cancelled.
+- **Closed** is `done` or `verified`, or a closing landing; **open** is neither closed nor
+  `dropped`; **blocked** is open and `blocked` or with a `blocked_on`.
+- **Waves**: among the cards asked about, 1 for a card that depends on none of them, else one more
+  than the highest wave of those it depends on (the longest path over `depends_on`); a cycle names
+  its cards. **Next**: the open cards `ready`, with no `blocked_on`, every card of `depends_on` closed (one
+  without a card file, or an item that is no text, is not), by wave and then ID. A holder does not take a card out of next: it is
+  shown beside it, and `jst cards next --free` leaves held cards out.
+
+`jst stage show STAGE` gives the cards whose file says `"stage": "STAGE"`, with `next:` and
+`blocked:`; `jst cards next [--stage STAGE]` the next cards of the stage, or of the project;
+`jst cards show ID` one card, its landings and its whole front matter. Exit 0 shown (an empty list
+too); 1 the `depends_on` of the cards asked about go round in a cycle (`stage show` still prints its
+rows, without waves and `next:`; `cards show` asks about no other card and has no such exit); 2 the
+request, a project with no `cards` section on `cards.branch`, a card file, a binding or git unusable,
+or an unknown stage or card; 5 git output of an unexpected shape.
+
+`jst status` reads the same board for its `stages`: one row per stage with an open card, its open
+cards counted by state, `next`, `held` and `blocked`. Git has 20 seconds to answer, a read that ends
+later is `unknown`, and the source is no part of whether the report is complete: a failure, or a
+cycle, is said in its place and changes neither the exit status nor the word `status.repository`
+answers with over MCP.
 
 ## 5. Processes: `jst bg`, `jst procs`, `jst wait`, `jst lock`
 
@@ -1295,8 +1341,8 @@ folder, a write cut short (`.….partial`) included, is not read. `Cards` reads 
 `Bound` lists the bindings of the branches the clone has, asked of git once, so the binding of a
 branch that is gone reads as none. A lookup that fails is said, never taken for no binding (a detached HEAD is no binding).
 Its readers are `jst land`, which without `--card` takes the bound cards for it unless a flag or
-`cards.binding_defaults` says no ([land.md](land.md) section 3), `jst batch add` (section 8.7) and
-`jst cards held`; `jst review` and
+`cards.binding_defaults` says no ([land.md](land.md) section 3), `jst batch add` (section 8.7),
+`jst cards held` and the board of cards (section 4.6); `jst review` and
 `jst brief` never read it ([W-157](../decisions/W-157-jackstay-helps-the-harness-decides.md)).
 
 **A branch that goes without jst.** Its binding stays: a branch deleted and made again under the name
