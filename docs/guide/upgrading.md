@@ -89,7 +89,9 @@ bound to (`--card`), in the clone's `.git/jackstay`, and makes no branch while i
 In a sandboxed Claude Code session, `jst setup`, run once outside the sandbox, grants the folder.
 
 **Which copy of `cards.branch` is read.** `jst cards` and `jst lint range` read the copy of the remote
-`github.remote` names, when it is set, before `origin`'s.
+`github.remote` names, when it is set, before `origin`'s. So they refuse (exit 2) a `github` section
+that cannot be used, one without `account` for example, as `jst start` does; `jst check` names the
+problem.
 
 ## Upgrading to 0.7.2
 

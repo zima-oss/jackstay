@@ -26,7 +26,8 @@ type Policy struct {
 // ReadPolicy reads the card policy of the repository git asks. Which branch is cards.branch and
 // which remote is github.remote come from checkout, the jackstay.json of the caller's checkout; the
 // rest from the committed file on that branch. Nothing is fetched. A *project.Problem (exit 2) when
-// there is no such branch, or its file has no usable `cards` section.
+// there is no such branch, or its file has no usable `cards` section. checkout is loaded as for
+// ResolveBranch.
 func ReadPolicy(git gitcli.Git, checkout settings.Config) (Policy, error) {
 	here := repoWith(git, checkout)
 	ref, err := here.resolveBranch(cardsBranch(checkout.Section("cards")))
@@ -92,7 +93,9 @@ func (policy Policy) CardFiles(git gitcli.Git, work string, ids []string) (map[s
 
 // ResolveBranch is the ref cards.branch is read from in the repository git asks, for every command
 // that reads cards: the remote-tracking copy (that of github.remote first, when checkout, the
-// caller's jackstay.json, sets it), unless the local branch is ahead of it.
+// caller's jackstay.json, sets it), unless the local branch is ahead of it. checkout must be loaded
+// with `github` and `cards` needed (config.Load): it leaves out an unusable section nobody needs, and
+// another remote's copy would be read without a word.
 func ResolveBranch(git gitcli.Git, checkout settings.Config) (string, error) {
 	return repoWith(git, checkout).resolveBranch(cardsBranch(checkout.Section("cards")))
 }

@@ -134,7 +134,7 @@ func cardsCommand(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	proj, err := project.Here([]string{"cards"})
+	proj, err := project.Here([]string{"cards", "github"}) // github.remote says which copy of cards.branch is read
 	if err != nil {
 		return project.Fail("%v", err)
 	}
@@ -730,7 +730,7 @@ func rangeCommand(args []string, stdout io.Writer) error {
 	if len(args) != 1 || !strings.Contains(args[0], "..") || strings.HasPrefix(args[0], "-") {
 		return project.Fail(rangeUsage)
 	}
-	proj, err := project.Here([]string{"cards"})
+	proj, err := project.Here([]string{"cards", "github"}) // github.remote says which copy of cards.branch is read
 	if err != nil {
 		return project.Fail("%v", err)
 	}

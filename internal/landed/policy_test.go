@@ -1,6 +1,7 @@
 package landed
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
@@ -56,10 +57,12 @@ func TestTheBranchRule(t *testing.T) {
 	}
 }
 
-// `jst cards` reads the branch by the same rule: github.remote's copy, not origin's.
-func TestCardsReadsGithubRemote(t *testing.T) {
+// twoRemotes is a repository whose main says something else on each of its remotes, origin and
+// upstream, and whose `github` section (its JSON) names upstream.
+func twoRemotes(t *testing.T, github string) {
+	t.Helper()
 	repo := testrepo.New(t, map[string]string{
-		"jackstay.json":           strings.Replace(config("pr"), `"cards"`, `"github": {"account": "someone", "remote": "upstream"}, "cards"`, 1),
+		"jackstay.json":           strings.Replace(config("pr"), `"cards"`, `"github": `+github+`, "cards"`, 1),
 		"docs/tasks/APP-150-a.md": card("open", "[]")})
 	t.Setenv("GIT_AUTHOR_DATE", "2026-03-02T00:00:00Z")
 	t.Setenv("GIT_COMMITTER_DATE", "2026-03-02T00:00:00Z")
@@ -69,12 +72,35 @@ func TestCardsReadsGithubRemote(t *testing.T) {
 		repo.Git("checkout", "-q", "--detach", base)
 		repo.Git("update-ref", "refs/remotes/"+remote+"/main", repo.Commit(subject+"\n\nCard: APP-150", map[string]string{"s": subject}))
 	}
+}
+
+// `jst cards` reads the branch by the same rule: github.remote's copy, not origin's.
+func TestCardsReadsGithubRemote(t *testing.T) {
+	twoRemotes(t, `{"account": "someone", "remote": "upstream"}`)
 	out, errs, code := cardsRun(t, "--json")
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errs)
 	}
 	if got := strings.Join(landedOf(t, out)["APP-150"], "|"); got != "on the project" {
 		t.Errorf("landed %q", got)
+	}
+}
+
+// A mistake elsewhere in `github` makes its remote unknown: `jst cards` and `jst lint range` refuse,
+// naming it, and never read origin's copy in place of the one the section names.
+func TestAnUnusableGithubSectionIsRefusedNotIgnored(t *testing.T) {
+	for github, problem := range map[string]string{
+		`{"account": "not a login", "remote": "upstream"}`: "`github.account` is not a GitHub login",
+		`{"remote": "upstream"}`:                           "`github.account` is missing",
+	} {
+		twoRemotes(t, github)
+		if out, errs, code := cardsRun(t, "--json"); code != 2 || out != "" || !strings.Contains(errs, problem) {
+			t.Errorf("jst cards with %s: exit %d: %s %s", github, code, out, errs)
+		}
+		var out, errs bytes.Buffer
+		if code := runRange([]string{"HEAD~1..HEAD"}, nil, &out, &errs); code != 2 || !strings.Contains(errs.String(), problem) {
+			t.Errorf("jst lint range with %s: exit %d: %s %s", github, code, &out, &errs)
+		}
 	}
 }
 

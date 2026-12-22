@@ -164,7 +164,8 @@ What changed in each jackstay release, newest first. The form follows
   `paths.sets.human: [".claude/settings.json"]`.
 
 - `jst cards` and `jst lint range` read the copy of `cards.branch` of the remote `github.remote`
-  names, when it is set, before `origin`'s, as `jst start` and `jst land` choose their remote.
+  names, when it is set, before `origin`'s, as `jst start` and `jst land` choose their remote. A
+  `github` section that cannot be used is refused (exit 2), no longer passed over.
 - `jst mcp`'s `branch.start` is a run, like `land.run`: it answers with the run's id, and once it
   ended with exit status 0 `runs.status` gives `start` (`branch`, `worktree` and `cards`, an empty
   list for a branch bound to none). A fetch, a wait for the name's lock or a `post-checkout` hook no

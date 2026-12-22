@@ -1222,7 +1222,8 @@ committed `jackstay.json` on `cards.branch` (its `extends` read there too), neve
 file or the start commit's. `landed.ResolveBranch` says which copy of that branch: the
 remote-tracking one (`github.remote`'s when it is set, else `origin`'s, else the first remote that
 has it), unless the local branch is ahead of it; `jst cards` reads the same one. Only the names of the
-branch and of the remote come from the checkout's file. Nothing is fetched for it: `jst start` reads
+branch and of the remote come from the checkout's file, whose `cards` and `github` sections must
+both be usable (else exit 2): a mistake in `github` never means another remote's copy. Nothing is fetched for it: `jst start` reads
 after its own fetch. A card's file is looked for at the commit the branch starts from, then on that
 branch (`Policy.CardFiles`). `jst start` is its one caller so far, and no command acts on
 `cards.exclusive` or `cards.binding_defaults` yet.
