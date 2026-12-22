@@ -50,8 +50,8 @@
 - **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a
   long one answers with a run id: read it with `runs.status` until it is not running.
   `land.confirm` merges on the host: call it only after a person approved that change and its head.
-- **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`; check with
-  `jst lint range origin/trunk..HEAD` before pushing; `jst cards ID` shows what landed per card.
+- **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`:
+  `jst lint pr` judges a pull request's description; `jst cards ID` shows what landed per card.
   A new card keeps `"commits": []`: its commits are the `Card:` lines, never written into the card.
 - **A branch's cards**: `jst start NAME --card ID` binds a branch to cards;
   `jst land` names bound cards in the `Card:` line; `jst cards held` lists cards a

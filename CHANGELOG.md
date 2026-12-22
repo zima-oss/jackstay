@@ -132,7 +132,8 @@ What changed in each jackstay release, newest first. The form follows
 
 - The block `jst adopt` writes into `AGENTS.md` lists what the branch, batch and card commands do,
   with no order of work, and says a harness may make its own worktrees (W-157, W-158). Run
-  `jst adopt --apply` to bring a project's block up to date.
+  `jst adopt --apply` to bring a project's block up to date. The cards item names the check that
+  fits `cards.unit`: `jst lint pr` for `pr`, `jst lint range` for `commit`.
 - In schema 6, `test.selection`'s rules, `land.human_paths` and `guard.rules.<id>.paths` name path
   sets (`paths.sets`) where schema 5 wrote globs: a rule is `{"set": NAME, "scope": S}`. An
   unknown set is refused listing the known ones; a set with a `~/` glob is refused for selection

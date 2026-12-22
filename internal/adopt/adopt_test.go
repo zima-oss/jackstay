@@ -292,7 +292,7 @@ func TestAProjectWithEverySectionIsAdoptedOnceAndThenLeftAlone(t *testing.T) {
 	if !strings.Contains(read(t, root, "jackstay.json"), `"pin": "v0.5.0"`) {
 		t.Fatal("the pin was not recorded in jackstay.json")
 	}
-	if agents := read(t, root, "AGENTS.md"); !strings.Contains(agents, "jst lock -- COMMAND") || !strings.Contains(agents, "origin/main..HEAD") {
+	if agents := read(t, root, "AGENTS.md"); !strings.Contains(agents, "jst lock -- COMMAND") || !strings.Contains(agents, "`jst lint pr` judges") {
 		t.Fatalf("the block lacks the project's items:\n%s", agents)
 	}
 }

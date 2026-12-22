@@ -18,7 +18,7 @@ var everySection = map[string]any{
 	"lock":     map[string]any{"enabled": true},
 	"guard":    map[string]any{"rules": map[string]any{}},
 	"github":   map[string]any{"account": "someone"},
-	"cards":    map[string]any{"branch": "trunk", "series": "S", "template": "docs/card.md"},
+	"cards":    map[string]any{"unit": "pr", "branch": "trunk", "series": "S", "template": "docs/card.md"},
 	"ids":      map[string]any{"S": map[string]any{}},
 	"records":  map[string]any{"S": map[string]any{}},
 	"changes":  map[string]any{},
@@ -57,6 +57,9 @@ func TestTheBlockGolden(t *testing.T) {
 			"paths": map[string]any{"sets": map[string]any{"ci": []any{".github/**"}}},
 			"land":  map[string]any{"autonomy": "prepare", "alone": []any{"ci"}}}, Has: everyCommand},
 		"lock-repository": {Config: map[string]any{"jackstay_schema": 3, "lock": map[string]any{"enabled": true, "scope": "repository"}},
+			Has: everyCommand},
+		// The Card line's judge follows cards.unit: here each commit carries one, above the description.
+		"cards-commit": {Config: map[string]any{"jackstay_schema": 3, "cards": map[string]any{"unit": "commit", "branch": "trunk"}},
 			Has: everyCommand},
 		"no-section": {Config: map[string]any{"jackstay_schema": 1, "project": "bare"}, Has: everyCommand},
 		// CI covers x-build as x-go's dep; `jst test changed` is named only with a selection.
@@ -111,7 +114,7 @@ func TestAnItemNamingACommandThisJackstayLacksIsLeftOut(t *testing.T) {
 func TestEveryItemIsPrintedForSomeConfig(t *testing.T) {
 	text := Render(Inputs{Config: everySection, Has: everyCommand})
 	for _, word := range []string{"jst test gate", "jst wait", "jst bg", "jst lock", "jst start", "jst discard", "the guard refuses",
-		"jst land --title", "jst checks run-wait", "jst review", "origin/trunk..HEAD", "jst id next", "jst new", "jst changes new", "jst release prepare",
+		"jst land --title", "jst checks run-wait", "jst review", "jst lint pr", "jst id next", "jst new", "jst changes new", "jst release prepare",
 		"jst log", "jst status", "jst brief save", "jst receipts export", "jst profile export", "jst owner", "jst adopt --plan",
 		"jst setup --plan", "jst setup --chat", "returns in jackstay 1", "jst hook claude", "jst test plan changed", "jst cards new --from-review"} {
 		if !strings.Contains(text, word) {
@@ -127,13 +130,30 @@ func TestEveryItemIsPrintedForSomeConfig(t *testing.T) {
 // its worktrees, or what a card's branch is for.
 func TestTheBlockPrescribesNoOrderOfWork(t *testing.T) {
 	order := regexp.MustCompile(`(?i)work for a card|starts with|work there|files the rounds under|ask the owner to run|to start|next step|` +
-		`after a compaction|as their branches have them|, then in its worktree|once per slice|then land|land the batch with|instead of .git worktree`)
+		`after a compaction|as their branches have them|, then in its worktree|once per slice|then land|land the batch with|instead of .git worktree|before pushing`)
 	text := strings.Join(strings.Fields(Render(Inputs{Config: everySection, Has: everyCommand})), " ")
-	if found := order.FindAllString(text, -1); len(found) > 0 {
-		t.Errorf("the block prescribes: %q", found)
+	commit := Render(Inputs{Config: map[string]any{"cards": map[string]any{"unit": "commit"}}, Has: everyCommand})
+	for unit, block := range map[string]string{"pr": text, "commit": strings.Join(strings.Fields(commit), " ")} {
+		if found := order.FindAllString(block, -1); len(found) > 0 {
+			t.Errorf("unit %s: the block prescribes: %q", unit, found)
+		}
 	}
 	if !strings.Contains(strings.ToLower(text), "never rebase a slice that is in a batch") {
 		t.Error("the batch item lost its rebase constraint")
+	}
+}
+
+// In a `pr` project a branch's commits carry no Card line, so `jst lint range` fails there by
+// design: the block names `jst lint pr` for that unit, and the range only where commits carry it.
+func TestTheCardsItemNamesTheJudgeOfItsUnit(t *testing.T) {
+	for unit, want := range map[string][2]string{
+		"pr":     {"`jst lint pr` judges", "jst lint range"},
+		"commit": {"`jst lint range origin/trunk..HEAD` judges", "jst lint pr"},
+	} {
+		text := Render(Inputs{Config: map[string]any{"cards": map[string]any{"unit": unit, "branch": "trunk"}}, Has: everyCommand})
+		if !strings.Contains(text, want[0]) || strings.Contains(text, want[1]) {
+			t.Errorf("unit %s: want %q and no %q in:\n%s", unit, want[0], want[1], text)
+		}
 	}
 }
 

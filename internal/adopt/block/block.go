@@ -102,7 +102,7 @@ var items = []item{
 			"  event; `jst review check BASE..REV --task NAME` says if it is clear.\n" +
 			"  Before calling a finding a blocker, check its rating: an unusual one blocks only with an ordinary-work path.")},
 	{id: "mcp", commands: []string{"mcp"}, wanted: always, text: mcpText},
-	{id: "cards", commands: []string{"lint range", "cards", "start", "cards held"}, wanted: hasSection("cards"), text: cardsText},
+	{id: "cards", commands: []string{"lint pr", "lint range", "cards", "start", "cards held"}, wanted: hasSection("cards"), text: cardsText},
 	{id: "cards-from-review", commands: []string{"cards new"}, wanted: func(config map[string]any) bool {
 		series, _ := section(config, "cards")["series"].(string)
 		template, _ := section(config, "cards")["template"].(string)
@@ -381,8 +381,13 @@ func cardsText(config map[string]any) string {
 	if branch == "" {
 		branch = "main"
 	}
-	text := "- **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`; check with\n" +
-		"  `jst lint range origin/" + branch + "..HEAD` before pushing; `jst cards ID` shows what landed per card.\n" +
+	// Where the unit is the pull request, a branch's own commits carry no line: its description does.
+	judge := "`jst lint pr` judges a pull request's description"
+	if unit, _ := section(config, "cards")["unit"].(string); unit == "commit" {
+		judge = "`jst lint range origin/" + branch + "..HEAD` judges each commit"
+	}
+	text := "- **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`:\n  " + judge +
+		"; `jst cards ID` shows what landed per card.\n" +
 		"  A new card keeps `\"commits\": []`: its commits are the `Card:` lines, never written into the card.\n" +
 		"- **A branch's cards**: `jst start NAME --card ID` binds a branch to cards;\n  "
 	if section(config, "land") != nil {
