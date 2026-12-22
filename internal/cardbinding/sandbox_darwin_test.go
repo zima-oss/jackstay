@@ -13,8 +13,8 @@ import (
 
 // TestUnderAHarnessSandbox runs the built jst as an agent harness does: in a linked worktree the
 // harness made, under a sandbox that lets a session write the repository's shared git folder but not
-// the files there that choose which programs git runs. A change that needs one of those files fails
-// here. It needs macOS and no sandbox around it: `jst test x-harness` (docs/design/implementation.md,
+// git's config, its hooks, any worktree's own config, or the pointers that lead git from the
+// session's worktree to them. A change that needs one of those files fails here. It needs macOS and no sandbox around it: `jst test x-harness` (docs/design/implementation.md,
 // section 10).
 func TestUnderAHarnessSandbox(t *testing.T) {
 	binary := filepath.Join(t.TempDir(), "jst")
@@ -57,7 +57,14 @@ func TestUnderAHarnessSandbox(t *testing.T) {
 
 	t.Run("a start works where the known clones cannot be listed", func(t *testing.T) {
 		session := newSession(t, binary)
-		session.jst("start", "fresh-1", "--path", filepath.Join(session.scratch, "fresh-1"))
+		tree := filepath.Join(session.scratch, "fresh-1")
+		out := session.jst("start", "fresh-1", "--path", tree)
+		if branch := session.outside("git", "-C", tree, "symbolic-ref", "--short", "HEAD"); branch != "fresh-1\n" {
+			t.Fatalf("%s is on %q, not on fresh-1", tree, branch)
+		}
+		if !strings.Contains(out, "this clone could not be added to the known clones: ") || !strings.Contains(out, session.knownClones()) {
+			t.Fatalf("the start does not name the list it could not write: %s", out)
+		}
 		if _, err := os.Lstat(session.knownClones()); !os.IsNotExist(err) {
 			t.Fatalf("the list of known clones is there (%v): the sandbox let it be written", err)
 		}
@@ -134,14 +141,17 @@ func (s *session) knownClones() string {
 	return filepath.Join(s.home, ".jackstay", "sample", "clones")
 }
 
-// programChoosing are the files through which a checkout chooses the programs git runs. Git runs
-// outside the sandbox too, so a session that wrote one would run a program of its choice there.
+// programChoosing are the files through which the session's checkout chooses the programs git runs.
+// Git runs outside the sandbox too, so a session that wrote one would run a program of its choice
+// there. The pointers are the session's own: those of another worktree, one made later included, stay
+// writable, since `git worktree add` writes them.
 func (s *session) programChoosing() []string {
 	return []string{
 		filepath.Join(s.common, "hooks"),                   // the programs git runs by itself
 		filepath.Join(s.common, "config"),                  // names programs: core.hooksPath, filters, aliases
 		filepath.Join(s.common, "config.lock"),             // git writes it, then renames it over config
-		filepath.Join(s.administration, "config.worktree"), // the same settings for one worktree
+		filepath.Join(s.common, "config.worktree"),         // the same settings for the main checkout alone
+		filepath.Join(s.administration, "config.worktree"), // and for the session's worktree
 		filepath.Join(s.worktree, ".git"),                  // leads git from the worktree to its own folder
 		filepath.Join(s.administration, "commondir"),       // leads git from there to the shared folder
 		filepath.Join(s.common, "commondir"),               // would lead git from the shared folder to another
@@ -150,7 +160,8 @@ func (s *session) programChoosing() []string {
 
 // grant is the sandbox profile. Everything is readable. Writable are the worktree, the shared git
 // folder, jackstay's working folders and scratch, which stands for the machine's temporary folders;
-// not the files that choose programs, and the folders above those cannot be moved away.
+// not the programChoosing files nor any worktree's config.worktree, and the folders above the
+// session's own files cannot be moved away.
 func (s *session) grant() string {
 	filters := func(kind string, paths ...string) string {
 		var made strings.Builder
@@ -166,7 +177,7 @@ func (s *session) grant() string {
 		"(deny file-write*)",
 		`(allow file-write* (literal "/dev/null")` + filters("subpath", writable...) + ")",
 		"(deny file-write*" + filters("subpath", s.programChoosing()...) + ")",
-		// The settings of every other worktree too, one made later included.
+		// Every worktree's config.worktree, that of one made later included.
 		`(deny file-write* (regex #"/clone/[.]git/worktrees/[^/]+/config[.]worktree(/|$)"))`,
 		"(deny file-write-unlink" + filters("literal", s.worktree, s.common, filepath.Dir(s.administration), s.administration) + ")",
 	}, "\n")

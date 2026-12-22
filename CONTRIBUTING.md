@@ -22,15 +22,16 @@ Linux. Hugo, for the documentation site, is run by the justfile at its pinned ve
 to install.
 
     just build          # .build/jst from this checkout; bin/jst builds and runs it
-    bin/jst test gate   # every check a pull request needs: gofmt, go vet, golangci-lint, every test
-                        # (unit and integration, with the race detector), govulncheck, gosec, the docs
+    bin/jst test gate   # every check a pull request needs: gofmt, go vet, golangci-lint, the unit
+                        # and integration tests (with the race detector), govulncheck, gosec, the docs
                         # check (the documents, and the site built from them)
 
 The `gate` scope (`jackstay.json`) runs the scopes `x-check`, `x-go`, `x-sec`, `x-docs` and `x-repo`
 (`internal/docs`), each once. CI runs the same scopes on Linux in one job, `jst test ci (linux)`, on every pull request.
 Run the gate before you push; a pull request whose gate is red is not reviewed. While you work, run the tests of what you changed (`go test
 ./internal/<package>/`, with `-tags integration` for the tests that start real processes or real
-git), and the whole gate at the end.
+git), and the whole gate at the end. One test that starts real processes is in neither: the sandbox check, which
+needs macOS and has the tag `harness` (`jst test x-harness`, below).
 
 ## What a change keeps true
 
@@ -43,7 +44,7 @@ git), and the whole gate at the end.
 - **Both systems.** jackstay runs on macOS and Linux. CI runs the gate's scopes on Linux only; code under
   `*_darwin.go` is checked on a Mac by a maintainer (`jst test uncovered`) before an install and a release. That run
   includes `x-harness`, which no gate runs: the built `jst` in a linked worktree, under a sandbox like the ones agent
-  harnesses use, which denies writes to git's config and hooks. Run it yourself on a Mac (`bin/jst test x-harness`) after
+  harnesses use, which denies writes to git's config and hooks, among others. Run it yourself on a Mac (`bin/jst test x-harness`) after
   a change to the card bindings or to `jst start`. Run `just darwin-smoke` for a focused local
   check of process shutdown, the hook, installation recovery, receipts and clean-copy tests
   ([W-083](docs/decisions/W-083-no-macos-job-in-ci.md)).

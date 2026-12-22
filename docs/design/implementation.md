@@ -1725,8 +1725,9 @@ runs the recipes in order for a quick local pass; it is not what CI runs. Outsid
 before an install), `guard-latency` (timing is no pass or fail on a shared machine) and the scope
 `x-harness` (`//go:build harness`, macOS only): the built `jst` binds, unbinds and starts branches in
 a linked worktree under a `sandbox-exec` profile like an agent harness's, which lets a session write
-the shared git folder but not its config, its hooks or the pointers that lead git to them. No CI job
-runs it; `jst test uncovered` on a Mac does. The justfile
+the shared git folder but not git's config, its hooks, any worktree's `config.worktree` or the
+pointers of the session's own worktree (`.git` and `commondir`); the pointers of other worktrees, one
+made later included, stay writable. No CI job runs it; `jst test uncovered` on a Mac does. The justfile
 sets `GOCACHE`, `GOMODCACHE`, `GOLANGCI_LINT_CACHE` and `HUGO_CACHEDIR` for every recipe.
 
 **The workflow** `.github/workflows/gate.yml` has one job, `jst test ci (linux)`, which runs
