@@ -1171,7 +1171,7 @@ Restore a brief after Claude Code compaction.
 ```text
 usage: jst brief claude-hook
 
-Use in an opt-in Claude Code SessionStart hook with matcher compact. Emits context only for this exact worktree: first a `Card: ID — title (state)` line for each card its branch is bound to (jst start --card), then a fresh brief.
+Use in an opt-in Claude Code SessionStart hook with matcher compact. Emits context only for a fresh brief in this exact worktree.
 
 exit: 0 context or no context; 2 invalid arguments.
 
@@ -1213,7 +1213,7 @@ Show this worktree's saved task brief.
 ```text
 usage: jst brief show
 
-Print JSON with revision, freshness and brief (null after clear); first, cards: a `Card: ID — title (state)` line for each card this worktree's branch is bound to (jst start --card), when it is bound to any.
+Print JSON with revision, freshness and brief (null after clear).
 
 exit: 0 printed; 2 invalid arguments or unavailable state.
 

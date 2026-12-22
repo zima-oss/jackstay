@@ -12,16 +12,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
 
-	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/gitcli"
-	"github.com/zima-oss/jackstay/internal/project"
 	"github.com/zima-oss/jackstay/internal/series"
 )
 
@@ -231,45 +228,8 @@ func Current(ctx context.Context, git Git) (string, []string, error) {
 	return branch, ids, err
 }
 
-// Describe is the line that names a bound card: `Card: ID — title (state)`, read from the card's
-// file in the checkout at root by the `cards` section (its `title` member, else its first `# `
-// heading). What cannot be read is left out: `Card: ID (no card file)` when the file is not there.
-func Describe(root string, section map[string]any, id string) string {
-	rules, err := cards.FromSection(section)
-	if err != nil {
-		return "Card: " + id
-	}
-	repo := project.Repo{Root: root}
-	entries, err := repo.ReadDir(rules.Dir)
-	if err != nil {
-		return "Card: " + id + " (no card file)"
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || rules.IDOfFile(entry.Name()) != id {
-			continue
-		}
-		data, err := repo.ReadFile(path.Join(rules.Dir, entry.Name()))
-		if err != nil {
-			return "Card: " + id
-		}
-		matter, err := series.ReadFrontMatter(string(data))
-		if err != nil {
-			return "Card: " + id
-		}
-		line := "Card: " + id
-		if title := titleOf(matter); title != "" {
-			line += " — " + title
-		}
-		if state, _ := matter.Get("state"); state != nil {
-			line += fmt.Sprintf(" (%v)", state)
-		}
-		return line
-	}
-	return "Card: " + id + " (no card file)"
-}
-
-// titleOf is a card's `title` member, else the text of its body's first `# ` heading.
-func titleOf(matter series.FrontMatter) string {
+// Title is a card's `title` member, else the text of its body's first `# ` heading.
+func Title(matter series.FrontMatter) string {
 	if title, _ := matter.Get("title"); title != nil {
 		if text, ok := title.(string); ok && strings.TrimSpace(text) != "" {
 			return strings.TrimSpace(text)

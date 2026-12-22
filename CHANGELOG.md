@@ -59,9 +59,7 @@ What changed in each jackstay release, newest first. The form follows
   `post-checkout` hook, say) keeps the branch and says what is left. Without `--card`, `jst land` names the bound cards in a new change request's description beside the
   commits' lines; `--closes` finishes them all and `--closes ID` one of them (also with `--card`).
   An open change request or a `--body-file` keeps its description unless `--closes` is given.
-  `jst review` without `--task` files its rounds under the one bound card, and `jst brief show`
-  and `jst brief claude-hook` start with `Card: ID — title (state)`. `jst tidy --fix` removes the
-  binding with the branch.
+  `jst tidy --fix` removes the binding with the branch.
 - `card-line-incomplete`: where `cards.unit` is `pr`, `jst land` and `jst lint pr` refuse a
   description that lacks a card, a `(closes)` or a `Batch-member:` line one of the change's commits
   gives, naming the commit that brought each and the full lines to paste. `jst lint pr` judges it

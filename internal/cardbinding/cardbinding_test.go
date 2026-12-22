@@ -2,7 +2,6 @@ package cardbinding
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -10,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/zima-oss/jackstay/internal/gitcli"
+	"github.com/zima-oss/jackstay/internal/series"
 )
 
 func newRepo(t *testing.T) string {
@@ -105,36 +105,19 @@ func TestCurrentWithATagOfTheBranchsName(t *testing.T) {
 	}
 }
 
-func TestDescribe(t *testing.T) {
-	root := t.TempDir()
-	folder := filepath.Join(root, "docs", "cards")
-	if err := os.MkdirAll(folder, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	files := map[string]string{
-		"T-1-a.md": "---\n{\"id\": \"T-1\", \"title\": \"Parse dates\", \"state\": \"active\"}\n---\n# Other\n",
-		"T-2-b.md": "---\n{\"id\": \"T-2\", \"state\": \"done\"}\n---\nText.\n# Empty state\n",
-		"T-3-c.md": "no front matter\n",
-	}
-	for name, text := range files {
-		if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o600); err != nil {
+func TestTitle(t *testing.T) {
+	for text, want := range map[string]string{
+		"---\n{\"id\": \"T-1\", \"title\": \" Parse dates \"}\n---\n# Other\n": "Parse dates",
+		"---\n{\"id\": \"T-2\", \"title\": \"\"}\n---\nText.\n# Empty state\n": "Empty state",
+		"---\n{\"id\": \"T-3\"}\n---\nText.\n":                                 "",
+	} {
+		matter, err := series.ReadFrontMatter(text)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	section := map[string]any{"dir": "docs/cards", "id": "T-[0-9]+"}
-	cases := map[string]string{
-		"T-1": "Card: T-1 — Parse dates (active)",
-		"T-2": "Card: T-2 — Empty state (done)",
-		"T-3": "Card: T-3",
-		"T-4": "Card: T-4 (no card file)",
-	}
-	for id, want := range cases {
-		if got := Describe(root, section, id); got != want {
-			t.Errorf("%s: got %q, want %q", id, got, want)
+		if got := Title(matter); got != want {
+			t.Errorf("%q: got %q, want %q", text, got, want)
 		}
-	}
-	if got := Describe(root, nil, "T-1"); got != "Card: T-1" {
-		t.Errorf("no cards section: %q", got)
 	}
 }
 
