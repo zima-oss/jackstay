@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/cardbinding"
+	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/hosting"
@@ -99,9 +100,37 @@ func (chosen options) marked(ids []string) []string {
 type boundCards struct {
 	// line is the Card line of the bound cards this call writes into the description ("": none).
 	line string
-	// shown is the `bound cards: …` line, which names those cards, or none, and the commit the card
-	// policy was read at; "" when there is nothing to say (no binding, and no flag asked).
-	shown string
+	// ids are the cards line names.
+	ids []string
+	// policy is the commit the card policy was read at; "" when there is nothing to say (no binding
+	// and no flag, or no policy to read).
+	policy string
+}
+
+// sayBound says ids as the bound cards taken, on standard output; nothing without a policy.
+func (work *session) sayBound(bound boundCards, ids []string) {
+	if bound.policy == "" {
+		return
+	}
+	names := "none"
+	if len(ids) > 0 {
+		names = strings.Join(ids, ", ")
+	}
+	work.say("bound cards: %s (policy at %s)", names, short(bound.policy, 10))
+}
+
+// boundIn are those of the bound cards this call takes that a description names as asked: the card,
+// and `(closes)` with it where --closes finishes it. rules read the description's Card lines.
+func (chosen options) boundIn(bound boundCards, rules cards.Rules, description string) []string {
+	items := strings.Split(strings.TrimPrefix(rules.UnionOf([]string{description}).Card, "Card: "), ", ")
+	var held []string
+	for _, id := range bound.ids {
+		asked := chosen.marked([]string{id})[0]
+		if slices.Contains(items, asked) || slices.Contains(items, id+" (closes)") {
+			held = append(held, id)
+		}
+	}
+	return held
 }
 
 // bindingWanted is what the call itself says of the bound cards: off with --card, which wins, or
@@ -116,7 +145,7 @@ func (chosen options) bindingWanted() *bool {
 
 // boundCards decides whether the bound cards stand in for --card, once the base is fetched: a flag
 // of the call, else `cards.binding_defaults` of the committed policy on cards.branch
-// (landed.ReadPolicy). A bare --closes finishes them all, --closes ID one of them. Without --closes,
+// (landed.ReadPolicyFetched). A bare --closes finishes them all, --closes ID one of them. Without --closes,
 // an open change request or --body-file keeps the description it has: a second call (after a pending
 // wait, say) must not undo the `(closes)` an earlier one wrote. A base without a `cards` section
 // takes none, and one whose `cards.unit` is commit has its Card lines in the commits.
@@ -141,11 +170,12 @@ func (work *session) boundCards(open bool, baseFile []byte) (boundCards, error) 
 			return boundCards{}, nil
 		}
 	}
-	policy, err := landed.ReadPolicy(work.realGit(), work.config)
 	wanted := chosen.bindingWanted()
+	// left says the description takes no bound card, whatever the policy says.
+	left := !closing && ((wanted != nil && !*wanted) || !inDescription || open || chosen.bodyFile != "")
+	policy, err := landed.ReadPolicyFetched(work.realGit(), work.config, work.remoteName, work.base)
 	switch {
-	case err != nil && ((wanted != nil && !*wanted && !closing) || (unread == nil && len(ids) == 0)):
-		// Nothing is taken, whatever the policy says: it is not worth a refusal.
+	case err != nil && (left || (unread == nil && len(ids) == 0)):
 		return boundCards{}, nil
 	case err != nil:
 		return boundCards{}, failf(exitInvalid, "whether branch %s's bound cards are taken cannot be told: %v; give --card ID, "+
@@ -153,21 +183,18 @@ func (work *session) boundCards(open bool, baseFile []byte) (boundCards, error) 
 	case wanted == nil:
 		wanted = &policy.BindingDefaults
 	}
-	shown := func(names string) string {
-		return fmt.Sprintf("bound cards: %s (policy at %s)", names, short(policy.Commit, 10))
-	}
-	none := boundCards{shown: shown("none")}
+	none := boundCards{policy: policy.Commit}
 	switch {
+	case left:
+		return none, nil
 	case !*wanted && closing:
 		return boundCards{}, failf(exitInvalid, "--closes marks cards finished, and the cards branch %s is bound to are not taken "+
 			"(%s): give --card ID, or --binding-defaults", work.branch, offBecause(chosen, policy))
 	case !*wanted:
 		return none, nil
-	case !inDescription && closing:
+	case !inDescription:
 		return boundCards{}, failf(exitInvalid, "--closes marks cards finished in the description, and the Card lines of %s are "+
 			"in the commits (`cards.unit` is commit): write `Card: ID (closes)` in a commit, or give --card ID", work.base)
-	case !inDescription, !closing && (open || chosen.bodyFile != ""):
-		return none, nil
 	case unread != nil:
 		return boundCards{}, failf(exitInvalid, "%v", unread)
 	case len(ids) == 0:
@@ -176,7 +203,7 @@ func (work *session) boundCards(open bool, baseFile []byte) (boundCards, error) 
 	if err := chosen.closesAmong(ids, "the cards branch "+work.branch+" is bound to"); err != nil {
 		return boundCards{}, err
 	}
-	return boundCards{line: "Card: " + strings.Join(chosen.marked(ids), ", "), shown: shown(strings.Join(ids, ", "))}, nil
+	return boundCards{line: "Card: " + strings.Join(chosen.marked(ids), ", "), ids: ids, policy: policy.Commit}, nil
 }
 
 // offBecause says what turned the bound cards off: the call's flag, else the policy's key.

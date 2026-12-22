@@ -29,7 +29,22 @@ type Policy struct {
 // there is no such branch, or its file has no usable `cards` section. checkout is loaded as for
 // ResolveBranch.
 func ReadPolicy(git gitcli.Git, checkout settings.Config) (Policy, error) {
+	return repoWith(git, checkout).readPolicy(checkout)
+}
+
+// ReadPolicyFetched is ReadPolicy for a caller that has just fetched branch from remote: when branch
+// is cards.branch, that remote's copy is the one asked first, so that another remote's older copy is
+// not read in its place. The local branch is still read where it is ahead.
+func ReadPolicyFetched(git gitcli.Git, checkout settings.Config, remote, branch string) (Policy, error) {
 	here := repoWith(git, checkout)
+	if cardsBranch(checkout.Section("cards")) == branch {
+		here.remote = remote
+	}
+	return here.readPolicy(checkout)
+}
+
+// readPolicy is ReadPolicy, the branch looked for on here's remote first.
+func (here repo) readPolicy(checkout settings.Config) (Policy, error) {
 	ref, err := here.resolveBranch(cardsBranch(checkout.Section("cards")))
 	if err != nil {
 		return Policy{}, err

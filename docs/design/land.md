@@ -171,7 +171,8 @@ whose ID the base's `cards.id` does not match: the union would drop it, and a cl
 Whether the bound cards stand in is decided after the plan's fetch of the base: `--card` leaves them
 out, then `--binding-defaults` or `--no-binding-defaults` says, then `cards.binding_defaults` of the
 card policy ([implementation.md](implementation.md) section 8.5), read once for the call. When
-`cards.branch` is not the base, it is read as last fetched. A base with no `cards` section takes none,
+`cards.branch` is the base, its copy on the remote just fetched is read, not an older one on another
+remote (the local branch where that is ahead); when it is another branch, it is read as last fetched. A base with no `cards` section takes none,
 nor does one whose `cards.unit` is `commit`, where the lines are the commits'. With the bound cards
 left out for any of these, `--closes` without `--card` is invalid. A binding or a policy that cannot
 be read is invalid only for a call that would take the bound cards.
@@ -179,8 +180,11 @@ be read is invalid only for a call that would take the bound cards.
 `bound cards: ID, ID (policy at COMMIT)`, or `bound cards: none (…)`, names the cards this call takes
 from the binding into the description. It is said when the base has a `cards` section and the branch
 is bound or one of the two flags was given: after the plan, and again as the last line of standard
-output once the change request is open, however the call ends, so that the end of a long run's log
-holds it. It is never on standard error, whose last line stays `jst land: STATE`. A program reads
+output when a change request is open, however the call ends, so that the end of a long run's log
+holds it. The last line names only the cards the change request's description then holds as asked:
+none after an update the host refused, or where a request someone else opened meanwhile lacks them
+(the landing goes on). No line is said when the policy cannot be read and the call takes no bound card
+anyway: there is no commit to name. It is never on standard error, whose last line stays `jst land: STATE`. A program reads
 from it that cards came from a binding, one inherited from a deleted branch of the name included.
 
 Where the base asks for a Card line, it is judged like one given by a flag, and the change is

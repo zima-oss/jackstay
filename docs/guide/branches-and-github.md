@@ -85,7 +85,10 @@ bound cards: T-140 (policy at 3f2a91c04d)
 
 `none` stands for the IDs when none was taken, and the commit is the one the key was read at. The
 line is there when the branch is bound to a card or one of the two flags was given. `jst land` says it
-with its plan, and again at the end once the change request is open, after the checks' output. A
+with its plan, and again at the end when a change request is open, after the checks' output; that last
+line names only the cards the description of the change request then holds. No line is printed when
+the policy on `cards.branch` cannot be read: a call that would take the bound cards is refused (exit
+2), and any other goes on without them. A
 branch made again under the name of a deleted one is bound as that one was, and this line is where a
 landing shows it.
 

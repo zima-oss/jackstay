@@ -99,8 +99,9 @@ jst land copies every Batch-member line into the description.
                   several
 
 When SLICE is bound to cards, or one of the two flags is given, standard output says which bound
-cards the commit takes: "bound cards: ID, ID (policy at COMMIT)", or "bound cards: none (…)". jst land
-on the batch keeps every card a member commit names, whatever its own flags.
+cards the commit takes: "bound cards: ID, ID (policy at COMMIT)", or "bound cards: none (…)". When the
+policy cannot be read there is no line: a bound SLICE is refused, unless --no-binding-defaults leaves
+its cards. jst land on the batch keeps every card a member commit names, whatever its own flags.
 
 A slice whose own commits (not those it took from the batch or the default branch) touch a path
 of a set land.alone names is refused: it lands by itself. After a conflict on a first add, resolve,
@@ -722,7 +723,9 @@ moved", never re-checked, and the refusal names what it looked for.
 When the branch is bound to cards, or one of the two flags is given, and the base has a cards
 section, standard output says which bound cards this call takes into the description:
 "bound cards: ID, ID (policy at COMMIT)", or "bound cards: none (policy at COMMIT)". The line comes
-with the plan, and again at the end once the change request is open.
+with the plan, and again at the end when a change request is open, naming then only the cards its
+description holds. When the policy cannot be read there is no line: a call that would take the bound
+cards is refused, and any other goes on.
 
 The last line on standard error is "jst land: STATE".
 exit: 0 landed (merged; with --confirm on a base with a merge queue, merged by the host's queue

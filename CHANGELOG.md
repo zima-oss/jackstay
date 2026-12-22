@@ -76,7 +76,9 @@ What changed in each jackstay release, newest first. The form follows
   `jst batch add` as last fetched. With the bound cards off, `--closes` without `--card` is refused
   (exit 2). Both commands say on standard output what they took, `bound cards: ID, ID (policy at
   COMMIT)` or `bound cards: none (policy at COMMIT)`, when the branch is bound or a flag is given;
-  `jst land` says it with its plan and again at its end. `jst land` takes no bound card where the
+  `jst land` says it with its plan and, when a change request is open, again at its end, naming then only
+  the cards its description holds. No line is said when the policy cannot be read; only a call that
+  would take the bound cards is then refused. `jst land` takes no bound card where the
   base has no `cards` section or its `cards.unit` is `commit`. `jst batch add` reads `cards.id` and
   `cards.dir` from `cards.branch` too, and refuses a bound card `cards.id` does not match (exit 2).
 - `card-line-incomplete`: where `cards.unit` is `pr`, `jst land` and `jst lint pr` refuse a

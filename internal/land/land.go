@@ -22,6 +22,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/gh"
@@ -300,6 +301,8 @@ type session struct {
 	base       string
 	// remoteName is the remote this branch's work goes to.
 	remoteName string
+	// description is the open change request's, as this call last read or wrote it (nil: none is open).
+	description *string
 }
 
 func run(args []string, deps Deps) (int, error) {
@@ -338,14 +341,6 @@ func run(args []string, deps Deps) (int, error) {
 
 func (work *session) say(format string, values ...any) {
 	fmt.Fprintf(work.deps.Stdout, format+"\n", values...)
-}
-
-// sayBound says which bound cards this call takes, on standard output (nothing when there is
-// nothing to say).
-func (work *session) sayBound(bound boundCards) {
-	if bound.shown != "" {
-		work.say("%s", bound.shown)
-	}
 }
 
 func (work *session) gitLine(args ...string) (string, error) {
@@ -390,6 +385,8 @@ func (work *session) run() (int, error) {
 	}
 	if open {
 		work.base = change.Base
+		selected := change.Body
+		work.description = &selected
 	}
 	if !open && work.options.title == "" {
 		return 0, failf(exitInvalid, "a new change request needs --title")
@@ -424,12 +421,21 @@ func (work *session) run() (int, error) {
 	}
 	needsPass := baseHasPolicy && changedPassRequired(basePolicy, baseFile)
 	work.printPlan(open, ahead, rules, basePolicy, baseHasPolicy, needsPass, open && (line != "" || bound.line != ""))
-	work.sayBound(bound)
+	work.sayBound(bound, bound.ids)
 	if work.options.plan {
 		work.say("\n--plan: stopping here")
 		return exitPlanned, nil
 	}
 	work.say("")
+	// Said again at the end, however the call ends, so the last lines of a long run hold it: once a
+	// change request is open, the bound cards its description holds, not those the plan meant to write.
+	defer func() {
+		if work.description != nil {
+			// As in newDescription: a base with no usable `cards` section reads items as written.
+			rules, _ := cards.FromSection(cardsSectionOf(baseFile))
+			work.sayBound(bound, work.options.boundIn(bound, rules, *work.description))
+		}
+	}()
 	if needsPass && work.mayMerge(basePolicy, rules) {
 		// Checked before the push, so a missing pass costs no wait; checked again before the merge,
 		// on the head and base the merge is bound to.
@@ -467,6 +473,9 @@ func (work *session) run() (int, error) {
 		if change, err = work.open(body); err != nil {
 			return 0, err
 		}
+		// The host's: a request found in place of a creation that failed has its own description.
+		opened := change.Body
+		work.description = &opened
 	} else {
 		work.say("change #%d already open into %s", change.Number, work.base)
 		if pushed != "" && change.HeadSHA != pushed {
@@ -478,11 +487,10 @@ func (work *session) run() (int, error) {
 			if err := work.host.SetDescription(work.ctx, change, body); err != nil {
 				return 0, fmt.Errorf("the description of #%d could not be updated: %w", change.Number, err)
 			}
+			work.description = &body
 			work.say("updated the Card line in the description of #%d", change.Number)
 		}
 	}
-	// Said again at the end, however the call ends from here, so the last lines of a long run hold it.
-	defer work.sayBound(bound)
 	telemetry.Annotate(attribute.String(telemetry.AttrGitHubRepository, work.repository),
 		attribute.Int(telemetry.AttrGitHubPull, change.Number))
 	if change.Draft {

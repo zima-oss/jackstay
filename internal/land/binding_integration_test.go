@@ -3,6 +3,7 @@
 package land
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -313,4 +314,111 @@ func TestABatchInAWorktreeMadeWithoutJstIsPlanned(t *testing.T) {
 	land.dir = place
 	stdout, _ := land.says(0, "planned", "", 0, "--title", "a batch", "--plan")
 	contains(t, stdout, "push gathered (new upstream)")
+}
+
+// boundLines runs jst land and gives its exit code and its `bound cards:` lines in order.
+func (land *landRepo) boundLines(args ...string) (int, string) {
+	land.T.Helper()
+	code, stdout, stderr := land.run(args...)
+	if strings.Contains(stderr, "bound cards:") {
+		land.T.Fatalf("on standard error:\n%s", stderr)
+	}
+	var found []string
+	for _, each := range strings.Split(stdout, "\n") {
+		if strings.HasPrefix(each, "bound cards:") {
+			found = append(found, each)
+		}
+	}
+	return code, strings.Join(found, "\n")
+}
+
+// With two remotes for one repository, the policy is the one on the remote jst land fetched the base
+// from (the branch's own), not an older copy another remote left; a local branch ahead still wins.
+func TestTheBindingPolicyIsReadFromTheRemoteThatWasFetched(t *testing.T) {
+	land := newBoundRepo(t, bindingSettings(""))
+	land.Git("remote", "add", "mirror", "git@github.com:owner/checkout.git")
+	land.Git("fetch", "-q", "mirror")
+	land.Git("config", "branch.feat.remote", "mirror")
+	moved := land.pushElsewhere("main", bindingSettings(bindingOff))
+	land.host.template.BaseSHA = moved
+	land.says(0, "planned", "bound cards: none (policy at "+moved[:10]+")", 1, "--title", "a feature", "--plan")
+	if land.Git("rev-parse", "origin/main") == moved {
+		t.Fatal("origin was fetched too: the remotes' copies do not differ")
+	}
+
+	place := filepath.Join(filepath.Dir(land.Root), "ahead")
+	land.Git("worktree", "add", "-q", place, "main")
+	land.GitIn(place, "merge", "-q", "--ff-only", "mirror/main")
+	if err := os.WriteFile(filepath.Join(place, "jackstay.json"), []byte(bindingSettings("")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	land.GitIn(place, "commit", "-q", "-am", "on again")
+	land.says(0, "planned", land.boundLine("APP-1", "main"), 1, "--title", "a feature", "--plan")
+}
+
+// A creation that failed because someone else opened the request leaves their description: the last
+// line names the bound cards it holds, and the landing goes on.
+func TestTheLastLineIsOfTheDescriptionARecoveredChangeHas(t *testing.T) {
+	for body, names := range map[string]string{"Theirs.\n\nCard: APP-2\n": "none", "Theirs.\n\nCard: APP-1, APP-2\n": "APP-1"} {
+		land := newBoundRepo(t, bindingSettings(""))
+		land.host.openErr = errors.New("one is open already")
+		land.host.onRules = func(int) { // between the look for an open request and the creation
+			if !land.host.opened {
+				land.host.change = land.host.template
+				land.host.change.Body = body
+				land.host.opened = true
+			}
+		}
+		code, lines := land.boundLines("--title", "a feature")
+		if want := land.boundLine("APP-1", "main") + "\n" + land.boundLine(names, "main"); code != 0 || lines != want {
+			t.Errorf("%q: exit %d, says\n%s\nwant\n%s", body, code, lines, want)
+		}
+	}
+}
+
+// An open request whose landing fails before its description is written still ends with the line,
+// which names no card the description lacks.
+func TestTheLastLineAfterAnEarlyFailureOnAnOpenChange(t *testing.T) {
+	for _, fails := range []string{"the update", "the push"} {
+		land := newBoundRepo(t, bindingSettings(""))
+		land.bind("APP-2")
+		land.openedWith("What it does.\n\nCard: APP-2\n")
+		if fails == "the update" {
+			land.host.describeErr = errors.New("the host said no")
+		} else {
+			land.Git("commit", "-q", "--allow-empty", "-m", "more work")
+			hook := filepath.Join(land.origin, "hooks", "pre-receive")
+			if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code, lines := land.boundLines("--closes")
+		if want := land.boundLine("APP-2", "main") + "\n" + land.boundLine("none", "main"); code == 0 || lines != want {
+			t.Errorf("%s fails: exit %d, says\n%s\nwant\n%s", fails, code, lines, want)
+		}
+	}
+}
+
+// A policy that cannot be read does not stop a call whose description takes no bound card anyway.
+func TestAnUnreadablePolicyWhereNoBoundCardWouldBeTaken(t *testing.T) {
+	elsewhere := strings.Replace(bindingSettings(""), `"branch": "main"`, `"branch": "elsewhere"`, 1)
+	t.Run("open", func(t *testing.T) {
+		land := newBoundRepo(t, elsewhere)
+		land.openedWith("Card: APP-2\n")
+		land.says(0, "planned", "", 0, "--plan")
+		_, stderr := land.says(2, "invalid", "", 0, "--plan", "--closes")
+		contains(t, stderr, "there is no branch elsewhere here")
+	})
+	t.Run("--body-file", func(t *testing.T) {
+		land := newBoundRepo(t, elsewhere)
+		given := filepath.Join(t.TempDir(), "body.md")
+		if err := os.WriteFile(given, []byte("Card: APP-2\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		land.says(0, "planned", "", 0, "--title", "a feature", "--body-file", given, "--plan")
+	})
+	t.Run("lines in the commits", func(t *testing.T) {
+		land := newBoundRepo(t, strings.Replace(elsewhere, `"unit": "pr"`, `"unit": "commit"`, 1))
+		land.says(0, "planned", "", 0, "--title", "a feature", "--plan")
+	})
 }

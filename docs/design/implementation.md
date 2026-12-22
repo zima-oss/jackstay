@@ -1226,7 +1226,7 @@ branch and of the remote come from the checkout's file, whose `cards` and `githu
 both be usable (else exit 2): a mistake in `github` never means another remote's copy. Nothing is fetched for it: `jst start` reads
 after its own fetch. A card's file is looked for at the commit the branch starts from, then on that
 branch (`Policy.CardFiles`). Its callers are `jst start`, `jst land` (after its fetch of the
-base) and `jst batch add` (as last fetched); no command acts on `cards.exclusive` yet.
+base, whose remote it asks first when the base is `cards.branch`: `ReadPolicyFetched`) and `jst batch add` (as last fetched); no command acts on `cards.exclusive` yet.
 
 **The name's lock.** A branch name has a clone-wide lock: an exclusive `flock` on
 `<git common dir>/jackstay/locks/branch-<hash of the name>.lock` (`cardbinding.Lock`, the shared
@@ -1351,8 +1351,9 @@ follows the last one). No file, ref or config key of jackstay's records it.
      the Card lines of the slice's own
      commits (`TIP ^HEAD ^DEFAULT`, and `^PREV` on a re-add), the slice's revert lines, and
      `Batch-member: SLICE@TIP`. With `--closes`, `card-closes-open` judged at TIP is a warning.
-     The card policy is that of `cards.branch` as last fetched (section 8.5); without one, items are
-     kept as written and no bound card is taken. When the slice is bound or one of the two flags is
+     The card policy is that of `cards.branch` as last fetched (section 8.5); without one, a slice
+     that is not bound, or added with `--no-binding-defaults`, goes in with its items kept as written
+     and no `bound cards:` line, and a bound one is exit 2. When the slice is bound or one of the two flags is
      given, `bound cards: ID, ID (policy at COMMIT)`, or `none`, is said on standard output before
      the merge;
   4. **first add**: the merge's tree (`git merge-tree --write-tree`) must write over no untracked

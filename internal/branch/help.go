@@ -53,8 +53,9 @@ jst land copies every Batch-member line into the description.
                   several
 
 When SLICE is bound to cards, or one of the two flags is given, standard output says which bound
-cards the commit takes: "bound cards: ID, ID (policy at COMMIT)", or "bound cards: none (…)". jst land
-on the batch keeps every card a member commit names, whatever its own flags.
+cards the commit takes: "bound cards: ID, ID (policy at COMMIT)", or "bound cards: none (…)". When the
+policy cannot be read there is no line: a bound SLICE is refused, unless --no-binding-defaults leaves
+its cards. jst land on the batch keeps every card a member commit names, whatever its own flags.
 
 A slice whose own commits (not those it took from the batch or the default branch) touch a path
 of a set land.alone names is refused: it lands by itself. After a conflict on a first add, resolve,

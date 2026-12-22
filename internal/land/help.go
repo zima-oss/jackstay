@@ -68,7 +68,9 @@ moved", never re-checked, and the refusal names what it looked for.
 When the branch is bound to cards, or one of the two flags is given, and the base has a cards
 section, standard output says which bound cards this call takes into the description:
 "bound cards: ID, ID (policy at COMMIT)", or "bound cards: none (policy at COMMIT)". The line comes
-with the plan, and again at the end once the change request is open.
+with the plan, and again at the end when a change request is open, naming then only the cards its
+description holds. When the policy cannot be read there is no line: a call that would take the bound
+cards is refused, and any other goes on.
 
 The last line on standard error is "jst land: STATE".
 exit: 0 landed (merged; with --confirm on a base with a merge queue, merged by the host's queue
