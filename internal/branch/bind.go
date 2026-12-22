@@ -318,7 +318,7 @@ func unbind(request bindRequest, workDir string) (bindResult, error) {
 	before, err := cardbinding.Cards(ctx, here.git, branch)
 	var unread *cardbinding.UnreadableError
 	switch {
-	case err != nil && !(all && errors.As(err, &unread)):
+	case err != nil && (!all || !errors.As(err, &unread)):
 		return result, failed("%v", err)
 	case err != nil:
 		result.notes = append(result.notes, fmt.Sprintf("the binding of branch %s could not be read, and is removed", branch))
