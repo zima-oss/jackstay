@@ -720,8 +720,8 @@ Where each command is used:
   (`--commit REV`, default HEAD). Its `passed` or `left-to-ci` record, for that commit, the project
   named by that commit's `jackstay.json` and this system, is what `jst install` from a checkout
   needs: without it, the install is refused and names `jst test uncovered`. Only the install
-  refuses; `jst release` does not read this record. For jackstay on a Mac that is the whole gate:
-  CI covers Linux only ([W-083](../decisions/W-083-no-macos-job-in-ci.md)). Before a tag, a full
+  refuses; `jst release` does not read this record. For jackstay on a Mac that is the whole gate
+  and `x-harness`: CI covers Linux only ([W-083](../decisions/W-083-no-macos-job-in-ci.md)). Before a tag, a full
   gate on a Mac, including `jst test uncovered`, runs on the version-bump commit.
 - **In CI**: one job per system, below.
 - **The AGENTS block** states the split, generated from the scopes: "CI runs x-check, x-docs,
@@ -778,6 +778,10 @@ code; until then they keep the 0.5.x gate. Each scope with `ci` tests a set no o
 - `x-docs`: the site build and its link check only; the `docs` recipe no longer runs `go test`.
 - `gate`: the local composite, with no `ci`. On a Mac it runs `x-go` too, which tests the
   `*_darwin.go` code no CI job reaches; that is what `jst test uncovered` runs there.
+
+Since 0.8.0 there is also `x-harness` (`"systems": ["darwin"]`, no `ci`, not in `gate`): the built
+`jst` under a sandbox like an agent harness's ([implementation.md](implementation.md) section 10).
+On a Mac `jst test uncovered` and `jst test pre-pr` run it; on Linux it is **elsewhere**.
 
 Linux CI has one job, `jst test ci (linux)`, running `x-go`, `x-check`, `x-sec` and `x-docs`. The
 release workflow runs the same job before publishing; a failure stops the release.
