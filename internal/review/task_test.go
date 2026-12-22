@@ -36,3 +36,19 @@ func TestTheTaskIsTheBranchWhateverItIsBoundTo(t *testing.T) {
 		t.Errorf("jst review check: exit %d: %s %s", status, stdout.String(), stderr.String())
 	}
 }
+
+// A branch that shares its name with a tag is named by its full ref: git's short name for it is
+// `heads/feat`, which would file the rounds under another task.
+func TestTheTaskOfABranchThatSharesItsNameWithATag(t *testing.T) {
+	repository := testrepo.New(t, map[string]string{"a.txt": "a\n"})
+	repository.Git("switch", "-q", "-c", "team/feat")
+	repository.Git("tag", "team/feat")
+	repo := RepositoryAt(repository.Root)
+	if name, err := repo.Branch(t.Context()); err != nil || name != "team/feat" {
+		t.Errorf("the branch is %q, %v", name, err)
+	}
+	repository.Git("checkout", "-q", "--detach")
+	if name, err := repo.Branch(t.Context()); err != nil || name != "" {
+		t.Errorf("a detached HEAD is %q, %v", name, err)
+	}
+}

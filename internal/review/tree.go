@@ -156,13 +156,22 @@ func (repo gitRepository) MergedTree(ctx context.Context, first, second string) 
 	return tree, tree != "", nil
 }
 
+// Branch is the checked-out branch ("" when HEAD is detached): the full ref less exactly
+// `refs/heads/`, as git's short name of a branch a tag shares its name with is `heads/NAME`.
 func (repo gitRepository) Branch(ctx context.Context) (string, error) {
-	name, err := repo.line(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
+	ref, err := repo.line(ctx, "symbolic-ref", "--quiet", "HEAD")
 	var exitErr *gitcli.ExitError
-	if errors.As(err, &exitErr) {
+	if errors.As(err, &exitErr) && exitErr.Code == 1 { // --quiet: 1 is a detached HEAD
 		return "", nil
 	}
-	return name, err
+	if err != nil {
+		return "", err
+	}
+	name, isBranch := strings.CutPrefix(ref, "refs/heads/")
+	if !isBranch {
+		return "", nil
+	}
+	return name, nil
 }
 
 // CommonDir is the repository's Git common folder, resolved: the same for all its worktrees.

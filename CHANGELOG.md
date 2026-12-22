@@ -198,8 +198,9 @@ What changed in each jackstay release, newest first. The form follows
   prefix match differs from its whole match); it wrote a card no card tool found.
 - `jst land` runs git with `git replace` refs ignored: a replacement of the head no longer hides
   from `land.alone`, `human_paths` or the Card line the commits the host merges.
-- A branch that shares its name with a tag keeps its card binding: `jst land` and the MCP server
-  read the branch from its full ref, not git's short name (`heads/NAME`).
+- A branch that shares its name with a tag keeps its card binding and its review task: `jst land`,
+  `jst review` and the MCP server read the branch from its full ref, not git's short name
+  (`heads/NAME`).
 - `jst land` refuses a bound card whose ID the base's `cards.id` does not match (exit 2), naming
   the card and the rule; it was dropped from the description's Card line, with a `--closes` asked
   for it.
