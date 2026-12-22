@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -54,6 +55,11 @@ func TestTheConfirmOperationIsMarkedAMergeAndTheReadersReadOnly(t *testing.T) {
 		opBranchStart:      {false, false, false, true},
 		opCardsFromReview:  {false, false, false, false},
 		opCardsHeld:        {true, false, true, false},
+		opCardsBind:        {false, false, true, false},
+		opCardsUnbind:      {false, true, true, false}, // it removes a binding
+		opCardsShow:        {true, false, true, false},
+		opCardsNext:        {true, false, true, false},
+		opStageShow:        {true, false, true, false},
 		opBatchShow:        {true, false, true, true},
 		opBatchBlame:       {true, false, true, false},
 		opBatchNew:         {false, false, false, true},
@@ -356,17 +362,22 @@ func TestClosesIsAllOrTheCardsNamed(t *testing.T) {
 	if _, problem := landWords(arguments{ClosesAll: true, Closes: []string{"T-1"}}); problem == nil || problem.Code != codeInvalidArgument {
 		t.Fatalf("closes_all with closes: %v", problem)
 	}
-	place := checkout{dir: t.TempDir()}
 	for _, input := range []arguments{
 		{Cards: []string{"T-1"}, Closes: []string{"T-9"}},
 		{Cards: []string{"none"}, Reason: "docs", ClosesAll: true},
 	} {
-		if problem := checkCloses(place, input); problem == nil || problem.Code != codeInvalidArgument {
+		if _, problem := landWords(input); problem == nil || problem.Code != codeInvalidArgument {
 			t.Errorf("%+v: %v", input, problem)
 		}
 	}
-	if problem := checkCloses(place, arguments{Cards: []string{"T-1", "T-2"}, Closes: []string{"T-1"}}); problem != nil {
-		t.Fatalf("a card among cards: %v", problem)
+	// Without cards, whether the branch's binding has the card is jst land's to say.
+	for _, row := range []struct {
+		input arguments
+		want  []string
+	}{{arguments{ClosesAll: true}, []string{"--closes"}}, {arguments{Closes: []string{"T-9"}}, []string{"--closes", "T-9"}}} {
+		if words, problem := landWords(row.input); problem != nil || !slices.Equal(words, row.want) {
+			t.Errorf("%+v: words %q (%v), want %q", row.input, words, problem, row.want)
+		}
 	}
 }
 
@@ -375,9 +386,198 @@ func TestStartWordsAreJstStartsFlags(t *testing.T) {
 	if want := []string{"start", "feat/x", "--card", "T-1", "--card", "T-2", "--from", "origin/main"}; problem != nil || !slices.Equal(words, want) {
 		t.Fatalf("words %q (%v), want %q", words, problem, want)
 	}
-	for _, input := range []arguments{{Name: "-x"}, {Name: "a", Cards: []string{"none"}}, {Name: "a", From: "a..b"}} {
+	words, problem = startWords(arguments{Name: "a", Cards: []string{"T-1"}, Exclusive: true})
+	if want := []string{"start", "a", "--card", "T-1", "--exclusive"}; problem != nil || !slices.Equal(words, want) {
+		t.Fatalf("words %q (%v), want %q", words, problem, want)
+	}
+	words, problem = startWords(arguments{Name: "a", Cards: []string{"T-1"}, Shared: true})
+	if want := []string{"start", "a", "--card", "T-1", "--shared"}; problem != nil || !slices.Equal(words, want) {
+		t.Fatalf("words %q (%v), want %q", words, problem, want)
+	}
+	for _, input := range []arguments{{Name: "-x"}, {Name: "a", Cards: []string{"none"}}, {Name: "a", From: "a..b"}, {Name: "a", Exclusive: true, Shared: true}} {
 		if _, problem := startWords(input); problem == nil || problem.Code != codeInvalidArgument {
 			t.Errorf("%+v: %v", input, problem)
+		}
+	}
+}
+
+// Arguments that are left out are none; an explicit null is no object, and must not read as "all".
+func TestNullArgumentsAreRefused(t *testing.T) {
+	for _, each := range operations {
+		if _, problem := readArguments(each, json.RawMessage("null")); problem == nil || problem.Code != codeInvalidArgument {
+			t.Errorf("%s with null: %v", each.name, problem)
+		}
+		if _, problem := readArguments(each, nil); (problem == nil) != (len(each.required) == 0) {
+			t.Errorf("%s with no arguments: %v", each.name, problem)
+		}
+	}
+}
+
+// The error codes a report's schema lists are those its command's exit statuses have.
+func TestAReportsErrorCodesAreItsCommands(t *testing.T) {
+	for name, want := range map[string][]string{
+		opCardsBind:   {"failed", "invalid", "held", "busy", "unexpected"},
+		opCardsUnbind: {"failed", "invalid", "busy", "unexpected"},
+	} {
+		operation, _ := operationNamed(name)
+		failure, _ := members(operation.output["report"])["error"].(map[string]any)
+		code, _ := members(failure)["code"].(map[string]any)
+		if got, _ := code["enum"].([]string); !slices.Equal(got, want) {
+			t.Errorf("%s: error codes %q, want %q", name, got, want)
+		}
+		if said, _ := failure["description"].(string); strings.Contains(said, "held") != slices.Contains(want, "held") {
+			t.Errorf("%s: %q", name, said)
+		}
+	}
+}
+
+func TestBindWordsAreJstCardsFlags(t *testing.T) {
+	for _, row := range []struct {
+		verb  string
+		input arguments
+		want  []string
+	}{
+		{"bind", arguments{Cards: []string{"T-1", "T-2"}}, []string{"cards", "bind", "T-1", "T-2", "--json"}},
+		{"bind", arguments{Cards: []string{"T-1"}, Branch: "b", Exclusive: true}, []string{"cards", "bind", "T-1", "--branch", "b", "--exclusive", "--json"}},
+		{"bind", arguments{Cards: []string{"T-1"}, Shared: true}, []string{"cards", "bind", "T-1", "--shared", "--json"}},
+		{"unbind", arguments{Branch: "b"}, []string{"cards", "unbind", "--branch", "b", "--json"}},
+	} {
+		if words, problem := bindWords(row.verb, row.input); problem != nil || !slices.Equal(words, row.want) {
+			t.Errorf("%+v: words %q (%v), want %q", row.input, words, problem, row.want)
+		}
+	}
+	if _, problem := bindWords("bind", arguments{Cards: []string{"T-1"}, Exclusive: true, Shared: true}); problem == nil || problem.Code != codeInvalidArgument {
+		t.Errorf("exclusive with shared: %v", problem)
+	}
+	// An empty value is no way to say "the default": of unbind it would mean every card.
+	for _, row := range [][2]string{
+		{opCardsUnbind, `{"cards":[]}`}, {opCardsUnbind, `{"branch":""}`}, {opCardsBind, `{}`}, {opCardsBind, `{"cards":["T-1"],"branch":"--json"}`},
+		{opCardsShow, `{}`}, {opCardsShow, `{"card":"--json"}`}, {opCardsNext, `{"stage":""}`}, {opStageShow, `{"stage":"-x"}`}, {opStageShow, `{"stage":"a\nb"}`},
+	} {
+		operation, _ := operationNamed(row[0])
+		if _, problem := readArguments(operation, json.RawMessage(row[1])); problem == nil || problem.Code != codeInvalidArgument {
+			t.Errorf("%s %s: %v", row[0], row[1], problem)
+		}
+	}
+	// A harness names its branches as it likes.
+	bind, _ := operationNamed(opCardsBind)
+	if input, problem := readArguments(bind, json.RawMessage(`{"cards":["T-1"],"branch":"agent/fix-#12+é"}`)); problem != nil || input.Branch != "agent/fix-#12+é" {
+		t.Errorf("a branch of another shape: %q (%v)", input.Branch, problem)
+	}
+}
+
+// binding_defaults is a flag either way, and none when it was not given.
+func TestBindingDefaultsIsAFlagWhenGiven(t *testing.T) {
+	for _, row := range []struct{ given, flag string }{{``, ""}, {`"binding_defaults":true`, "--binding-defaults"}, {`"binding_defaults":false`, "--no-binding-defaults"}} {
+		for name, wordsOf := range map[string]func(arguments) ([]string, *opError){opLandPlan: landWords, opLandRun: landWords, opBatchAdd: batchAddWords} {
+			raw := "{" + row.given + "}"
+			if name == opBatchAdd {
+				raw = strings.TrimSuffix(`{"slice":"one",`+row.given, ",") + "}"
+			}
+			operation, _ := operationNamed(name)
+			input, problem := readArguments(operation, json.RawMessage(raw))
+			if problem != nil {
+				t.Fatalf("%s %s: %v", name, raw, problem)
+			}
+			words, problem := wordsOf(input)
+			var flags []string
+			for _, word := range words {
+				if strings.Contains(word, "binding-defaults") {
+					flags = append(flags, word)
+				}
+			}
+			if problem != nil || strings.Join(flags, " ") != row.flag {
+				t.Errorf("%s %s: words %q (%v), want the flag %q", name, raw, words, problem, row.flag)
+			}
+		}
+	}
+}
+
+// The last `bound cards:` line counts: a landing's plan has one, and its closing line may differ.
+func TestTheBoundCardsAreThoseOfTheLastLine(t *testing.T) {
+	const plan, closing, none = "bound cards: T-1, T-2 (policy at 0123456789)\n", "bound cards: T-2 (policy at 0123456789)", "bound cards: none (policy at 0123456789)\n"
+	for _, row := range []struct {
+		lines []string
+		want  []string
+	}{
+		{[]string{"plan: open\n"}, nil},
+		{[]string{"bound cards: what a hook says\n"}, nil},
+		{[]string{plan, "jst land: planned\n"}, []string{"T-1", "T-2"}},
+		{[]string{plan, "pushed\n", closing, "jst land: landed\n"}, []string{"T-2"}},
+		{[]string{plan, none, "jst land: pending\n"}, []string{}},
+	} {
+		if got := boundBy(row.lines); !slices.Equal(got, row.want) || (got == nil) != (row.want == nil) {
+			t.Errorf("%q: %#v, want %#v", row.lines, got, row.want)
+		}
+	}
+}
+
+// What an ended run's view holds beside its lines: a refused start its holders and nothing made, a
+// landing or an add its bound cards (absent, or [] for none).
+func TestTheViewOfAnEndedRunSaysHoldersAndBoundCards(t *testing.T) {
+	const held = "card held\tT-1\tone\t/w/one\n"
+	const bound, none = "bound cards: T-1 (policy at 0123456789)\n", "bound cards: none (policy at 0123456789)\n"
+	for _, row := range []struct {
+		operation string
+		status    int
+		log       string
+		want      string // its start and bound_cards, as JSON
+	}{
+		{opBranchStart, 3, held, `{"start":{"cards":[],"held":[{"card":"T-1","branch":"one","worktree":"/w/one"}]}}`},
+		{opBranchStart, 4, "jst start: busy\n", `{}`},
+		{opBatchNew, 4, "jst batch new: busy\n", `{}`},
+		{opLandRun, 0, bound + "opened\n" + none + "jst land: landed\n", `{"bound_cards":[]}`},
+		{opLandRun, 1, bound + "jst land: refused\n", `{"bound_cards":["T-1"]}`},
+		{opLandRun, 2, "jst land: invalid\n", `{}`},
+		{opBatchAdd, 0, bound, `{"bound_cards":["T-1"]}`},
+		{opBatchAdd, 0, "one is in batch int at abc already: nothing to add\n", `{}`},
+	} {
+		store := runStore{folder: t.TempDir(), now: time.Now}
+		id, err := store.newID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(store.logPath(id), []byte(row.log), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.writeEnd(id, row.status); err != nil {
+			t.Fatal(err)
+		}
+		view := store.view(runRecord{ID: id, Operation: row.operation, Worktree: store.folder}, 0)
+		got, err := json.Marshal(struct {
+			Start      *startMade `json:"start,omitempty"`
+			BoundCards []string   `json:"bound_cards,omitzero"`
+		}{view.Start, view.BoundCards})
+		if err != nil || string(got) != row.want {
+			t.Errorf("%s exit %d %q: %s (%v), want %s", row.operation, row.status, row.log, got, err, row.want)
+		}
+	}
+}
+
+// What the operations say is a reference: no order of work, and nothing of what was cut before release.
+func TestTheDescriptionsPrescribeNoOrderOfWork(t *testing.T) {
+	order := regexp.MustCompile(`(?i)work for a card|starts with|work there|files the rounds under|ask the owner to run|to start|next step|after a compaction|` +
+		`as their branches have them|, then in its worktree|once per slice|then land|land the batch with|instead of .git worktree|` +
+		`then call|before you|after that|give it as repo|where the work goes on|add slices with`)
+	factual := strings.NewReplacer("the commit or branch to start from", "") // an input's meaning
+	data, err := json.Marshal(definitions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"the definitions": string(data), "the instructions": instructions, "the usage": usage} {
+		if found := order.FindAllString(factual.Replace(strings.Join(strings.Fields(text), " ")), -1); len(found) > 0 {
+			t.Errorf("%s prescribe: %q", name, found)
+		}
+	}
+}
+
+// The reference page says what a program cannot read from a schema alone.
+func TestTheReferenceSaysWhatTheRunsAndTheWordsMean(t *testing.T) {
+	page := strings.Join(strings.Fields(Reference()), " ")
+	for _, part := range []string{"`busy` has two meanings", "Absent when the command printed no such line", "`[]` when it said none",
+		"After a `branch.start` refused for a held card (exit status 3) only `held` and an empty `cards`", "malformed call, never a command's own refusal"} {
+		if !strings.Contains(page, part) {
+			t.Errorf("the reference lacks %q", part)
 		}
 	}
 }

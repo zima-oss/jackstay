@@ -13,7 +13,7 @@ var errorMeanings = map[string]string{
 	codeNotACheckout:     "the repository is not an absolute path to a folder in a git checkout with a `jackstay.json` inside it",
 	codeUnknownScope:     "the scope is not one of the project's (`test.list`), nor `changed` (nor `uncovered`, for `test.run`)",
 	codeRunNotFound:      "no run of that id in the project's runs (removed past the newest 50 or 7 days, or never made)",
-	codeBusy:             "a run of the same kind runs in this worktree (the same scope, task, change, branch to start or batch to add to; any landing), or the server runs 8",
+	codeBusy:             "a run of the same kind runs in this worktree (the same scope, task, change, branch to start or batch to add to; any landing), or the server runs 8. Not the outcome `busy`, which is a command's exit 4: it ran, and a lock it needs was not free in time",
 	codeTimeout:          "an operation that answers in the call did not end within 50 seconds; its command was stopped",
 	codeFailed:           "the command could not start, or the run store cannot be written or read",
 }
@@ -31,7 +31,12 @@ to connect a client and run a long operation.
 Each operation runs the ` + "`jst`" + ` command named in its description, in the checkout ` + "`repo`" + ` names
 (default: the server's ` + "`--repo`" + `, else its working folder). A command that runs and exits
 non-zero is a result, not an error: read its ` + "`exit_status`" + ` and ` + "`outcome`" + `. An error is a
-refusal before anything ran, with ` + "`isError`" + ` true and a code below.
+refusal before anything ran, with ` + "`isError`" + ` true and a code below; ` + "`invalid_argument`" + ` is only a
+malformed call, never a command's own refusal.
+
+` + "`busy`" + ` has two meanings. The error ` + "`busy`" + ` is the server refusing to start a run, because one of the
+same kind is running or it runs 8 already. The outcome ` + "`busy`" + ` is a command's exit 4: it ran, and the lock
+of a branch or a card was not free in time.
 
 | Operation | Answers | Read-only | Destructive | Idempotent | Open world |
 |---|---|---|---|---|---|
@@ -61,6 +66,15 @@ refusal before anything ran, with ` + "`isError`" + ` true and a code below.
 			page.WriteString("\nResult: [a command's result](#a-commands-result), with the new card's `id` and `path` (from the repository's root), once it is written.\n")
 		case each.output["held"] != nil:
 			page.WriteString("\nResult: [a command's result](#a-commands-result), with `held`, the held cards (`card`, `branch`, `worktree`; empty: none), once listed.\n")
+		case each.output["bound_cards"] != nil:
+			page.WriteString("\nResult: [a command's result](#a-commands-result), with `bound_cards`, the cards taken from the branch's binding: absent when the command printed no `bound cards:` line, `[]` when it said none.\n")
+		case members(each.output["report"]) != nil:
+			fmt.Fprintf(&page, "\nResult: [a command's result](#a-commands-result), whose `report` has:\n\n| Member of `report` | Meaning |\n|---|---|\n")
+			reported := members(each.output["report"])
+			for _, name := range sortedNames(reported) {
+				schema, _ := reported[name].(map[string]any)
+				fmt.Fprintf(&page, "| `%s` | %s |\n", name, schema["description"])
+			}
 		case each.output["scopes"] != nil:
 			page.WriteString("\nResult: [a command's result](#a-commands-result), with `scopes`, the scopes' names.\n")
 		default:
@@ -96,7 +110,8 @@ newest 50 of a project, for 7 days; a running one is never removed.
 | ` + "`outcome`" + ` | that line's outcome word, or the exit status as a word |
 | ` + "`lines`" + ` | the last lines of its output (` + "`runs.status`" + `'s ` + "`lines`" + `, default 40) |
 | ` + "`log`" + ` | the file its whole output is in |
-| ` + "`start`" + ` | a ` + "`branch.start`" + ` or ` + "`batch.new`" + ` run's ` + "`branch`" + `, ` + "`worktree`" + ` (its absolute path) and ` + "`cards`" + ` (the cards it is bound to; empty: none), once it ended with exit status 0 |
+| ` + "`start`" + ` | a ` + "`branch.start`" + ` or ` + "`batch.new`" + ` run's ` + "`branch`" + `, ` + "`worktree`" + ` (its absolute path), ` + "`cards`" + ` (the cards it is bound to; empty: none) and ` + "`held`" + ` (the other branches that hold a card asked for, each as ` + "`card`" + `, ` + "`branch`" + ` and ` + "`worktree`" + `; empty: none found), once it ended with exit status 0. After a ` + "`branch.start`" + ` refused for a held card (exit status 3) only ` + "`held`" + ` and an empty ` + "`cards`" + `: nothing was made |
+| ` + "`bound_cards`" + ` | the cards an ended ` + "`land.run`" + ` or ` + "`batch.add`" + ` said it takes from the branch's binding, as its last ` + "`bound cards:`" + ` line says; for a landing that opened or found a change request, those its description holds. Absent when the command printed no such line (an unbound branch, or a stop before the plan), ` + "`[]`" + ` when it said none |
 | ` + "`batch_add`" + ` | a ` + "`batch.add`" + ` run's ` + "`outcome`" + ` (` + "`added`" + `, ` + "`nothing to add`" + `, ` + "`conflict`" + `, ` + "`not added`" + `, ` + "`refused`" + `, ` + "`unexpected`" + `), once it ended; on a ` + "`conflict`" + `, ` + "`conflict`" + `: the ` + "`files`" + ` still unmerged in the mid-squash checkout and ` + "`next`" + `, what to run |
 
 ## Error codes
@@ -108,6 +123,13 @@ newest 50 of a project, for 7 days; a running one is never removed.
 		fmt.Fprintf(&page, "| `%s` | %s |\n", code, errorMeanings[code])
 	}
 	return page.String()
+}
+
+// members are the properties of a result's member whose schema gives them, else nil.
+func members(schema any) map[string]any {
+	object, _ := schema.(map[string]any)
+	properties, _ := object["properties"].(map[string]any)
+	return properties
 }
 
 func yes(value bool) string {

@@ -19,6 +19,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/homedir"
 	_ "github.com/zima-oss/jackstay/internal/tidy" // jst tidy, which waits for a start's lock of a name
+	"github.com/zima-oss/jackstay/internal/tidy/tidytest"
 )
 
 // fixture is a working clone (remote named remoteName) of a bare repository, and another clone
@@ -783,6 +784,7 @@ func (fix *fixture) bindingFile(branch string) string {
 // cardsFixture is a fixture whose pushed main has a cards section and the cards T-1 and T-2.
 func cardsFixture(t *testing.T) *fixture {
 	t.Helper()
+	tidytest.NobodyElse(t)
 	fix := newFixture(t, "origin")
 	fix.commitHere("cards", map[string]string{
 		"jackstay.json":       `{"jackstay_schema": 5, "cards": {"dir": "docs/cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`,
@@ -982,8 +984,9 @@ func TestStartARelativePath(t *testing.T) {
 	fix.start("rel", "--no-fetch", "--path", "../made-here").want(t, 0, filepath.Join(fix.base, "made-here"))
 }
 
-// tidyFix runs `jst tidy --fix --branch name` offline.
-func (fix *fixture) tidyFix(name string) outcome {
+// tidyFix removes the finished branch name and its worktree by `jst tidy --fix`, offline, and fails with
+// what tidy printed unless it says both are gone: a worktree it keeps is no failure to tidy.
+func (fix *fixture) tidyFix(name, worktree string) {
 	fix.t.Helper()
 	tidy, _, found := cli.Find([]string{"tidy"})
 	if !found {
@@ -991,7 +994,7 @@ func (fix *fixture) tidyFix(name string) outcome {
 	}
 	var stdout, stderr bytes.Buffer
 	code := tidy.Run([]string{"--fix", "--branch", name, "--no-fetch", "--no-github"}, nil, &stdout, &stderr)
-	return outcome{code: code, stdout: stdout.String(), stderr: stderr.String()}
+	outcome{code: code, stdout: stdout.String(), stderr: stderr.String()}.want(fix.t, 0, "removed worktree "+worktree+"\n", "deleted branch "+name)
 }
 
 // cardsHeld runs `jst cards held` in dir.
@@ -1031,8 +1034,8 @@ func TestAStartOfAHeldCardWarnsAndBinds(t *testing.T) {
 	fix.cardsHeld(fix.root).want(t, 0, "T-1\tbranch first\t"+first, "T-1\tbranch second\t"+second)
 
 	t.Chdir(fix.root)
-	fix.tidyFix("first").want(t, 0)
-	fix.tidyFix("second").want(t, 0)
+	fix.tidyFix("first", first)
+	fix.tidyFix("second", second)
 	fix.cardsHeld(fix.root).want(t, 0, "no card is held in this clone")
 	fix.cardsHeld(fix.root, "--json").want(t, 0, "[]")
 
@@ -1066,7 +1069,7 @@ func TestAStartGoesOnWhenTheHoldersCannotBeRead(t *testing.T) {
 	fix.cardsHeld(fix.root).want(t, 2, broken)
 
 	// A start of the name removes a broken file a deleted branch left.
-	fix.tidyFix("second").want(t, 0)
+	fix.tidyFix("second", filepath.Join(fix.base, "second"))
 	if err := os.WriteFile(fix.bindingFile("second"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}

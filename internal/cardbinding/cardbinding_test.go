@@ -26,10 +26,20 @@ func newRepo(t *testing.T) string {
 	return root
 }
 
-func TestSetCardsAndCurrent(t *testing.T) {
+// current is the checked-out branch and the cards it is bound to.
+func current(ctx context.Context, git Git) (string, []string, error) {
+	branch, err := CheckedOut(ctx, git)
+	if err != nil {
+		return "", nil, err
+	}
+	ids, err := Cards(ctx, git, branch)
+	return branch, ids, err
+}
+
+func TestSetCardsAndCheckedOut(t *testing.T) {
 	ctx := context.Background()
 	git := gitcli.Git{Dir: newRepo(t)}
-	if branch, ids, err := Current(ctx, git); err != nil || branch != "feat" || ids != nil {
+	if branch, ids, err := current(ctx, git); err != nil || branch != "feat" || ids != nil {
 		t.Fatalf("unbound: %q %q %v", branch, ids, err)
 	}
 	if err := Set(ctx, git, "feat", []string{"T-1", "T-2", "T-1"}); err != nil {
@@ -45,7 +55,7 @@ func TestSetCardsAndCurrent(t *testing.T) {
 	if err := Set(ctx, git, "feat", []string{"T-1", "a,b"}); err == nil {
 		t.Fatal("an ID with a comma was written")
 	}
-	if _, ids, err := Current(ctx, git); err != nil || !slices.Equal(ids, []string{"T-1", "T-2"}) {
+	if _, ids, err := current(ctx, git); err != nil || !slices.Equal(ids, []string{"T-1", "T-2"}) {
 		t.Fatalf("bound: %q %v", ids, err)
 	}
 	if err := Set(ctx, git, "feat", []string{"T-3"}); err != nil {
@@ -81,11 +91,11 @@ func TestSetCardsAndCurrent(t *testing.T) {
 	if _, err := git.Run(ctx, "checkout", "--quiet", "--detach"); err != nil {
 		t.Fatal(err)
 	}
-	if branch, ids, err := Current(ctx, git); err != nil || branch != "" || ids != nil {
+	if branch, ids, err := current(ctx, git); err != nil || branch != "" || ids != nil {
 		t.Fatalf("detached: %q %q %v", branch, ids, err)
 	}
 	// Outside a repository git fails: that is an error, not a detached HEAD.
-	if _, _, err := Current(ctx, gitcli.Git{Dir: t.TempDir()}); err == nil {
+	if _, _, err := current(ctx, gitcli.Git{Dir: t.TempDir()}); err == nil {
 		t.Fatal("a git failure was taken for a detached HEAD")
 	}
 }
@@ -100,7 +110,7 @@ func TestCurrentWithATagOfTheBranchsName(t *testing.T) {
 	if err := Set(ctx, git, "feat", []string{"T-1"}); err != nil {
 		t.Fatal(err)
 	}
-	if branch, ids, err := Current(ctx, git); err != nil || branch != "feat" || !slices.Equal(ids, []string{"T-1"}) {
+	if branch, ids, err := current(ctx, git); err != nil || branch != "feat" || !slices.Equal(ids, []string{"T-1"}) {
 		t.Fatalf("with a tag feat: %q %q %v, want feat bound to T-1", branch, ids, err)
 	}
 }
@@ -340,7 +350,7 @@ func TestTheSpellingsOfANameAreOneBindingWhereCaseFolds(t *testing.T) {
 			// HEAD keeps the spelling `git switch` was given. Where the file system does not fold case,
 			// it is then on a branch not born yet, which holds nothing.
 			run("symbolic-ref", "HEAD", "refs/heads/fix-parser")
-			if branch, ids, err := Current(ctx, git); err != nil || branch != "fix-parser" || strings.Join(ids, ",") != one("T-1", "") {
+			if branch, ids, err := current(ctx, git); err != nil || branch != "fix-parser" || strings.Join(ids, ",") != one("T-1", "") {
 				t.Errorf("current %s, %q, %v", branch, ids, err)
 			}
 			var want []Holding

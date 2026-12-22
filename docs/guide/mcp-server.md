@@ -1,9 +1,10 @@
 # The MCP server
 
-`jst mcp` gives an agent jackstay's commands as MCP tools: start a branch for its cards, gather
-slices in a batch, run a test scope, read the checks, ask for a review, make a card of a review
-finding, read the repository's status and land a change, each with a typed input and a structured result. The tools run the same `jst` commands you run in a terminal, in the same
-checkout, so every rule of the project holds as it does there. Every operation, its inputs, results
+`jst mcp` gives an agent, or the harness that runs it, jackstay's commands as MCP tools: start a
+branch for its cards, bind a branch that is there, ask what is known of the cards, gather slices in a
+batch, run a test scope, read the checks, ask for a review, make a card of a review finding, read the
+repository's status and land a change, each with a typed input and a structured result. The tools run
+the same `jst` commands you run in a terminal, in the same checkout, so every rule of the project holds as it does there. Every operation, its inputs, results
 and error codes: [MCP operations](../reference/mcp.md).
 
 ## Connect a client
@@ -27,7 +28,8 @@ inside it is refused with `not_a_checkout`, and nothing runs.
 | Status | `status.repository` (`jst status`), `status.doctor` (`jst doctor`) |
 | Branches | `branch.start` (`jst start NAME --card ID`) |
 | Batches | `batch.new`, `batch.add`, `batch.show`, `batch.blame` (`jst batch`) |
-| Cards | `cards.new_from_review` (`jst cards new --from-review`), `cards.held` (`jst cards held`) |
+| Cards | `cards.new_from_review` (`jst cards new --from-review`), `cards.held`, `cards.bind`, `cards.unbind`, `cards.show`, `cards.next` (`jst cards`) |
+| Stages | `stage.show` (`jst stage show`) |
 | Tests | `test.list`, `test.last`, `test.run` (a scope, `changed` or `uncovered`) |
 | Checks | `checks.status`, `checks.wait` |
 | Review | `review.run`, `review.check` |
@@ -38,8 +40,14 @@ A command that runs and fails is a result: its `exit_status`, its `outcome` (`pa
 `ready for a person`) and the end of its output. `outcome` is a word for every exit status the
 command can end with, so a program can branch on it: `land.plan` answers `planned` when the plan is
 printed, `land.status` `reported` when nothing is against the change or none is open. `exit N`
-stands for a status that is not the command's own (it was stopped, say). An error is a refusal
-before anything ran, with a stable code such as `unknown_scope` or `busy`.
+stands for a status that is not the command's own (it was stopped, say). What a command refuses is
+such a result, with its message in `stderr` or the run's lines.
+
+An error is a refusal before anything ran, with a stable code such as `unknown_scope`.
+`invalid_argument` means the call itself is malformed: a missing or misshapen argument, or two that
+contradict each other. `busy` is said in both places: as an error, the server did not start a run (one
+of its kind is running, or 8 are); as an `outcome`, the command ran and ended with exit 4, because the
+lock of a branch or a card was not free in time.
 
 ## Long operations
 
@@ -76,21 +84,31 @@ refused with `busy` and runs nothing, whichever client or server asks. The syste
 back however its holder ends, so a crashed run never keeps its kind busy. `runs.list` names the
 run that is still going. One server runs at most 8 runs at once.
 
-## Cards: start, a review finding, land
+## Cards: start, bind, ask, land
 
 `branch.start` is `jst start`: it makes the branch, binds it to the cards given in `cards` (a
 file in the clone's `.git/jackstay/bindings`) and checks it out in a worktree of its own. It is a run: a fetch, a
 wait for the name's lock or a `post-checkout` hook may take longer than a call. Once it ended with
-exit status 0, `runs.status` gives `start`: `branch`, `worktree` (an absolute path) and `cards` (an
-empty list for a branch bound to none) and `held`; give that worktree as
-`repo` to the calls that do the work.
-`jst land` reads the binding there, so `land.run` needs no `cards` for a bound branch. A name
-already taken, or a card with no file at the start commit or on `cards.branch`, ends the command with exit 2 (`outcome`
-`refused`), and nothing is made. A held card, one bound to a branch checked out in a worktree of
-this clone, is bound all the same, and `start.held` names that branch and worktree. Where the project
-sets `cards.exclusive` it is refused instead: exit 3 (`held`), nothing made, the holders in the run's
-output. Exit 4 (`busy`) is a lock another command held for five minutes; nothing was made.
+exit status 0, `runs.status` gives `start`: `branch`, `worktree` (an absolute path), `cards` (an
+empty list for a branch bound to none) and `held`. A call whose `repo` is that worktree runs there.
+A name already taken, or a card with no file at the start commit or on `cards.branch`, ends the command
+with exit 2 (`outcome` `refused`), and nothing is made. A held card, one bound to a branch checked out in a worktree of
+this clone, is bound all the same, and `start.held` names that branch and worktree. With `exclusive`,
+or where the project sets `cards.exclusive`, it is refused instead: exit 3 (`held`), nothing made, and
+`start` holds only `held` and an empty `cards`. `shared` binds it whatever the project says. Exit 4
+(`busy`) is a lock another command held for five minutes; nothing was made.
 `cards.held` lists the held cards (`card`, `branch`, `worktree`).
+
+`cards.bind` binds a branch that is already there, one a harness made with `git worktree add`, say:
+`branch` names it (default: the one checked out in `repo`). It judges a held card as `branch.start`
+does and answers in the call: `report` gives `branch`, `cards` (all it is bound to now) and `held`, and
+on exit 3 `error`, `branch` and `held`. `unreadable` beside `held` names binding files that may hide a
+holder. `cards.unbind` takes out the
+`cards` given, or all without them, and works after the branch is deleted.
+
+`cards.show`, `cards.next` and `stage.show` give in `report` what `jst cards show`, `jst cards next` and
+`jst stage show` print with `--json` ([records](records.md)): facts read from local git, with nothing
+fetched. A `depends_on` that goes round in a cycle is exit 1 (`cycle`) of the last two.
 
 `cards.new_from_review` is `jst cards new --from-review TASK ROUND --finding ID`: a card made of a
 review finding left for later. It answers with the card's `id` and `path`; each call spends a
@@ -98,17 +116,23 @@ number of `cards.series`.
 
 `land.plan` and `land.run` take the cards the change finishes one of two ways: `closes_all`
 finishes every card (those in `cards`, else those the branch is bound to), `closes` names the ones
-it finishes (`--closes ID`, repeated). Giving both, `closes` naming a card that is not among those
-cards, or either one with no cards to finish is refused with `invalid_argument` before anything
-runs.
+it finishes (`--closes ID`, repeated). Giving both, or `closes` naming a card that is not among the
+`cards` given, is refused with `invalid_argument` before anything runs. With no `cards`, `jst land`
+judges them by the binding, and its refusal is a result: exit 2 (`invalid`) with its message.
+
+Without `cards`, a bound branch's cards go into a new description where the project's
+`cards.binding_defaults` lets them; `binding_defaults`, true or false, says it for one call, and
+`batch.add` takes it too. `bound_cards` says which were taken: in `land.plan`'s result, and in
+`runs.status` for an ended `land.run` or `batch.add`. It is absent when the command said nothing of
+bound cards (an unbound branch, or a stop before the plan), and `[]` when it took none.
 
 ## Batches
 
 Several slices can land in one change request. `batch.new` is `jst batch new NAME`, a run like
-`branch.start`: its `start` names the batch's branch and worktree. Give that worktree as `repo` to
-`batch.add` with each `slice`, and again after a slice's review fixes (only its new commits go
-in); `batch.show` lists the members, cards, commits and open pull request. Land the batch with
-`land.run` from its worktree.
+`branch.start`: its `start` names the batch's branch and worktree. `batch.add`, with that
+worktree as `repo`, adds a `slice`; adding it again after review fixes takes only its new commits.
+`batch.show` lists the members, cards, commits and open pull request. `land.run` with the batch's
+worktree as `repo` lands it.
 
 `batch.add` is local git, but it waits for the batch's lock and runs the commit hooks, either of
 which may outlast a call, so it is a run: stopping it mid-commit would leave the slice staged. One

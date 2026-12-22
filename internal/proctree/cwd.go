@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/zima-oss/jackstay/internal/procs"
 )
@@ -21,7 +22,17 @@ type cwdSources struct {
 	// list is `lsof -a -d cwd -F pn`'s output; exited says it ended with status 0.
 	list func(ctx context.Context) (output []byte, exited bool, err error)
 	uid  int
+	// clock is what a partial look waits by before a new one.
+	clock Clock
 }
+
+// A look that is partial for at most fewUnseen processes, with none in the folder, is taken anew after
+// lookPause, for lookAgain at most: more are the agent sandbox's, not processes that happen to end.
+const (
+	fewUnseen = 8
+	lookPause = 50 * time.Millisecond
+	lookAgain = time.Second
+)
 
 // View is what FoldersInside saw.
 type View struct {
@@ -48,8 +59,17 @@ type View struct {
 // of the implementation spec gives the measurement). A session that works in a folder has processes
 // that live there longer than a look (its agent, its shell, `jst bg`), and those hold it; `jst tidy
 // --fix` looks again just before it removes anything.
+//
+// A process that is ending is in the table and not in lsof's answer: on Linux lsof leaves out one
+// whose main thread is a zombie, which the table counts as running until its last thread has gone
+// (the memory of a large one is given back first). So a look that is partial for a few processes, and
+// found none in the folder, is taken anew, whole, for about a second at most. One that found a process
+// there stands: by the next look that process may have written in the folder and gone. A partial look
+// is never amended: what ended may have left a child in the folder, and another process may have
+// entered it since. The view is the first look that is complete or found a process in the folder,
+// else the last partial one.
 func FoldersInside(ctx context.Context, folder string) (View, error) {
-	return foldersInside(ctx, folder, cwdSources{read: procs.ReadTable, list: runLsof, uid: os.Getuid()})
+	return foldersInside(ctx, folder, cwdSources{read: procs.ReadTable, list: runLsof, uid: os.Getuid(), clock: realClock{}})
 }
 
 func runLsof(ctx context.Context) ([]byte, bool, error) {
@@ -67,6 +87,21 @@ func runLsof(ctx context.Context) ([]byte, bool, error) {
 }
 
 func foldersInside(ctx context.Context, folder string, sources cwdSources) (View, error) {
+	view, err := look(ctx, folder, sources)
+	deadline := sources.clock.Now().Add(lookAgain)
+	// Unseen is empty when the look is complete, and when lsof itself could not report.
+	for err == nil && len(view.Inside) == 0 && len(view.Unseen) > 0 && len(view.Unseen) <= fewUnseen {
+		sources.clock.Sleep(lookPause)
+		if !sources.clock.Now().Before(deadline) {
+			break
+		}
+		view, err = look(ctx, folder, sources)
+	}
+	return view, err
+}
+
+// look is one look: the table, lsof, and the table again.
+func look(ctx context.Context, folder string, sources cwdSources) (View, error) {
 	root, err := filepath.Abs(folder)
 	if err != nil {
 		return View{}, err

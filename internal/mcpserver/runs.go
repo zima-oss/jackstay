@@ -23,7 +23,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/supervise"
 )
 
-// The bounds of the run store (docs/guide/mcp.md, "Long operations").
+// The bounds of the run store (docs/guide/mcp-server.md, "Long operations").
 const (
 	// runsKept is how many runs of a project the store keeps; older ended ones are removed.
 	runsKept = 50
@@ -168,10 +168,13 @@ type runView struct {
 	OutcomeLine string   `json:"outcome_line,omitempty"`
 	Lines       []string `json:"lines,omitempty"`
 	Log         string   `json:"log"`
-	// Start is what a branch.start or batch.new run made, once it ended with exit status 0.
+	// Start is what a branch.start or batch.new run made, once it ended with exit status 0, or, at 3,
+	// who holds the cards it was refused for.
 	Start *startMade `json:"start,omitempty"`
 	// BatchAdd is how a batch.add run ended, once it ended.
 	BatchAdd *batchAdded `json:"batch_add,omitempty"`
+	// BoundCards are the cards an ended land.run or batch.add said it took from the binding (boundBy).
+	BoundCards []string `json:"bound_cards,omitzero"`
 }
 
 // batchAdded is how `jst batch add` ended: its outcome word and, when a first add stopped at a
@@ -200,10 +203,11 @@ func addedBy(worktree string, status int, lines []string) *batchAdded {
 }
 
 // startMade is what `jst start` made, read from its output: the branch, its worktree's absolute
-// path, the cards it is bound to and those another branch holds too (empty: none).
+// path, the cards it is bound to and those another branch holds too (empty: none). A start refused for
+// a held card made no branch and no worktree.
 type startMade struct {
-	Branch   string                `json:"branch"`
-	Worktree string                `json:"worktree"`
+	Branch   string                `json:"branch,omitempty"`
+	Worktree string                `json:"worktree,omitempty"`
 	Cards    []string              `json:"cards"`
 	Held     []cardbinding.Holding `json:"held"`
 }
@@ -237,6 +241,24 @@ func madeBy(lines []string) *startMade {
 	return made
 }
 
+// boundLine is the line `jst land` and `jst batch add` say the bound cards they took with.
+var boundLine = regexp.MustCompile(`^bound cards: (.+) \(policy at [0-9a-f]+\)$`)
+
+// boundBy are the cards the last `bound cards:` line of lines names: empty when it says none, nil
+// when there is no such line. The last, since a landing's plan has one too, and its closing line is of
+// the description the change request has.
+func boundBy(lines []string) []string {
+	for _, line := range slices.Backward(lines) {
+		if said := boundLine.FindStringSubmatch(strings.TrimRight(line, "\r\n")); said != nil {
+			if said[1] == "none" {
+				return []string{}
+			}
+			return strings.Split(said[1], ", ")
+		}
+	}
+	return nil
+}
+
 // view is record as it stands now, with at most lines of its output's end.
 func (store runStore) view(record runRecord, lines int) runView {
 	view := runView{ID: record.ID, Operation: record.Operation, Worktree: record.Worktree, Command: strings.Join(record.Command, " "),
@@ -268,8 +290,14 @@ func (store runStore) view(record runRecord, lines int) runView {
 		// has said passed once already.
 		view.OutcomeLine, view.Outcome = outcomeLine(record.Operation, tail), stateLost
 	}
-	if (record.Operation == opBranchStart || record.Operation == opBatchNew) && view.ExitStatus != nil && *view.ExitStatus == 0 {
-		view.Start = madeBy(tail)
+	if view.ExitStatus != nil {
+		switch status := *view.ExitStatus; {
+		case status == 0 && (record.Operation == opBranchStart || record.Operation == opBatchNew),
+			status == 3 && record.Operation == opBranchStart: // refused for a held card
+			view.Start = madeBy(tail)
+		case record.Operation == opLandRun, record.Operation == opBatchAdd:
+			view.BoundCards = boundBy(tail)
+		}
 	}
 	if record.Operation == opBatchAdd && view.ExitStatus != nil {
 		view.BatchAdd = addedBy(record.Worktree, *view.ExitStatus, tail)

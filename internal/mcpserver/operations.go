@@ -38,6 +38,11 @@ const (
 	opBranchStart      = "branch.start"
 	opCardsFromReview  = "cards.new_from_review"
 	opCardsHeld        = "cards.held"
+	opCardsBind        = "cards.bind"
+	opCardsUnbind      = "cards.unbind"
+	opCardsShow        = "cards.show"
+	opCardsNext        = "cards.next"
+	opStageShow        = "stage.show"
 	opBatchNew         = "batch.new"
 	opBatchAdd         = "batch.add"
 	opBatchShow        = "batch.show"
@@ -80,6 +85,14 @@ type arguments struct {
 	Slice     string   `json:"slice"`
 	Subject   string   `json:"subject"`
 	Check     string   `json:"check"`
+	Card      string   `json:"card"`
+	Branch    string   `json:"branch"`
+	Stage     string   `json:"stage"`
+	Free      bool     `json:"free"`
+	Exclusive bool     `json:"exclusive"`
+	Shared    bool     `json:"shared"`
+	// BindingDefaults is nil when not given: the project's cards.binding_defaults decides.
+	BindingDefaults *bool `json:"binding_defaults"`
 	// span is the call's (mcp.call): what the call runs goes under it.
 	span *telemetry.Span
 }
@@ -104,6 +117,11 @@ var (
 	fullCommitPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 	// branchPattern is a branch name's shape; git's own check-ref-format judges the rest.
 	branchPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
+	// anyBranchPattern is the name of a branch jackstay need not have made, as free as git's own rules
+	// that matter here: no flag, no space, no control character.
+	anyBranchPattern = regexp.MustCompile(`^[^\s-][^\x00-\x20\x7f]{0,243}$`)
+	// stagePattern is a stage's name, any text a card's `stage` can hold that is no flag.
+	stagePattern = regexp.MustCompile(`^[^\s-][^\x00-\x1f\x7f]{0,199}$`)
 	// taskPattern is a review task's name: a branch's shape, as `jst review` files the rounds of a
 	// branch (feat/parser) under its name; git's check judges the rest.
 	taskPattern = branchPattern
@@ -119,6 +137,11 @@ var (
 	taskField    = patternField("the task the review rounds belong to (a card id, or a branch's name)", taskPattern)
 	timeoutField = integerField("seconds to wait for the checks (default github.wait.timeout_seconds, else 1800)", 1, 6*3600)
 	cardIDField  = patternField("a card id", namePattern)
+	stageField   = patternField("the stage, as the cards' files name it", stagePattern)
+	// exclusiveField and sharedField are the call's word on a held card, before cards.exclusive.
+	exclusiveField = booleanField("refuse a card another branch holds (exit 3), whatever cards.exclusive says (not with shared)")
+	sharedField    = booleanField("bind a held card and name its holders, whatever cards.exclusive says (not with exclusive)")
+	bindingBranch  = patternField("the branch (default: the one checked out in repo; a detached HEAD needs it)", anyBranchPattern)
 )
 
 // The result schemas.
@@ -142,6 +165,8 @@ var (
 		"branch":   map[string]any{"type": "string", "description": "the branch bound to it"},
 		"worktree": map[string]any{"type": "string", "description": "the worktree that branch is checked out in"}},
 		"required": []string{"card", "branch", "worktree"}}
+	boundCardsSchema = map[string]any{"type": "array", "items": map[string]any{"type": "string"},
+		"description": "the cards the command said it takes from the branch's binding, as its last `bound cards:` line says (empty: it said none; absent: it printed no such line)"}
 	runSchema = map[string]any{"type": "object", "properties": map[string]any{
 		"id":           map[string]any{"type": "string"},
 		"operation":    map[string]any{"type": "string"},
@@ -155,13 +180,14 @@ var (
 		"outcome_line": map[string]any{"type": "string"},
 		"lines":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 		"log":          map[string]any{"type": "string"},
-		"start": map[string]any{"type": "object", "description": "what a branch.start or batch.new run made, once it ended with exit status 0",
+		"start": map[string]any{"type": "object", "description": "what a branch.start or batch.new run made, once it ended with exit status 0; at exit status 3 (branch.start) nothing was made, and held says why",
 			"properties": map[string]any{
-				"branch":   map[string]any{"type": "string", "description": "the branch made"},
-				"worktree": map[string]any{"type": "string", "description": "its worktree's absolute path"},
+				"branch":   map[string]any{"type": "string", "description": "the branch made (absent: none was)"},
+				"worktree": map[string]any{"type": "string", "description": "its worktree's absolute path (absent: none was made)"},
 				"cards":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the cards it is bound to (empty: none)"},
-				"held":     map[string]any{"type": "array", "description": "the cards of it another branch holds too (empty: none)", "items": holdingSchema}},
-			"required": []string{"branch", "worktree", "cards", "held"}},
+				"held":     map[string]any{"type": "array", "description": "who else holds the cards asked for (empty: no holder was found; a binding that could not be read is said in the output)", "items": holdingSchema}},
+			"required": []string{"cards", "held"}},
+		"bound_cards": boundCardsSchema,
 		"batch_add": map[string]any{"type": "object", "description": "how a batch.add run ended, once it ended",
 			"properties": map[string]any{
 				"outcome": map[string]any{"type": "string",
@@ -185,6 +211,25 @@ func withOutput(more map[string]any) map[string]any {
 		merged[name] = schema
 	}
 	return merged
+}
+
+// withReport is a command's result whose report is an object with these members, or, when the command
+// did not do it, error, its code one of codes.
+func withReport(codes []string, reported map[string]any) map[string]any {
+	properties := map[string]any{"error": map[string]any{"type": "object",
+		"description": "why the command did not do it: `code` (`" + strings.Join(codes, "`, `") + "`) and `message`; absent at exit 0",
+		"properties": map[string]any{
+			"code":    map[string]any{"type": "string", "enum": codes},
+			"message": map[string]any{"type": "string"}},
+		"required": []string{"code", "message"}}}
+	for name, schema := range reported {
+		properties[name] = schema
+	}
+	return withOutput(map[string]any{"report": map[string]any{"type": "object", "description": "its --json report", "properties": properties}})
+}
+
+func cardListSchema(description string) map[string]any {
+	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": description}
 }
 
 // operations are the tools, in the order tools/list gives them.
@@ -352,10 +397,11 @@ var operations = []operation{
 			return server.run(input, opReviewCheck, []string{"review", "check", "--task", input.Task, input.Range}, false)
 		}},
 	{name: opBranchStart, title: "Start a branch",
-		description: "Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file. A held card (bound to a branch checked out in a worktree of this clone; cards.held lists them) is bound all the same, and `start` names the branch and the worktree that hold it in held; where the project sets `cards.exclusive` it is refused instead (exit 3, `held`), and nothing is made.",
+		description: "Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. A call whose repo is that path runs in the new worktree. A branch that is already there is refused (exit 2), and so is a card with no file. A held card (bound to a branch checked out in a worktree of this clone; cards.held lists them) is bound all the same, and `start.held` names the branch and the worktree that hold it; with exclusive, or where the project sets `cards.exclusive` and shared is not given, it is refused instead: exit 3 (`held`), nothing is made, and `start.held` names the holders. Exit 4 (`busy`): another command held the lock of the name or of a card for five minutes, and nothing was made.",
 		properties: map[string]field{"repo": repoField, "name": patternField("the new branch's name", branchPattern),
-			"cards": arrayField("the cards the branch is work for (jst land reads them)", cardIDField, 0, 16),
-			"from":  patternField("the commit or branch to start from (default: the default branch as fetched)", revisionPattern)},
+			"cards":     arrayField("the cards the branch is work for (jst land reads them)", cardIDField, 0, 16),
+			"from":      patternField("the commit or branch to start from (default: the default branch as fetched)", revisionPattern),
+			"exclusive": exclusiveField, "shared": sharedField},
 		required: []string{"name"}, output: runOutput, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			place, problem := server.place(input)
@@ -407,7 +453,7 @@ var operations = []operation{
 			return result, text, nil
 		}},
 	{name: opCardsHeld, title: "Held cards",
-		description: "`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start of a held card binds it and names the holder, or refuses it where the project sets `cards.exclusive`); held lists them as card, branch and worktree. Reads local git state only.",
+		description: "`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start and cards.bind of a held card bind it and name the holder, or refuse it when exclusive); held lists them as card, branch and worktree. Reads local git state only.",
 		properties:  map[string]field{"repo": repoField},
 		output: withOutput(map[string]any{"held": map[string]any{"type": "array", "description": "the held cards (empty: none), once listed",
 			"items": holdingSchema}}),
@@ -427,8 +473,67 @@ var operations = []operation{
 			}
 			return listed, text, nil
 		}},
+	{name: opCardsBind, title: "Bind a branch to cards",
+		description: "`jst cards bind ID... --json`: add cards to those a branch of this clone is bound to; land.plan, land.run and batch.add take the bound cards. Exit 0 (`bound`, bound already too): report gives `branch`, `cards` (all it is bound to now) and `held`, the other branches that hold a card asked for. With exclusive, or where the project sets `cards.exclusive` and shared is not given, a held card is refused: exit 3 (`held`), nothing is written, and report gives `error`, `branch` and `held`. `unreadable`, beside held, lists binding files that could not be read and may hide a holder. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: no such branch, a detached HEAD without branch, `cards.branch` or `release.base`, a card with no file, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only; nothing is fetched.",
+		properties: map[string]field{"repo": repoField, "cards": arrayField("the cards the branch is work for", cardIDField, 1, 16),
+			"branch": bindingBranch, "exclusive": exclusiveField, "shared": sharedField},
+		required: []string{"cards"}, output: withReport([]string{"failed", "invalid", "held", "busy", "unexpected"}, map[string]any{
+			"branch": map[string]any{"type": "string", "description": "the branch"}, "cards": cardListSchema("all the branch is bound to now"),
+			"held": map[string]any{"type": "array", "items": holdingSchema, "description": "the other branches that hold a card asked for (empty: none)"},
+			"unreadable": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
+				"description": "binding files that could not be read and may hide a holder"}}),
+		idempotent: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			words, problem := bindWords("bind", input)
+			if problem != nil {
+				return nil, "", problem
+			}
+			return server.run(input, opCardsBind, words, true)
+		}},
+	{name: opCardsUnbind, title: "Unbind a branch",
+		description: "`jst cards unbind [ID...] --json`: take cards, or without cards all, out of a branch's binding; the branch may be deleted already. Exit 0 (`unbound`, a card it was not bound to included): report gives `branch`, `cards` (those it is still bound to) and `removed`. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: a detached HEAD without branch, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only.",
+		properties: map[string]field{"repo": repoField, "cards": arrayField("the cards to take out (default: all)", cardIDField, 1, 16),
+			"branch": bindingBranch},
+		output: withReport([]string{"failed", "invalid", "busy", "unexpected"}, map[string]any{"branch": map[string]any{"type": "string", "description": "the branch"},
+			"cards": cardListSchema("those the branch is still bound to"), "removed": cardListSchema("those taken out")}),
+		destructive: true, idempotent: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			words, problem := bindWords("unbind", input)
+			if problem != nil {
+				return nil, "", problem
+			}
+			return server.run(input, opCardsUnbind, words, true)
+		}},
+	{name: opCardsShow, title: "A card",
+		description: "`jst cards show ID --json`: report gives one card: `state`, `stage`, `depends_on`, `blocked_on`, `bound_branches`, `held_by`, `batches`, `landings` (a list, each with `closes`), `front_matter`, and `source`: `cards.branch` as last fetched, or `branch B` for a card whose file is only on a branch bound to it. `depends_on_unreadable`, items of `depends_on` that are no text, is there only when there are any. Exit 2 (`invalid`): no such card, a project with no `cards` section, or a shallow clone. Local git only; the host is not asked.",
+		properties:  map[string]field{"repo": repoField, "card": cardIDField},
+		required:    []string{"card"}, output: commandOutput, readOnly: true, idempotent: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			return server.run(input, opCardsShow, []string{"cards", "show", input.Card, "--json"}, true)
+		}},
+	{name: opCardsNext, title: "Ready cards",
+		description: "`jst cards next --json`: report gives `cards`, the cards whose state is ready, that no landing closed, with no `blocked_on` and every card of `depends_on` closed, by wave and id, each as in stage.show, with its `held_by` (free leaves the held ones out), and the `ref` and `commit` they were read at: `cards.branch` as last fetched. An empty list is exit 0. Exit 1 (`cycle`): the `depends_on` go round, `cycle` names the cards and none is listed. Exit 2 (`invalid`): no card names stage, a project with no `cards` section, or a shallow clone. Local git only.",
+		properties:  map[string]field{"repo": repoField, "stage": stageField, "free": booleanField("leave out the cards a branch holds")},
+		output:      commandOutput, readOnly: true, idempotent: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			words := []string{"cards", "next"}
+			if input.Stage != "" {
+				words = append(words, "--stage", input.Stage)
+			}
+			if input.Free {
+				words = append(words, "--free")
+			}
+			return server.run(input, opCardsNext, append(words, "--json"), true)
+		}},
+	{name: opStageShow, title: "A stage's cards",
+		description: "`jst stage show STAGE --json`: report gives the stage's `cards` (each with `state`, `wave`, `depends_on`, `bound_branches`, `held_by`, `batches`, `landings` as a count, `closed_by`, and `depends_on_unreadable` only when an item of `depends_on` is no text), `next` (the ids of the ready ones), `blocked`, and the `ref` and `commit` they were read at: `cards.branch` as last fetched. Exit 1 (`cycle`): the `depends_on` go round, `cycle` names the cards, and `next` is empty. Exit 2 (`invalid`): no card names stage, a project with no `cards` section, or a shallow clone. Local git only.",
+		properties:  map[string]field{"repo": repoField, "stage": stageField},
+		required:    []string{"stage"}, output: commandOutput, readOnly: true, idempotent: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			return server.run(input, opStageShow, []string{"stage", "show", input.Stage, "--json"}, true)
+		}},
 	{name: opBatchNew, title: "Start a batch",
-		description: "Start `jst batch new NAME` as a run: `jst start NAME` whose branch begins with the empty commit `Batch: NAME`, in a worktree of its own, from the default branch as fetched (or from). A batch gathers slices, one commit each, and lands through one change request. Answers with the run's id at once; once it ended with exit status 0, runs.status gives `start`: the branch and its worktree's path (cards empty). Add slices with batch.add in that worktree (give it as repo). A branch or folder that is already there is refused (exit 2).",
+		description: "Start `jst batch new NAME` as a run: `jst start NAME` whose branch begins with the empty commit `Batch: NAME`, in a worktree of its own, from the default branch as fetched (or from). A batch gathers slices, one commit each, and lands through one change request. Answers with the run's id at once; once it ended with exit status 0, runs.status gives `start`: the branch and its worktree's path (cards empty). batch.add, with that worktree as its repo, adds a slice. A branch or folder that is already there is refused (exit 2).",
 		properties: map[string]field{"repo": repoField, "name": patternField("the batch's branch name", branchPattern),
 			"from":     patternField("the commit or branch to start from (default: the default branch as fetched)", revisionPattern),
 			"no_fetch": booleanField("do not fetch the remote first")},
@@ -445,10 +550,11 @@ var operations = []operation{
 			return server.start(place, opBatchNew, "start "+input.Name, words, 0, nil)
 		}},
 	{name: opBatchAdd, title: "Add a slice to a batch",
-		description: "`jst batch add SLICE`, in the batch's checkout (repo), clean: the slice's first add squashes it into one commit (never a rebase) with its Card lines and `Batch-member: SLICE@TIP`; an add after review fixes applies only its new commits, as `Batch: update SLICE`. Local git only, but it runs the commit hooks and waits for the batch's lock, so it is a run: it answers with the run's id at once; one add of a batch runs at a time (busy). Once it ended, runs.status gives `batch_add`: its outcome, `added`, `nothing to add` (the batch holds the slice at its tip), `conflict` (a first add stopped at a conflict: the checkout is mid-squash, conflict names the files still unmerged and what to run), `not added` (exit 1: a slice touching land.alone paths, a rewritten slice, nothing of its own, a re-add's conflict, which changes nothing, or git refused), `refused` (exit 2: not a batch, uncommitted work, no such branch, closes_all with no bound card, a slice of several commits without subject) or `unexpected` (exit 5).",
+		description: "`jst batch add SLICE`, in the batch's checkout (repo), clean: the slice's first add squashes it into one commit (never a rebase) with its Card lines and `Batch-member: SLICE@TIP`; an add after review fixes applies only its new commits, as `Batch: update SLICE`. Local git only, but it runs the commit hooks and waits for the batch's lock, so it is a run: it answers with the run's id at once; one add of a batch runs at a time (busy). Once it ended, runs.status gives `batch_add`: its outcome, `added`, `nothing to add` (the batch holds the slice at its tip), `conflict` (a first add stopped at a conflict: the checkout is mid-squash, conflict names the files still unmerged and what to run), `not added` (exit 1: a slice touching land.alone paths, a rewritten slice, nothing of its own, a re-add's conflict, which changes nothing, or git refused), `refused` (exit 2: not a batch, uncommitted work, no such branch, closes_all with no bound card, or whose bound cards are not taken, a slice of several commits without subject) or `unexpected` (exit 5). `bound_cards` are the slice's bound cards the command took for the member commit.",
 		properties: map[string]field{"repo": repoField, "slice": patternField("the slice's branch", branchPattern),
-			"closes_all": booleanField("write the cards the slice is bound to as (closes): the batch finishes them (`--closes`)"),
-			"subject":    stringField("the first add's subject, one line; needed unless the slice has one commit of its own (never recorded in the journal)", 200)},
+			"closes_all":       booleanField("write the cards the slice is bound to as (closes): the batch finishes them (`--closes`)"),
+			"binding_defaults": booleanField("whether the cards the slice is bound to are taken (default: the project's cards.binding_defaults)"),
+			"subject":          stringField("the first add's subject, one line; needed unless the slice has one commit of its own (never recorded in the journal)", 200)},
 		required: []string{"slice"}, output: runOutput,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			words, problem := batchAddWords(input)
@@ -503,8 +609,8 @@ var operations = []operation{
 			return server.run(input, opLandStatus, append([]string{"land", "status"}, changeWords(input.Change, true)...), false)
 		}},
 	{name: opLandPlan, title: "Landing plan",
-		description: "`jst land --plan`: what land.run would do with these arguments (push, open, wait, merge or stop for a person), printed and stopped before any push.",
-		properties:  landProperties(), output: commandOutput, readOnly: true, idempotent: true, openWorld: true,
+		description: "`jst land --plan`: what land.run would do with these arguments (push, open, wait, merge or stop for a person), printed and stopped before any push. `bound_cards` are the cards of the branch's binding the plan writes into the description.",
+		properties:  landProperties(), output: withOutput(map[string]any{"bound_cards": boundCardsSchema}), readOnly: true, idempotent: true, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			if input.Body != "" {
 				return nil, "", refuse(codeInvalidArgument, "land.plan takes no body")
@@ -514,16 +620,18 @@ var operations = []operation{
 				return nil, "", problem
 			}
 			words, problem := landWords(input)
-			if problem == nil {
-				problem = checkCloses(place, input)
-			}
 			if problem != nil {
 				return nil, "", problem
 			}
-			return server.command(place, opLandPlan, append(append([]string{"land"}, words...), "--plan"), false)
+			result, text, problem := server.command(place, opLandPlan, append(append([]string{"land"}, words...), "--plan"), false)
+			if problem != nil {
+				return nil, "", problem
+			}
+			result.BoundCards = boundBy(strings.Split(result.Stdout, "\n"))
+			return result, text, nil
 		}},
 	{name: opLandRun, title: "Land the change",
-		description: "Start `jst land` as a run: push the branch, open the change request, wait for its required checks, and merge only when the project's policy lets the agent (land.autonomy, no land.human_paths touched); otherwise it stops at `jst land: ready for a person`, which is where an agent stops, with the `head SHA` line a person approves land.confirm at. Answers with the run's id at once; runs.status gives the `jst land: STATE` line.",
+		description: "Start `jst land` as a run: push the branch, open the change request, wait for its required checks, and merge only when the project's policy lets the agent (land.autonomy, no land.human_paths touched); otherwise it stops at `jst land: ready for a person`, which is where an agent stops, with the `head SHA` line a person approves land.confirm at. Answers with the run's id at once; runs.status gives the `jst land: STATE` line and `bound_cards`, the cards taken from the branch's binding.",
 		properties:  landProperties(), output: runOutput, destructive: true, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			place, problem := server.place(input)
@@ -531,9 +639,6 @@ var operations = []operation{
 				return nil, "", problem
 			}
 			words, problem := landWords(input)
-			if problem == nil {
-				problem = checkCloses(place, input)
-			}
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -773,9 +878,10 @@ func landProperties() map[string]field {
 		"closes_all": booleanField("the change finishes every card: cards, else those the branch is bound to (not with closes)"),
 		"closes": arrayField("the cards, among cards (else those the branch is bound to), the change finishes (not with closes_all)",
 			cardIDField, 1, 16),
-		"reason":  stringField("why the change is no card's work (with cards [none])", 500),
-		"prepare": booleanField("stop ready for a person, whatever land.autonomy says"),
-		"timeout": timeoutField}
+		"reason":           stringField("why the change is no card's work (with cards [none])", 500),
+		"prepare":          booleanField("stop ready for a person, whatever land.autonomy says"),
+		"binding_defaults": booleanField("without cards, whether those the branch is bound to are taken (default: the project's cards.binding_defaults); cards go before it"),
+		"timeout":          timeoutField}
 }
 
 // landWords are `jst land`'s flags for input (no --body-file: a run writes it).
@@ -811,6 +917,10 @@ func landWords(input arguments) ([]string, *opError) {
 		}
 		words = append(words, "--closes", card)
 	}
+	if problem := checkCloses(input); problem != nil {
+		return nil, problem
+	}
+	words = append(words, bindingWords(input)...)
 	if input.Prepare {
 		words = append(words, "--prepare")
 	}
@@ -820,31 +930,19 @@ func landWords(input arguments) ([]string, *opError) {
 	return words, nil
 }
 
-// checkCloses refuses closes_all or closes with no card to finish, and a closes id that is not
-// among the cards (cards, else those the checkout's branch is bound to), as jst land would.
-func checkCloses(place checkout, input arguments) *opError {
-	if !input.ClosesAll && len(input.Closes) == 0 {
+// checkCloses refuses a call that contradicts itself: closes_all or closes with cards [none], and a
+// closes id that is not among cards. Whether the branch's binding has a card to finish is jst land's
+// to say.
+func checkCloses(input arguments) *opError {
+	if len(input.Cards) == 0 || (!input.ClosesAll && len(input.Closes) == 0) {
 		return nil
 	}
-	ids, whose := input.Cards, "cards"
-	if len(ids) == 0 {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		branch, bound, err := cardbinding.Current(ctx, gitcli.Git{Dir: place.dir})
-		if err != nil {
-			return refuse(codeFailed, "%v", err)
-		}
-		ids, whose = bound, "the cards branch "+branch+" is bound to"
-	}
-	switch {
-	case slices.Contains(ids, "none"):
+	if slices.Contains(input.Cards, "none") {
 		return refuse(codeInvalidArgument, "closes marks cards finished, and cards [none] names none")
-	case len(ids) == 0:
-		return refuse(codeInvalidArgument, "closes marks cards finished: give cards, or bind the branch to its cards (`jst cards bind`, or branch.start for a new branch)")
 	}
 	for _, id := range input.Closes {
-		if !slices.Contains(ids, id) {
-			return refuse(codeInvalidArgument, "closes %s: %s are %s, and it is not one of them", id, whose, strings.Join(ids, ", "))
+		if !slices.Contains(input.Cards, id) {
+			return refuse(codeInvalidArgument, "closes %s: cards are %s, and it is not one of them", id, strings.Join(input.Cards, ", "))
 		}
 	}
 	return nil
@@ -868,7 +966,8 @@ func startWords(input arguments) ([]string, *opError) {
 		}
 		words = append(words, "--from", input.From)
 	}
-	return words, nil
+	held, problem := heldWords(input)
+	return append(words, held...), problem
 }
 
 // batchNewWords are `jst batch new`'s words for input.
@@ -893,6 +992,7 @@ func batchAddWords(input arguments) ([]string, *opError) {
 	if input.ClosesAll {
 		words = append(words, "--closes")
 	}
+	words = append(words, bindingWords(input)...)
 	if input.Subject != "" {
 		if problem := checkText("subject", input.Subject); problem != nil {
 			return nil, problem
@@ -915,6 +1015,41 @@ func batchBlameWords(input arguments) ([]string, *opError) {
 		words = append(words, input.Name)
 	}
 	return append(words, "--json"), nil
+}
+
+// bindingWords is the flag of `jst land` and `jst batch add` for binding_defaults, none when it was not
+// given.
+func bindingWords(input arguments) []string {
+	switch {
+	case input.BindingDefaults == nil:
+		return nil
+	case *input.BindingDefaults:
+		return []string{"--binding-defaults"}
+	}
+	return []string{"--no-binding-defaults"}
+}
+
+// heldWords is the flag of `jst start` and `jst cards bind` for a held card.
+func heldWords(input arguments) ([]string, *opError) {
+	switch {
+	case input.Exclusive && input.Shared:
+		return nil, refuse(codeInvalidArgument, "exclusive and shared are opposite answers to a held card: give one")
+	case input.Exclusive:
+		return []string{"--exclusive"}, nil
+	case input.Shared:
+		return []string{"--shared"}, nil
+	}
+	return nil, nil
+}
+
+// bindWords are the words of `jst cards VERB`, bind or unbind, for input.
+func bindWords(verb string, input arguments) ([]string, *opError) {
+	words := append([]string{"cards", verb}, input.Cards...)
+	if input.Branch != "" {
+		words = append(words, "--branch", input.Branch)
+	}
+	held, problem := heldWords(input)
+	return append(append(words, held...), "--json"), problem
 }
 
 // heldResult is cards.held's answer: the command's result and the cards it listed.
