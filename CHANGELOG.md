@@ -252,8 +252,9 @@ What changed in each jackstay release, newest first. The form follows
   name, removed it with its branch and binding.
 - `jst tidy` no longer keeps a finished worktree because an unrelated process was ending while it
   looked: on Linux `lsof` leaves out a process whose main thread has ended while its others are
-  still going, and tidy took it for one it cannot see (`process-view-partial`). It now looks
-  again, for about a second at most; a process still not seen then keeps the worktree, as before.
+  still going, and tidy took it for one it cannot see (`process-view-partial`). When it
+  found nobody in the worktree it now looks again, for about a second at most; a process still not
+  seen then keeps the worktree, as before.
 - `jst land --closes true` and `--closes false` (also `--closes=ID`) name the card with that ID;
   they were read as a bare `--closes` (every card) and as no `--closes`.
 - `jst cards new --from-review` refuses, before a number is taken and again for the number taken,

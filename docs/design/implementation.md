@@ -715,10 +715,12 @@ did not start (EPERM: "run outside the sandbox"; another account's: "not this ac
 `lsof` silently lists only the caller's processes. So a view resting on `lsof` (`jst tidy`, section
 8.4) is complete only when `lsof` named the folder of every process of the account that ran
 throughout its walk (same start before and after); otherwise it is partial and names up to eight
-unseen processes (`proctree.View.Unseen`). A look that is partial for at most eight is taken
-anew, whole, for about a second: on Linux `lsof` leaves out a process whose main thread is a zombie,
-which runs on in the table until its last thread has gone. A partial look is never amended, since what
-ended may have left a child in the folder: only a look complete by itself says that nothing works there.
+unseen processes (`proctree.View.Unseen`). A look that is partial for at most eight, and found
+none in the folder, is taken anew, whole, for about a second: on Linux `lsof` leaves out a process
+whose main thread is a zombie, which runs on in the table until its last thread has gone. A partial
+look is never amended, since what ended may have left a child in the folder: only a look complete by
+itself says that nothing works there.
+A look that found a process there stands: by the next one it may have written in the folder and gone.
 
 **Signals.** One loop owns SIGINT, SIGTERM, SIGHUP and SIGQUIT (one ignored at start stays ignored)
 and passes each on. The first starts the stop; the grace runs from it, so a command ignoring TERM

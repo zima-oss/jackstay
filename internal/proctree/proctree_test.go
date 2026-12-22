@@ -460,8 +460,9 @@ func TestFoldersInside(t *testing.T) {
 				!slices.Equal(view.Unseen, test.unseen) {
 				t.Fatalf("view %+v err %v; want inside %v complete %v unseen %v", view, err, test.inside, test.complete, test.unseen)
 			}
-			// A new look only for processes lsof did not name, which may have been ending.
-			if reads%2 != 0 || (reads == 2) == (len(test.unseen) > 0) {
+			// A new look only for processes lsof did not name, which may have been ending, and only
+			// while nobody was found inside.
+			if again := len(test.unseen) > 0 && len(test.inside) == 0; reads%2 != 0 || (reads > 2) != again {
 				t.Fatalf("the table read %d times", reads)
 			}
 		})
@@ -518,6 +519,20 @@ func TestAPartialLookIsTakenAnewNotAmended(t *testing.T) {
 				t.Fatalf("view %+v err %v; want inside %v, complete", view, err, test.inside)
 			}
 		})
+	}
+}
+
+// A partial look that found a process in the folder stands: by the next look that process may have
+// written there and gone, after what tidy read of the folder.
+func TestALookThatFoundAHolderStands(t *testing.T) {
+	const holding, ending = 100, 101
+	folder := mustResolve(t, t.TempDir())
+	w := newWorld(row(holding, 1, holding, holding, 5), row(ending, 1, ending, ending, 6))
+	w.onSleep = func(w *world) { w.table = map[int]procs.Process{} } // both end between the looks
+	view, err := foldersInside(context.Background(), folder, cwdSources{uid: ownUID, read: w.read, clock: w,
+		list: lsofIn(w, map[int]string{holding: folder})})
+	if err != nil || view.Complete || !reflect.DeepEqual(view.Inside, map[int]string{holding: folder}) || !slices.Equal(view.Unseen, []int{ending}) {
+		t.Fatalf("view %+v err %v; want %d inside and %d unseen", view, err, holding, ending)
 	}
 }
 

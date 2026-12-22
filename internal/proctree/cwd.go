@@ -26,8 +26,8 @@ type cwdSources struct {
 	clock Clock
 }
 
-// A look that is partial for at most fewUnseen processes is taken anew after lookPause, for lookAgain at
-// most: more are the agent sandbox's, not processes that happen to end.
+// A look that is partial for at most fewUnseen processes, with none in the folder, is taken anew after
+// lookPause, for lookAgain at most: more are the agent sandbox's, not processes that happen to end.
 const (
 	fewUnseen = 8
 	lookPause = 50 * time.Millisecond
@@ -62,10 +62,12 @@ type View struct {
 //
 // A process that is ending is in the table and not in lsof's answer: on Linux lsof leaves out one
 // whose main thread is a zombie, which the table counts as running until its last thread has gone
-// (the memory of a large one is given back first). So a look that is partial for a few processes is
-// taken anew, whole, for about a second at most. A partial look is never amended: what ended may have
-// left a child in the folder, and another process may have entered it since. The view is the first
-// complete look, else the last partial one.
+// (the memory of a large one is given back first). So a look that is partial for a few processes, and
+// found none in the folder, is taken anew, whole, for about a second at most. One that found a process
+// there stands: by the next look that process may have written in the folder and gone. A partial look
+// is never amended: what ended may have left a child in the folder, and another process may have
+// entered it since. The view is the first look that is complete or found a process in the folder,
+// else the last partial one.
 func FoldersInside(ctx context.Context, folder string) (View, error) {
 	return foldersInside(ctx, folder, cwdSources{read: procs.ReadTable, list: runLsof, uid: os.Getuid(), clock: realClock{}})
 }
@@ -88,7 +90,7 @@ func foldersInside(ctx context.Context, folder string, sources cwdSources) (View
 	view, err := look(ctx, folder, sources)
 	deadline := sources.clock.Now().Add(lookAgain)
 	// Unseen is empty when the look is complete, and when lsof itself could not report.
-	for err == nil && len(view.Unseen) > 0 && len(view.Unseen) <= fewUnseen {
+	for err == nil && len(view.Inside) == 0 && len(view.Unseen) > 0 && len(view.Unseen) <= fewUnseen {
 		sources.clock.Sleep(lookPause)
 		if !sources.clock.Now().Before(deadline) {
 			break
