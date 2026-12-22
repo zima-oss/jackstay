@@ -2,6 +2,7 @@ package cardbinding
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -275,53 +276,83 @@ func TestLockCards(t *testing.T) {
 	}
 }
 
-// A branch is there under its exact name alone. On a file system that folds case git finds the loose
-// ref of Fix-Parser for fix-parser too, and a binding kept under that name is one no reader looks at.
-func TestABranchIsThereUnderItsExactName(t *testing.T) {
-	ctx := context.Background()
-	root, err := filepath.EvalSymlinks(newRepo(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	git := gitcli.Git{Dir: root}
-	run := func(args ...string) {
-		t.Helper()
-		if _, err := git.Run(ctx, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	run("branch", "Fix-Parser")
-	for _, refs := range []string{"loose", "packed"} {
-		for name, want := range map[string]bool{"Fix-Parser": true, "fix-parser": false, "Fix-Parser~0": false} {
-			if there, err := Exists(ctx, git, name); err != nil || there != want {
-				t.Errorf("%s refs: %s there: %v, %v", refs, name, there, err)
-			}
-			if err := Set(ctx, git, name, []string{"T-1"}); err != nil {
+// Where git's core.ignorecase is true, the spellings of a name are one name to every reader and writer
+// of a binding, and to its lock; elsewhere two names are two bindings.
+func TestTheSpellingsOfANameAreOneBindingWhereCaseFolds(t *testing.T) {
+	for _, folds := range []bool{true, false} {
+		t.Run(fmt.Sprint(folds), func(t *testing.T) {
+			ctx := context.Background()
+			root, err := filepath.EvalSymlinks(newRepo(t))
+			if err != nil {
 				t.Fatal(err)
 			}
-		}
-		if removed, err := RemoveIfGone(ctx, git, "fix-parser"); err != nil || !removed {
-			t.Errorf("%s refs: the binding of fix-parser is kept for Fix-Parser: %v", refs, err)
-		}
-		if removed, err := RemoveIfGone(ctx, git, "Fix-Parser"); err != nil || removed {
-			t.Errorf("%s refs: the binding of Fix-Parser removed: %v", refs, err)
-		}
-		if ids, err := Cards(ctx, git, "Fix-Parser"); err != nil || len(ids) != 1 {
-			t.Errorf("%s refs: Fix-Parser is bound to %q, %v", refs, ids, err)
-		}
-		run("pack-refs", "--all")
-	}
+			git := gitcli.Git{Dir: root}
+			run := func(args ...string) {
+				t.Helper()
+				if _, err := git.Run(ctx, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run("config", "core.ignorecase", fmt.Sprint(folds))
+			run("branch", "Fix-Parser")
+			if err := Set(ctx, git, "fix-PARSER", []string{"T-1"}); err != nil {
+				t.Fatal(err)
+			}
+			// one is value where the spellings are one name, else other.
+			one := func(value, other string) string {
+				if folds {
+					return value
+				}
+				return other
+			}
+			for name, want := range map[string]string{"Fix-Parser": "Fix-Parser", "fix-parser": one("Fix-Parser", ""), "Fix-Parser~0": "", "fix": ""} {
+				if listed, err := Listed(ctx, git, name); err != nil || listed != want {
+					t.Errorf("%s is listed as %q, %v; want %q", name, listed, err, want)
+				}
+			}
+			for _, name := range []string{"Fix-Parser", "fix-parser"} {
+				if ids, err := Cards(ctx, git, name); err != nil || strings.Join(ids, ",") != one("T-1", "") {
+					t.Errorf("%s is bound to %q, %v", name, ids, err)
+				}
+			}
+			bound, err := Bound(ctx, git)
+			if err != nil || folds != (len(bound) == 1 && bound[0].Branch == "Fix-Parser") || (!folds && len(bound) != 0) {
+				t.Errorf("bound %v, %v", bound, err)
+			}
+			if gone, err := Gone(ctx, git); err != nil || strings.Join(gone, ",") != one("", "fix-PARSER") {
+				t.Errorf("gone %q, %v", gone, err)
+			}
+			held, err := Lock(ctx, git, "Fix-Parser")
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved := LockWaiting
+			t.Cleanup(func() { LockWaiting = saved })
+			waited := ""
+			LockWaiting = func(name string) { waited = name; held.Release() }
+			other, err := Lock(ctx, git, "fix-parser")
+			if err != nil || waited != one("fix-parser", "") {
+				t.Errorf("a lock of the other spelling waited for %q, %v", waited, err)
+			}
+			other.Release()
+			held.Release()
 
-	// A worktree whose HEAD spells the branch otherwise, as `git switch fix-parser` leaves it there,
-	// is on the branch git finds (elsewhere: on one not born yet, which holds nothing).
-	run("branch", "-D", "Fix-Parser")
-	run("branch", "Fix-Parser") // its loose ref again, and its binding as it was
-	run("symbolic-ref", "HEAD", "refs/heads/fix-parser")
-	var want []Holding
-	if _, err := git.Run(ctx, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
-		want = []Holding{{"T-1", "Fix-Parser", root}}
-	}
-	if found, err := Held(ctx, git); err != nil || !slices.Equal(found, want) {
-		t.Errorf("held %v %v, want %v", found, err, want)
+			// HEAD keeps the spelling `git switch` was given. Where the file system does not fold case,
+			// it is then on a branch not born yet, which holds nothing.
+			run("symbolic-ref", "HEAD", "refs/heads/fix-parser")
+			if branch, ids, err := Current(ctx, git); err != nil || branch != "fix-parser" || strings.Join(ids, ",") != one("T-1", "") {
+				t.Errorf("current %s, %q, %v", branch, ids, err)
+			}
+			var want []Holding
+			if _, err := git.Run(ctx, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil && folds {
+				want = []Holding{{"T-1", "Fix-Parser", root}}
+			}
+			if found, err := Held(ctx, git); err != nil || !slices.Equal(found, want) {
+				t.Errorf("held %v %v, want %v", found, err, want)
+			}
+			if removed, err := RemoveIfGone(ctx, git, "fix-PARSER"); err != nil || removed == folds {
+				t.Errorf("a sweep removed the binding: %v, %v", removed, err)
+			}
+		})
 	}
 }

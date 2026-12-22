@@ -769,6 +769,21 @@ func TestWhatPrLandLeavesIsRemovedByFix(t *testing.T) {
 	}
 }
 
+// Where the clone folds case, a branch whose worktree's HEAD spells it otherwise is checked out there,
+// and --branch may spell it otherwise too.
+func TestABranchIsCheckedOutUnderAnySpellingWhereCaseFolds(t *testing.T) {
+	fix := newFixture(t)
+	fix.repo.Git("config", "core.ignorecase", "true")
+	place := fix.add("Done-Work", map[string]string{"d.txt": "d\n"})
+	fix.repo.Git("-C", place, "symbolic-ref", "HEAD", "refs/heads/done-work")
+	for _, wanted := range []scope{{}, {branches: []string{"DONE-work"}}} {
+		found := fix.plain(wanted)
+		if len(found.Branches) != 1 || found.Branches[0].Name != "Done-Work" || found.Branches[0].Remove || found.Branches[0].Why.ID != whyCheckedOut {
+			t.Errorf("%v: %+v", wanted.branches, found.Branches)
+		}
+	}
+}
+
 // The binding of a branch deleted without jst stays for one made again under its name, until a
 // `jst tidy --fix` of the whole clone; one scoped to a branch or a worktree touches no other binding,
 // and a branch made again between the sweep's list and its removal keeps its own.

@@ -211,15 +211,15 @@ func batchAdd(request addRequest, workDir string, stdout, stderr io.Writer) erro
 	if err := here.readyToMerge(); err != nil {
 		return err
 	}
-	slice := request.slice
-	switch {
-	case slice == name || slice == base.Short:
-		return refused("%s is the batch or the default branch, not a slice", slice)
-	case strings.HasPrefix(slice, "-"):
-		return refused("there is no branch %s here", slice)
-	}
-	if err := here.hasBranch(slice); err != nil { // by its exact name, which its binding is kept under
+	slice, err := here.listed(request.slice)
+	if err != nil {
 		return err
+	}
+	request.slice = slice
+	if own, err := here.listed(name); err != nil {
+		return err
+	} else if slice == base.Short || slice == own {
+		return refused("%s is the batch or the default branch, not a slice", slice)
 	}
 	ends, err := here.pin("refs/heads/" + slice)
 	if err != nil {

@@ -236,10 +236,10 @@ func bind(request bindRequest, workDir string) (bindResult, error) {
 		return bindResult{}, err
 	}
 	result := bindResult{branch: branch}
-	if err := here.hasBranch(branch); err != nil {
+	if branch, err = here.listed(branch); err != nil {
 		return result, err
 	}
-	if err := mayBind(policy, branch); err != nil {
+	if err := here.mayBind(policy, branch); err != nil {
 		return result, err
 	}
 	exclusive := refusesHeld(policy, request.exclusive, request.shared)
@@ -254,9 +254,10 @@ func bind(request bindRequest, workDir string) (bindResult, error) {
 	defer release(locks)
 	// What held the name may have deleted the branch or made it again elsewhere: its tip is read, and
 	// the cards judged by it, only now.
-	if err := here.hasBranch(branch); err != nil {
+	if branch, err = here.listed(branch); err != nil {
 		return result, err
 	}
+	result.branch = branch
 	tip, err := here.line("rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
 	if err != nil {
 		return result, failed("the tip of branch %s cannot be read: %s", branch, gitSaid(err, 300))
@@ -314,6 +315,12 @@ func unbind(request bindRequest, workDir string) (bindResult, error) {
 	defer release(locks)
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
+	if listed, err := cardbinding.Listed(ctx, here.git, branch); err != nil {
+		return result, failed("%v", err)
+	} else if listed != "" {
+		branch = listed
+	}
+	result.branch = branch
 	all := len(request.ids) == 0
 	before, err := cardbinding.Cards(ctx, here.git, branch)
 	var unread *cardbinding.UnreadableError
@@ -381,20 +388,19 @@ func bindingOf(request bindRequest, workDir string) (here repo, policy landed.Po
 	return here, policy, branch, nil
 }
 
-// hasBranch refuses (exit 2) a branch this clone does not have.
-func (here repo) hasBranch(branch string) error {
+// listed is the name git lists for branch (cardbinding.Listed): refused (exit 2) when this clone has no
+// such branch.
+func (here repo) listed(branch string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	there, other, err := cardbinding.Find(ctx, here.git, branch)
+	name, err := cardbinding.Listed(ctx, here.git, branch)
 	switch {
 	case err != nil:
-		return failed("%v", err)
-	case other != "":
-		return refused("there is no branch %s in this clone (%s differs by case)", branch, other)
-	case !there:
-		return refused("there is no branch %s in this clone", branch)
+		return "", failed("%v", err)
+	case name == "":
+		return "", refused("there is no branch %s in this clone", branch)
 	}
-	return nil
+	return name, nil
 }
 
 // cardPolicy is the card policy of the project of the checkout at root (landed.ReadPolicy): never the
@@ -417,9 +423,17 @@ func gitFailed(err error) error {
 }
 
 // mayBind refuses (exit 2) a binding of cards.branch or release.base.
-func mayBind(policy landed.Policy, branch string) error {
-	if key, named := policy.Unbindable[branch]; named {
-		return refused("branch %s is the project's `%s`, which is bound to no card", branch, key)
+func (here repo) mayBind(policy landed.Policy, branch string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	spelling, err := cardbinding.SpellingOf(ctx, here.git)
+	if err != nil {
+		return failed("%v", err)
+	}
+	for name, key := range policy.Unbindable {
+		if spelling.Key(name) == spelling.Key(branch) {
+			return refused("branch %s is the project's `%s`, which is bound to no card", branch, key)
+		}
 	}
 	return nil
 }
@@ -442,7 +456,7 @@ func wellFormed(ids []string) error {
 // and a card with no card file by the policy, at commit (the branch's tip, or where it starts) or on
 // cards.branch.
 func bindable(policy landed.Policy, here repo, branch, commit string, ids []string) error {
-	if err := mayBind(policy, branch); err != nil {
+	if err := here.mayBind(policy, branch); err != nil {
 		return err
 	}
 	if err := wellFormed(ids); err != nil {

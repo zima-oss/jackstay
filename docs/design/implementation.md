@@ -1290,6 +1290,14 @@ included (`{"error": {"code", "message"}}`), and says errors and notes on stderr
 the known clones. Their locks have one bound of 30 seconds together, below that of an MCP call; past
 it they exit 4.
 
+**The spellings of a name.** A loose ref is a file, so where the file system folds case (git's
+`core.ignorecase`) git finds `Fix-Parser` for `fix-parser`, makes `feature/two` as `Feature/two` beside
+`Feature/one`, and leaves HEAD spelled as `git switch` was asked. There the store takes such names for
+one: the binding's file and the name's lock are those of the case-folded name
+(`cardbinding.Spelling.Key`), elsewhere of the exact one. Whatever compares branch names for a binding,
+`cards.branch` and `release.base` included, compares their keys, and what is printed is the name git
+lists (`cardbinding.Listed`), when there is one.
+
 **The name's lock.** A branch name has a clone-wide lock: an exclusive `flock` on
 `<git common dir>/jackstay/locks/branch-<hash of the name>.lock` (`cardbinding.Lock`, the shared
 `internal/flock` file lock), which the kernel gives back when the process ends, however it ends.
@@ -1364,10 +1372,6 @@ removes it, and tidy need not tell one worktree at a path from another.
 branch's own hash name that does not parse, names another branch or holds no list of IDs is an error
 naming the file, never read as no card: a lost binding must not read as none. Any other name in the
 folder, a write cut short (`.….partial`) included, is not read. `Cards` reads one branch's file;
-A branch
-is there only under the exact name git lists (`cardbinding.Find`). On a file system that folds case git
-finds `Fix-Parser` for `fix-parser` too: `jst cards bind` and `jst batch add` refuse the name that
-differs, `jst start` makes no branch of it, and the sweep takes its binding for a gone branch's.
 `Bound` lists the bindings of the branches the clone has, asked of git once, so the binding of a
 branch that is gone reads as none. A lookup that fails is said, never taken for no binding (a detached HEAD is no binding).
 Its readers beside the commands that write it are `jst land`, which without `--card` takes the bound

@@ -167,8 +167,12 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 		sayHeld(stdout, holders)
 		return err
 	}
+	made, err := main.listed(request.name) // git may spell a prefix it shares with another branch as that one does
+	if err != nil {
+		made = request.name // deleted since: git worktree add says so
+	}
 	short, _ := main.line("rev-parse", "--short", pinned)
-	fmt.Fprintf(stdout, "branch %s on %s (%s)\n", request.name, base, short)
+	fmt.Fprintf(stdout, "branch %s on %s (%s)\n", made, base, short)
 	if request.marker != "" {
 		marked, _ := main.line("rev-parse", "--short", commit)
 		fmt.Fprintf(stdout, "%s: its first commit %s\n", request.marker, marked)
@@ -204,7 +208,7 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	checkedOut(request.name)
 	rememberClone(where.main, stdout)
 	if len(request.cards) > 0 {
-		sayBound(stdout, request.name, request.cards, holders)
+		sayBound(stdout, made, request.cards, holders)
 		if unread != nil {
 			fmt.Fprintln(stdout, unreadHolders(request.cards, unread))
 		}
@@ -257,23 +261,16 @@ func makeBranch(ctx context.Context, main repo, request startRequest, commit str
 	return holders, unread, nil
 }
 
-// nameIsFree refuses (exit 2) a new branch whose name is taken: by a branch of the name, or, where the
-// file system folds case (git's core.ignorecase), by one that differs from it only by case. There git
-// takes the two for one as soon as either's ref is loose.
+// nameIsFree refuses (exit 2) a new branch whose name is taken.
 func (here repo) nameIsFree(name string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	there, other, err := cardbinding.Find(ctx, here.git, name)
-	if err != nil {
+	listed, err := cardbinding.Listed(ctx, here.git, name)
+	switch {
+	case err != nil:
 		return failed("%v", err)
-	}
-	if other != "" {
-		if folds, _ := here.line("config", "--type=bool", "core.ignorecase"); folds == "true" {
-			return refused("the branch %s is already there, and this clone's file system does not tell %s from it", other, name)
-		}
-	}
-	if there || here.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+name) {
-		return refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", name, name)
+	case listed != "":
+		return refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", listed, listed)
 	}
 	return nil
 }

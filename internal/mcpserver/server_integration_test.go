@@ -924,7 +924,7 @@ func TestTheEndOfALongLogSaysWhatAStartMade(t *testing.T) {
 	if _, err := os.Stat(none); err == nil {
 		t.Fatal("a refused start made a worktree")
 	}
-	if there, err := cardbinding.Exists(t.Context(), gitcli.Git{Dir: harness.repo.Root}, "refused"); err != nil || there {
+	if listed, err := cardbinding.Listed(t.Context(), gitcli.Git{Dir: harness.repo.Root}, "refused"); err != nil || listed != "" {
 		t.Fatalf("a refused start made a branch (%v)", err)
 	}
 }

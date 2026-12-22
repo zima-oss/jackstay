@@ -85,13 +85,65 @@ func UnbindCommand(branch string, ids ...string) string {
 	return words
 }
 
+// Spelling is how a clone tells branch names apart: whether names that differ only by case are one.
+type Spelling struct{ folds bool }
+
+// SpellingOf reads the spelling of the clone git asks: names fold where git's core.ignorecase says the
+// file system does. A loose ref is a file there, so git takes `fix-parser` for `Fix-Parser`, makes
+// `feature/two` as `Feature/two` beside `Feature/one`, and leaves HEAD spelled as it was asked.
+func SpellingOf(ctx context.Context, git Git) (Spelling, error) {
+	out, err := git.Run(ctx, "config", "--type=bool", "--get", "core.ignorecase")
+	var exitErr *gitcli.ExitError
+	if err != nil && (!errors.As(err, &exitErr) || exitErr.Code != 1) { // 1: not set
+		return Spelling{}, fmt.Errorf("whether this clone folds the case of branch names cannot be read: %w", err)
+	}
+	return Spelling{folds: strings.TrimSpace(string(out)) == "true"}, nil
+}
+
+// Key is what a branch is kept under, its binding and its lock: one for all spellings of a name.
+// Whatever compares branch names for a binding compares their keys.
+func (spelling Spelling) Key(branch string) string {
+	if !spelling.folds || !utf8.ValidString(branch) {
+		return branch
+	}
+	return strings.Map(func(char rune) rune { // the least of its simple folds, as strings.EqualFold pairs them
+		least := char
+		for next := unicode.SimpleFold(char); next != char; next = unicode.SimpleFold(next) {
+			least = min(least, next)
+		}
+		return least
+	}, branch)
+}
+
+// Listed is the one of names that is branch ("" for none), the exact name first.
+func (spelling Spelling) Listed(names []string, branch string) string {
+	if slices.Contains(names, branch) {
+		return branch
+	}
+	if index := slices.IndexFunc(names, func(name string) bool { return spelling.Key(name) == spelling.Key(branch) }); index >= 0 {
+		return names[index]
+	}
+	return ""
+}
+
+// bindingFile is the name of the file that holds branch's binding.
+func (spelling Spelling) bindingFile(branch string) string {
+	return hashOf(spelling.Key(branch)) + ".json"
+}
+
 // Path is the file that holds branch's binding, there or not.
 func Path(ctx context.Context, git Git, branch string) (string, error) {
+	place, _, err := pathOf(ctx, git, branch)
+	return place, err
+}
+
+func pathOf(ctx context.Context, git Git, branch string) (string, Spelling, error) {
 	folder, err := cloneFolder(ctx, git)
 	if err != nil {
-		return "", err
+		return "", Spelling{}, err
 	}
-	return filepath.Join(folder, bindingsFolder, hashOf(branch)+".json"), nil
+	spelling, err := SpellingOf(ctx, git)
+	return filepath.Join(folder, bindingsFolder, spelling.bindingFile(branch)), spelling, err
 }
 
 // holdable says whether a binding can hold a card's ID: a `Card:` line joins IDs by commas.
@@ -113,7 +165,7 @@ func unreadable(place, format string, values ...any) error {
 
 // read is the binding in the file at place (nil: no file). A file that is not one jackstay wrote
 // for the branch its name stands for is an error.
-func read(place string) (*Binding, error) {
+func read(place string, spelling Spelling) (*Binding, error) {
 	data, err := durable.ReadLimited(place, strictjson.DefaultLimit)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -125,7 +177,7 @@ func read(place string) (*Binding, error) {
 	if err := strictjson.Unmarshal(data, &found); err != nil {
 		return nil, unreadable(place, "the binding %s is not one jackstay wrote: %v", place, err)
 	}
-	if hashOf(found.Branch)+".json" != filepath.Base(place) {
+	if spelling.bindingFile(found.Branch) != filepath.Base(place) {
 		return nil, unreadable(place, "the binding %s names branch %q, whose binding has another file name", place, found.Branch)
 	}
 	if len(found.Cards) == 0 || slices.ContainsFunc(found.Cards, func(id string) bool { return !holdable(id) }) {
@@ -141,11 +193,11 @@ func Cards(ctx context.Context, git Git, branch string) ([]string, error) {
 	if branch == "" {
 		return nil, nil
 	}
-	place, err := Path(ctx, git, branch)
+	place, spelling, err := pathOf(ctx, git, branch)
 	if err != nil {
 		return nil, fmt.Errorf("the cards of branch %s cannot be read: %w", branch, err)
 	}
-	found, err := read(place)
+	found, err := read(place, spelling)
 	if err != nil {
 		return nil, fmt.Errorf("the cards of branch %s cannot be read: %w (`%s` removes it)", branch, err, UnbindCommand(branch))
 	}
@@ -173,11 +225,15 @@ func files(ctx context.Context, git Git) (string, map[string]bool, error) {
 	return folder, names, nil
 }
 
-// branches are the clone's local branches, asked of git once.
-func branches(ctx context.Context, git Git) ([]string, error) {
+// branches are the clone's local branches, asked of git once, and the spelling of their names.
+func branches(ctx context.Context, git Git) ([]string, Spelling, error) {
+	spelling, err := SpellingOf(ctx, git)
+	if err != nil {
+		return nil, Spelling{}, err
+	}
 	out, err := git.Run(ctx, "for-each-ref", "--format=%(refname)", "refs/heads")
 	if err != nil {
-		return nil, fmt.Errorf("the branches of this clone cannot be listed: %w", err)
+		return nil, Spelling{}, fmt.Errorf("the branches of this clone cannot be listed: %w", err)
 	}
 	var found []string
 	for _, ref := range strings.Split(string(out), "\n") {
@@ -185,7 +241,7 @@ func branches(ctx context.Context, git Git) ([]string, error) {
 			found = append(found, name)
 		}
 	}
-	return found, nil
+	return found, spelling, nil
 }
 
 // Bound are the bindings of the branches this clone has, by branch. The binding of a branch that is
@@ -195,22 +251,22 @@ func Bound(ctx context.Context, git Git) ([]Binding, error) {
 	if err != nil || len(names) == 0 {
 		return nil, err
 	}
-	local, err := branches(ctx, git)
+	local, spelling, err := branches(ctx, git)
 	if err != nil {
 		return nil, err
 	}
 	var found []Binding
 	for _, branch := range local {
-		name := hashOf(branch) + ".json"
+		name := spelling.bindingFile(branch)
 		if !names[name] {
 			continue
 		}
-		one, err := read(filepath.Join(folder, name))
+		one, err := read(filepath.Join(folder, name), spelling)
 		if err != nil {
 			return nil, fmt.Errorf("the cards of branch %s cannot be read: %w (`%s` removes it)", branch, err, UnbindCommand(branch))
 		}
 		if one != nil {
-			found = append(found, *one)
+			found = append(found, Binding{Branch: branch, Cards: one.Cards})
 		}
 	}
 	slices.SortFunc(found, func(one, other Binding) int { return strings.Compare(one.Branch, other.Branch) })
@@ -225,19 +281,19 @@ func Gone(ctx context.Context, git Git) ([]string, error) {
 	if err != nil || len(names) == 0 {
 		return nil, err
 	}
-	local, err := branches(ctx, git)
+	local, spelling, err := branches(ctx, git)
 	if err != nil {
 		return nil, err
 	}
 	for _, branch := range local {
-		delete(names, hashOf(branch)+".json")
+		delete(names, spelling.bindingFile(branch))
 	}
 	var gone []string
 	for name := range names {
 		if strings.HasPrefix(name, ".") || filepath.Ext(name) != ".json" {
 			continue
 		}
-		if one, err := read(filepath.Join(folder, name)); err == nil && one != nil {
+		if one, err := read(filepath.Join(folder, name), spelling); err == nil && one != nil {
 			gone = append(gone, one.Branch)
 		}
 	}
@@ -245,47 +301,24 @@ func Gone(ctx context.Context, git Git) ([]string, error) {
 	return gone, nil
 }
 
-// RemoveIfGone removes the binding of branch if this clone still has no branch of the name; removed
+// RemoveIfGone removes the binding of branch if this clone still has no such branch; removed
 // is false when it has one again. The caller holds the name's Lock, which keeps `jst start` out; a
 // branch git makes without that lock between this look and the removal loses the binding.
 func RemoveIfGone(ctx context.Context, git Git, branch string) (removed bool, err error) {
-	if there, err := Exists(ctx, git, branch); err != nil || there {
+	if listed, err := Listed(ctx, git, branch); err != nil || listed != "" {
 		return false, err
 	}
 	return true, Set(ctx, git, branch, nil)
 }
 
-// Exists says whether this clone has a local branch of exactly this name.
-func Exists(ctx context.Context, git Git, branch string) (bool, error) {
-	there, _, err := Find(ctx, git, branch)
-	return there, err
-}
-
-// Find is Exists and, when there is no such branch, one whose name differs from it only by case (""
-// for none). The names are those git lists: asked for one name, git gives the loose ref of the other
-// on a file system that folds case, and a binding is kept under the exact name.
-func Find(ctx context.Context, git Git, branch string) (there bool, other string, err error) {
-	local, err := branches(ctx, git)
-	if err != nil {
-		return false, "", err
-	}
-	there, other = spelled(local, branch)
-	return there, other, nil
-}
-
-// spelled says whether branch is among names, and else gives the one that differs only by case.
-func spelled(names []string, branch string) (there bool, other string) {
-	if slices.Contains(names, branch) {
-		return true, ""
-	}
-	if index := slices.IndexFunc(names, func(name string) bool { return strings.EqualFold(name, branch) }); index >= 0 {
-		return false, names[index]
-	}
-	return false, ""
+// Listed is the name git lists for branch, "" when this clone has no such branch.
+func Listed(ctx context.Context, git Git, branch string) (string, error) {
+	local, spelling, err := branches(ctx, git)
+	return spelling.Listed(local, branch), err
 }
 
 // Lock takes the clone-wide lock of a branch name, waiting until ctx ends: an exclusive flock on
-// `<git common dir>/jackstay/locks/branch-<hash of the name>.lock`, which the kernel gives back
+// `<git common dir>/jackstay/locks/branch-<hash of the name's Key>.lock`, which the kernel gives back
 // when the process ends however it ends. The error is ErrBusy when ctx ended first. `jst start` holds
 // it while it makes the branch and writes its binding, `jst cards bind` and `jst cards unbind` while
 // they change the binding, and `jst tidy --fix` while it deletes the branch and removes the binding,
@@ -301,7 +334,7 @@ var ErrBusy = flock.ErrBusy
 
 // LockWaited is Lock, and says whether it had to wait: another start or tidy held the name.
 func LockWaited(ctx context.Context, git Git, branch string) (*flock.File, bool, error) {
-	return lock(ctx, git, "branch "+branch, "branch-", branch, func() { LockWaiting(branch) })
+	return lock(ctx, git, "branch "+branch, branchLock, branch, func() { LockWaiting(branch) })
 }
 
 // LockWaiting is called when Lock finds the name's lock held and is about to wait for it: tests
@@ -338,10 +371,18 @@ func LockCards(ctx context.Context, git Git, ids []string) ([]*flock.File, error
 // (a test of start learns from it that one start waits for another).
 var CardLockWaiting = func(id string) {}
 
-// lock takes `<git common dir>/jackstay/locks/<prefix><hash of name>.lock`, calling waiting before
-// it waits for another holder.
+// branchLock begins the file name of a branch name's lock.
+const branchLock = "branch-"
+
+// lock takes `<git common dir>/jackstay/locks/<prefix><hash of name>.lock` (a branch's by its Key),
+// calling waiting before it waits for another holder.
 func lock(ctx context.Context, git Git, what, prefix, name string, waiting func()) (*flock.File, bool, error) {
 	folder, err := cloneFolder(ctx, git)
+	if err == nil && prefix == branchLock {
+		var spelling Spelling
+		spelling, err = SpellingOf(ctx, git)
+		name = spelling.Key(name)
+	}
 	if err != nil {
 		if ctx.Err() != nil { // the time went on the locks before this one
 			err = ErrBusy
@@ -377,7 +418,7 @@ type Holding struct {
 // whose binding names it is checked out in a worktree `git worktree list` gives (the main checkout
 // included, and one whose folder is gone until `git worktree prune`, as git itself still counts
 // its branch checked out). A worktree whose branch has no commit (deleted under it, or not born yet)
-// holds nothing. The hold is not stored: removing the worktree (`jst tidy --fix`) ends it. Other
+// holds nothing. The branch is named as git lists it. The hold is not stored: removing the worktree (`jst tidy --fix`) ends it. Other
 // clones of the repository have their own worktrees and bindings, and are not seen. A binding that
 // cannot be read is an UnreadableError naming its file, never read as no card; the holders that could
 // be read come with it.
@@ -386,7 +427,7 @@ func Held(ctx context.Context, git Git) ([]Holding, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the worktrees of this clone cannot be listed: %w", err)
 	}
-	local, err := branches(ctx, git)
+	local, spelling, err := branches(ctx, git)
 	if err != nil {
 		return nil, err
 	}
@@ -405,9 +446,8 @@ func Held(ctx context.Context, git Git) ([]Holding, error) {
 			if !isBranch || !born {
 				continue
 			}
-			// HEAD may spell the branch otherwise, where the file system folds case.
-			if _, other := spelled(local, branch); other != "" {
-				branch = other
+			if listed := spelling.Listed(local, branch); listed != "" {
+				branch = listed
 			}
 			ids, err := Cards(ctx, git, branch)
 			var one *UnreadableError

@@ -1428,6 +1428,16 @@ func TestATagOfTheBranchsNameKeepsItsBinding(t *testing.T) {
 	}
 }
 
+// A binding made under another spelling of the branch's name is its own where the clone folds case.
+func TestABindingOfAnotherSpellingStandsInWhereCaseFolds(t *testing.T) {
+	land := newLandRepo(t, cardSettings, firstCard, nil)
+	land.Git("config", "core.ignorecase", "true")
+	if err := cardbinding.Set(context.Background(), gitcli.Git{Dir: land.Root}, "Feat", []string{"APP-1"}); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, land.expect(0, "landed", "--title", "a feature"), "bound cards: APP-1 (policy at ")
+}
+
 // A bound card joins the union of the commits' lines: a `(closes)` a commit gives is kept.
 func TestABoundCardKeepsTheCommitsCloses(t *testing.T) {
 	land := newLandRepo(t, cardSettings, twoCards, nil)
