@@ -2,6 +2,13 @@
 
 Date: 2026-12-17.
 
+Superseded in part by [W-157](W-157-jackstay-helps-the-harness-decides.md): there is no stage
+driver, and jackstay proves the candidates on its own repository without adopting cards; there is no
+`--here`, and the guard points nowhere for a raw `git switch -c`; answers in the card,
+`jst cards verify`, `jst cards report` and a card's `touches` are not built; a held card is reported,
+not refused. The one release, the candidates, schema 6, the derived lease within one clone, named
+path sets and one squash commit per slice stand.
+
 ## Context
 
 The work on cards and on a stage driver was planned as four releases, each with its own schema step,

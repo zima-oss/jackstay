@@ -37,7 +37,7 @@ the same rules hold.
   identifiers and private pilot repository references out of tracked files and commit metadata.
   The one exception is `github.account` in `jackstay.json`: the login jackstay itself acts as.
 
-<!-- jackstay-adopt: begin agents-block sha256:65f492c59f40 — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
+<!-- jackstay-adopt: begin agents-block sha256:7e60825824dc — written by `jst adopt` from jackstay.json and the profile; change those, not this text -->
 ## jst: the tools for working on this project
 
 `jst` is installed here; use it before a hand-written shell loop. `jst help` lists the commands,
@@ -58,9 +58,6 @@ the same rules hold.
   `jst checks run-wait`; `jst checks status` reads them once. jackstay acts as `github.account`.
 - **Instead of `sleep N`**, run `jst wait … --timeout S`: until a process ends, a file appears or a
   log line matches.
-- **Instead of `git worktree add` or `remove`**, run `jst start NAME` and, once it is merged,
-  `jst tidy --fix --branch NAME`. `jst sync` merges the default branch in; never rebase.
-  When `jst start` says to run `jst setup` once outside the sandbox, ask the owner to run it.
 - **Instead of `&` or `nohup`**, run `jst bg --for MIN --name N -- COMMAND`; `jst procs stop N`
   stops it.
 - **Instead of `git restore` or `git checkout -- PATH`**, run `jst discard PATH…`;
@@ -68,6 +65,9 @@ the same rules hold.
 
 ### The other tools
 
+- **Branches and worktrees**: `jst start NAME` makes a branch and its worktree on the default
+  branch as fetched; `jst tidy --fix --branch NAME` removes them once merged; a harness may make its
+  own. `jst sync` merges the default branch in; never rebase.
 - **Share a counted pass**: `jst receipts export KEY`. Check one with `jst receipts verify`, taking
   the expected digest, revision and key from a trusted source, never from the receipt.
 - **A step that says `cached`** reused a pass: `jst cache show HASH` shows what it covered;
@@ -79,11 +79,12 @@ the same rules hold.
   checks and merges. It stops at `jst land: ready for a person` for the paths `land.human_paths`
   lists: say so and stop; never merge on the host (`gh pr merge` is refused), never run
   `--confirm`.
-- **Several slices in one change request**: `jst batch new NAME`, then in its worktree
-  `jst batch add SLICE` once per slice, and again after the slice's review fixes (only its new
-  commits go in); `jst batch show` lists the members. Land the batch with `jst land`; never rebase
-  a slice that is in a batch. When a CI check fails on it, `jst batch blame CHECK` names the
-  members whose own diff touches what the check judges (`test.checks`).
+- **Several slices in one change request**: `jst batch new NAME` makes a batch branch and its
+  worktree; `jst batch add SLICE` adds a slice's new commits to it (adding a slice again takes only
+  its new commits); `jst batch show` lists the members; `jst land` on a batch lands it;
+  `jst batch blame CHECK` names the members whose own diff touches what the check judges
+  (`test.checks`). Never rebase a slice that is in a batch: a re-add takes only commits the batch
+  lacks.
 - **Review**, outside the agent sandbox (it records the round): `jst review BASE..REV --task NAME`
   (the project's reviewers; `--reviewer claude-code` or `codex,claude-code` for others);
   `--background` returns at once and the result comes as a chat

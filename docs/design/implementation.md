@@ -1224,8 +1224,8 @@ neither `jst start` nor `jst tidy --fix` ever sees the other half done. `jst sta
 1. takes the lock (waiting for a tidy or another start that holds it), then, with `--card`, each
    card's lock (below);
 2. refuses (exit 2) a branch of the name that is already there, writing nothing: of two starts of
-   one name the second finds the first one's branch; then refuses (exit 1) a card that is held,
-   naming the branch and the worktree that hold it;
+   one name the second finds the first one's branch; then reads the branches that hold its cards,
+   which it names on stdout once its own branch is bound (a held card is a warning, no refusal);
 3. unsets a binding the name still has (a tidy stopped between the ref and the binding left it: no
    branch has the name, and this start holds it);
 4. makes the branch alone (`git branch --no-track NAME COMMIT`);
@@ -1240,18 +1240,18 @@ neither `jst start` nor `jst tidy --fix` ever sees the other half done. `jst sta
 of this clone, as `git worktree list --porcelain` gives them (the main checkout included, and a
 worktree whose folder is gone until `git worktree prune`, as git still counts its branch checked
 out). Nothing is stored and nothing expires: the lease is derived each time from the binding and
-the worktree list (`cardbinding.Held`), so removing the worktree (`jst tidy --fix`) frees the card,
+the worktree list (`cardbinding.Held`), so removing the worktree (`jst tidy --fix`) ends that hold,
 and a bound branch with no worktree holds nothing. Other clones have their own config and worktrees
 and are not seen: two clones can each start one card. `jst cards held [--json]` lists what is held.
 A card has a clone-wide lock beside the names' (`card-<hash of the ID>.lock`,
 `cardbinding.LockCards`): `jst start --card` takes its cards' after the name's, in sorted order,
 and holds them from its look at the held cards to its worktree, so of two starts of one card under
-two names the second waits, then finds the card held by the first. Whatever takes more than one of
+two names the second waits, then names the first as a holder. Whatever takes more than one of
 these locks takes the name's first and the cards' in sorted order, so none waits while holding a
-lock its waiter holds; `jst tidy --fix` takes no card lock (removing a worktree only frees a card).
+lock its waiter holds; `jst tidy --fix` takes no card lock (removing a worktree only ends a hold).
 `git worktree add` runs in a process group of its own and inherits the name's and the cards' locks
 (`gitcli.Git.Inherit`, the files as its descriptors 3 and up): a start that ends while git goes on
-leaves them held until git and its hooks have ended, so no other start finds the card free before
+leaves them held until git and its hooks have ended, so no other start reads the card's holders before
 the worktree that holds it is there. A known limit: a process a hook leaves running after a
 successful start inherits the locks too, and holds the name and its cards until it ends.
 
@@ -1274,16 +1274,9 @@ have seen it while a start was still publishing it. A clone has one
 removes it, and tidy need not tell one worktree at a path from another. The reader is strict: a key with more than one value, an empty item or
 an item with a space is an error, never read as a binding. A branch is never re-bound.
 `internal/cardbinding` reads and writes it; a lookup that fails is said, never taken for no binding (a detached HEAD is no binding).
-Its readers:
-
-- `jst land` without `--card` takes the bound cards for it ([land.md](land.md) section 3);
-- `jst review`, `review last` and `review check` without `--task` take the bound card as the task
-  when there is exactly one, else the branch; `jst review` refuses to continue that card's chain
-  when its newest reviewed commit is not an ancestor of the commit under review (another branch
-  bound to the card), naming `--fresh` and `--task`;
-- `jst brief show` gives `cards`, one `Card: ID — title (state)` per bound card, first, and
-  `jst brief claude-hook` starts its context with those lines (the title is the card's `title`,
-  else its first `# ` heading), even without a saved brief.
+Its readers are `jst land` without `--card`, which takes the bound cards for it
+([land.md](land.md) section 3), `jst batch add` (section 8.7) and `jst cards held`; `jst review` and
+`jst brief` never read it ([W-157](../decisions/W-157-jackstay-helps-the-harness-decides.md)).
 
 Exit for both: 0 done or nothing to do; 1 a conflict or git refused; 2 the request.
 

@@ -141,11 +141,11 @@ Result: [a command's result](#a-commands-result).
 
 ## branch.start
 
-Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file. A held card (bound to a branch checked out in a worktree of this clone; cards.held lists them) is refused with exit 1, naming the branch and the worktree that hold it.
+Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file. A held card (bound to a branch checked out in a worktree of this clone; cards.held lists them) is bound all the same: a line of the output names the branch and the worktree that hold it.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
-| `cards` | list of string, at most 16 | no | the cards the branch is work for (jst land, jst review and jst brief read them) |
+| `cards` | list of string, at most 16 | no | the cards the branch is work for (jst land reads them) |
 | `from` | string | no | the commit or branch to start from (default: the default branch as fetched) |
 | `name` | string | yes | the new branch's name |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
@@ -168,7 +168,7 @@ Result: [a command's result](#a-commands-result), with the new card's `id` and `
 
 ## cards.held
 
-`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start refuses a held card); held lists them as card, branch and worktree. Reads local git state only.
+`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start of a held card warns); held lists them as card, branch and worktree. Reads local git state only.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|

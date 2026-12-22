@@ -78,6 +78,12 @@ and `exclude`, the receipts keys, `paths.classes`) stay as they are. A schema-6 
 "land": {"human_paths": ["human"]}
 ```
 
+**The guard rule `git-worktree` is gone.** The guard no longer warns of `git worktree add` and
+`git worktree remove`: a harness may make its own worktrees. (`git-worktree-force`, which refuses a
+forced remove of a worktree with changes, stays.) A file at schema 4 or 5 that sets
+`guard.rules.git-worktree` still loads, and the entry has no effect; schema 6 refuses it, and the
+move to 6 drops it with a note. In a file you move by hand, delete the entry.
+
 ## Upgrading to 0.7.2
 
 0.7.2 reads `"jackstay_schema": 5`, and files at 1 to 4 as before. Schema 5 says which ignored

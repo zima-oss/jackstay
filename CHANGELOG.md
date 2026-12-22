@@ -9,11 +9,12 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
-- A card is held while a branch bound to it (`jst start --card`) is checked out in a worktree of
-  the clone: `jst start --card` refuses a held card (exit 1), naming the branch and worktree that
-  hold it, and `jst cards held` (`--json`) lists them. Nothing is stored: once `jst tidy --fix`
-  removes the worktree, the card is free. Two starts of one card at once take turns on a
-  clone-wide lock of the card, and the second finds it held. Other clones are not seen.
+- A branch holds a card while it is bound to it (`jst start --card`) and checked out in a worktree
+  of the clone. `jst cards held` (`--json`) lists the holders, and `jst start --card` of a held card
+  makes and binds the new branch and names each holder, with its worktree, on stdout. Nothing is
+  stored: once a branch's worktree is gone, it no longer holds the card. Two starts of one card at
+  once take turns on a clone-wide lock of the card, so the second names the first. Other clones
+  are not seen (W-157).
 - Release candidates: a tag `vX.Y.Z-rc.N` publishes a GitHub prerelease, signed, notarised and
   attested as a release, never the latest release and without the documentation site;
   `install.sh` installs one only when `JACKSTAY_VERSION` names it. A candidate counts as its
@@ -23,13 +24,11 @@ What changed in each jackstay release, newest first. The form follows
   schema-5 file moves to 6 unchanged: `jst adopt --plan` says when it can, and
   `jst adopt --apply --pin` moves it with the pin. A new file that adopt writes is schema 6.
 - The clone folder: `.git/jackstay` of a clone's main checkout, shared by every worktree of the
-  clone, for what an agent keeps per clone (briefs and reports, coming in this release). `jst start`,
+  clone, for what belongs to the clone (the locks of branch names and cards). `jst start`,
   `jst adopt --apply` and an applied `jst setup` sandbox repair add the clone they run in to the
   project's known clones (`~/.jackstay/<project>/clones`); `jst setup` lets Claude Code's sandbox write each known clone's
   folder and the list, `jst doctor` reports `sandbox-blocks-clone-state` while it may not, and
   `jst start` says to run `jst setup` when it adds a clone whose folder is not granted yet.
-- `adopt.skills` (schema 6) names the agent skills jackstay ships that `jst adopt` writes; a name
-  jackstay does not ship is refused, listing the shipped names (none yet).
 - A `Card:` item can say the change finishes the card: `Card: T-140 (closes)`. `jst land`,
   `jst lint pr` and, for `cards.unit` `commit`, `jst lint range` refuse it while the card's file in
   the tree judged does not say `done` or `verified` (`card-closes-open`); `jst land --closes` writes
@@ -59,9 +58,7 @@ What changed in each jackstay release, newest first. The form follows
   `post-checkout` hook, say) keeps the branch and says what is left. Without `--card`, `jst land` names the bound cards in a new change request's description beside the
   commits' lines; `--closes` finishes them all and `--closes ID` one of them (also with `--card`).
   An open change request or a `--body-file` keeps its description unless `--closes` is given.
-  `jst review` without `--task` files its rounds under the one bound card, and `jst brief show`
-  and `jst brief claude-hook` start with `Card: ID — title (state)`. `jst tidy --fix` removes the
-  binding with the branch.
+  `jst tidy --fix` removes the binding with the branch.
 - `card-line-incomplete`: where `cards.unit` is `pr`, `jst land` and `jst lint pr` refuse a
   description that lacks a card, a `(closes)` or a `Batch-member:` line one of the change's commits
   gives, naming the commit that brought each and the full lines to paste. `jst lint pr` judges it
@@ -110,6 +107,7 @@ What changed in each jackstay release, newest first. The form follows
   `land.plan`, `land.run`, `land.confirm`, `runs.status` and `runs.list`. Each runs the `jst`
   command in the checkout. `branch.start` is
   `jst start NAME --card ID` and answers with the branch, its worktree and the cards bound;
+  a held card is bound too, and a line of the run's output names its holder;
   `cards.held` lists the held cards (`card`, `branch`, `worktree`); `batch.new` is a run like
   `branch.start`; `batch.add` is a run too, one per batch at a time, and `runs.status` of an ended
   add gives `batch_add`: its outcome (`added`, `nothing to add`, `not added`, `refused`, or
@@ -131,6 +129,11 @@ What changed in each jackstay release, newest first. The form follows
   terminal is unchanged. `jst chat serve` now shares its MCP transport with it.
 
 ### Changed
+
+- The block `jst adopt` writes into `AGENTS.md` lists what the branch, batch and card commands do,
+  with no order of work, and says a harness may make its own worktrees (W-157, W-158). Run
+  `jst adopt --apply` to bring a project's block up to date. The cards item names the check that
+  fits `cards.unit`: `jst lint pr` for `pr`, `jst lint range` for `commit`.
 - In schema 6, `test.selection`'s rules, `land.human_paths` and `guard.rules.<id>.paths` name path
   sets (`paths.sets`) where schema 5 wrote globs: a rule is `{"set": NAME, "scope": S}`. An
   unknown set is refused listing the known ones; a set with a `~/` glob is refused for selection
@@ -159,13 +162,21 @@ What changed in each jackstay release, newest first. The form follows
 - `jst test` keeps the outputs of the newest 30 runs that ended; an output whose run has no end (one
   still going, or one that died) no longer counts toward the 30, so it no longer pushes an ended
   run's output out. It is still removed once it has had no end for a week.
+
+### Removed
+
+- The guard rule `git-worktree`: a plain `git worktree add` or `git worktree remove` is no longer
+  warned of (W-158). `git-worktree-force` stays. A schema 4 or 5 file that sets
+  `guard.rules.git-worktree` still loads, and the entry has no effect; schema 6 refuses it, and
+  `jst adopt` drops it, with a note, when it moves a file to 6.
+
 ### Fixed
 
 - The journal masks a token-shaped review task and checkout path: `jackstay.review.task`,
   `jackstay.review.store` and `jackstay.mcp.repo` are masked part by part, as free text, where they
   were written as given.
 - `jst mcp`'s `review.run`, `review.check` and `cards.new_from_review` take a task named like a
-  branch (`feat/parser`), as `jst review` files an unbound branch's rounds; a name starting with `-`
+  branch (`feat/parser`), as `jst review` files a branch's rounds; a name starting with `-`
   or holding a control character is still refused.
 - The journal masks the free text of a command `jst mcp` runs (`--title`, `--body`, `--reason`,
   `--focus`) whatever jst's file is called: a call's exec span keeps it as `jst …`, and `jst bg`
@@ -187,11 +198,8 @@ What changed in each jackstay release, newest first. The form follows
   prefix match differs from its whole match); it wrote a card no card tool found.
 - `jst land` runs git with `git replace` refs ignored: a replacement of the head no longer hides
   from `land.alone`, `human_paths` or the Card line the commits the host merges.
-- `jst review` without `--task` on a branch bound to a card refuses to continue the card's chain
-  when its newest reviewed commit is not in the commit under review, naming `--fresh` and
-  `--task`: a second branch of the card was reviewed as a step from the first's head.
-- A branch that shares its name with a tag keeps its card binding: `jst land`, `jst review`,
-  `jst brief` and the MCP server read the branch from its full ref, not git's short name
+- A branch that shares its name with a tag keeps its card binding and its review task: `jst land`,
+  `jst review` and the MCP server read the branch from its full ref, not git's short name
   (`heads/NAME`).
 - `jst land` refuses a bound card whose ID the base's `cards.id` does not match (exit 2), naming
   the card and the rule; it was dropped from the description's Card line, with a `--closes` asked

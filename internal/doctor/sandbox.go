@@ -253,7 +253,7 @@ func SandboxBlocks(settingsPath, home string, projects []string) (blocked, fix s
 
 // CloneStateBlocks says what to tell the owner when Claude Code's Bash sandbox is on and may not
 // write the clone folder of a known clone, or of the clone setup runs in (CloneGrants): an agent
-// in a sandboxed session then cannot keep a brief or a report there. "" when it may, or when it cannot be told.
+// in a sandboxed session then cannot take the locks of branches and cards kept there. "" when it may, or when it cannot be told.
 func CloneStateBlocks(settingsPath, home string, projects []string, scope CloneScope) (blocked, fix string) {
 	rules := readSandboxRules(settingsPath)
 	if !rules.enabled {
@@ -268,7 +268,7 @@ func CloneStateBlocks(settingsPath, home string, projects []string, scope CloneS
 		}
 		if entry != "" {
 			return fmt.Sprintf("Claude Code's Bash sandbox denies writing the clone folder %s (%q in sandbox.filesystem.denyWrite of %s): "+
-					"agents in a sandboxed session cannot keep briefs or reports there.", grant, entry, settingsPath),
+					"`jst start` in a sandboxed session cannot take the locks of branches and cards kept there.", grant, entry, settingsPath),
 				fmt.Sprintf("change the denyWrite entry %q in %s yourself so that it leaves %s writable", entry, settingsPath, grant)
 		}
 		if covering(rules.allow, real) == "" {
@@ -279,7 +279,7 @@ func CloneStateBlocks(settingsPath, home string, projects []string, scope CloneS
 		return "", ""
 	}
 	return fmt.Sprintf("Claude Code's Bash sandbox is on and sandbox.filesystem.allowWrite of %s does not cover the clone folder "+
-			"%s: agents in a sandboxed session cannot keep briefs or reports there.", settingsPath, strings.Join(missing, ", ")),
+			"%s: `jst start` in a sandboxed session cannot take the locks of branches and cards kept there.", settingsPath, strings.Join(missing, ", ")),
 		fmt.Sprintf("`jst setup`, run once outside the sandbox, adds them to sandbox.filesystem.allowWrite in %s", settingsPath)
 }
 

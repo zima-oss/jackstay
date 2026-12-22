@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -9,7 +10,7 @@ import (
 
 // The hint rows (issue #79), fed through the hook as Claude Code calls it.
 
-var hintNames = []string{hintSleep, hintPollLoop, hintTestRunner, hintWorktree, hintGhWatch}
+var hintNames = []string{hintSleep, hintPollLoop, hintTestRunner, hintGhWatch}
 
 var toldRule = regexp.MustCompile(`\[([a-z-]+)\]`)
 
@@ -61,26 +62,24 @@ func TestHintsNameTheJstCommand(t *testing.T) {
 		"npx vitest run":                       {hintTestRunner},
 		"vitest run src/":                      {hintTestRunner},
 		"xcodebuild -scheme App -destination 'platform=macOS' test": {hintTestRunner},
-		"mvn -q clean test":                    {hintTestRunner},
-		"./mvnw -pl core test":                 {hintTestRunner},
-		"gradle test":                          {hintTestRunner},
-		"./gradlew :app:test":                  {hintTestRunner},
-		"cargo +nightly test":                  {hintTestRunner},
-		"dotnet test":                          {hintTestRunner},
-		"env CI=1 go test ./...":               {hintTestRunner},
-		"git worktree add ../other -b other":   {hintWorktree},
-		"git -C repo worktree remove ../other": {hintWorktree},
-		"go test ./... ; sleep 1":              {hintTestRunner, hintSleep},
-		"gh run watch":                         {hintGhWatch},
-		"gh run watch 12345 --exit-status":     {hintGhWatch},
-		"gh -R owner/repo run watch 12345":     {hintGhWatch},
-		"GH_TOKEN=x gh run watch":              {hintGhWatch},
-		"command gh run watch":                 {hintGhWatch},
-		"gh pr checks --watch":                 {hintGhWatch},
-		"gh pr checks 42 --watch":              {hintGhWatch},
-		"gh pr checks --watch --fail-fast 42":  {hintGhWatch},
-		"gh pr checks --watch=true":            {hintGhWatch},
-		"gh --repo o/r pr checks --watch":      {hintGhWatch},
+		"mvn -q clean test":                   {hintTestRunner},
+		"./mvnw -pl core test":                {hintTestRunner},
+		"gradle test":                         {hintTestRunner},
+		"./gradlew :app:test":                 {hintTestRunner},
+		"cargo +nightly test":                 {hintTestRunner},
+		"dotnet test":                         {hintTestRunner},
+		"env CI=1 go test ./...":              {hintTestRunner},
+		"go test ./... ; sleep 1":             {hintTestRunner, hintSleep},
+		"gh run watch":                        {hintGhWatch},
+		"gh run watch 12345 --exit-status":    {hintGhWatch},
+		"gh -R owner/repo run watch 12345":    {hintGhWatch},
+		"GH_TOKEN=x gh run watch":             {hintGhWatch},
+		"command gh run watch":                {hintGhWatch},
+		"gh pr checks --watch":                {hintGhWatch},
+		"gh pr checks 42 --watch":             {hintGhWatch},
+		"gh pr checks --watch --fail-fast 42": {hintGhWatch},
+		"gh pr checks --watch=true":           {hintGhWatch},
+		"gh --repo o/r pr checks --watch":     {hintGhWatch},
 	} {
 		got, refused := hintsThroughHook(t, command, folder)
 		slices.Sort(got)
@@ -142,6 +141,32 @@ func TestNoHintForWrappedOrLookalikeCommands(t *testing.T) {
 	}
 }
 
+// A worktree is the harness's to make and remove: the guard says nothing of a plain
+// `git worktree add` or `remove`, also where a file below schema 6 still sets the removed rule
+// `git-worktree`; a forced remove of a worktree with changes is refused.
+func TestAPlainWorktreeCommandIsNotJudged(t *testing.T) {
+	folder := realFolder(t)
+	gitIn(t, folder, "init", "-q", "-b", "main")
+	write(t, filepath.Join(folder, "a"), "one\n")
+	gitIn(t, folder, "add", "a")
+	gitIn(t, folder, "commit", "-q", "-m", "one")
+	gitIn(t, folder, "worktree", "add", "-q", filepath.Join(folder, "wt"), "-b", "other")
+	write(t, filepath.Join(folder, "wt", "a"), "two\n")
+	for _, config := range []string{`{"jackstay_schema": 5}`,
+		`{"jackstay_schema": 5, "guard": {"rules": {"git-worktree": {"level": "refuse"}}}}`} {
+		writeConfig(t, folder, config)
+		for command, refused := range map[string]bool{"git worktree add ../x -b x": false, "git worktree remove wt": false,
+			"git worktree remove --force wt": true} {
+			out, _ := runHook(t, t.TempDir(), bashCall(command, folder), "")
+			specific, _ := out["hookSpecificOutput"].(map[string]any)
+			context, _ := specific["additionalContext"].(string)
+			if (decisionOf(out) == "deny") != refused || context != "" {
+				t.Errorf("%s: %q: %v", config, command, out)
+			}
+		}
+	}
+}
+
 // A polling loop gives one hint, the loop's, however many sleeps are in it.
 func TestASleepInALoopIsTheLoopsHint(t *testing.T) {
 	folder := realFolder(t)
@@ -167,7 +192,7 @@ func TestTheRunnerHintGivesTheCommandToJstTest(t *testing.T) {
 func TestEachLevelOfAHintRow(t *testing.T) {
 	folder := realFolder(t)
 	lines := map[string]string{hintSleep: "sleep 5", hintPollLoop: "until test -f ok; do sleep 1; done",
-		hintTestRunner: "go test ./...", hintWorktree: "git worktree add ../x", hintGhWatch: "gh run watch"}
+		hintTestRunner: "go test ./...", hintGhWatch: "gh run watch"}
 	for id, line := range lines {
 		if got, refused := hintsThroughHook(t, line, folder); !slices.Equal(got, []string{id}) || refused {
 			t.Errorf("%s by default: warned of %v, refused %v", id, got, refused)

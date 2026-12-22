@@ -102,8 +102,8 @@ var (
 	fullCommitPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 	// branchPattern is a branch name's shape; git's own check-ref-format judges the rest.
 	branchPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
-	// taskPattern is a review task's name: a branch's shape, as `jst review` files the rounds of an
-	// unbound branch (feat/parser) under its name; git's check judges the rest.
+	// taskPattern is a review task's name: a branch's shape, as `jst review` files the rounds of a
+	// branch (feat/parser) under its name; git's check judges the rest.
 	taskPattern = branchPattern
 	// slugPattern is a record file name's words (internal/records).
 	slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,79}$`)
@@ -344,9 +344,9 @@ var operations = []operation{
 			return server.run(input, opReviewCheck, []string{"review", "check", "--task", input.Task, input.Range}, false)
 		}},
 	{name: opBranchStart, title: "Start a branch",
-		description: "Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file. A held card (bound to a branch checked out in a worktree of this clone; cards.held lists them) is refused with exit 1, naming the branch and the worktree that hold it.",
+		description: "Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file. A held card (bound to a branch checked out in a worktree of this clone; cards.held lists them) is bound all the same: a line of the output names the branch and the worktree that hold it.",
 		properties: map[string]field{"repo": repoField, "name": patternField("the new branch's name", branchPattern),
-			"cards": arrayField("the cards the branch is work for (jst land, jst review and jst brief read them)", cardIDField, 0, 16),
+			"cards": arrayField("the cards the branch is work for (jst land reads them)", cardIDField, 0, 16),
 			"from":  patternField("the commit or branch to start from (default: the default branch as fetched)", revisionPattern)},
 		required: []string{"name"}, output: runOutput, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
@@ -399,7 +399,7 @@ var operations = []operation{
 			return result, text, nil
 		}},
 	{name: opCardsHeld, title: "Held cards",
-		description: "`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start refuses a held card); held lists them as card, branch and worktree. Reads local git state only.",
+		description: "`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start of a held card warns); held lists them as card, branch and worktree. Reads local git state only.",
 		properties:  map[string]field{"repo": repoField},
 		output: withOutput(map[string]any{"held": map[string]any{"type": "array", "description": "the held cards (empty: none), once listed",
 			"items": map[string]any{"type": "object", "properties": map[string]any{

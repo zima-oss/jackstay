@@ -292,7 +292,7 @@ func TestAProjectWithEverySectionIsAdoptedOnceAndThenLeftAlone(t *testing.T) {
 	if !strings.Contains(read(t, root, "jackstay.json"), `"pin": "v0.5.0"`) {
 		t.Fatal("the pin was not recorded in jackstay.json")
 	}
-	if agents := read(t, root, "AGENTS.md"); !strings.Contains(agents, "jst lock -- COMMAND") || !strings.Contains(agents, "origin/main..HEAD") {
+	if agents := read(t, root, "AGENTS.md"); !strings.Contains(agents, "jst lock -- COMMAND") || !strings.Contains(agents, "`jst lint pr` judges") {
 		t.Fatalf("the block lacks the project's items:\n%s", agents)
 	}
 }
@@ -888,6 +888,72 @@ func TestMovingToSchema5MigratesGuardRegenerable(t *testing.T) {
 	}
 	if strings.Contains(text, "regenerable") || strings.Contains(text, `"?*"`) || strings.Contains(text, `"guard"`) {
 		t.Errorf("guard.regenerable left:\n%s", text)
+	}
+}
+
+// Moving a file to schema 6 drops its entry for the guard rule `git-worktree`, which 6 refuses,
+// with a note, and keeps the others; an object left empty goes with it.
+func TestMovingToSchema6DropsTheRemovedGuardRule(t *testing.T) {
+	saved := hostOS
+	t.Cleanup(func() { hostOS = saved })
+	hostOS = "linux"
+	for rules, want := range map[string]string{
+		`{"git-worktree":{"level":"off"},"sleep-wait":{"level":"off"}}`: `"guard":{"rules":{"sleep-wait":{"level":"off"}}}`,
+		`{"git-worktree":{"level":"off"}}`:                              "",
+	} {
+		root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":5,"project":"p","extends":["jackstay:agents/claude@1"],` +
+			`"guard":{"rules":` + rules + `}}`})
+		options := optionsFor(root)
+		options.Version = "0.8.0"
+		dropped := func(made *Plan) bool {
+			return slices.ContainsFunc(made.Notes, func(note string) bool { return strings.Contains(note, "guard.rules.git-worktree") })
+		}
+		if made := plan(t, options); dropped(made) {
+			t.Errorf("%s stays at 5: notes %v", rules, made.Notes)
+		}
+		options.Pin = true
+		if made := plan(t, options); !dropped(made) {
+			t.Errorf("%s: notes %v", rules, made.Notes)
+		}
+		applyTwice(t, options)
+		if _, _, err := config.Load(root, nil); err != nil {
+			t.Errorf("%s: the moved file: %v", rules, err)
+		}
+		text := strings.Join(strings.Fields(read(t, root, "jackstay.json")), "")
+		if !strings.Contains(text, `"jackstay_schema":6`) || strings.Contains(text, "git-worktree") || !strings.Contains(text, want) ||
+			(want == "" && strings.Contains(text, `"guard"`)) {
+			t.Errorf("%s wrote:\n%s", rules, text)
+		}
+	}
+}
+
+// A profile whose defaults set the removed rule `git-worktree` never brings it back into a file at
+// schema 6: not in the plan that moves the file, nor in one after it. Its other defaults are taken.
+func TestAProfilesRemovedGuardRuleStaysOutOfSchema6(t *testing.T) {
+	saved := hostOS
+	t.Cleanup(func() { hostOS = saved })
+	hostOS = "linux"
+	for defaults, want := range map[string]string{
+		`{"guard": {"rules": {"git-worktree": {"level": "off"}, "sleep-wait": {"level": "off"}}}}`: `"guard":{"rules":{"sleep-wait":{"level":"off"}}}`,
+		`{"guard": {"rules": {"git-worktree": {"level": "off"}}}}`:                                 "",
+	} {
+		root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":5,"project":"p","extends":["jackstay:agents/claude@1"],` +
+			`"guard":{"rules":{"git-worktree":{"level":"off"}}}}`})
+		exampleProfile(t, root, defaults, nil)
+		options := optionsFor(root)
+		options.Version = "0.8.0"
+		options.Profile = "profiles/profile.json"
+		options.Pin = true
+		apply(t, options)
+		again := plan(t, options)
+		if len(again.Changes)+len(again.Conflicts) != 0 {
+			t.Errorf("%s: the second plan has %v %v", defaults, changeIDs(again.Changes), ids(again.Conflicts))
+		}
+		text := strings.Join(strings.Fields(read(t, root, "jackstay.json")), "")
+		if !strings.Contains(text, `"jackstay_schema":6`) || strings.Contains(text, "git-worktree") || !strings.Contains(text, want) ||
+			(want == "" && strings.Contains(text, `"guard"`)) {
+			t.Errorf("%s wrote:\n%s", defaults, text)
+		}
 	}
 }
 

@@ -978,50 +978,52 @@ func (fix *fixture) cardsHeld(dir string, args ...string) outcome {
 }
 
 // A card is held while a branch bound to it is checked out in a worktree of this clone: a start of
-// it from another worktree is exit 1 naming that branch and worktree, and makes nothing; once tidy
-// removes the worktree the card is free. A binding on a branch with no worktree holds nothing, and
-// `jst cards held` lists what is held from any worktree of the clone.
-func TestAHeldCardIsRefusedUntilItsWorktreeIsTidied(t *testing.T) {
+// it from another worktree goes on, binds the card and names that branch and worktree on stdout;
+// once tidy removes the worktree the branch no longer holds it. A binding on a branch with no
+// worktree holds nothing, and `jst cards held` lists what is held from any worktree of the clone.
+func TestAStartOfAHeldCardWarnsAndBinds(t *testing.T) {
 	fix := cardsFixture(t)
-	first := filepath.Join(fix.base, "first")
-	fix.start("first", "--no-fetch", "--card", "T-1", "--path", first).want(t, 0, "work for T-1")
+	first, second := filepath.Join(fix.base, "first"), filepath.Join(fix.base, "second")
+	alone := fix.start("first", "--no-fetch", "--card", "T-1", "--path", first)
+	alone.want(t, 0, "branch first is work for T-1 (jst land reads it)")
+	if strings.Contains(alone.stdout, "also held") {
+		t.Fatalf("a card no other branch holds: %s", alone.stdout)
+	}
 	fix.cardsHeld(fix.root).want(t, 0, "T-1\tbranch first\t"+first)
 	fix.cardsHeld(first, "--json").want(t, 0, `"card": "T-1"`, `"branch": "first"`, `"worktree": "`+first+`"`)
 
 	t.Chdir(first)
-	fix.start("second", "--no-fetch", "--card", "T-2", "--card", "T-1", "--path", filepath.Join(fix.base, "second")).
-		want(t, 1, "card T-1 is held by branch first, checked out in "+first, "jst tidy --fix")
-	if _, err := fix.gitMay(fix.root, "rev-parse", "--verify", "--quiet", "refs/heads/second"); err == nil {
-		t.Fatal("a branch was made for a held card")
+	both := fix.start("second", "--no-fetch", "--card", "T-2", "--card", "T-1", "--path", second)
+	both.want(t, 0, "work for T-2, T-1")
+	if !strings.Contains(both.stdout, "card T-1 is also held by branch first, checked out in "+first+"\n") ||
+		strings.Contains(both.stdout, "card T-2 is also held") {
+		t.Fatalf("the holders on stdout: %s", both.stdout)
 	}
-	if _, err := os.Stat(filepath.Join(fix.base, "second")); err == nil {
-		t.Fatal("a worktree was made for a held card")
+	if got := fix.git(fix.root, "config", "--get-all", "branch.second.jstCard"); got != "T-2,T-1" {
+		t.Fatalf("binding %q", got)
 	}
-
-	// A bound branch that is not checked out holds nothing.
-	fix.git(fix.root, "branch", "parked")
-	fix.git(fix.root, "config", "branch.parked.jstCard", "T-2")
-	if got := fix.cardsHeld(fix.root); got.code != 0 || strings.Contains(got.stdout, "T-2") {
-		t.Fatalf("a branch with no worktree holds: %s", got.stdout)
-	}
+	fix.cardsHeld(fix.root).want(t, 0, "T-1\tbranch first\t"+first, "T-1\tbranch second\t"+second)
 
 	t.Chdir(fix.root)
 	fix.tidyFix("first").want(t, 0)
+	fix.tidyFix("second").want(t, 0)
 	fix.cardsHeld(fix.root).want(t, 0, "no card is held in this clone")
 	fix.cardsHeld(fix.root, "--json").want(t, 0, "[]")
-	fix.start("second", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "second")).want(t, 0, "work for T-1")
 
-	// The main checkout on a bound branch holds its card too.
+	// A bound branch that is not checked out holds nothing; the main checkout on it does.
+	fix.git(fix.root, "branch", "parked")
+	fix.git(fix.root, "config", "branch.parked.jstCard", "T-2")
+	fix.cardsHeld(fix.root).want(t, 0, "no card is held in this clone")
 	fix.git(fix.root, "switch", "-q", "parked")
 	fix.cardsHeld(fix.root).want(t, 0, "T-2\tbranch parked\t"+fix.root)
-	fix.start("third", "--no-fetch", "--card", "T-2").want(t, 1, "card T-2 is held by branch parked, checked out in "+fix.root)
+	fix.start("third", "--no-fetch", "--card", "T-2").want(t, 0, "card T-2 is also held by branch parked, checked out in "+fix.root)
 }
 
 // Two starts of one card under different names: the second waits for the card's lock, held by the
-// first from its look at the held cards to its worktree, and then finds the card held. Paused
-// between its binding and its worktree add, the first has a bound branch no worktree has checked
-// out yet: without the lock the second would find the card free.
-func TestTwoStartsOfOneCardUnderTwoNamesHoldItOnce(t *testing.T) {
+// first from its look at the held cards to its worktree, and then names the first as a holder.
+// Paused between its binding and its worktree add, the first has a bound branch no worktree has
+// checked out yet: without the lock the second would not see it.
+func TestTwoStartsOfOneCardUnderTwoNamesSeeEachOther(t *testing.T) {
 	fix := cardsFixture(t)
 	saved, savedWaiting := bound, cardbinding.CardLockWaiting
 	t.Cleanup(func() { bound, cardbinding.CardLockWaiting = saved, savedWaiting })
@@ -1048,11 +1050,12 @@ func TestTwoStartsOfOneCardUnderTwoNamesHoldItOnce(t *testing.T) {
 			other <- got
 		}
 	}
-	fix.start("sooner", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "sooner")).want(t, 0, "work for T-1")
-	(<-other).want(t, 1, "card T-1 is held by branch sooner")
-	if _, err := fix.gitMay(fix.root, "rev-parse", "--verify", "--quiet", "refs/heads/later"); err == nil {
-		t.Fatal("the later start made its branch")
+	sooner := fix.start("sooner", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "sooner"))
+	sooner.want(t, 0, "work for T-1")
+	if strings.Contains(sooner.stdout, "also held") {
+		t.Fatalf("the first start: %s", sooner.stdout)
 	}
+	(<-other).want(t, 0, "card T-1 is also held by branch sooner")
 }
 
 // TestStartChild runs `jst start` in a process of its own , for a test to kill it.
@@ -1077,7 +1080,7 @@ func waitForFile(t *testing.T, place string) {
 
 // A start killed while its `git worktree add` runs (git is in a group of its own and goes on) leaves
 // the name's and the cards' locks to git, which inherited them: until git ends, another start of the
-// card waits, and then finds it held by the branch git checked out. Here git's post-checkout hook
+// card waits, and then names the branch git checked out as its holder. Here git's post-checkout hook
 // says it has begun and waits for the test's word, and the start is killed meanwhile.
 func TestAStartKilledDuringItsWorktreeAddLeavesItsLocksToGit(t *testing.T) {
 	fix := cardsFixture(t)
@@ -1146,5 +1149,5 @@ func TestAStartKilledDuringItsWorktreeAddLeavesItsLocksToGit(t *testing.T) {
 		t.Fatal(err)
 	}
 	fix.start("later", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "later")).
-		want(t, 1, "card T-1 is held by branch killed, checked out in "+filepath.Join(fix.base, "killed"))
+		want(t, 0, "card T-1 is also held by branch killed, checked out in "+filepath.Join(fix.base, "killed"))
 }

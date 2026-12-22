@@ -2,7 +2,7 @@
   <section class="jackstay-hero" aria-labelledby="jackstay-title">
     <div class="jackstay-hero-copy">
       <h1 id="jackstay-title">Changes tested, reviewed and landed on evidence</h1>
-      <p class="jackstay-intro">For parallel coding agents: <code>jst</code> counts each test pass at a commit, records every command in a queryable journal, ties changes to task cards, reviews them with Claude Code or Codex, and lands them once required checks pass. With the test cache on, proven passes are reused, not rerun: on one pnpm/vitest monorepo, a nine-minute gate reran in four seconds with nothing changed (0.6.3). Each session gets its own worktree, and commands that destroy work are refused. One Go binary on macOS and Linux.</p>
+      <p class="jackstay-intro">For parallel coding agents: <code>jst</code> counts each test pass at a commit, records every command in a queryable journal, ties changes to task cards, reviews them with Claude Code or Codex, and lands them once required checks pass. With the test cache on, proven passes are reused, not rerun: on one pnpm/vitest monorepo, a nine-minute gate reran in four seconds with nothing changed (0.6.3). Sessions work in separate worktrees, which <code>jst</code> can make, and commands that destroy work are refused. One Go binary on macOS and Linux.</p>
       <div class="jackstay-actions">
         <a class="jackstay-primary" href="{{ "guide/start/getting-started/" | relURL }}">Start in five minutes</a>
         <a class="jackstay-secondary" href="{{ "guide/" | relURL }}">Read the guide</a>
@@ -54,11 +54,11 @@
         <div class="jackstay-route-links"><a href="{{ "guide/daily-work/test-cache/" | relURL }}">The test cache</a><a href="{{ "guide/daily-work/tests/" | relURL }}">The lock</a></div>
       </div>
       <div class="jackstay-route">
-        <div><h3>Parallel sessions</h3><p>A worktree per task with <code>jst start</code>, <code>jst sync</code> and <code>jst tidy</code>; <code>jst bg</code> with deadlines, stopped when the session is gone, and <code>jst procs</code>; <code>jst wait</code> for a process, a file, a line or quiet; <code>jst status</code> for one repository or all; task briefs after compaction; agent chat over MCP (opt-in).</p></div>
+        <div><h3>Parallel sessions</h3><p>Branches and worktrees with <code>jst start</code>, <code>jst sync</code> and <code>jst tidy</code>; <code>jst bg</code> with deadlines, stopped when the session is gone, and <code>jst procs</code>; <code>jst wait</code> for a process, a file, a line or quiet; <code>jst status</code> for one repository or all; task briefs after compaction; agent chat over MCP (opt-in).</p></div>
         <div class="jackstay-route-links"><a href="{{ "guide/daily-work/branches-and-github/" | relURL }}">Worktrees</a><a href="{{ "guide/daily-work/background/" | relURL }}">Waiting and deadlines</a><a href="{{ "guide/agents/status/" | relURL }}">jst status</a><a href="{{ "guide/agents/context-brief/" | relURL }}">Briefs</a><a href="{{ "guide/agents/session-chat/" | relURL }}">Session chat</a></div>
       </div>
       <div class="jackstay-route">
-        <div><h3>Kept work</h3><p>The guard hook refuses commands that destroy work and names what to run instead, with a project's own deny rules and a warn or refuse level per rule. Hints warn of a raw test runner, <code>sleep</code>, a polling loop, <code>git worktree</code> or <code>gh run watch</code> and name the jst command. <code>jst discard</code> and <code>jst trash</code> log every deletion; with <code>trash.keep</code> on (experimental), <code>jst trash restore</code> puts a copy back.</p></div>
+        <div><h3>Kept work</h3><p>The guard hook refuses commands that destroy work and names what to run instead, with a project's own deny rules and a warn or refuse level per rule. Hints warn of a raw test runner, <code>sleep</code>, a polling loop or <code>gh run watch</code> and name the jst command. <code>jst discard</code> and <code>jst trash</code> log every deletion; with <code>trash.keep</code> on (experimental), <code>jst trash restore</code> puts a copy back.</p></div>
         <div class="jackstay-route-links"><a href="{{ "guide/daily-work/guard/" | relURL }}">The guard</a></div>
       </div>
       <div class="jackstay-route">

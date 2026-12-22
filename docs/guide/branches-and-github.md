@@ -1,6 +1,6 @@
 # Branches and GitHub
 
-Six commands replace the fetches, merges, worktree adds, clean-ups, CI polling loops and merges
+Six commands for the fetches, merges, worktrees, clean-ups, CI polling loops and merges
 that sessions otherwise write by hand: `jst start`, `jst sync`, `jst batch`, `jst tidy`,
 `jst checks` and `jst land`.
 
@@ -34,20 +34,17 @@ binding, never part of one: run `jst tidy --fix --branch NAME` and start again. 
 fails after them (a `post-checkout` hook, say), the branch and its binding stay, and `jst start`
 says what is left.
 
-A card has one branch at a time in a clone. It is held while a branch bound to it is checked out in
-a worktree of the clone (the main checkout included): `jst start --card` refuses a held card
-(exit 1), naming the branch and worktree that hold it, and `jst cards held` (`--json`) lists them.
-Nothing is stored: once the branch has landed and `jst tidy --fix` removes its worktree, the card
-is free. Two starts of one card at once take turns, and the second finds it held. Other clones of
-the repository are not seen.
+A branch holds a card while it is bound to it and checked out in a worktree of the clone (the main
+checkout included); `jst cards held` (`--json`) lists the holders. A held card is a fact, not a
+lock: `jst start --card` of one makes and binds the new branch, and its output names each branch
+that already holds the card, with its worktree. Nothing is stored: once a branch's worktree is
+gone, it no longer holds the card. Two starts of one card at once take turns, so the second names
+the first. Other clones of the repository are not seen.
 
-Three commands take the binding as their default:
-
-- `jst land` without `--card` names the bound cards in a new change request's description, beside
-  the commits' own `Card:` lines; `--closes` finishes them all, `--closes ID` one of them.
-- `jst review` without `--task` files its rounds under the card when the branch is bound to one;
-  a chain another branch of the card reviewed is not continued (`--fresh` or `--task`).
-- `jst brief show` and `jst brief claude-hook` give `Card: ID — title (state)` first.
+`jst land` without `--card` names the bound cards in a new change request's description, beside the
+commits' own `Card:` lines; `--closes` finishes them all, `--closes ID` one of them. `jst batch add`
+writes a slice's bound cards into its commit's `Card:` line. Reviews and briefs do not read the
+binding.
 
 ```sh
 jst start fix-parser --card T-140

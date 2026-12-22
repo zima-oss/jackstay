@@ -3,6 +3,7 @@ package adopt
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -42,7 +43,8 @@ func (planner *planner) targetsSchema6(original *jsondoc.Object, chosen *profile
 
 // toSchema6 moves the prospective file to schema 6 when the plan targets it (after toSchema5, which
 // brings a file below 5 there first). A schema-5 file that stays at 5 while its pin reads 6 is told
-// how to move it. Moving, the file's path globs move into named path sets (toPathSets).
+// how to move it. Moving, the file loses its entries for guard rules schema 6 dropped, and its path
+// globs move into named path sets (toPathSets).
 func (planner *planner) toSchema6(original *jsondoc.Object) error {
 	if !schemaBelow(original, 6) || !readsSchema6(planner.options.Version) || planner.pinStep(original) {
 		return nil
@@ -51,6 +53,7 @@ func (planner *planner) toSchema6(original *jsondoc.Object) error {
 		if schemaBelow(planner.document, 6) {
 			planner.document.Set("jackstay_schema", json.Number("6"))
 		}
+		planner.dropRemovedGuardRules()
 		return planner.toPathSets(original)
 	}
 	pin := textOf(planner.eff("adopt.pin"))
@@ -59,6 +62,55 @@ func (planner *planner) toSchema6(original *jsondoc.Object) error {
 			"`jst adopt --apply --pin` moves it (docs/guide/upgrading.md)")
 	}
 	return nil
+}
+
+// dropRemovedGuardRules takes the entries of guard rules schema 6 dropped (config.RemovedGuardRules)
+// out of the file, and says so; an object left empty goes too.
+func (planner *planner) dropRemovedGuardRules() {
+	for _, id := range config.RemovedGuardRules {
+		rules := objectAt(planner.document, "guard", "rules")
+		if rules == nil {
+			return
+		}
+		if _, present := rules.Get(id); !present {
+			continue
+		}
+		guard := planner.document.Object("guard")
+		if rules = withoutKey(rules, id); len(rules.Keys()) > 0 {
+			guard.Set("rules", rules)
+		} else {
+			guard = withoutKey(guard, "rules")
+		}
+		if len(guard.Keys()) > 0 {
+			planner.document.Set("guard", guard)
+		} else {
+			planner.document = withoutKey(planner.document, "guard")
+		}
+		planner.noteOnce(fmt.Sprintf("jackstay %s removed the guard rule `%s`: moving to schema 6 drops guard.rules.%s",
+			config.Schema6Release, id, id))
+	}
+}
+
+// withoutRemovedGuardRules are a profile's defaults without entries for guard rules schema 6 dropped,
+// which a file at 6 would be refused for; an object left empty goes too. The profile's own objects
+// are not changed.
+func withoutRemovedGuardRules(defaults map[string]any) map[string]any {
+	guard, _ := defaults["guard"].(map[string]any)
+	rules, _ := guard["rules"].(map[string]any)
+	if !slices.ContainsFunc(config.RemovedGuardRules, func(id string) bool { _, present := rules[id]; return present }) {
+		return defaults
+	}
+	kept, keptGuard, keptRules := maps.Clone(defaults), maps.Clone(guard), maps.Clone(rules)
+	for _, id := range config.RemovedGuardRules {
+		delete(keptRules, id)
+	}
+	if keptGuard["rules"] = keptRules; len(keptRules) == 0 {
+		delete(keptGuard, "rules")
+	}
+	if kept["guard"] = keptGuard; len(keptGuard) == 0 {
+		delete(kept, "guard")
+	}
+	return kept
 }
 
 // The sets the schema-6 rewrite names: one per selection scope, the person's paths, one per guard rule.

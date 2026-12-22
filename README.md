@@ -4,8 +4,8 @@ jackstay is for parallel coding agents: `jst` counts each test pass at a commit,
 command in a queryable journal, ties changes to task cards, reviews them with Claude Code or Codex,
 and lands them once required checks pass. Proven passes are reused, not rerun: with the test cache
 on, a nine-minute gate (550.6 s) on one pnpm/vitest monorepo reran in four seconds (3.8 s) with
-nothing changed (0.6.3). Each session gets its own worktree, and commands that destroy work are
-refused.
+nothing changed (0.6.3). Sessions work in separate worktrees, which `jst` can make, and commands
+that destroy work are refused.
 
 ```sh
 script=$(curl -q --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/zima-oss/jackstay/main/install.sh) && sh -c "$script"
@@ -99,7 +99,7 @@ Opt-in and experimental features are marked so; `jst help` lists every command.
 
 **Parallel sessions**
 
-- [A worktree per task](docs/guide/branches-and-github.md): `jst start`, `jst sync`, `jst tidy`.
+- [Branches and worktrees](docs/guide/branches-and-github.md): `jst start`, `jst sync`, `jst tidy`.
 - [`jst bg`](docs/guide/background.md) gives a background process a deadline and stops it when its
   session is gone; `jst procs` lists and stops them.
 - [`jst wait`](docs/guide/background.md#wait-for-something-jst-wait) waits for a process, a file, a
@@ -115,7 +115,7 @@ Opt-in and experimental features are marked so; `jst help` lists every command.
   adds [its own deny rules and sets each rule to warn or
   refuse](docs/guide/guard.md#levels-and-your-own-rules).
 - [Hints](docs/guide/guard.md#hints-the-jst-command-for-a-raw-one) warn of a raw test runner,
-  `sleep`, a polling loop, `git worktree` or `gh run watch`, and name the jst command to run.
+  `sleep`, a polling loop or `gh run watch`, and name the jst command to run.
 - [`jst discard` and `jst trash`](docs/guide/guard.md#drop-uncommitted-changes-jst-discard) log
   every deletion; with `trash.keep` on (experimental) they keep a copy that `jst trash restore` puts
   back.
