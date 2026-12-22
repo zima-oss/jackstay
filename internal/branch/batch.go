@@ -31,7 +31,7 @@ const (
 	batchNewUsage   = "usage: jst batch new NAME [--from REF] [--path DIR] [--no-fetch]"
 	batchAddUsage   = "usage: jst batch add SLICE [--closes] [--subject TEXT]"
 	batchShowUsage  = "usage: jst batch show [NAME] [--json]"
-	batchBlameUsage = "usage: jst batch blame CHECK [NAME]"
+	batchBlameUsage = "usage: jst batch blame CHECK [NAME] [--json]"
 	// batchPrefix begins a batch's first commit, `Batch: NAME`, and the subject of a re-add,
 	// `Batch: update SLICE`.
 	batchPrefix  = cards.BatchMarker
@@ -366,13 +366,28 @@ func (here repo) judgeAloneSlice(alone []config.PathSet, revisions []string, sli
 		return err
 	}
 	return failed("%s touches paths that land alone (`land.alone`):\n- %s\nland it by itself with `jst land`, not in a batch",
-		slice, strings.Join(named, "\n- "))
+		slice, strings.Join(setLines(named), "\n- "))
 }
 
-// setsTouched are, for each of the sets that a path the commits of revisions touch matches, a line
-// naming the set and those paths. A merge's commit is not looked at: what it brings is another
+// touchedSet is a path set and the touched paths that match it.
+type touchedSet struct {
+	Set   string   `json:"set"`
+	Paths []string `json:"paths"`
+}
+
+// setLines are a line for each set, naming it and its paths.
+func setLines(touched []touchedSet) []string {
+	lines := make([]string, len(touched))
+	for index, each := range touched {
+		lines[index] = fmt.Sprintf("set `%s`: %s", each.Set, listed(each.Paths))
+	}
+	return lines
+}
+
+// setsTouched are those of the sets that a path the commits of revisions touch matches, each with
+// those paths. A merge's commit is not looked at: what it brings is another
 // branch's.
-func (here repo) setsTouched(sets []config.PathSet, revisions []string, slice string) ([]string, error) {
+func (here repo) setsTouched(sets []config.PathSet, revisions []string, slice string) ([]touchedSet, error) {
 	out, err := here.run(append([]string{"log", "--no-relative", "--name-only", "--no-renames", "-z", "--format="}, append(revisions, "--")...)...)
 	if err != nil {
 		return nil, failed("the paths %s touches cannot be listed: %s", slice, gitSaid(err, 200))
@@ -380,7 +395,7 @@ func (here repo) setsTouched(sets []config.PathSet, revisions []string, slice st
 	touched := splitNames(out)
 	slices.Sort(touched)
 	touched = slices.Compact(touched)
-	var named []string
+	var named []touchedSet
 	for _, set := range sets {
 		var paths []string
 		for _, file := range touched {
@@ -389,7 +404,7 @@ func (here repo) setsTouched(sets []config.PathSet, revisions []string, slice st
 			}
 		}
 		if len(paths) > 0 {
-			named = append(named, fmt.Sprintf("set `%s`: %s", set.Name, listed(paths)))
+			named = append(named, touchedSet{Set: set.Name, Paths: paths})
 		}
 	}
 	return named, nil
@@ -715,11 +730,12 @@ func (view batchView) write(out io.Writer) {
 	}
 }
 
-// errNoneNamed is `jst batch blame` naming no member (exit 1, said on stdout).
-var errNoneNamed = errors.New("no member named")
+// exitNoneNamed is `jst batch blame` naming no member: an answer, apart from git refusing (exit 1).
+const exitNoneNamed = 3
 
 func runBatchBlame(args []string, _ io.Reader, stdout, stderr io.Writer) int {
-	positional, err := parseArgs(args, nil, nil, nil)
+	var asJSON bool
+	positional, err := parseArgs(args, map[string]*bool{"--json": &asJSON}, nil, nil)
 	switch {
 	case errors.Is(err, errHelp):
 		fmt.Fprintln(stdout, batchBlameUsage)
@@ -739,26 +755,55 @@ func runBatchBlame(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if len(positional) == 2 {
 		name = positional[1]
 	}
-	if err := blameBatch(positional[0], name, workDir, stdout); errors.Is(err, errNoneNamed) {
-		return 1
-	} else if err != nil {
+	blamed, err := blameBatch(positional[0], name, workDir)
+	if err != nil {
 		return finish("batch blame", err, stderr)
+	}
+	if asJSON {
+		encoder := json.NewEncoder(stdout)
+		encoder.SetIndent("", "  ")
+		if err := encoder.Encode(blamed); err != nil {
+			return finish("batch blame", failed("%v", err), stderr)
+		}
+	} else {
+		blamed.write(stdout)
+	}
+	if len(blamed.Members) == 0 {
+		return exitNoneNamed
 	}
 	return 0
 }
 
-// blameBatch is `jst batch blame`: the members of batch name (this checkout's branch when "") whose
-// own diff touches a path of a set `test.checks` maps check to. A member's own diff is that of the
-// commits of the tip its newest member line names, without the batch and the default branch: every
-// commit of it the batch holds, re-adds included, and none it took from them.
-func blameBatch(check, name, workDir string, stdout io.Writer) error {
+// blameView is `jst batch blame`'s answer (--json writes it as is).
+type blameView struct {
+	Check string `json:"check"`
+	Batch string `json:"batch"`
+	// Members are those named, in the order first added; empty when none is.
+	Members []blamedMember `json:"members"`
+	// sets are the names of the sets the check maps to, and base the default branch, for the text.
+	sets []string
+	base string
+}
+
+// blamedMember is a member whose own diff touches the sets, at the tip the batch holds.
+type blamedMember struct {
+	Branch string       `json:"branch"`
+	Tip    string       `json:"tip"`
+	Sets   []touchedSet `json:"sets"`
+}
+
+// blameBatch is what `jst batch blame` answers: the members of batch name (this checkout's branch
+// when "") whose own diff touches a path of a set `test.checks` maps check to. A member's own diff
+// is that of the commits of the tip its newest member line names, without the batch and the default
+// branch: every commit of it the batch holds, re-adds included, and none it took from them.
+func blameBatch(check, name, workDir string) (blameView, error) {
 	where, err := locate(workDir)
 	if err != nil {
-		return err
+		return blameView{}, err
 	}
 	_, loaded, err := config.Load(where.root, []string{"test", "paths"})
 	if err != nil {
-		return refused("%v", err)
+		return blameView{}, refused("%v", err)
 	}
 	sets, mapped := loaded.CheckSets(check)
 	if !mapped {
@@ -766,48 +811,51 @@ func blameBatch(check, name, workDir string, stdout io.Writer) error {
 		if checks := loaded.CheckNames(); len(checks) > 0 {
 			known = strings.Join(quoteAll(checks), ", ")
 		}
-		return refused("`test.checks` has no entry for the check %q (the checks it maps: %s): map it to the path sets it judges", check, known)
+		return blameView{}, refused("`test.checks` has no entry for the check %q (the checks it maps: %s): map it to the path sets it judges", check, known)
 	}
 	here := at(where.root)
 	if name == "" {
 		if name, err = here.line("symbolic-ref", "--short", "-q", "HEAD"); err != nil || name == "" {
-			return refused("HEAD is detached: name the batch")
+			return blameView{}, refused("HEAD is detached: name the batch")
 		}
 	}
 	if strings.HasPrefix(name, "-") || !here.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+name) {
-		return refused("there is no branch %s here", name)
+		return blameView{}, refused("there is no branch %s here", name)
 	}
 	base, err := where.defaultBranch(false)
 	if err != nil {
-		return refused("%v", err)
+		return blameView{}, refused("%v", err)
 	}
 	state, err := here.readBatch(name, base.Ref)
 	if err != nil {
-		return err
+		return blameView{}, err
 	}
-	setNames := make([]string, len(sets))
-	for index, set := range sets {
-		setNames[index] = "`" + set.Name + "`"
+	view := blameView{Check: check, Batch: name, Members: []blamedMember{}, base: base.Ref}
+	for _, set := range sets {
+		view.sets = append(view.sets, "`"+set.Name+"`")
 	}
-	var named []string
 	for _, each := range state.members {
 		touched, err := here.setsTouched(sets, []string{each.tip, "^refs/heads/" + name, "^" + base.Ref}, each.branch)
 		if err != nil {
-			return err
+			return blameView{}, err
 		}
 		if len(touched) > 0 {
-			named = append(named, fmt.Sprintf("%s at %s: %s", each.branch, short(each.tip), strings.Join(touched, "; ")))
+			view.Members = append(view.Members, blamedMember{Branch: each.branch, Tip: each.tip, Sets: touched})
 		}
 	}
-	if len(named) == 0 {
-		fmt.Fprintf(stdout, "no member of batch %s touches a path of %s, the sets `test.checks` maps %q to: "+
-			"look at how the members meet, or at %s\n", name, strings.Join(setNames, ", "), check, base.Ref)
-		return errNoneNamed
+	return view, nil
+}
+
+// write is the view for a person.
+func (view blameView) write(out io.Writer) {
+	sets := strings.Join(view.sets, ", ")
+	if len(view.Members) == 0 {
+		fmt.Fprintf(out, "no member of batch %s touches a path of %s, the sets `test.checks` maps %q to: "+
+			"look at how the members meet, or at %s\n", view.Batch, sets, view.Check, view.base)
+		return
 	}
-	fmt.Fprintf(stdout, "the members of batch %s whose own diff touches %s, the sets `test.checks` maps %q to:\n",
-		name, strings.Join(setNames, ", "), check)
-	for _, line := range named {
-		fmt.Fprintf(stdout, "  %s\n", line)
+	fmt.Fprintf(out, "the members of batch %s whose own diff touches %s, the sets `test.checks` maps %q to:\n", view.Batch, sets, view.Check)
+	for _, each := range view.Members {
+		fmt.Fprintf(out, "  %s at %s: %s\n", each.Branch, short(each.Tip), strings.Join(setLines(each.Sets), "; "))
 	}
-	return nil
 }

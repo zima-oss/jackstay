@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -388,8 +389,45 @@ func TestBatchBlameNamesTheMembersTouchingTheCheckSets(t *testing.T) {
 	// Named from another checkout too.
 	fix.in(fix.root, runBatchBlame, "ci-ok", "int").want(t, 0, "workflow at")
 
-	fix.in(fix.batch, runBatchBlame, "notes").want(t, 1, "no member of batch int touches a path of `notes`")
+	// As JSON, with whole tips.
+	named := fix.in(fix.batch, runBatchBlame, "ci-ok", "--json")
+	named.want(t, 0)
+	want := fmt.Sprintf(`{"check":"ci-ok","batch":"int","members":[`+
+		`{"branch":"workflow","tip":%q,"sets":[{"set":"ci","paths":[".github/workflows/x.yml"]}]},`+
+		`{"branch":"late","tip":%q,"sets":[{"set":"ci","paths":[".GitHub/late.yml"]}]}]}`,
+		fix.git(workflow, "rev-parse", "HEAD"), fix.git(late, "rev-parse", "HEAD"))
+	if got := compactJSON(t, named.stdout); got != want {
+		t.Errorf("batch blame --json: %s, want %s", got, want)
+	}
+
+	// No member named is an answer with an exit of its own.
+	fix.in(fix.batch, runBatchBlame, "notes").want(t, 3, "no member of batch int touches a path of `notes`")
+	none := fix.in(fix.batch, runBatchBlame, "notes", "int", "--json")
+	none.want(t, 3)
+	if got := compactJSON(t, none.stdout); got != `{"check":"notes","batch":"int","members":[]}` || none.stderr != "" {
+		t.Errorf("batch blame --json naming none: %s %s", got, none.stderr)
+	}
 	fix.in(fix.batch, runBatchBlame, "lint").want(t, 2, "`test.checks` has no entry for the check \"lint\" (the checks it maps: \"ci-ok\", \"notes\")")
 	fix.in(fix.root, runBatchBlame, "ci-ok").want(t, 2, "main is not a batch")
-	fix.in(fix.batch, runBatchBlame).want(t, 2, "usage: jst batch blame CHECK [NAME]")
+	fix.in(fix.batch, runBatchBlame).want(t, 2, "usage: jst batch blame CHECK [NAME] [--json]")
+
+	// A member whose tip this clone lacks: nothing can be said of it, so no answer is given.
+	fix.git(fix.batch, "commit", "-q", "--allow-empty", "-m", "by hand\n\nBatch-member: parser@"+strings.Repeat("0", 40))
+	for _, check := range []string{"ci-ok", "notes"} {
+		missing := fix.in(fix.batch, runBatchBlame, check, "--json")
+		missing.want(t, 1)
+		if missing.stdout != "" || !strings.Contains(missing.stderr, "jst batch blame: the paths parser touches cannot be listed") {
+			t.Errorf("batch blame of %s with a missing tip: stdout %q stderr %q", check, missing.stdout, missing.stderr)
+		}
+	}
+}
+
+// compactJSON is text's one JSON value without its spaces.
+func compactJSON(t *testing.T, text string) string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := json.Compact(&out, []byte(text)); err != nil {
+		t.Fatalf("%v: %q", err, text)
+	}
+	return strings.TrimSpace(out.String())
 }

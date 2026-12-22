@@ -92,9 +92,11 @@ What changed in each jackstay release, newest first. The form follows
   merge or squash leaves its slices kept.
 - `jst batch blame CHECK [NAME]`: for a CI check that failed on a batch, the members whose own diff
   touches a path of the sets the new `test.checks` (schema 6, `{"CHECK": ["SET", ...]}`) maps the
-  check to, with the paths; exit 1 when none does, exit 2 for a check with no entry. A set named
-  there must exist and hold no `~/` glob, refused when the file is read. With one umbrella check
-  mapped to every set the answer is coarse.
+  check to, with the paths, or with `--json` as one object (`check`, `batch`, `members` with their
+  `branch`, `tip` and `sets`); exit 3 when no member does, exit 1 when git refused (a member's tip is
+  not in this clone, say), exit 2 for a check with no entry (W-158). A set named there must exist
+  and hold no `~/` glob, refused when the file is read. With one umbrella check mapped to every set
+  the answer is coarse.
 - `jst cards new --from-review TASK ROUND --finding ID` makes a card of a review's finding (a
   deferred one, say): the number from `jst id next` of `cards.series`, the file a copy of
   `cards.template` with `id` and `from_review` (`task`, `round`, `finding`) set and the finding
