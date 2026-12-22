@@ -161,6 +161,24 @@
           "linux"
         ]
       },
+      "x-harness": {
+        "run": [
+          "go",
+          "test",
+          "-tags",
+          "harness",
+          "-json",
+          "-count=1",
+          "-run",
+          "^TestUnderAHarnessSandbox$",
+          "./internal/cardbinding"
+        ],
+        "when": "on a Mac, after a change to the card bindings or to `jst start`, and before an install or a tag (`jst test uncovered` runs it): the built jst under a sandbox like an agent harness's; outside any other sandbox",
+        "judge": "go-json",
+        "systems": [
+          "darwin"
+        ]
+      },
       "gate": {
         "deps": [
           "x-check",
@@ -169,7 +187,7 @@
           "x-go",
           "x-sec"
         ],
-        "when": "before a finished step is pushed (W-040): every scope; on a Mac it also tests the *_darwin.go code no CI job reaches. Before an install or a tag, `jst test uncovered` runs the same on a Mac and records the pass the install needs"
+        "when": "before a finished step is pushed (W-040): every scope but x-harness; on a Mac it also tests the *_darwin.go code no CI job reaches. Before an install or a tag, `jst test uncovered` runs the same and x-harness on a Mac and records the pass the install needs"
       }
     }
   },

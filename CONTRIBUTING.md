@@ -41,7 +41,10 @@ git), and the whole gate at the end.
 - **jackstay stays general.** It must not know any one project, runner or organisation: what differs
   between projects is data in `jackstay.json` or a profile, never a code path named after someone.
 - **Both systems.** jackstay runs on macOS and Linux. CI runs the gate's scopes on Linux only; code under
-  `*_darwin.go` is checked on a Mac by a maintainer (`jst test uncovered`) before an install and a release. Run `just darwin-smoke` for a focused local
+  `*_darwin.go` is checked on a Mac by a maintainer (`jst test uncovered`) before an install and a release. That run
+  includes `x-harness`, which no gate runs: the built `jst` in a linked worktree, under a sandbox like the ones agent
+  harnesses use, which denies writes to git's config and hooks. Run it yourself on a Mac (`bin/jst test x-harness`) after
+  a change to the card bindings or to `jst start`. Run `just darwin-smoke` for a focused local
   check of process shutdown, the hook, installation recovery, receipts and clean-copy tests
   ([W-083](docs/decisions/W-083-no-macos-job-in-ci.md)).
 - **The tools describe themselves.** A new command answers `jst <command> --help`. If it changes
