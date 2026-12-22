@@ -335,6 +335,18 @@ and `jst lint pr` with each missing item, the commit that brought it, and the fu
 `jst lint pr` judges it only when base and head are the pull request's (an event, `--pr`, or
 `--body-file` with both `--base` and `--head`); `--body-file` alone gives a note instead.
 
+What the base has landed since a commit left it is not asked for: after a lower stacked branch is
+squash-merged its commits stay in `base..head` of the upper one, and the squash carries their lines.
+Each card, `(closes)` and `Batch-member:` line of a commit C is let off when a first-parent commit of
+the base that C does not have (`C..base`) carries it, a `(closes)` only when that landing closes the card too
+(`cards.Rules.Unlanded`, one judgement for `jst land` and `jst lint pr`, made only when a line would
+otherwise be refused). A landing that a later commit reverts gives nothing, matched as `jst cards`
+matches a revert (`cards.Reverts`), nor does a commit that itself reverts something. In a shallow
+clone, or without a merge base, everything is asked for. The rule reads lines, not files, so it has a
+limit: when other work of the same card lands while a branch is open, that branch's description may
+leave the card out and is not refused. `jst land` still writes the commits' cards into the
+descriptions it builds.
+
 #### `jst cards`: what landed, read from history
 
 `jst cards` shows each card's state and what landed; `--check` shows the disagreements below (exit

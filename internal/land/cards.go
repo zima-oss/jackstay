@@ -313,11 +313,7 @@ func (work *session) judgeDescription(section map[string]any, base, head, body s
 	if err != nil {
 		return failf(exitRefused, "the Card line cannot be checked: %v", err)
 	}
-	commits, err := lint.CommitsBetween(work.ctx, work.git, base, head)
-	if err != nil {
-		return failf(exitRefused, "the commits' Card lines cannot be read: %v", err)
-	}
-	incomplete, err := lint.IncompleteLines(section, body, commits)
+	incomplete, err := lint.IncompleteLines(work.ctx, work.git, section, body, base, head)
 	if err != nil {
 		return failf(exitRefused, "the Card line cannot be checked: %v", err)
 	}

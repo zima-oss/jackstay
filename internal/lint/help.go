@@ -18,7 +18,8 @@ Exactly one of --event, --pr, --body-file gives the description.
   --head-branch NAME  the head branch
 
 Where the base's cards.unit is pr, the description must carry every card, ID (closes) and
-Batch-member: line of the commits in merge-base(base, head)..head (card-line-incomplete). It is
+Batch-member: line of the commits in merge-base(base, head)..head (card-line-incomplete), except
+what the base has landed since the commit left it (a lower stacked branch, squash-merged). It is
 judged with --event, --pr, or --body-file with both --base and --head; --body-file alone notes
 that it is not.
 

@@ -157,7 +157,8 @@ only when none names a card) and every `Batch-member:` line. Metadata lines are 
 column wherever a message holds them, its subject line included; an indented line is prose. With `--card` and no `--body-file`, the description is those revert lines, the given Card
 line and the `Batch-member:` lines. Whatever its source, a description that lacks a card, a
 `(closes)` or a `Batch-member:` line one of the branch's commits gives is refused with the lines
-to paste (`card-line-incomplete`, [implementation.md](implementation.md) section 4.1). `--closes` writes the `--card` cards `ID (closes)`, `--closes ID` (repeatable) only that
+to paste (`card-line-incomplete`, [implementation.md](implementation.md) section 4.1), unless the
+base has landed it since that commit left it. `--closes` writes the `--card` cards `ID (closes)`, `--closes ID` (repeatable) only that
 one; each card's file in the merge must then say `done` or `verified` (`card-closes-open`).
 Without `--card`, the cards the branch is bound to (written by
 `jst start --card` or `jst cards bind`, [implementation.md](implementation.md) section 8.5) stand in for it: their line

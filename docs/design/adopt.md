@@ -133,8 +133,11 @@ those it adds and changes. A layer that cannot be applied refuses the plan.
   same plan writes into an absent `.claude/settings.json` → `agents/claude@1`, the other agents'
   folders → `agents/…@1`), and its `guard.regenerable` names become `"disposable"` entries of
   `paths.classes` (an entry the file has wins; one that `config.RegenerableProblem` refuses is
-  dropped); `guard` goes when nothing else is in it. A file that stays below 5 gets a note saying
-  what the move would write.
+  dropped); `guard` goes when nothing else is in it. The file's own classes go before a detected
+  preset (`withClasses`): one with an entry the check refuses beside them (`config.PresetBeside`) is
+  left out of `extends`, its entries that can stand and are not covered already are written into
+  `paths.classes`, and a note names it, with the entries `jst tidy` salvaged until then. A file that
+  stays below 5 gets a note saying what the move would write.
 - **`jackstay_schema` moved from 1 to 2** when the file would carry a section that needs 2 (`config`'s
   `Stage1Sections`, which gains `adopt`). Schema 1 to 2 is a number only (2 reads every schema-1
   file the same way).
@@ -278,7 +281,12 @@ and the paths the profile names. Then, in this order and from one value:
    project has, like `procs.max_minutes` 240 under an existing `default_minutes` 300 — is the
    conflict `jackstay.json:invalid` with `jst check`'s words, settled by changing the project's value
    (a value the project sets is never replaced, so the default then stays out); it cannot be
-   excepted. Nothing is written while it stands.
+   excepted. Nothing is written while it stands. `--plan` also makes
+   the plan of `--apply --pin` (`judgeMove`, unless the pin is a later release's) and shows, once and
+   beginning with that command, each conflict only that plan has, `jackstay.json:invalid` when no
+   file can be planned, and the presets the move leaves out. `--apply` without `--pin` writes
+   another file and is not held by them, nor is `jst doctor`; an apply that makes the move prints
+   which presets it left out.
 3. **Everything else is computed from that one prospective file**: the block's items, the
    workflows' conditions and values, the profile's required keys and scopes. So a default that
    enables an item (say `lock.enabled`) is in the block the same `--apply` writes, and a second

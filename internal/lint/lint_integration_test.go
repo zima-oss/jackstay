@@ -698,3 +698,126 @@ func TestADescriptionMustCarryTheCommitsLines(t *testing.T) {
 		t.Fatalf("the event: code %d:\n%s%s", code, &stdout, &stderr)
 	}
 }
+
+// What the base has landed since a commit left it is not asked for: the commits of a lower branch stay
+// in the upper pull request after the lower was squash-merged, and the squash carries their lines, a
+// closing mark and a batch member too, whether the upper branch has merged the base since or not. The
+// upper branch's own lines are asked for, and the lines to paste name only those. A landing that was
+// reverted, one from before the commit left the base, and one a shallow clone cannot tell of ask still.
+func TestWhatTheBaseHasLandedIsNotAskedFor(t *testing.T) {
+	const member = "Batch-member: s1@0123456789abcdef0123456789abcdef01234567"
+	const own, lower = "Card: P-002, P-003", "`Card: P-002, P-003, P-001 (closes)`"
+	r := newRepo(t, `{"jackstay_schema": 2, "project": "p", "cards": {"dir": "docs/cards", "id": "P-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`,
+		map[string]string{"docs/cards/P-001-a.md": "---\n{\"state\": \"done\"}\n---\n", "docs/cards/P-002-b.md": "---\n{\"state\": \"active\"}\n---\n",
+			"docs/cards/P-003-c.md": "---\n{\"state\": \"active\"}\n---\n"})
+	r.commit("before\n\nCard: P-001 (closes)\n"+member, map[string]string{"before.txt": "before"})
+	r.git("checkout", "-q", "-b", "one")
+	r.commit("one\n\nCard: P-001 (closes)\n"+member, map[string]string{"one.txt": "one"})
+	r.git("checkout", "-q", "-b", "two")
+	r.commit("two\n\nCard: P-002", map[string]string{"two.txt": "two"})
+	head := r.commit("three\n\nCard: P-003", map[string]string{"three.txt": "three"})
+	lint := func(folder, body string) (int, string) {
+		t.Helper()
+		t.Chdir(folder)
+		event := filepath.Join(t.TempDir(), "event.json")
+		if err := os.WriteFile(event, []byte(fmt.Sprintf(`{"pull_request": {"body": %q, "head": {"ref": "two", "sha": %q}, "base": {"sha": %q}}}`,
+			body, r.git("rev-parse", "two"), r.git("rev-parse", "main"))), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr bytes.Buffer
+		code := runPullRequest([]string{"--event", event}, nil, &stdout, &stderr)
+		return code, stdout.String() + stderr.String()
+	}
+	asks := func(when, folder, body string, wanted ...string) {
+		t.Helper()
+		code, out := lint(folder, body)
+		if code != 1 || !strings.Contains(out, "[card-line-incomplete]") {
+			t.Fatalf("%s: code %d:\n%s", when, code, out)
+		}
+		for _, text := range wanted {
+			if !strings.Contains(out, text) {
+				t.Fatalf("%s: no %s in:\n%s", when, text, out)
+			}
+		}
+	}
+	fine := func(when, body string) {
+		t.Helper()
+		if code, out := lint(r.dir, body); code != 0 {
+			t.Fatalf("%s: code %d:\n%s", when, code, out)
+		}
+	}
+	asks("landed only before the branch left the base", r.dir, own, lower, "`"+member+"`")
+	r.git("checkout", "-q", "main")
+	r.git("merge", "-q", "--squash", "one")
+	r.git("commit", "-q", "-m", "one (#1)\n\nCard: P-001 (closes)\n"+member)
+	r.commit("the same lines, rewritten", map[string]string{"one.txt": "something else"})
+	fine("after the lower branch landed", own)
+	fine("a card written bare that the landing closed", "Card: P-001, P-002, P-003")
+	asks("a card of its own is missing", r.dir, "Card: P-002", "(P-003, named by commit "+head[:10]+")", "`Card: P-002, P-003`")
+
+	shallow := filepath.Join(t.TempDir(), "shallow")
+	r.git("clone", "-q", "--no-local", "--no-single-branch", "--depth", "3", r.dir, shallow)
+	asks("in a shallow clone", shallow, own, lower)
+
+	r.git("checkout", "-q", "two")
+	r.git("merge", "-q", "-X", "theirs", "-m", "sync", "main")
+	fine("after the upper branch merged the base", own)
+	r.git("checkout", "-q", "main")
+	r.commit("Revert one\n\nThis reverts commit "+r.git("rev-parse", "HEAD^")+".", map[string]string{"one.txt": ""})
+	asks("after the landing was reverted", r.dir, own, lower, "`"+member+"`")
+}
+
+// Two landings the base's history hides from a careless reading: one the commit already had, on a
+// branch that parted from the base at two places (it merged the base and a slice the base merged
+// too), and one whose revert names a pull request that only the whole wrapped subject says, as
+// `jst cards` reads it. Neither lets the commit's card off.
+func TestLandingsThatDoNotCount(t *testing.T) {
+	start := func(t *testing.T) (repoFixture, map[string]any) {
+		r := newRepo(t, `{"jackstay_schema": 2, "project": "p", "cards": {"dir": "docs/cards", "id": "P-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`,
+			map[string]string{"docs/cards/P-001-a.md": "---\n{}\n---\n"})
+		loaded, err := config.Parse([]byte(r.git("show", "main:jackstay.json")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, loaded.Section("cards")
+	}
+	asks := func(t *testing.T, r repoFixture, section map[string]any, head string) {
+		t.Helper()
+		found, err := IncompleteLines(t.Context(), gitcli.Git{Dir: r.dir}, section, "Card: P-002", "main", head)
+		if err != nil || len(found) != 1 || !strings.Contains(found[0].Text, "`Card: P-002, P-001`") {
+			t.Errorf("%+v %v\n%s", found, err, r.git("log", "--graph", "--oneline", "--all"))
+		}
+	}
+	t.Run("the commit had it already", func(t *testing.T) {
+		// Git names one of the two places: the landing is hidden on either.
+		for _, first := range []string{"main", "slice"} {
+			r, section := start(t)
+			r.git("branch", "slice")
+			landing := r.commit("landed\n\nCard: P-001", map[string]string{"a.txt": "a"})
+			r.git("checkout", "-q", "slice")
+			slice := r.commit("slice", map[string]string{"s.txt": "s"})
+			from, other := landing, slice
+			if first == "slice" {
+				from, other = slice, landing
+			}
+			r.git("checkout", "-q", "-b", "upper", from)
+			r.git("merge", "-q", "-m", "both", other)
+			head := r.commit("more\n\nCard: P-001", map[string]string{"b.txt": "b"})
+			r.git("checkout", "-q", "main")
+			r.git("merge", "-q", "--no-ff", "-m", "the slice", slice)
+			if bases := strings.Fields(r.git("merge-base", "--all", "main", head)); len(bases) != 2 {
+				t.Fatalf("merge bases %v", bases)
+			}
+			asks(t, r, section, head)
+		}
+	})
+	t.Run("the revert names its pull request", func(t *testing.T) {
+		r, section := start(t)
+		r.git("checkout", "-q", "-b", "upper")
+		head := r.commit("lower\n\nCard: P-001", map[string]string{"a.txt": "a"})
+		r.git("checkout", "-q", "main")
+		r.commit("Finish the work\nfor the feature (#42)\n\nCard: P-001", map[string]string{"a.txt": "a"})
+		r.commit("Revert the feature\n\nReverts owner/checkout#42", map[string]string{"a.txt": ""})
+		asks(t, r, section, head)
+	})
+}

@@ -231,6 +231,20 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Fixed
 
+- `card-line-incomplete` does not ask for a card, a `(closes)` or a `Batch-member:` line that the base
+  has landed since the commit that gives it left the base: after a lower stacked branch is
+  squash-merged, the upper description names only its own. It demanded the lower branch's lines, which
+  would have credited the upper change. A landing that was reverted does not count, and a shallow
+  clone asks for every line (#264).
+- `jst adopt --apply --pin` moves a file below schema 5 whose `guard.regenerable` names a folder a
+  detected preset salvages from (`.omc` with an `.omc` folder there). It listed the preset beside
+  the folder as `disposable`, which `jst check` refuses, and wrote nothing. The file's own classes
+  now come first: such a preset stays out of `extends`, its entries that can stand beside them are
+  written into the file, and a note names the preset and what `jst tidy` will delete that it moved
+  to `jst trash` until then.
+- `jst adopt --plan` shows the conflicts that only `jst adopt --apply --pin` would meet, such as a file
+  `jst check` would refuse or a workflow the project wrote itself, and exits 1; it showed none until
+  the move was tried.
 - The journal masks a token-shaped review task and checkout path: `jackstay.review.task`,
   `jackstay.review.store` and `jackstay.mcp.repo` are masked part by part, as free text, where they
   were written as given.

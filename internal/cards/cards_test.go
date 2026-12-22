@@ -255,6 +255,35 @@ func TestMissing(t *testing.T) {
 	}
 }
 
+// What a commit asks for once the base has landed since: an item stays unless a landing that stands
+// gives it, and a `(closes)` unless the landing closed the card too.
+func TestUnlanded(t *testing.T) {
+	r := rules(t)
+	const member = "Batch-member: s1@0123456789abcdef0123456789abcdef01234567"
+	commit := Commit{Hash: "1", Message: "work\n\nCard: APP-100 (closes), APP-101\n" + member}
+	all := "Card: APP-100 (closes)\nCard: APP-101\n" + member
+	landing := Commit{Hash: "2222222222", Subject: "lower (#7)", Message: "lower (#7)\n\nCard: APP-100 (closes), APP-101\n" + member}
+	for name, each := range map[string]struct {
+		landed []Commit
+		want   string
+	}{
+		"nothing landed":                       {nil, all},
+		"all of it landed":                     {[]Commit{landing}, ""},
+		"named and not closed":                 {[]Commit{{Hash: "3", Message: "x\n\nCard: APP-100, APP-101"}}, "Card: APP-100 (closes)\n" + member},
+		"in two landings":                      {[]Commit{{Hash: "3", Message: "x\n\nCard: APP-101 (closes)"}, {Hash: "4", Message: member}}, "Card: APP-100 (closes)"},
+		"another tip of the slice":             {[]Commit{{Hash: "3", Message: "Batch-member: s1@1123456789abcdef0123456789abcdef01234567"}}, all},
+		"reverted by its hash":                 {[]Commit{landing, {Hash: "3", Message: "Revert\n\nThis reverts commit 2222222222."}}, all},
+		"reverted by its pull request":         {[]Commit{landing, {Hash: "3", Message: "Revert\n\nReverts owner/checkout#7"}}, all},
+		"the revert names what it undoes":      {[]Commit{landing, {Hash: "3", Message: "Revert\n\nReverts owner/checkout#7\n\nCard: APP-101"}}, all},
+		"another landing beside the reverted":  {[]Commit{landing, {Hash: "3", Message: "Reverts owner/checkout#7"}, {Hash: "4", Message: "Card: APP-101"}}, "Card: APP-100 (closes)\n" + member},
+		"another pull request is the reverted": {[]Commit{landing, {Hash: "3", Message: "Reverts owner/checkout#70"}}, ""},
+	} {
+		if got := r.Unlanded(commit, each.landed); got.Message != each.want || got.Hash != "1" {
+			t.Errorf("%s: %q, want %q", name, got.Message, each.want)
+		}
+	}
+}
+
 // A merge's revert continues its line; the continuation goes with it, and nothing else does.
 func TestRevertLinesKeepAMergeRevertsContinuation(t *testing.T) {
 	message := "Revert \"Merge x\"\n\nThis reverts commit 0123456789abcdef0123456789abcdef01234567, reversing\nchanges made to abcdef1234567.\nchanges made to nothing\n"
