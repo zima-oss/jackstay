@@ -1,0 +1,134 @@
+{
+  "stage": "S",
+  "ref": "refs/heads/main",
+  "commit": "96a4fb8ea6b15910c349c1f3b6dca8adf56ea798",
+  "cards": [
+    {
+      "id": "T-1",
+      "title": "One",
+      "state": "active",
+      "stage": "S",
+      "depends_on": [],
+      "file": "docs/cards/T-1-one.md",
+      "bound_branches": [],
+      "held_by": [],
+      "batches": [],
+      "landings": 1,
+      "closed_by": "a07b4287714415bd2f27d67f2c117adfc5b6a57a",
+      "wave": 1
+    },
+    {
+      "id": "T-2",
+      "title": "Two",
+      "state": "verified",
+      "stage": "S",
+      "depends_on": [
+        "T-1"
+      ],
+      "file": "docs/cards/T-2-two.md",
+      "bound_branches": [],
+      "held_by": [],
+      "batches": [],
+      "landings": 1,
+      "wave": 2
+    },
+    {
+      "id": "T-3",
+      "title": "Three",
+      "state": "ready",
+      "stage": "S",
+      "depends_on": [
+        "T-1"
+      ],
+      "file": "docs/cards/T-3-three.md",
+      "bound_branches": [],
+      "held_by": [],
+      "batches": [],
+      "landings": 0,
+      "wave": 2
+    },
+    {
+      "id": "T-4",
+      "title": "Four",
+      "state": "ready",
+      "stage": "S",
+      "depends_on": [
+        "T-1"
+      ],
+      "file": "docs/cards/T-4-four.md",
+      "bound_branches": [
+        "b-4"
+      ],
+      "held_by": [
+        {
+          "branch": "b-4",
+          "worktree": "<BASE>/w-b-4"
+        }
+      ],
+      "batches": [],
+      "landings": 0,
+      "wave": 2
+    },
+    {
+      "id": "T-5",
+      "title": "Five",
+      "state": "ready",
+      "stage": "S",
+      "depends_on": [
+        "T-4"
+      ],
+      "file": "docs/cards/T-5-five.md",
+      "bound_branches": [],
+      "held_by": [],
+      "batches": [],
+      "landings": 0,
+      "wave": 3
+    },
+    {
+      "id": "T-6",
+      "title": "Six",
+      "state": "active",
+      "stage": "S",
+      "depends_on": [],
+      "file": "docs/cards/T-6-six.md",
+      "bound_branches": [
+        "b-6"
+      ],
+      "held_by": [
+        {
+          "branch": "b-6",
+          "worktree": "<BASE>/w-b-6"
+        }
+      ],
+      "batches": [
+        "bat"
+      ],
+      "landings": 0,
+      "wave": 1
+    },
+    {
+      "id": "T-9",
+      "title": "Nine",
+      "state": "blocked",
+      "stage": "S",
+      "depends_on": [],
+      "blocked_on": {
+        "owner": "Keep the old format?",
+        "since": "2026-01-01"
+      },
+      "file": "docs/cards/T-9-nine.md",
+      "bound_branches": [],
+      "held_by": [],
+      "batches": [],
+      "landings": 0,
+      "wave": 1
+    }
+  ],
+  "next": [
+    "T-3",
+    "T-4"
+  ],
+  "blocked": [
+    "T-9"
+  ]
+}

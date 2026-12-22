@@ -317,7 +317,7 @@ var groups = []group{
 	{"Review", []string{"review"}},
 	{"Chat and agents", []string{"chat", "mcp", "hook", "brief", "guard", "status", "owner", "log", "stats"}},
 	{"Setup and health", []string{"install", "uninstall", "setup", "doctor", "adopt", "check", "profile", "patterns", "version", "help"}},
-	{"Maintenance", []string{"changes", "release", "cards", "lint", "id", "new", "view"}},
+	{"Maintenance", []string{"changes", "release", "cards", "stage", "lint", "id", "new", "view"}},
 }
 
 // startHere is the last line of `jst help`.

@@ -116,7 +116,8 @@ func TestEveryItemIsPrintedForSomeConfig(t *testing.T) {
 	for _, word := range []string{"jst test gate", "jst wait", "jst bg", "jst lock", "jst start", "jst discard", "the guard refuses",
 		"jst land --title", "jst checks run-wait", "jst review", "jst lint pr", "jst id next", "jst new", "jst changes new", "jst release prepare",
 		"jst log", "jst status", "jst brief save", "jst receipts export", "jst profile export", "jst owner", "jst adopt --plan",
-		"jst setup --plan", "jst setup --chat", "returns in jackstay 1", "jst hook claude", "jst test plan changed", "jst cards new --from-review"} {
+		"jst setup --plan", "jst setup --chat", "returns in jackstay 1", "jst hook claude", "jst test plan changed", "jst cards new --from-review",
+		"jst cards show ID", "jst cards next", "jst stage show STAGE"} {
 		if !strings.Contains(text, word) {
 			t.Errorf("the block lacks %q", word)
 		}

@@ -18,11 +18,14 @@ import (
 	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/contextbrief"
+	"github.com/zima-oss/jackstay/internal/gitcli"
+	"github.com/zima-oss/jackstay/internal/landed"
 	"github.com/zima-oss/jackstay/internal/procs/background"
 	"github.com/zima-oss/jackstay/internal/project"
 	"github.com/zima-oss/jackstay/internal/receipts"
 	"github.com/zima-oss/jackstay/internal/series"
 	"github.com/zima-oss/jackstay/internal/sessionchat"
+	"github.com/zima-oss/jackstay/internal/stage"
 )
 
 // Source states every source may be in besides its own.
@@ -43,6 +46,27 @@ type CardStatus struct {
 	Status string `json:"status"`
 	Active []Card `json:"active,omitempty"`
 	Error  string `json:"error,omitempty"`
+}
+
+// StageRow is one stage with open cards (not closed, not dropped), read from the board of
+// internal/stage: the open cards' count and states, which are ready with every dependency closed
+// (Next), which are held by a checked-out branch, and which are blocked. Error is a cycle of the
+// stage's `depends_on`, which leaves Next untold. No title or body is shown.
+type StageRow struct {
+	Stage   string         `json:"stage"`
+	Open    int            `json:"open"`
+	States  map[string]int `json:"states"`
+	Next    []string       `json:"next"`
+	Held    []string       `json:"held"`
+	Blocked []string       `json:"blocked"`
+	Error   string         `json:"error,omitempty"`
+}
+
+// StagesStatus reports the stages with open cards.
+type StagesStatus struct {
+	Status string     `json:"status"`
+	Stages []StageRow `json:"stages,omitempty"`
+	Error  string     `json:"error,omitempty"`
 }
 
 // RunStatus summarizes a recorded gate or receipt and whether it is for the checkout's HEAD.
@@ -127,6 +151,68 @@ func readCards(root string, loaded config.Config) CardStatus {
 		}
 	}
 	sort.Slice(result.Active, func(a, b int) bool { return result.Active[a].ID < result.Active[b].ID })
+	return result
+}
+
+// stagesTimeout bounds what git is asked for the stages, the history of cards.branch among it; a read
+// that ends later is unknown.
+const stagesTimeout = 20 * time.Second
+
+// readStages reads the board of the repository git asks and gives a row for each stage with an open
+// card, by name. A project that keeps no cards (landed.NoSectionError) has no stages.
+func readStages(parent context.Context, git gitcli.Git, loaded config.Config) StagesStatus {
+	ctx, cancel := context.WithTimeout(parent, stagesTimeout)
+	defer cancel()
+	board, err := stage.Read(ctx, git, loaded)
+	var none *landed.NoSectionError
+	switch {
+	case errors.As(err, &none):
+		return StagesStatus{Status: stateDisabled}
+	case err != nil:
+		return StagesStatus{Status: stateUnknown, Error: err.Error()}
+	}
+	return stagesOf(ctx, board)
+}
+
+// stagesOf sums up the board's stages; unknown once ctx is over.
+func stagesOf(ctx context.Context, board stage.Board) StagesStatus {
+	late := StagesStatus{Status: stateUnknown, Error: "the stages were not read in time"}
+	if ctx.Err() != nil {
+		return late
+	}
+	result := StagesStatus{Status: stateNone}
+	for index, name := range board.Stages() {
+		if index > 0 && ctx.Err() != nil {
+			return late
+		}
+		chosen := board.Stage(name)
+		row := StageRow{Stage: name, States: map[string]int{}, Next: []string{}, Held: []string{}, Blocked: []string{}}
+		for _, card := range chosen {
+			if !card.Open() {
+				continue
+			}
+			row.Open++
+			row.States[card.State]++
+			if len(card.HeldBy) > 0 {
+				row.Held = append(row.Held, card.ID)
+			}
+			if card.Blocked() {
+				row.Blocked = append(row.Blocked, card.ID)
+			}
+		}
+		if row.Open == 0 {
+			continue
+		}
+		next, err := board.Next(chosen)
+		if err != nil {
+			row.Error = err.Error()
+		}
+		for _, card := range next {
+			row.Next = append(row.Next, card.ID)
+		}
+		result.Status = "ok"
+		result.Stages = append(result.Stages, row)
+	}
 	return result
 }
 

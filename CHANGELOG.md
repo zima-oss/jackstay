@@ -80,8 +80,29 @@ What changed in each jackstay release, newest first. The form follows
   key, which is read from the committed `jackstay.json` on `cards.branch` (W-158).
 - `jst start` and `jst batch new` end with exit 4, having made nothing, when another command holds the
   lock of the name, or of a card, for five minutes (W-158).
-- `cards.binding_defaults` (schema 6) is accepted and checked in `jackstay.json`; no command acts on
-  it yet (W-158).
+- `jst cards show ID`, `jst cards next` and `jst stage show STAGE` (each with `--json`) answer what is
+  known of the cards (W-158). `show` gives a card's fields, the branches bound to it and those that
+  hold it, its batches and what landed for it. `next` lists the ready cards whose `depends_on` are all
+  closed, held ones with their holder (`--free` leaves those out, `--stage` keeps one stage).
+  `stage show` has a row for each card of a stage, with its wave along `depends_on`, then `next:` and
+  `blocked:`. `next` and `stage show` read cards from `cards.branch` as last fetched, never from a
+  checkout or a work branch; `show` falls back to a branch bound to the card when `cards.branch` has no
+  file of it, and names that branch in `source`. They fetch nothing, in a partial clone too, and change
+  nothing in the repository; a shallow clone, whose history may lack a landing, is refused (exit 2), and
+  a `depends_on` cycle exits 1. `jst status` has a line for
+  each stage with open cards, which never changes its exit status.
+- `cards.binding_defaults` (schema 6, default true) says whether `jst land` and `jst batch add` take
+  the cards a branch is bound to for its `Card:` line; `--binding-defaults` and
+  `--no-binding-defaults` say it for one call, and `--card` wins over both (W-158). The key is read
+  from the committed `jackstay.json` on `cards.branch`: by `jst land` after it fetches the base, by
+  `jst batch add` as last fetched. With the bound cards off, `--closes` without `--card` is refused
+  (exit 2). Both commands say on standard output what they took, `bound cards: ID, ID (policy at
+  COMMIT)` or `bound cards: none (policy at COMMIT)`, when the branch is bound or a flag is given;
+  `jst land` says it with its plan and, when a change request is open, again at its end, naming then only
+  the cards its description holds. No line is said when the policy cannot be read; only a call that
+  would take the bound cards is then refused. `jst land` takes no bound card where the
+  base has no `cards` section or its `cards.unit` is `commit`. `jst batch add` reads `cards.id` and
+  `cards.dir` from `cards.branch` too, and refuses a bound card `cards.id` does not match (exit 2).
 - `card-line-incomplete`: where `cards.unit` is `pr`, `jst land` and `jst lint pr` refuse a
   description that lacks a card, a `(closes)` or a `Batch-member:` line one of the change's commits
   gives, naming the commit that brought each and the full lines to paste. `jst lint pr` judges it

@@ -76,23 +76,33 @@ is run); each command's --help names its own.
 ==> jst batch add --help
 jst batch add: add a slice to this batch as one commit, or its new commits again
 
-usage: jst batch add SLICE [--closes] [--subject TEXT]
+usage: jst batch add SLICE [--closes] [--binding-defaults | --no-binding-defaults] [--subject TEXT]
 
 Run in the batch's checkout, clean, with nothing under way. The first add of SLICE squashes it into
 one commit (git merge --squash, never a rebase) whose message is --subject (or, for a slice of one
 commit, that commit's subject), one
 Card line naming every card the slice's commits name and the cards SLICE is bound to (jst start
---card, jst cards bind), the slice's revert lines, and "Batch-member: SLICE@TIP". Adding SLICE again,
-after review fixes, applies only what it gained since the tip the batch holds (git merge-tree --merge-base,
-git 2.40 or later), as one commit "Batch: update SLICE" with the new commits' Card lines and the new
-Batch-member line; when the slice has merged the batch since (to resolve a conflict), from that
+--card, jst cards bind; not when cards.binding_defaults is false), the slice's revert lines, and
+"Batch-member: SLICE@TIP". Adding SLICE again, after review fixes, applies only what it gained since
+the tip the batch holds (git merge-tree --merge-base, git 2.40 or later), as one commit
+"Batch: update SLICE" with the new commits' Card lines and the new Batch-member line; when the slice
+has merged the batch since (to resolve a conflict), from that
 merge, so the slice's resolution goes in. One add of a batch runs at a time: a second waits.
 jst land copies every Batch-member line into the description.
   --closes        write the bound cards "(closes)": the batch finishes them; a warning when the
                   card file at SLICE's tip does not say done or verified (jst land would refuse)
+  --binding-defaults, --no-binding-defaults
+                  take the cards SLICE is bound to, or leave them, whatever cards.binding_defaults
+                  says (default true; read from the committed jackstay.json on cards.branch, as last
+                  fetched). With the bound cards left, --closes is refused
   --subject TEXT  the first add's subject; needed unless the slice has exactly one commit of its
                   own, merges (a jst sync) aside: one commit's subject would name only part of
                   several
+
+When SLICE is bound to cards, or one of the two flags is given, standard output says which bound
+cards the commit takes: "bound cards: ID, ID (policy at COMMIT)", or "bound cards: none (…)". When the
+policy cannot be read there is no line: a bound SLICE is refused, unless --no-binding-defaults leaves
+its cards. jst land on the batch keeps every card a member commit names, whatever its own flags.
 
 A slice whose own commits (not those it took from the batch or the default branch) touch a path
 of a set land.alone names is refused: it lands by itself. After a conflict on a first add, resolve,
@@ -102,8 +112,8 @@ its new commits cannot be told apart.
 
 exit: 0 added, or nothing new to add; 1 refused (land.alone, a rewritten slice, nothing of its own)
 or a conflict (a first add leaves it to resolve, the message ready; a re-add changes nothing), or git
-refused; 2 the request (not a batch, uncommitted work, no such branch, --closes with no bound card, a slice
-of several commits without --subject);
+refused; 2 the request (not a batch, uncommitted work, no such branch, --closes with no bound card to take,
+a slice of several commits without --subject);
 5 git answered in an unexpected shape.
 
 example: jst batch add fix-parser --closes
@@ -290,6 +300,8 @@ commands under it (each answers --help):
   jst cards bind    bind a branch to the cards it is work for
   jst cards held    the cards a branch checked out in this clone is bound to
   jst cards new     a card made from a review's finding
+  jst cards next    the ready cards whose dependencies are closed, with who holds each
+  jst cards show    one card: its fields, bound branches, holders, batches and landings
   jst cards unbind  take cards, or all, out of a branch's binding
 
 ==> jst cards bind --help
@@ -360,6 +372,56 @@ unset, schema 6), the review, the finding, the counter, the template or the card
 be used, or the file exists (its number is spent, a gap); no file is written.
 
 example: jst cards new --from-review fix-login 2 --finding r2-codex-F3
+
+==> jst cards next --help
+jst cards next: the ready cards whose dependencies are closed, with who holds each
+
+usage: jst cards next [--stage STAGE] [--free] [--json]
+
+The ready cards, by wave and then ID: their state is ready, no landing closed them, they have no
+blocked_on, and every card of their depends_on is done, verified or closed by a landing. A card held
+by a branch checked out in a worktree of this clone is listed too, with that branch and its
+worktree. Read as jst stage show reads them: from cards.branch as last fetched, never from the
+checkout or a work branch; nothing is fetched, and nothing in the repository is written. A shallow
+clone is refused, as its history may lack a landing; git fetch --unshallow completes one.
+
+  --stage STAGE   only the cards whose file says "stage": "STAGE"; waves count these alone
+  --free          leave out the held cards
+  --json          as JSON: ref, commit, stage when given, cards (each as in jst stage show, with
+                  held_by), and cycle when there is one
+
+exit: 0 shown (none too); 1 the depends_on of the cards asked about go round in a cycle, which is
+named (no card is listed); 2 the request, jackstay.json (no cards section on cards.branch), a card
+file, a binding or git cannot be used, the clone is shallow, or no card names STAGE; 5 git gave
+output of an unexpected shape.
+
+example: jst cards next --stage R2 --free
+
+==> jst cards show --help
+jst cards show: one card: its fields, bound branches, holders, batches and landings
+
+usage: jst cards show ID [--json]
+
+One card: its state, stage, depends_on and blocked_on, the branches bound to it, those of them that
+hold it (checked out in a worktree of this clone), the batches that take it in, and each change
+that landed for it, with whether it closed the card. Local git only: nothing is fetched, nothing
+in the repository is written, and the host is not asked.
+
+source says where its file was read: cards.branch as last fetched, or, for a card whose file is not
+there, branch B, a branch bound to it (jst stage show and jst cards next leave such a card out). ref
+and commit are those of the file read. Landings are those on cards.branch either way; a shallow
+clone, whose history may lack one, is refused, and git fetch --unshallow completes it.
+
+  --json   as JSON: id, title, state, stage, depends_on, blocked_on, file, source, ref, commit,
+           bound_branches, held_by, batches, landings (as in jst cards --json, with closes and
+           reverted), closed_by, and front_matter, the file's own; depends_on_unreadable, the
+           items of depends_on that are no text, when there are any
+
+exit: 0 shown; 2 the request, jackstay.json (no cards section on cards.branch), the card file, a
+binding or git cannot be used, the clone is shallow, or no card file of ID is there; 5 git gave
+output of an unexpected shape.
+
+example: jst cards show T-140
 
 ==> jst cards unbind --help
 jst cards unbind: take cards, or all, out of a branch's binding
@@ -703,7 +765,8 @@ jst land: push and open a change request, wait for its required checks, merge wh
 
 usage:
   jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes [ID]]... [--reason TEXT]
-           [--prepare | --confirm] [--plan] [--timeout S] [--interval S] [--lines N]
+           [--binding-defaults | --no-binding-defaults] [--prepare | --confirm] [--plan]
+           [--timeout S] [--interval S] [--lines N]
   jst land status [--change N|URL]
   jst land find (--head BRANCH | --search TEXT) [--repo URL] [--state STATE] [--wait S]
 
@@ -740,12 +803,18 @@ moved", never re-checked, and the refusal names what it looked for.
                    (closes) or a Batch-member: line one of the branch's commits gives is refused,
                    with the lines to paste (card-line-incomplete)
                    Without --card, the cards the branch is bound to (jst start --card, jst cards
-                   bind) stand in for it: they join the commits' lines in a new change request's
-                   description; an open one, or a --body-file, is left as it is unless --closes
-                   is given
+                   bind) stand in for it, unless cards.binding_defaults is false: they join the
+                   commits' lines in a new change request's description; an open one, or a
+                   --body-file, is left as it is unless --closes is given. The base must have a
+                   cards section; where its cards.unit is commit, none is taken
   --closes [ID]    the change finishes the cards (--card's, else the bound ones): all of them,
                    or the one named (repeatable); they are written ID (closes), and each card's
                    file in the merge must say state done or verified (card-closes-open)
+  --binding-defaults, --no-binding-defaults
+                   take the cards the branch is bound to, or leave them, whatever
+                   cards.binding_defaults says (default true; read from the committed jackstay.json
+                   on cards.branch, after the base is fetched; another cards.branch is read as last
+                   fetched). --card wins over both. With the bound cards left, --closes needs --card
   --reason TEXT    why the change is no card's work (with --card none)
   --prepare        stop ready for a person, whatever land.autonomy says
   --confirm        a person at a terminal types the change's number to merge it; the policy and
@@ -757,6 +826,13 @@ moved", never re-checked, and the refusal names what it looked for.
 
   status           where this branch and its change request stand
   find             one change request by head branch or search text; none found is exit 1
+
+When the branch is bound to cards, or one of the two flags is given, and the base has a cards
+section, standard output says which bound cards this call takes into the description:
+"bound cards: ID, ID (policy at COMMIT)", or "bound cards: none (policy at COMMIT)". The line comes
+with the plan, and again at the end when a change request is open, naming then only the cards its
+description holds. When the policy cannot be read there is no line: a call that would take the bound
+cards is refused, and any other goes on.
 
 The last line on standard error is "jst land: STATE".
 exit: 0 landed (merged; with --confirm on a base with a merge queue, merged by the host's queue
@@ -1383,6 +1459,46 @@ exit: 0 planned or applied; 1 an applicable repair failed; 2 the request is wron
 
 example: jst setup --plan --json
 
+==> jst stage --help
+jst stage: these commands (each answers --help)
+
+  jst stage show  a stage's cards: state, wave, holders, batches and landings, with next and blocked
+
+exit: 0 this list; 2 `jst stage` alone, or with a word that is no command under it (nothing
+is run); each command's --help names its own.
+
+==> jst stage show --help
+jst stage show: a stage's cards: state, wave, holders, batches and landings, with next and blocked
+
+usage: jst stage show STAGE [--json]
+
+The cards whose file says "stage": "STAGE", one row each: ID, state, wave, the branches that hold
+it, the batches that take it in, what landed for it and its title; then next: and blocked:. Local
+git only: nothing is fetched, and nothing in the repository is written.
+
+Card files, cards.dir and cards.id are read from cards.branch as last fetched (the copy jst cards
+reads: the remote's, or the local branch when it is ahead), never from the checkout or a work
+branch. A card is held while a branch bound to it is checked out in a worktree of this clone (jst
+cards held). Its wave is 1, or one more than the highest wave of the stage's cards in its
+depends_on. next: are the cards whose state is ready, with no blocked_on, and whose depends_on are
+all done, verified or closed by a landing (a card a landing closed is itself no longer ready); a
+held one is listed with the branches that hold it.
+blocked: are the open cards whose state is blocked or that have a blocked_on.
+
+What landed is read from the history, so a shallow clone is refused; git fetch --unshallow
+completes one.
+
+  --json   as JSON: stage, ref, commit, cards (each with state, wave, depends_on, bound_branches,
+           held_by, batches, landings and closed_by; depends_on_unreadable, the items of
+           depends_on that are no text, when there are any), next, blocked, and cycle when there is one
+
+exit: 0 shown; 1 the stage's depends_on go round in a cycle, which is named (the cards are shown
+without waves or next:); 2 the request, jackstay.json (no cards section on cards.branch), a card
+file, a binding or git cannot be used, the clone is shallow, or no card names STAGE (the stages
+there are named); 5 git gave output of an unexpected shape.
+
+example: jst stage show R2
+
 ==> jst start --help
 jst start: a new branch and its worktree on the default branch as fetched
 
@@ -1455,8 +1571,8 @@ What is going on locally, read without writing anything and without contacting a
 With no REPO it covers this repository, in detail: its worktrees, the agent sessions and delivery
 events (pull requests, tests, reviews, background jobs) the journal recorded in the window, chat
 counts, the brief, background jobs, the last gate and stored receipt (and whether they are for
-HEAD) and active cards. When this project's jackstay.json lists repositories in status.repos, no
-REPO means those instead.
+HEAD), active cards and a line for each stage with open cards (as jst stage show reads them).
+When this project's jackstay.json lists repositories in status.repos, no REPO means those instead.
 
 With one REPO it is that repository in detail; with several, one row per repository (at most 32).
 No message, receipt, card or brief text is shown, and events carry no arguments or prompts.
@@ -1466,8 +1582,9 @@ No message, receipt, card or brief text is shown, and events carry no arguments 
   --since DURATION  the window for sessions and events, back from now (default 24h, maximum 720h)
   --limit N         keep at most the N newest events (default 20, maximum 1000)
 
-exit: 0 every source read; 1 at least one source unknown or partial (the report still printed); 2 the
-request is wrong (an option, a path, more than 32 repositories, or an unusable status.repos).
+exit: 0 every source read; 1 at least one source unknown or partial (the report still printed), the
+stages aside, whose failure or depends_on cycle is only shown; 2 the request is wrong (an option, a
+path, more than 32 repositories, or an unusable status.repos).
 
 example: jst status --since 4h
          jst status --json ~/src/app ~/src/service

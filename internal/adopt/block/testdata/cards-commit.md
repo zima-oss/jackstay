@@ -32,6 +32,9 @@
   `jst cards bind ID --branch NAME` an existing one, and `jst cards unbind` takes cards off it;
   `jst cards held` lists cards a
   checked-out branch is bound to.
+- **Cards as `trunk` has them**: `jst cards show ID` prints a card's fields, bound branches, holders
+  and landings; `jst cards next` lists the ready cards whose dependencies are closed, each with its
+  holder (`--free` leaves the held ones out); `jst stage show STAGE` lists a stage's cards.
 - **After a surprising failure**, read `jst log --session ID` (or `--trace ID`) and
   `jst stats REPORT` before asking.
 - **What is going on here**: `jst status` shows worktrees, agent sessions, recent events, chat,

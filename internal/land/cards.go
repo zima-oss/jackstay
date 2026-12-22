@@ -2,12 +2,16 @@ package land
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/cardbinding"
+	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/config"
+	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/hosting"
+	"github.com/zima-oss/jackstay/internal/landed"
 	"github.com/zima-oss/jackstay/internal/lint"
 	"github.com/zima-oss/jackstay/internal/release"
 )
@@ -91,31 +95,129 @@ func (chosen options) marked(ids []string) []string {
 	return written
 }
 
-// boundLine is the Card line of the cards the branch is bound to (`jst start --card`, `jst cards bind`,
-// internal/cardbinding), standing in for --card when none is given: "" when the branch is bound
-// to none. A bare --closes finishes them all, --closes ID one of them. Without --closes, an open
-// change request or --body-file keeps the description it has: a second call (after a pending
-// wait, say) must not undo the `(closes)` an earlier one wrote.
-func (work *session) boundLine(open bool) (string, error) {
-	ids, err := cardbinding.Cards(work.ctx, work.git, work.branch)
-	if err != nil {
-		return "", err
+// boundCards is what a call takes from the branch's binding (`jst start --card`, `jst cards bind`,
+// internal/cardbinding).
+type boundCards struct {
+	// line is the Card line of the bound cards this call writes into the description ("": none).
+	line string
+	// ids are the cards line names.
+	ids []string
+	// policy is the commit the card policy was read at; "" when there is nothing to say (no binding
+	// and no flag, or no policy to read).
+	policy string
+}
+
+// sayBound says ids as the bound cards taken, on standard output; nothing without a policy.
+func (work *session) sayBound(bound boundCards, ids []string) {
+	if bound.policy == "" {
+		return
 	}
-	if len(ids) == 0 {
-		if work.options.closing() {
-			return "", failf(exitInvalid, "--closes marks cards finished: give --card ID, or bind the branch "+
+	names := "none"
+	if len(ids) > 0 {
+		names = strings.Join(ids, ", ")
+	}
+	work.say("bound cards: %s (policy at %s)", names, short(bound.policy, 10))
+}
+
+// boundIn are those of the bound cards this call takes that a description names as asked: the card,
+// and `(closes)` with it where --closes finishes it. rules read the description's Card lines.
+func (chosen options) boundIn(bound boundCards, rules cards.Rules, description string) []string {
+	items := strings.Split(strings.TrimPrefix(rules.UnionOf([]string{description}).Card, "Card: "), ", ")
+	var held []string
+	for _, id := range bound.ids {
+		asked := chosen.marked([]string{id})[0]
+		if slices.Contains(items, asked) || slices.Contains(items, id+" (closes)") {
+			held = append(held, id)
+		}
+	}
+	return held
+}
+
+// bindingWanted is what the call itself says of the bound cards: off with --card, which wins, or
+// with --no-binding-defaults; on with --binding-defaults; nil leaves it to cards.binding_defaults.
+func (chosen options) bindingWanted() *bool {
+	if len(chosen.cards) > 0 {
+		off := false
+		return &off
+	}
+	return chosen.bindingDefaults
+}
+
+// boundCards decides whether the bound cards stand in for --card, once the base is fetched: a flag
+// of the call, else `cards.binding_defaults` of the committed policy on cards.branch
+// (landed.ReadPolicyFetched). A bare --closes finishes them all, --closes ID one of them. Without --closes,
+// an open change request or --body-file keeps the description it has: a second call (after a pending
+// wait, say) must not undo the `(closes)` an earlier one wrote. A base without a `cards` section
+// takes none, and one whose `cards.unit` is commit has its Card lines in the commits.
+func (work *session) boundCards(open bool, baseFile []byte) (boundCards, error) {
+	chosen := work.options
+	// The closures only a binding could give: --card's are written with --card.
+	closing := chosen.closing() && len(chosen.cards) == 0
+	section, inDescription := cardsOf(baseFile)
+	if section == nil {
+		if closing {
+			return boundCards{}, failf(exitInvalid, "--closes marks cards finished, and %s has no `cards` section: give --card ID", work.base)
+		}
+		return boundCards{}, nil
+	}
+	ids, unread := cardbinding.Cards(work.ctx, work.git, work.branch)
+	if unread == nil && len(ids) == 0 {
+		if closing {
+			return boundCards{}, failf(exitInvalid, "--closes marks cards finished: give --card ID, or bind the branch "+
 				"to its cards with `jst cards bind ID` or `jst start NAME --card ID`")
 		}
-		return "", nil
+		if chosen.bindingDefaults == nil {
+			return boundCards{}, nil
+		}
 	}
-	if err := work.options.closesAmong(ids, "the cards branch "+work.branch+" is bound to"); err != nil {
-		return "", err
+	wanted := chosen.bindingWanted()
+	// left says the description takes no bound card, whatever the policy says.
+	left := !closing && ((wanted != nil && !*wanted) || !inDescription || open || chosen.bodyFile != "")
+	policy, err := landed.ReadPolicyFetched(work.realGit(), work.config, work.remoteName, work.base)
+	switch {
+	case err != nil && (left || (unread == nil && len(ids) == 0)):
+		return boundCards{}, nil
+	case err != nil:
+		return boundCards{}, failf(exitInvalid, "whether branch %s's bound cards are taken cannot be told: %v; give --card ID, "+
+			"or --no-binding-defaults", work.branch, err)
+	case wanted == nil:
+		wanted = &policy.BindingDefaults
 	}
-	if !work.options.closing() && (open || work.options.bodyFile != "") {
-		return "", nil
+	none := boundCards{policy: policy.Commit}
+	switch {
+	case left:
+		return none, nil
+	case !*wanted && closing:
+		return boundCards{}, failf(exitInvalid, "--closes marks cards finished, and the cards branch %s is bound to are not taken "+
+			"(%s): give --card ID, or --binding-defaults", work.branch, offBecause(chosen, policy))
+	case !*wanted:
+		return none, nil
+	case !inDescription:
+		return boundCards{}, failf(exitInvalid, "--closes marks cards finished in the description, and the Card lines of %s are "+
+			"in the commits (`cards.unit` is commit): write `Card: ID (closes)` in a commit, or give --card ID", work.base)
+	case unread != nil:
+		return boundCards{}, failf(exitInvalid, "%v", unread)
+	case len(ids) == 0:
+		return none, nil
 	}
-	work.say("branch %s is work for %s (the cards it is bound to)", work.branch, strings.Join(ids, ", "))
-	return "Card: " + strings.Join(work.options.marked(ids), ", "), nil
+	if err := chosen.closesAmong(ids, "the cards branch "+work.branch+" is bound to"); err != nil {
+		return boundCards{}, err
+	}
+	return boundCards{line: "Card: " + strings.Join(chosen.marked(ids), ", "), ids: ids, policy: policy.Commit}, nil
+}
+
+// offBecause says what turned the bound cards off: the call's flag, else the policy's key.
+func offBecause(chosen options, policy landed.Policy) string {
+	if chosen.bindingDefaults != nil {
+		return "--no-binding-defaults"
+	}
+	return fmt.Sprintf("`cards.binding_defaults` is false on %s at %s", policy.Ref, short(policy.Commit, 10))
+}
+
+// realGit is git in the checkout for the readers of other packages, which ignores `git replace`
+// refs as every git call of a landing does (withoutReplacements).
+func (work *session) realGit() gitcli.Git {
+	return gitcli.Git{Dir: work.deps.Dir, Env: append(gitcli.WithoutRepository(os.Environ()), "GIT_NO_REPLACE_OBJECTS=1")}
 }
 
 // cardLine is the `Card:` line --card asks for ("" without one).
@@ -170,21 +272,25 @@ func withoutCardLines(body string) string {
 	return strings.TrimRight(strings.Join(kept, "\n"), "\n \t")
 }
 
-// cardsSectionOf is the `cards` section of a jackstay.json (as bytes) when it puts the Card line
-// in the change request's description (`cards.unit` `pr`, the default), else nil.
-func cardsSectionOf(data []byte) map[string]any {
+// cardsOf is the `cards` section of a jackstay.json (as bytes; nil without one), and whether it
+// puts the Card line in the change request's description (`cards.unit` `pr`, the default).
+func cardsOf(data []byte) (section map[string]any, inDescription bool) {
 	loaded, err := config.Parse(data)
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	section := loaded.Section("cards")
-	if section == nil {
-		return nil
+	section = loaded.Section("cards")
+	unit, _ := section["unit"].(string)
+	return section, section != nil && (unit == "" || unit == "pr")
+}
+
+// cardsSectionOf is the `cards` section of a jackstay.json when it puts the Card line in the
+// change request's description, else nil.
+func cardsSectionOf(data []byte) map[string]any {
+	if section, inDescription := cardsOf(data); inDescription {
+		return section
 	}
-	if unit, _ := section["unit"].(string); unit != "" && unit != "pr" {
-		return nil
-	}
-	return section
+	return nil
 }
 
 func cardExempt(section map[string]any, branch string) bool {

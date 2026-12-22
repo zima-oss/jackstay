@@ -1410,7 +1410,7 @@ func TestTheBoundCardsStandInForCard(t *testing.T) {
 	land := newLandRepo(t, cardSettings, firstCard, nil)
 	land.bind("APP-1")
 	out := land.expect(0, "landed", "--title", "a feature")
-	contains(t, out, "branch feat is work for APP-1")
+	contains(t, out, "bound cards: APP-1 (policy at ")
 	if len(land.host.opens) != 1 || land.host.opens[0].Body != "Card: APP-1\n" {
 		t.Fatalf("opens %+v", land.host.opens)
 	}
@@ -1422,7 +1422,7 @@ func TestATagOfTheBranchsNameKeepsItsBinding(t *testing.T) {
 	land.bind("APP-1")
 	land.Git("tag", "feat")
 	out := land.expect(0, "landed", "--title", "a feature")
-	contains(t, out, "branch feat is work for APP-1")
+	contains(t, out, "bound cards: APP-1 (policy at ")
 	if len(land.host.opens) != 1 || land.host.opens[0].Body != "Card: APP-1\n" {
 		t.Fatalf("opens %+v", land.host.opens)
 	}

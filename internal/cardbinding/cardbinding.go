@@ -3,7 +3,8 @@
 // bound branch in the clone folder, `<git common dir>/jackstay/bindings/<hash of the branch's name>.json`, holding
 // `{"branch": NAME, "cards": [ID, ...]}`. It lives there and nowhere else, never in git's
 // configuration, which a harness's sandbox often may not write. It is written and removed only by
-// the holder of the name's Lock. `jst land` and `jst batch add` read it for the `Card:` lines.
+// the holder of the name's Lock. `jst land` and `jst batch add` read it for the `Card:` lines, and the
+// board of cards (internal/stage) to say who holds a card.
 package cardbinding
 
 import (

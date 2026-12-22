@@ -2,6 +2,9 @@ package landed
 
 import (
 	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -167,5 +170,33 @@ func TestAPolicyThatCannotBeRead(t *testing.T) {
 			!strings.Contains(err.Error(), "refs/heads/main") {
 			t.Errorf("%s: %+v %v", file, policy, err)
 		}
+	}
+}
+
+// git failing while cards.branch is looked up is its own error, never "no such branch", nor another
+// copy of the branch read in its place.
+func TestAFailedLookupIsNotAnAbsentBranch(t *testing.T) {
+	repo := testrepo.New(t, map[string]string{"a.txt": "a\n"})
+	repo.Git("remote", "add", "origin", repo.Root)
+	repo.Git("update-ref", "refs/remotes/origin/main", "HEAD")
+	for _, question := range []string{"refs/remotes/origin/main^{commit}", "refs/heads/main^{commit}", "--is-ancestor"} {
+		program := filepath.Join(t.TempDir(), "git")
+		script := "#!/bin/sh\nfor word; do\n  if [ \"$word\" = '" + question + "' ]; then echo 'disk trouble' >&2; exit 128; fi\ndone\nexec git \"$@\"\n"
+		if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		git := gitDir(repo.Root)
+		git.Git = program
+		_, err := ReadPolicy(git, settings.Config{})
+		var none *NoSectionError
+		if err == nil || errors.As(err, &none) || !strings.Contains(err.Error(), "disk trouble") {
+			t.Errorf("git fails on %s: %v", question, err)
+		}
+	}
+	var none *NoSectionError
+	repo.Git("branch", "-m", "main", "trunk")
+	repo.Git("update-ref", "-d", "refs/remotes/origin/main")
+	if _, err := ReadPolicy(gitDir(repo.Root), settings.Config{}); !errors.As(err, &none) {
+		t.Errorf("no such branch: %v", err)
 	}
 }

@@ -171,7 +171,7 @@ func (work *session) haveBase(change hosting.Change) error {
 // For an open change, --card gives its description with the Card line replaced ("" without
 // --card: the description stays as it is).
 // bound is the Card line of the cards the branch is bound to, when they stand in for --card
-// (boundLine): it joins the commits' lines in their union, so a card or a `(closes)` a commit
+// (boundCards): it joins the commits' lines in their union, so a card or a `(closes)` a commit
 // gives is kept; with --body-file it is added as --card's line is.
 func (work *session) newDescription(open bool, line, bound string, baseFile []byte, baseTip string, current string) (string, error) {
 	cardsSection := cardsSectionOf(baseFile)
@@ -250,7 +250,7 @@ func (work *session) boundFits(rules cards.Rules, bound string) error {
 	for _, item := range strings.Split(strings.TrimPrefix(bound, "Card: "), ", ") {
 		if id := strings.TrimSuffix(item, " (closes)"); !rules.ID.MatchString(id) {
 			return failf(exitInvalid, "branch %s is bound to %s, which is no card ID by the base's `cards.id` (%s): "+
-				"give --card ID, or change the binding: `jst cards bind ID --branch %s`, `%s`",
+				"give --card ID, or --no-binding-defaults, or change the binding: `jst cards bind ID --branch %s`, `%s`",
 				work.branch, id, strings.TrimSuffix(strings.TrimPrefix(rules.ID.String(), "^(?:"), ")$"),
 				work.branch, cardbinding.UnbindCommand(work.branch, id))
 		}

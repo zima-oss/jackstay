@@ -1,6 +1,9 @@
 package landed
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/cards"
@@ -25,17 +28,55 @@ type Policy struct {
 	// Unbindable are the branches no binding is for, by the key that names each: cards.branch and
 	// release.base.
 	Unbindable map[string]string
+	// section is the whole `cards` section of that commit's file, for Landings.
+	section Section
 }
+
+// NoSectionError is a project that keeps no cards: the jackstay.json on cards.branch has no `cards`
+// section, or the checkout's has none and there is no branch main to look at instead. It unwraps to
+// its *project.Problem (exit 2).
+type NoSectionError struct{ problem error }
+
+func (none *NoSectionError) Error() string { return none.problem.Error() }
+
+// Unwrap is the problem as a command reports it.
+func (none *NoSectionError) Unwrap() error { return none.problem }
 
 // ReadPolicy reads the card policy of the repository git asks. Which branch is cards.branch and
 // which remote is github.remote come from checkout, the jackstay.json of the caller's checkout; the
 // rest from the committed file on that branch. Nothing is fetched. A *project.Problem (exit 2) when
-// there is no such branch, or its file has no usable `cards` section; GitFailed tells git failing apart. checkout is loaded as for
-// ResolveBranch.
+// there is no such branch, or its file has no usable `cards` section; GitFailed tells git failing
+// apart. checkout is loaded as for ResolveBranch.
 func ReadPolicy(git gitcli.Git, checkout settings.Config) (Policy, error) {
+	return ReadPolicyWithin(context.Background(), git, checkout)
+}
+
+// ReadPolicyWithin is ReadPolicy, ended when ctx ends.
+func ReadPolicyWithin(ctx context.Context, git gitcli.Git, checkout settings.Config) (Policy, error) {
 	here := repoWith(git, checkout)
+	here.within = ctx
+	return here.readPolicy(checkout)
+}
+
+// ReadPolicyFetched is ReadPolicy for a caller that has just fetched branch from remote: when branch
+// is cards.branch, that remote's copy is the one asked first, so that another remote's older copy is
+// not read in its place. The local branch is still read where it is ahead.
+func ReadPolicyFetched(git gitcli.Git, checkout settings.Config, remote, branch string) (Policy, error) {
+	here := repoWith(git, checkout)
+	if cardsBranch(checkout.Section("cards")) == branch {
+		here.remote = remote
+	}
+	return here.readPolicy(checkout)
+}
+
+// readPolicy is ReadPolicy, the branch looked for on here's remote first.
+func (here repo) readPolicy(checkout settings.Config) (Policy, error) {
 	branch := cardsBranch(checkout.Section("cards"))
 	ref, err := here.resolveBranch(branch)
+	var absent *noBranchError
+	if errors.As(err, &absent) && checkout.Section("cards") == nil {
+		return Policy{}, &NoSectionError{project.Fail("jackstay.json has no `cards` section, and %v", err)}
+	}
 	if err != nil {
 		return Policy{}, err
 	}
@@ -45,22 +86,19 @@ func ReadPolicy(git gitcli.Git, checkout settings.Config) (Policy, error) {
 	}
 	commit = strings.TrimSpace(commit)
 	loaded, err := here.configAt(commit)
-	if GitFailed(err) {
-		return Policy{}, err
-	}
 	if err != nil {
-		return Policy{}, project.Fail("jackstay.json on %s (%s) cannot be used: %v", ref, short(commit), err)
+		return Policy{}, &project.Problem{Code: 2, Message: fmt.Sprintf("jackstay.json on %s (%s) cannot be used: %v", ref, short(commit), err), Cause: err}
 	}
 	members := loaded.Section("cards")
 	if members == nil {
-		return Policy{}, project.Fail("jackstay.json on %s (%s) has no `cards` section: this project has not taken up the `Card:` line",
-			ref, short(commit))
+		return Policy{}, &NoSectionError{project.Fail("jackstay.json on %s (%s) has no `cards` section: this project has not taken up the `Card:` line",
+			ref, short(commit))}
 	}
-	rules, err := cards.FromSection(members)
+	section, err := sectionFrom(members)
 	if err != nil {
 		return Policy{}, project.Fail("jackstay.json on %s (%s): %v", ref, short(commit), err)
 	}
-	policy := Policy{Ref: ref, Commit: commit, Rules: rules, BindingDefaults: true,
+	policy := Policy{Ref: ref, Commit: commit, Rules: section.Rules, BindingDefaults: true, section: section,
 		Unbindable: map[string]string{release.BaseOf(loaded): "release.base"}}
 	policy.Unbindable[branch] = "cards.branch"
 	if value, set := members["exclusive"].(bool); set {
@@ -70,6 +108,20 @@ func ReadPolicy(git gitcli.Git, checkout settings.Config) (Policy, error) {
 		policy.BindingDefaults = value
 	}
 	return policy, nil
+}
+
+// Landings are what landed for each card, as `jst cards` reads it, all from policy's commit: its
+// history joined with the snapshots in its tree, a revert cancelling a closing landing.
+func (policy Policy) Landings(ctx context.Context, git gitcli.Git) ([]Entry, error) {
+	here := repo{git: git, within: ctx}
+	paths, err := here.treePaths(policy.Commit)
+	if err != nil {
+		return nil, err
+	}
+	entries, _, err := here.landings(policy.section, policy.Commit, paths, func(name string) (string, error) {
+		return here.run(nil, "show", policy.Commit+":"+name)
+	})
+	return entries, err
 }
 
 // CardFile is where a card's file was found: the commit, and its path there.
@@ -126,26 +178,19 @@ func cardsBranch(section map[string]any) string {
 // configAt is the jackstay.json at the top of commit, its `extends` read at the same commit (empty
 // without the file); an error when the file itself or its `cards` section is unusable.
 func (here repo) configAt(commit string) (settings.Config, error) {
-	var failure error // git's, kept from the words the configuration's errors put around it
 	read := func(relative string) ([]byte, bool, error) {
 		listed, err := here.run(nil, "ls-tree", "-z", "--full-tree", commit, "--", relative)
-		data := ""
-		if err == nil && listed != "" {
-			data, err = here.run(nil, "show", commit+":"+relative)
+		if err != nil || listed == "" {
+			return nil, false, err
 		}
-		if err != nil {
-			failure = err
-		}
-		return []byte(data), err == nil && listed != "", err
+		data, err := here.run(nil, "show", commit+":"+relative)
+		return []byte(data), err == nil, err
 	}
 	data, exists, err := read(settings.Name)
 	if err != nil || !exists {
 		return nil, err
 	}
 	loaded, _, err := settings.ResolveData(data, read)
-	if failure != nil {
-		return nil, failure
-	}
 	if err != nil {
 		return nil, err
 	}

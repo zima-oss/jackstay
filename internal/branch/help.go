@@ -37,17 +37,27 @@ Run in the batch's checkout, clean, with nothing under way. The first add of SLI
 one commit (git merge --squash, never a rebase) whose message is --subject (or, for a slice of one
 commit, that commit's subject), one
 Card line naming every card the slice's commits name and the cards SLICE is bound to (jst start
---card, jst cards bind), the slice's revert lines, and "Batch-member: SLICE@TIP". Adding SLICE again,
-after review fixes, applies only what it gained since the tip the batch holds (git merge-tree --merge-base,
-git 2.40 or later), as one commit "Batch: update SLICE" with the new commits' Card lines and the new
-Batch-member line; when the slice has merged the batch since (to resolve a conflict), from that
+--card, jst cards bind; not when cards.binding_defaults is false), the slice's revert lines, and
+"Batch-member: SLICE@TIP". Adding SLICE again, after review fixes, applies only what it gained since
+the tip the batch holds (git merge-tree --merge-base, git 2.40 or later), as one commit
+"Batch: update SLICE" with the new commits' Card lines and the new Batch-member line; when the slice
+has merged the batch since (to resolve a conflict), from that
 merge, so the slice's resolution goes in. One add of a batch runs at a time: a second waits.
 jst land copies every Batch-member line into the description.
   --closes        write the bound cards "(closes)": the batch finishes them; a warning when the
                   card file at SLICE's tip does not say done or verified (jst land would refuse)
+  --binding-defaults, --no-binding-defaults
+                  take the cards SLICE is bound to, or leave them, whatever cards.binding_defaults
+                  says (default true; read from the committed jackstay.json on cards.branch, as last
+                  fetched). With the bound cards left, --closes is refused
   --subject TEXT  the first add's subject; needed unless the slice has exactly one commit of its
                   own, merges (a jst sync) aside: one commit's subject would name only part of
                   several
+
+When SLICE is bound to cards, or one of the two flags is given, standard output says which bound
+cards the commit takes: "bound cards: ID, ID (policy at COMMIT)", or "bound cards: none (…)". When the
+policy cannot be read there is no line: a bound SLICE is refused, unless --no-binding-defaults leaves
+its cards. jst land on the batch keeps every card a member commit names, whatever its own flags.
 
 A slice whose own commits (not those it took from the batch or the default branch) touch a path
 of a set land.alone names is refused: it lands by itself. After a conflict on a first add, resolve,
@@ -57,8 +67,8 @@ its new commits cannot be told apart.
 
 exit: 0 added, or nothing new to add; 1 refused (land.alone, a rewritten slice, nothing of its own)
 or a conflict (a first add leaves it to resolve, the message ready; a re-add changes nothing), or git
-refused; 2 the request (not a batch, uncommitted work, no such branch, --closes with no bound card, a slice
-of several commits without --subject);
+refused; 2 the request (not a batch, uncommitted work, no such branch, --closes with no bound card to take,
+a slice of several commits without --subject);
 5 git answered in an unexpected shape.
 
 example: jst batch add fix-parser --closes
