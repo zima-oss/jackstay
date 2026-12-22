@@ -198,8 +198,11 @@ type options struct {
 	prepare, confirm, plan          bool
 	// closesAll is a bare --closes: every card (given or bound) is written `ID (closes)`;
 	// closesIDs are those --closes ID names.
-	closesAll         bool
-	closesIDs         []string
+	closesAll bool
+	closesIDs []string
+	// bindingDefaults is --binding-defaults or --no-binding-defaults: whether the cards the branch
+	// is bound to stand in for --card (nil: neither, `cards.binding_defaults` says).
+	bindingDefaults   *bool
 	timeout, interval time.Duration
 	lines             int
 }
@@ -225,6 +228,8 @@ func parseOptions(args []string, settings config.GitHub, stderr io.Writer) (opti
 	reason := flags.String("reason", "", "why a change is no card's work (with --card none)")
 	var closes closesFlag
 	flags.Var(&closes, "closes", "this change finishes the cards (all, or the one named; repeatable): written `ID (closes)`")
+	takeBound := flags.Bool("binding-defaults", false, "without --card, take the cards the branch is bound to, whatever cards.binding_defaults says")
+	leaveBound := flags.Bool("no-binding-defaults", false, "do not take the cards the branch is bound to, whatever cards.binding_defaults says")
 	prepare := flags.Bool("prepare", false, "stop before the merge: a person merges")
 	confirm := flags.Bool("confirm", false, "a person at a terminal confirms the merge by typing the change's number")
 	plan := flags.Bool("plan", false, "print the plan and stop")
@@ -242,6 +247,12 @@ func parseOptions(args []string, settings config.GitHub, stderr io.Writer) (opti
 	}
 	chosen := options{change: *change, title: *title, bodyFile: *bodyFile, reason: *reason, cards: cardIDs,
 		prepare: *prepare, confirm: *confirm, plan: *plan, lines: *lines, closesAll: closes.all, closesIDs: closes.ids}
+	switch {
+	case *takeBound && *leaveBound:
+		return options{}, failf(exitInvalid, "--binding-defaults takes the bound cards and --no-binding-defaults leaves them: give one")
+	case *takeBound || *leaveBound:
+		chosen.bindingDefaults = takeBound
+	}
 	if chosen.closing() && slices.Contains(chosen.cards, "none") {
 		return options{}, failf(exitInvalid, "--closes marks cards finished, and --card none names none")
 	}
@@ -329,6 +340,14 @@ func (work *session) say(format string, values ...any) {
 	fmt.Fprintf(work.deps.Stdout, format+"\n", values...)
 }
 
+// sayBound says which bound cards this call takes, on standard output (nothing when there is
+// nothing to say).
+func (work *session) sayBound(bound boundCards) {
+	if bound.shown != "" {
+		work.say("%s", bound.shown)
+	}
+}
+
 func (work *session) gitLine(args ...string) (string, error) {
 	out, err := work.git.Run(work.ctx, args...)
 	return strings.TrimSpace(string(out)), err
@@ -369,12 +388,6 @@ func (work *session) run() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	bound := ""
-	if len(work.options.cards) == 0 {
-		if bound, err = work.boundLine(open); err != nil {
-			return 0, err
-		}
-	}
 	if open {
 		work.base = change.Base
 	}
@@ -401,12 +414,17 @@ func (work *session) run() (int, error) {
 	if err := cardsNeedAMergeCommit(methodOf(basePolicy), cardsSectionOf(baseFile) != nil); err != nil {
 		return 0, err
 	}
-	body, err := work.newDescription(open, line, bound, baseFile, baseTip, change.Body)
+	bound, err := work.boundCards(open, baseFile)
+	if err != nil {
+		return 0, err
+	}
+	body, err := work.newDescription(open, line, bound.line, baseFile, baseTip, change.Body)
 	if err != nil {
 		return 0, err
 	}
 	needsPass := baseHasPolicy && changedPassRequired(basePolicy, baseFile)
-	work.printPlan(open, ahead, rules, basePolicy, baseHasPolicy, needsPass, open && (line != "" || bound != ""))
+	work.printPlan(open, ahead, rules, basePolicy, baseHasPolicy, needsPass, open && (line != "" || bound.line != ""))
+	work.sayBound(bound)
 	if work.options.plan {
 		work.say("\n--plan: stopping here")
 		return exitPlanned, nil
@@ -463,6 +481,8 @@ func (work *session) run() (int, error) {
 			work.say("updated the Card line in the description of #%d", change.Number)
 		}
 	}
+	// Said again at the end, however the call ends from here, so the last lines of a long run hold it.
+	defer work.sayBound(bound)
 	telemetry.Annotate(attribute.String(telemetry.AttrGitHubRepository, work.repository),
 		attribute.Int(telemetry.AttrGitHubPull, change.Number))
 	if change.Draft {

@@ -67,8 +67,18 @@ What changed in each jackstay release, newest first. The form follows
   `jst tidy --fix` removes the binding with the branch. A branch deleted without it and made again
   keeps its binding until a `jst tidy --fix` without `--branch` and `--worktree`, which also removes
   the bindings of branches the clone no longer has (a plain `jst tidy` notes them).
-- `cards.exclusive` and `cards.binding_defaults` (schema 6) are accepted and checked in
-  `jackstay.json`; no command acts on them yet (W-158).
+- `cards.exclusive` (schema 6) is accepted and checked in `jackstay.json`; no command acts on it
+  yet (W-158).
+- `cards.binding_defaults` (schema 6, default true) says whether `jst land` and `jst batch add` take
+  the cards a branch is bound to for its `Card:` line; `--binding-defaults` and
+  `--no-binding-defaults` say it for one call, and `--card` wins over both (W-158). The key is read
+  from the committed `jackstay.json` on `cards.branch`: by `jst land` after it fetches the base, by
+  `jst batch add` as last fetched. With the bound cards off, `--closes` without `--card` is refused
+  (exit 2). Both commands say on standard output what they took, `bound cards: ID, ID (policy at
+  COMMIT)` or `bound cards: none (policy at COMMIT)`, when the branch is bound or a flag is given;
+  `jst land` says it with its plan and again at its end. `jst land` takes no bound card where the
+  base has no `cards` section or its `cards.unit` is `commit`. `jst batch add` reads `cards.id` and
+  `cards.dir` from `cards.branch` too, and refuses a bound card `cards.id` does not match (exit 2).
 - `card-line-incomplete`: where `cards.unit` is `pr`, `jst land` and `jst lint pr` refuse a
   description that lacks a card, a `(closes)` or a `Batch-member:` line one of the change's commits
   gives, naming the commit that brought each and the full lines to paste. `jst lint pr` judges it

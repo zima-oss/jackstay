@@ -76,23 +76,31 @@ is run); each command's --help names its own.
 ==> jst batch add --help
 jst batch add: add a slice to this batch as one commit, or its new commits again
 
-usage: jst batch add SLICE [--closes] [--subject TEXT]
+usage: jst batch add SLICE [--closes] [--binding-defaults | --no-binding-defaults] [--subject TEXT]
 
 Run in the batch's checkout, clean, with nothing under way. The first add of SLICE squashes it into
 one commit (git merge --squash, never a rebase) whose message is --subject (or, for a slice of one
 commit, that commit's subject), one
 Card line naming every card the slice's commits name and the cards SLICE is bound to (jst start
---card), the slice's revert lines, and "Batch-member: SLICE@TIP". Adding SLICE again, after review
-fixes, applies only what it gained since the tip the batch holds (git merge-tree --merge-base,
-git 2.40 or later), as one commit "Batch: update SLICE" with the new commits' Card lines and the new
-Batch-member line; when the slice has merged the batch since (to resolve a conflict), from that
+--card; not when cards.binding_defaults is false), the slice's revert lines, and
+"Batch-member: SLICE@TIP". Adding SLICE again, after review fixes, applies only what it gained since
+the tip the batch holds (git merge-tree --merge-base, git 2.40 or later), as one commit
+"Batch: update SLICE" with the new commits' Card lines and the new Batch-member line; when the slice has merged the batch since (to resolve a conflict), from that
 merge, so the slice's resolution goes in. One add of a batch runs at a time: a second waits.
 jst land copies every Batch-member line into the description.
   --closes        write the bound cards "(closes)": the batch finishes them; a warning when the
                   card file at SLICE's tip does not say done or verified (jst land would refuse)
+  --binding-defaults, --no-binding-defaults
+                  take the cards SLICE is bound to, or leave them, whatever cards.binding_defaults
+                  says (default true; read from the committed jackstay.json on cards.branch, as last
+                  fetched). With the bound cards left, --closes is refused
   --subject TEXT  the first add's subject; needed unless the slice has exactly one commit of its
                   own, merges (a jst sync) aside: one commit's subject would name only part of
                   several
+
+When SLICE is bound to cards, or one of the two flags is given, standard output says which bound
+cards the commit takes: "bound cards: ID, ID (policy at COMMIT)", or "bound cards: none (…)". jst land
+on the batch keeps every card a member commit names, whatever its own flags.
 
 A slice whose own commits (not those it took from the batch or the default branch) touch a path
 of a set land.alone names is refused: it lands by itself. After a conflict on a first add, resolve,
@@ -102,8 +110,8 @@ its new commits cannot be told apart.
 
 exit: 0 added, or nothing new to add; 1 refused (land.alone, a rewritten slice, nothing of its own)
 or a conflict (a first add leaves it to resolve, the message ready; a re-add changes nothing), or git
-refused; 2 the request (not a batch, uncommitted work, no such branch, --closes with no bound card, a slice
-of several commits without --subject);
+refused; 2 the request (not a batch, uncommitted work, no such branch, --closes with no bound card to take,
+a slice of several commits without --subject);
 5 git answered in an unexpected shape.
 
 example: jst batch add fix-parser --closes
@@ -649,7 +657,8 @@ jst land: push and open a change request, wait for its required checks, merge wh
 
 usage:
   jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes [ID]]... [--reason TEXT]
-           [--prepare | --confirm] [--plan] [--timeout S] [--interval S] [--lines N]
+           [--binding-defaults | --no-binding-defaults] [--prepare | --confirm] [--plan]
+           [--timeout S] [--interval S] [--lines N]
   jst land status [--change N|URL]
   jst land find (--head BRANCH | --search TEXT) [--repo URL] [--state STATE] [--wait S]
 
@@ -686,11 +695,18 @@ moved", never re-checked, and the refusal names what it looked for.
                    (closes) or a Batch-member: line one of the branch's commits gives is refused,
                    with the lines to paste (card-line-incomplete)
                    Without --card, the cards the branch is bound to (jst start --card) stand in for
-                   it: they join the commits' lines in a new change request's description; an open
-                   one, or a --body-file, is left as it is unless --closes is given
+                   it, unless cards.binding_defaults is false: they join the commits' lines in a
+                   new change request's description; an open one, or a --body-file, is left as it
+                   is unless --closes is given. The base must have a cards section; where its
+                   cards.unit is commit, none is taken
   --closes [ID]    the change finishes the cards (--card's, else the bound ones): all of them,
                    or the one named (repeatable); they are written ID (closes), and each card's
                    file in the merge must say state done or verified (card-closes-open)
+  --binding-defaults, --no-binding-defaults
+                   take the cards the branch is bound to, or leave them, whatever
+                   cards.binding_defaults says (default true; read from the committed jackstay.json
+                   on cards.branch, after the base is fetched; another cards.branch is read as last
+                   fetched). --card wins over both. With the bound cards left, --closes needs --card
   --reason TEXT    why the change is no card's work (with --card none)
   --prepare        stop ready for a person, whatever land.autonomy says
   --confirm        a person at a terminal types the change's number to merge it; the policy and
@@ -702,6 +718,11 @@ moved", never re-checked, and the refusal names what it looked for.
 
   status           where this branch and its change request stand
   find             one change request by head branch or search text; none found is exit 1
+
+When the branch is bound to cards, or one of the two flags is given, and the base has a cards
+section, standard output says which bound cards this call takes into the description:
+"bound cards: ID, ID (policy at COMMIT)", or "bound cards: none (policy at COMMIT)". The line comes
+with the plan, and again at the end once the change request is open.
 
 The last line on standard error is "jst land: STATE".
 exit: 0 landed (merged; with --confirm on a base with a merge queue, merged by the host's queue
