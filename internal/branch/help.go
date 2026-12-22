@@ -23,7 +23,8 @@ jst batch show look for. The flags are jst start's.
   --path DIR    the worktree's folder (jst start's default)
   --no-fetch    do not fetch the remote first
 
-exit: 0 made; 1 git refused; 2 the request (a taken name or folder, a REF that is not a commit).
+exit: 0 made; 1 git refused; 2 the request (a taken name or folder, a REF that is not a commit);
+5 git answered in an unexpected shape.
 
 example: jst batch new r2-int
 `
@@ -88,11 +89,13 @@ Batch-member line names, re-adds included; commits it took from the batch or the
 merges, are not its own. The answer is as fine as the map: with one umbrella check that runs
 everything (mapped to every set), most members are named. A member's slice commits must be in this
 clone.
+  --json   as one JSON object: {"check", "batch", "members": [{"branch", "tip",
+           "sets": [{"set", "paths"}]}]}
 
-exit: 0 members named; 1 no member touches those sets (said on stdout: the failure lies in how the
-members meet, or on the default branch), or git refused (a member's tip is not in this clone, say);
-2 the request (a check test.checks does not map, naming the key; no such branch, or one with no
-"Batch: NAME" commit); 5 git answered in an unexpected shape.
+exit: 0 members named; 1 git refused (a member's tip is not in this clone, say); 2 the request (a
+check test.checks does not map, naming the key; no such branch, or one with no "Batch: NAME"
+commit); 3 no member touches those sets (said on stdout: the failure lies in how the members meet,
+or on the default branch); 5 git answered in an unexpected shape.
 
 example: jst batch blame "jst test ci (linux)" r2-int
 `

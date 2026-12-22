@@ -274,6 +274,15 @@ func TestPlanStopsBeforePushingOrOpening(t *testing.T) {
 	land.noMerge()
 }
 
+// What stops a plan before it is printed ends with its own state: a new change with no title is
+// invalid, a host that does not answer in time pending.
+func TestAPlanStoppedBeforeItIsPrintedSaysWhy(t *testing.T) {
+	land := newLandRepo(t, greenSettings, nil, nil)
+	contains(t, land.expect(2, "invalid", "--plan"), "a new change request needs --title")
+	land.host.defaultBranchErr = fmt.Errorf("asking the host: %w", context.DeadlineExceeded)
+	land.expect(3, "pending", "--plan", "--title", "a feature")
+}
+
 func TestNoLandSectionInTheCheckoutIsInvalidAndNamesAdopt(t *testing.T) {
 	land := newLandRepo(t, noLandSettings, nil, nil)
 	out := land.expect(2, "invalid", "--title", "a feature")

@@ -125,10 +125,13 @@ its commits; nothing else is stored.
   own diff touches a path of the sets `test.checks` maps CHECK to (schema 6), with the paths. A
   member's own diff is every commit of the slice the batch holds, up to the tip its newest
   `Batch-member:` line names, re-adds included; commits it took from the batch or the default
-  branch, and merges, are not its own. Exit 1 when no member touches those sets (the failure lies
-  in how the members meet, or on the default branch), exit 2 for a check `test.checks` does not
-  map. The answer is only as fine as the map: a project whose CI reports one umbrella check that
-  runs everything maps it to every set, and then most members are named.
+  branch, and merges, are not its own. Exit 3 when no member touches those sets (the failure lies
+  in how the members meet, or on the default branch), exit 1 when git refused (a member's tip is
+  not in this clone, say), exit 2 for a check `test.checks` does not map. `--json` gives the same
+  as one object: `check`, `batch` and `members`, each with its `branch`, `tip` and `sets` (`set`,
+  `paths`); `members` is empty with exit 3. The answer is only as fine as the map: a project whose
+  CI reports one umbrella check that runs everything maps it to every set, and then most members
+  are named.
 
 ```json
 "paths": {"sets": {"ci": [".github/**"], "go": ["**/*.go", "go.mod", "go.sum"]}},

@@ -26,6 +26,7 @@ refusal before anything ran, with `isError` true and a code below.
 | `batch.new` | a run id | no | no | no | yes |
 | `batch.add` | a run id | no | no | no | no |
 | `batch.show` | in the call | yes | no | yes | yes |
+| `batch.blame` | in the call | yes | no | yes | no |
 | `land.status` | in the call | yes | no | yes | yes |
 | `land.plan` | in the call | yes | no | yes | yes |
 | `land.run` | a run id | no | yes | no | yes |
@@ -213,6 +214,18 @@ Result: `run`, [a run](#a-run).
 
 Result: [a command's result](#a-commands-result).
 
+## batch.blame
+
+`jst batch blame CHECK [NAME] --json`: the members of batch NAME (default: the checkout's branch) whose own diff touches a path of the sets `test.checks` maps CHECK to: report gives `check`, `batch` and `members`, each with its `branch`, `tip` and `sets` (`set`, `paths`). Its outcome is `named`, `none` (exit 3: no member touches those sets, `members` empty; the failure lies in how the members meet, or on the default branch), `failed` (exit 1: git refused, a member's tip is not in this clone, say, so nothing is known), `refused` (exit 2: a check `test.checks` does not map, no such branch, not a batch) or `unexpected` (exit 5). Reads local git only.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `check` | string, at most 200 characters | yes | the CI check that failed, as the host names it (a key of test.checks) |
+| `name` | string | no | the batch's branch (default: the checkout's) |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+
+Result: [a command's result](#a-commands-result).
+
 ## land.status
 
 `jst land status`: where this branch and its change request stand on the host, with the change's `head` commit.
@@ -304,7 +317,7 @@ Result: `runs`, a list of [runs](#a-run), newest first.
 |---|---|
 | `command` | the jst command that ran |
 | `exit_status` | its exit status, as the CLI documents it |
-| `outcome` | the exit status as a word |
+| `outcome` | the exit status as a word (`exit N` for one that is not the command's own) |
 | `report` | its --json report |
 | `stderr` | the end of its standard error |
 | `stdout` | the end of its standard output (when it is no report) |

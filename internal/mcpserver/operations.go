@@ -41,6 +41,7 @@ const (
 	opBatchNew         = "batch.new"
 	opBatchAdd         = "batch.add"
 	opBatchShow        = "batch.show"
+	opBatchBlame       = "batch.blame"
 )
 
 // keyLand is the busy key of every landing: one at a time in a worktree.
@@ -78,6 +79,7 @@ type arguments struct {
 	NoFetch   bool     `json:"no_fetch"`
 	Slice     string   `json:"slice"`
 	Subject   string   `json:"subject"`
+	Check     string   `json:"check"`
 	// span is the call's (mcp.call): what the call runs goes under it.
 	span *telemetry.Span
 }
@@ -129,7 +131,7 @@ var (
 	commandOutput = map[string]any{
 		"command":     map[string]any{"type": "string", "description": "the jst command that ran"},
 		"exit_status": map[string]any{"type": "integer", "description": "its exit status, as the CLI documents it"},
-		"outcome":     map[string]any{"type": "string", "description": "the exit status as a word"},
+		"outcome":     map[string]any{"type": "string", "description": "the exit status as a word (`exit N` for one that is not the command's own)"},
 		"stdout":      map[string]any{"type": "string", "description": "the end of its standard output (when it is no report)"},
 		"stderr":      map[string]any{"type": "string", "description": "the end of its standard error"},
 		"truncated":   map[string]any{"type": "boolean", "description": "some output was left out"},
@@ -478,6 +480,18 @@ var operations = []operation{
 				words = append(words, input.Name)
 			}
 			return server.run(input, opBatchShow, append(words, "--json"), true)
+		}},
+	{name: opBatchBlame, title: "Members behind a failed check",
+		description: "`jst batch blame CHECK [NAME] --json`: the members of batch NAME (default: the checkout's branch) whose own diff touches a path of the sets `test.checks` maps CHECK to: report gives `check`, `batch` and `members`, each with its `branch`, `tip` and `sets` (`set`, `paths`). Its outcome is `named`, `none` (exit 3: no member touches those sets, `members` empty; the failure lies in how the members meet, or on the default branch), `failed` (exit 1: git refused, a member's tip is not in this clone, say, so nothing is known), `refused` (exit 2: a check `test.checks` does not map, no such branch, not a batch) or `unexpected` (exit 5). Reads local git only.",
+		properties: map[string]field{"repo": repoField, "check": stringField("the CI check that failed, as the host names it (a key of test.checks)", 200),
+			"name": patternField("the batch's branch (default: the checkout's)", branchPattern)},
+		required: []string{"check"}, output: commandOutput, readOnly: true, idempotent: true,
+		handle: func(server *Server, input arguments) (any, string, *opError) {
+			words, problem := batchBlameWords(input)
+			if problem != nil {
+				return nil, "", problem
+			}
+			return server.run(input, opBatchBlame, words, true)
 		}},
 	{name: opLandStatus, title: "Landing status",
 		description: "`jst land status`: where this branch and its change request stand on the host, with the change's `head` commit.",
@@ -884,6 +898,21 @@ func batchAddWords(input arguments) ([]string, *opError) {
 		words = append(words, "--subject", input.Subject)
 	}
 	return words, nil
+}
+
+// batchBlameWords are `jst batch blame`'s words for input.
+func batchBlameWords(input arguments) ([]string, *opError) {
+	if problem := checkText("check", input.Check); problem != nil {
+		return nil, problem
+	}
+	words := []string{"batch", "blame", input.Check}
+	if input.Name != "" {
+		if !branchPattern.MatchString(input.Name) {
+			return nil, refuse(codeInvalidArgument, "name %q is not a branch name", input.Name)
+		}
+		words = append(words, input.Name)
+	}
+	return append(words, "--json"), nil
 }
 
 // heldResult is cards.held's answer: the command's result and the cards it listed.

@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"slices"
@@ -52,6 +53,9 @@ const (
 // stateOf is the last line's word for an exit code.
 var stateOf = map[int]string{exitLanded: "landed", exitRefused: "refused", exitInvalid: "invalid", exitPending: "pending",
 	exitMoved: "moved", exitUnexpected: "unexpected", exitForPerson: "ready for a person"}
+
+// StateWords are the words of the last line, `jst land: STATE`, by the exit status each comes with.
+func StateWords() map[int]string { return maps.Clone(stateOf) }
 
 // How long jst land lets the host compute mergeability, or show a branch update, after a push.
 const (
