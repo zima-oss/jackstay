@@ -67,6 +67,14 @@ What changed in each jackstay release, newest first. The form follows
   `jst tidy --fix` removes the binding with the branch. A branch deleted without it and made again
   keeps its binding until a `jst tidy --fix` without `--branch` and `--worktree`, which also removes
   the bindings of branches the clone no longer has (a plain `jst tidy` notes them).
+- `jst cards show ID`, `jst cards next` and `jst stage show STAGE` (each with `--json`) answer what is
+  known of the cards (W-158). `show` gives a card's fields, the branches bound to it and those that
+  hold it, its batches and what landed for it. `next` lists the ready cards whose `depends_on` are all
+  closed, held ones with their holder (`--free` leaves those out, `--stage` keeps one stage).
+  `stage show` has a row for each card of a stage, with its wave along `depends_on`, then `next:` and
+  `blocked:`. They read cards from `cards.branch` as last fetched, never from a checkout or a work
+  branch, fetch nothing and change nothing; a `depends_on` cycle exits 1. `jst status` has a line for
+  each stage with open cards, which never changes its exit status.
 - `cards.exclusive` and `cards.binding_defaults` (schema 6) are accepted and checked in
   `jackstay.json`; no command acts on them yet (W-158).
 - `card-line-incomplete`: where `cards.unit` is `pr`, `jst land` and `jst lint pr` refuse a

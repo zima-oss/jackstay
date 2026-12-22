@@ -21,8 +21,8 @@ What is going on locally, read without writing anything and without contacting a
 With no REPO it covers this repository, in detail: its worktrees, the agent sessions and delivery
 events (pull requests, tests, reviews, background jobs) the journal recorded in the window, chat
 counts, the brief, background jobs, the last gate and stored receipt (and whether they are for
-HEAD) and active cards. When this project's jackstay.json lists repositories in status.repos, no
-REPO means those instead.
+HEAD), active cards and a line for each stage with open cards (as jst stage show reads them).
+When this project's jackstay.json lists repositories in status.repos, no REPO means those instead.
 
 With one REPO it is that repository in detail; with several, one row per repository (at most 32).
 No message, receipt, card or brief text is shown, and events carry no arguments or prompts.
@@ -32,8 +32,9 @@ No message, receipt, card or brief text is shown, and events carry no arguments 
   --since DURATION  the window for sessions and events, back from now (default 24h, maximum 720h)
   --limit N         keep at most the N newest events (default 20, maximum 1000)
 
-exit: 0 every source read; 1 at least one source unknown or partial (the report still printed); 2 the
-request is wrong (an option, a path, more than 32 repositories, or an unusable status.repos).
+exit: 0 every source read; 1 at least one source unknown or partial (the report still printed), the
+stages aside, whose failure or depends_on cycle is only shown; 2 the request is wrong (an option, a
+path, more than 32 repositories, or an unusable status.repos).
 
 example: jst status --since 4h
          jst status --json ~/src/app ~/src/service

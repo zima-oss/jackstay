@@ -1,6 +1,7 @@
 package landed
 
 import (
+	"context"
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/cards"
@@ -21,7 +22,18 @@ type Policy struct {
 	// Exclusive is cards.exclusive (off when not set) and BindingDefaults cards.binding_defaults
 	// (on when not set).
 	Exclusive, BindingDefaults bool
+	// section is the whole `cards` section of that commit's file, for Landings.
+	section Section
 }
+
+// NoSectionError is a cards.branch whose jackstay.json has no `cards` section: the project keeps no
+// cards. It unwraps to its *project.Problem (exit 2).
+type NoSectionError struct{ problem error }
+
+func (none *NoSectionError) Error() string { return none.problem.Error() }
+
+// Unwrap is the problem as a command reports it.
+func (none *NoSectionError) Unwrap() error { return none.problem }
 
 // ReadPolicy reads the card policy of the repository git asks. Which branch is cards.branch and
 // which remote is github.remote come from checkout, the jackstay.json of the caller's checkout; the
@@ -29,7 +41,13 @@ type Policy struct {
 // there is no such branch, or its file has no usable `cards` section. checkout is loaded as for
 // ResolveBranch.
 func ReadPolicy(git gitcli.Git, checkout settings.Config) (Policy, error) {
+	return ReadPolicyWithin(context.Background(), git, checkout)
+}
+
+// ReadPolicyWithin is ReadPolicy, ended when ctx ends.
+func ReadPolicyWithin(ctx context.Context, git gitcli.Git, checkout settings.Config) (Policy, error) {
 	here := repoWith(git, checkout)
+	here.within = ctx
 	ref, err := here.resolveBranch(cardsBranch(checkout.Section("cards")))
 	if err != nil {
 		return Policy{}, err
@@ -45,14 +63,14 @@ func ReadPolicy(git gitcli.Git, checkout settings.Config) (Policy, error) {
 	}
 	members := loaded.Section("cards")
 	if members == nil {
-		return Policy{}, project.Fail("jackstay.json on %s (%s) has no `cards` section: this project has not taken up the `Card:` line",
-			ref, short(commit))
+		return Policy{}, &NoSectionError{project.Fail("jackstay.json on %s (%s) has no `cards` section: this project has not taken up the `Card:` line",
+			ref, short(commit))}
 	}
-	rules, err := cards.FromSection(members)
+	section, err := sectionFrom(members)
 	if err != nil {
 		return Policy{}, project.Fail("jackstay.json on %s (%s): %v", ref, short(commit), err)
 	}
-	policy := Policy{Ref: ref, Commit: commit, Rules: rules, BindingDefaults: true}
+	policy := Policy{Ref: ref, Commit: commit, Rules: section.Rules, BindingDefaults: true, section: section}
 	if value, set := members["exclusive"].(bool); set {
 		policy.Exclusive = value
 	}
@@ -60,6 +78,20 @@ func ReadPolicy(git gitcli.Git, checkout settings.Config) (Policy, error) {
 		policy.BindingDefaults = value
 	}
 	return policy, nil
+}
+
+// Landings are what landed for each card, as `jst cards` reads it, all from policy's commit: its
+// history joined with the snapshots in its tree, a revert cancelling a closing landing.
+func (policy Policy) Landings(ctx context.Context, git gitcli.Git) ([]Entry, error) {
+	here := repo{git: git, within: ctx}
+	paths, err := here.treePaths(policy.Commit)
+	if err != nil {
+		return nil, err
+	}
+	entries, _, err := here.landings(policy.section, policy.Commit, paths, func(name string) (string, error) {
+		return here.run(nil, "show", policy.Commit+":"+name)
+	})
+	return entries, err
 }
 
 // CardFile is where a card's file was found: the commit, and its path there.

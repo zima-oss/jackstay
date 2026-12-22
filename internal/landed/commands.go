@@ -186,27 +186,10 @@ func cardsCommand(args []string, stdout io.Writer) error {
 	if given.stale {
 		return staleCommand(here, read, ref, given.commitMap, stdout)
 	}
-	entries, disagreements, other, err := here.history(section, ref)
+	entries, disagreements, err := here.landings(section, ref, paths, func(name string) (string, error) { return readFile(proj.Root, name) })
 	if err != nil {
 		return err
 	}
-	for _, name := range paths {
-		if section.Snapshots == "" || path.Dir(name) != section.Snapshots || !snapshotName.MatchString(path.Base(name)) {
-			continue
-		}
-		text, err := readFile(proj.Root, name)
-		if err != nil {
-			return project.Fail("%s: %v", name, err)
-		}
-		earlier, _, cardless, err := readSnapshot(text, name)
-		if err != nil {
-			return err
-		}
-		entries = merge(entries, earlier)
-		other.Commits = append(other.Commits, cardless.Commits...)
-		other.Pulls = append(other.Pulls, cardless.Pulls...)
-	}
-	cancel(entries, other)
 	if given.check {
 		found := check(section, read, entries, disagreements)
 		if given.stage != "" {
@@ -243,6 +226,34 @@ func cardsCommand(args []string, stdout io.Writer) error {
 }
 
 func short(hash string) string { return hash[:min(10, len(hash))] }
+
+// landings are what landed for each card on ref: its history joined with the snapshots among paths
+// (the ones in cards.snapshots, each read by read), a closing landing a revert names cancelled; and
+// history's disagreements.
+func (here repo) landings(section Section, ref string, paths []string, read func(name string) (string, error)) ([]Entry, []Disagreement, error) {
+	entries, disagreements, other, err := here.history(section, ref)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, name := range paths {
+		if section.Snapshots == "" || path.Dir(name) != section.Snapshots || !snapshotName.MatchString(path.Base(name)) {
+			continue
+		}
+		text, err := read(name)
+		if err != nil {
+			return nil, nil, project.Fail("%s: %v", name, err)
+		}
+		earlier, _, cardless, err := readSnapshot(text, name)
+		if err != nil {
+			return nil, nil, err
+		}
+		entries = merge(entries, earlier)
+		other.Commits = append(other.Commits, cardless.Commits...)
+		other.Pulls = append(other.Pulls, cardless.Pulls...)
+	}
+	cancel(entries, other)
+	return entries, disagreements, nil
+}
 
 // inStage says whether a card has a file whose `stage` is stage.
 func inStage(read map[string]cardState, card, stage string) bool {
@@ -398,6 +409,12 @@ func show(section Section, read map[string]cardState, entries []Entry, given car
 	}
 	return nil
 }
+
+// Closing says the entry is a landing that finished its card and that no revert cancelled.
+func (entry Entry) Closing() bool { return entry.Kind == "landed" && entry.Closes && !entry.cancelled }
+
+// Text is the entry on one line, as `jst cards` shows it.
+func (entry Entry) Text() string { return entryText(entry) }
 
 func entryText(entry Entry) string {
 	where := short(entry.Hash)

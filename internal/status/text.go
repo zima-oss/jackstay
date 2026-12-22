@@ -3,6 +3,7 @@ package status
 import (
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 )
@@ -29,9 +30,10 @@ func writeRow(out io.Writer, repository Repository) {
 		return
 	}
 	counts := repository.Counts
-	fmt.Fprintf(out, "worktrees %d, sessions %d, events %d; brief %s; chat %s; background %s; gate %s; receipt %s; cards %s\n",
+	fmt.Fprintf(out, "worktrees %d, sessions %d, events %d; brief %s; chat %s; background %s; gate %s; receipt %s; cards %s%s\n",
 		counts.Worktrees, counts.Sessions, counts.Events+counts.OmittedEvents, briefText(repository.Brief), chatText(repository.Chat),
-		backgroundText(repository.Background), runText(repository.Gate), runText(repository.Receipt), cardsText(repository.Cards))
+		backgroundText(repository.Background), runText(repository.Gate), runText(repository.Receipt), cardsText(repository.Cards),
+		stagesText(repository.Stages))
 	writeErrors(out, repository)
 }
 
@@ -99,13 +101,19 @@ func writeDetail(out io.Writer, repository Repository, report Report, now time.T
 	fmt.Fprintf(out, "  gate       %s\n", runText(repository.Gate))
 	fmt.Fprintf(out, "  receipt    %s\n", runText(repository.Receipt))
 	fmt.Fprintf(out, "  cards      %s\n", cardsText(repository.Cards))
+	if repository.Stages.Status != "ok" && repository.Stages.Status != stateDisabled {
+		fmt.Fprintf(out, "  stages     %s\n", repository.Stages.Status)
+	}
+	for _, row := range repository.Stages.Stages {
+		fmt.Fprintf(out, "  stage      %s\n", stageText(row))
+	}
 	writeErrors(out, repository)
 }
 
 func writeErrors(out io.Writer, repository Repository) {
 	for _, source := range []struct{ label, text string }{{"repository", repository.Error}, {"brief", repository.Brief.Error},
 		{"chat", repository.Chat.Error}, {"background", repository.Background.Error}, {"gate", repository.Gate.Error},
-		{"receipt", repository.Receipt.Error}, {"cards", repository.Cards.Error}} {
+		{"receipt", repository.Receipt.Error}, {"cards", repository.Cards.Error}, {"stages", repository.Stages.Error}} {
 		if source.text != "" {
 			fmt.Fprintf(out, "  %s: %s\n", source.label, source.text)
 		}
@@ -163,6 +171,52 @@ func cardsText(cards CardStatus) string {
 		return "none active"
 	}
 	return fmt.Sprintf("%d active (%s)", len(active), strings.Join(active, ", "))
+}
+
+// stagesText is the end of a row: the stages with open cards, each with its count ("" for a project
+// without cards).
+func stagesText(stages StagesStatus) string {
+	switch stages.Status {
+	case stateDisabled:
+		return ""
+	case "ok":
+	default:
+		return "; stages " + stages.Status
+	}
+	listed := make([]string, 0, len(stages.Stages))
+	for _, row := range stages.Stages {
+		listed = append(listed, fmt.Sprintf("%s %d open", row.Stage, row.Open))
+	}
+	return "; stages " + strings.Join(listed, ", ")
+}
+
+// stageText is one stage's line: its open cards by state, then the ready ones (next), the held and
+// the blocked.
+func stageText(row StageRow) string {
+	states := make([]string, 0, len(row.States))
+	for state, count := range row.States {
+		if state == "" {
+			state = "no state"
+		}
+		states = append(states, fmt.Sprintf("%d %s", count, state))
+	}
+	sort.Strings(states)
+	text := fmt.Sprintf("%s: %d open (%s)", row.Stage, row.Open, strings.Join(states, ", "))
+	switch {
+	case row.Error != "":
+		text += "; " + row.Error
+	case len(row.Next) == 0:
+		text += "; next none"
+	default:
+		text += "; next " + strings.Join(row.Next, ", ")
+	}
+	if len(row.Held) > 0 {
+		text += "; held " + strings.Join(row.Held, ", ")
+	}
+	if len(row.Blocked) > 0 {
+		text += "; blocked " + strings.Join(row.Blocked, ", ")
+	}
+	return text
 }
 
 // shortDuration is a duration in its largest whole unit: 45s, 12m, 3h, 2d.

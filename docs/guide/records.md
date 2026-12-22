@@ -136,6 +136,40 @@ where it is written:
 - `from_review`: the review finding the card was made from, `{"task", "round", "finding"}`;
   `jst cards new --from-review` writes it.
 
+## What is known of the cards: `jst cards show`, `jst cards next`, `jst stage show`
+
+Three commands answer questions about the cards. They read local git alone, fetch nothing and
+change nothing:
+
+```sh
+jst cards show T-171
+jst cards next --stage R2
+jst stage show R2
+```
+
+- `jst cards show ID` is one card: its fields, the branches bound to it (`jst start --card`), those
+  that hold it (checked out in a worktree of this clone), the batches that take it in, and each
+  change that landed for it.
+- `jst cards next` lists the ready cards: their state is `ready`, they have no `blocked_on`, and
+  every card of their `depends_on` is `done`, `verified` or closed by a landing. A held card is in the
+  list, with the branch and the worktree that hold it; `--free` leaves the held ones out. `--stage`
+  keeps one stage's.
+- `jst stage show STAGE` has a row for each card of the stage: its state, its wave (how many of the
+  stage's cards stand in line before it along `depends_on`, counting itself), who holds it, its
+  batches and what landed for it. Under the rows, `next:` names the ready cards, as
+  `jst cards next` judges them, and `blocked:` the open cards that wait for something.
+
+All three read the card files, `cards.dir` and `cards.id` from `cards.branch` as last fetched: the
+copy `jst cards` reads the history of, never the checkout or a work branch. So a card that is `done`
+only on a branch that has not landed is not done here. A card whose file is only on a branch bound
+to it is shown by `jst cards show`, which says so (`source: branch B`), and is in neither list.
+
+`--json` gives every field. A `depends_on` cycle among the cards asked about ends the two lists with
+exit 1, naming it. Every flag and exit status: `jst cards show --help`, `jst cards next --help`,
+`jst stage show --help`. `jst status` has a line for each stage with open cards.
+
+## A card from a review's finding
+
 A finding a review leaves for later (a rare one, say) can become a card. Name the series the card
 takes its number from and the file it starts as (schema 6; while either is unset the command is
 refused):

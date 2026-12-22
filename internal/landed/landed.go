@@ -42,6 +42,11 @@ func SectionOf(proj project.Project) (Section, error) {
 	if members == nil {
 		return Section{}, project.Fail("jackstay.json has no `cards` section: this project has not taken up the `Card:` line")
 	}
+	return sectionFrom(members)
+}
+
+// sectionFrom reads the members of a `cards` section.
+func sectionFrom(members map[string]any) (Section, error) {
 	rules, err := cards.FromSection(members)
 	if err != nil {
 		return Section{}, project.Fail("%v", err)
@@ -76,10 +81,21 @@ type repo struct {
 	git gitcli.Git
 	// remote is github.remote ("" when not set): resolveBranch looks at its branches first.
 	remote string
+	// within ends every question early when it ends (nil: only gitTimeout does).
+	within context.Context
+}
+
+// bounded is the context of one question to git.
+func (here repo) bounded() (context.Context, context.CancelFunc) {
+	within := here.within
+	if within == nil {
+		within = context.Background()
+	}
+	return context.WithTimeout(within, gitTimeout)
 }
 
 func (here repo) run(input []byte, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	ctx, cancel := here.bounded()
 	defer cancel()
 	out, err := here.git.RunInput(ctx, input, args...)
 	if err != nil {
@@ -90,7 +106,7 @@ func (here repo) run(input []byte, args ...string) (string, error) {
 
 // succeeds says whether git answers 0 (an ancestor, a ref that exists).
 func (here repo) succeeds(args ...string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	ctx, cancel := here.bounded()
 	defer cancel()
 	_, err := here.git.Run(ctx, args...)
 	return err == nil

@@ -80,6 +80,10 @@ func TestABindingIsNotInGitsConfiguration(t *testing.T) {
 	if out := run(0, binary, "cards", "held"); !strings.Contains(out, "T-1\tbranch blocked\t"+tree("blocked")+"\n") {
 		t.Fatalf("held: %s", out)
 	}
+	if out := run(0, binary, "cards", "show", "T-1"); !strings.Contains(out, "bound to    blocked, writable\n") ||
+		!strings.Contains(out, "held by     blocked in "+tree("blocked")+"\n") {
+		t.Fatalf("show: %s", out)
+	}
 	run(0, "git", "worktree", "remove", tree("blocked"))
 	run(0, binary, "tidy", "--fix", "--no-github", "--branch", "blocked")
 	run(1, "git", "rev-parse", "--verify", "--quiet", "refs/heads/blocked")

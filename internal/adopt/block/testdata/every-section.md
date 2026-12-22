@@ -61,6 +61,9 @@
 - **A branch's cards**: `jst start NAME --card ID` binds a branch to cards;
   `jst land` names bound cards in the `Card:` line; `jst cards held` lists cards a
   checked-out branch is bound to.
+- **Cards as `trunk` has them**: `jst cards show ID` prints a card's fields, bound branches, holders
+  and landings; `jst cards next` lists the ready cards whose dependencies are closed, each with its
+  holder (`--free` leaves the held ones out); `jst stage show STAGE` lists a stage's cards.
 - **A review finding left for later** becomes a card: `jst cards new --from-review TASK ROUND --finding ID`
   (the ids are in `jst review show TASK ROUND --json`, `outcome.ledger`); never number a card by hand.
 - **Numbers** come from `jst id next SERIES`, never by hand; `jst new SERIES --slug S` makes a
