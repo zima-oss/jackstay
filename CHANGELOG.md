@@ -59,6 +59,8 @@ What changed in each jackstay release, newest first. The form follows
   commits' lines; `--closes` finishes them all and `--closes ID` one of them (also with `--card`).
   An open change request or a `--body-file` keeps its description unless `--closes` is given.
   `jst tidy --fix` removes the binding with the branch.
+- `cards.exclusive` and `cards.binding_defaults` (schema 6) are accepted and checked in
+  `jackstay.json`; no command acts on them yet (W-158).
 - `card-line-incomplete`: where `cards.unit` is `pr`, `jst land` and `jst lint pr` refuse a
   description that lacks a card, a `(closes)` or a `Batch-member:` line one of the change's commits
   gives, naming the commit that brought each and the full lines to paste. `jst lint pr` judges it

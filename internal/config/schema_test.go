@@ -229,6 +229,33 @@ func TestCardsSeriesAndTemplateNeedSchema6(t *testing.T) {
 	}
 }
 
+// `cards.exclusive` and `cards.binding_defaults` are schema 6's switches: a schema-5 file with either
+// is refused naming schema 6, and at 6 each is true or false.
+func TestTheSwitchesOfABindingNeedSchema6(t *testing.T) {
+	const cards = `"cards":{"dir":"docs/tasks","id":"T-[0-9]+","unit":"pr","since":"2026-01-01",%s}}`
+	for _, key := range []string{"exclusive", "binding_defaults"} {
+		for _, row := range []struct{ schema, value, section, want string }{
+			{"5", "true", "", "`cards." + key + "` need `\"jackstay_schema\": 6`"},
+			{"6", "true", "", ""},
+			{"6", "false", "", ""},
+			{"6", `"yes"`, "cards", "`cards." + key + "`"},
+		} {
+			parsed, err := Parse([]byte(`{"jackstay_schema":` + row.schema + `,` + fmt.Sprintf(cards, `"`+key+`":`+row.value)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			problems := SectionProblems(parsed)
+			if row.want == "" {
+				if len(problems.Sections()) != 0 {
+					t.Errorf("%s %s at %s: %v", key, row.value, row.schema, problems)
+				}
+			} else if found := problems.Of(row.section); len(found) != 1 || !strings.Contains(found[0], row.want) {
+				t.Errorf("%s %s at %s: %v", key, row.value, row.schema, problems)
+			}
+		}
+	}
+}
+
 // `adopt.skills` is no key of any schema, nor of the editor schema.
 func TestAdoptSkillsIsAnUnknownKey(t *testing.T) {
 	for _, schema := range []string{"5", "6"} {
