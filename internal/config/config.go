@@ -102,6 +102,11 @@ var stage6GuardRules = []string{
 	LargeOutputRule,
 }
 
+// RemovedGuardRules are the ids of built-in guard rules schema 6 dropped. A file below 6 may still
+// set one, without effect; a file at 6 that does is refused, and `jst adopt` drops the entry when it
+// moves a file to 6.
+var RemovedGuardRules = []string{"git-worktree"}
+
 // Schema6Keys are the keys of config that need "jackstay_schema": 6, by their path: what a jackstay
 // before 0.8.0 does not know.
 func Schema6Keys(config Config) []string {
@@ -197,7 +202,8 @@ var (
 )
 
 // stage4GuardRules are the ids of the built-in guard rules added in schema 4: jackstay 0.6.x
-// refuses them in `guard.rules` as no built-in rule's id.
+// refuses them in `guard.rules` as no built-in rule's id. A rule removed since (RemovedGuardRules)
+// stays listed: a file below 4 that sets it is still one those releases refuse.
 var stage4GuardRules = []string{"sleep-wait", "poll-loop", "test-runner", "git-worktree", "gh-watch"}
 
 // Schema4Keys are the keys of config that need "jackstay_schema": 4, by their path: what a
@@ -1464,7 +1470,7 @@ var GuardRules = func() map[string]GuardRule {
 	for _, id := range []string{"rm-recursive", "find-delete"} {
 		rules[id] = GuardRule{Configurable: true, Paths: true, Default: LevelRefuse}
 	}
-	for _, id := range []string{"zsh-glob", "git-stash-drop", "sleep-wait", "poll-loop", "test-runner", "git-worktree", "gh-watch"} {
+	for _, id := range []string{"zsh-glob", "git-stash-drop", "sleep-wait", "poll-loop", "test-runner", "gh-watch"} {
 		rules[id] = GuardRule{Configurable: true, Default: LevelWarn}
 	}
 	rules[LargeOutputRule] = GuardRule{Configurable: true, Default: LevelWarn, WarnOnly: true}
@@ -1511,11 +1517,17 @@ func PatternProblem(pattern string) string {
 
 func guardRulesProblems(config Config) []string {
 	var found []string
+	schema, _ := numberOf(config["jackstay_schema"])
 	rules := objectOf(objectOf(config["guard"])["rules"])
 	for _, id := range sortedKeys(rules) {
 		here := "guard.rules." + id
 		rule, known := GuardRules[id]
 		switch {
+		case slices.Contains(RemovedGuardRules, id):
+			if schema >= 6 {
+				found = append(found, fmt.Sprintf("`%s`: the rule was removed in jackstay %s: delete the entry", here, Schema6Release))
+			}
+			continue
 		case !known:
 			found = append(found, fmt.Sprintf("`%s`: no built-in rule has this id", here))
 			continue

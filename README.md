@@ -99,7 +99,7 @@ Opt-in and experimental features are marked so; `jst help` lists every command.
 
 **Parallel sessions**
 
-- [A worktree per task](docs/guide/branches-and-github.md): `jst start`, `jst sync`, `jst tidy`.
+- [Branches and worktrees](docs/guide/branches-and-github.md): `jst start`, `jst sync`, `jst tidy`.
 - [`jst bg`](docs/guide/background.md) gives a background process a deadline and stops it when its
   session is gone; `jst procs` lists and stops them.
 - [`jst wait`](docs/guide/background.md#wait-for-something-jst-wait) waits for a process, a file, a
@@ -115,7 +115,7 @@ Opt-in and experimental features are marked so; `jst help` lists every command.
   adds [its own deny rules and sets each rule to warn or
   refuse](docs/guide/guard.md#levels-and-your-own-rules).
 - [Hints](docs/guide/guard.md#hints-the-jst-command-for-a-raw-one) warn of a raw test runner,
-  `sleep`, a polling loop, `git worktree` or `gh run watch`, and name the jst command to run.
+  `sleep`, a polling loop or `gh run watch`, and name the jst command to run.
 - [`jst discard` and `jst trash`](docs/guide/guard.md#drop-uncommitted-changes-jst-discard) log
   every deletion; with `trash.keep` on (experimental) they keep a copy that `jst trash restore` puts
   back.

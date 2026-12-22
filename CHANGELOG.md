@@ -161,6 +161,14 @@ What changed in each jackstay release, newest first. The form follows
 
 - The journal masks a token-shaped review task and checkout path: `jackstay.review.task`,
   `jackstay.review.store` and `jackstay.mcp.repo` are masked part by part, as free text, where they
+
+### Removed
+
+- The guard rule `git-worktree`: a plain `git worktree add` or `git worktree remove` is no longer
+  warned of (W-158). `git-worktree-force` stays. A schema 4 or 5 file that sets
+  `guard.rules.git-worktree` still loads, and the entry has no effect; schema 6 refuses it, and
+  `jst adopt` drops it, with a note, when it moves a file to 6.
+
   were written as given.
 - `jst mcp`'s `review.run`, `review.check` and `cards.new_from_review` take a task named like a
   branch (`feat/parser`), as `jst review` files a branch's rounds; a name starting with `-`

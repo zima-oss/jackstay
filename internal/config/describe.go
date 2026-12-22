@@ -74,7 +74,7 @@ var keyDescriptions = map[string]string{
 	"guard.output.mode":                    "`hint`: the rule `large-output` warns and names a narrower form; `rewrite`: the hook runs the command as `jst out -- COMMAND`, which prints its head and tail and keeps all of it.",
 	"guard.rules":                          "Sets the level and path exceptions of built-in guard rules, by rule id.",
 	"guard.rules.*":                        "Sets one built-in rule's level and, for `rm-recursive` and `find-delete`, its path exceptions.",
-	"guard.rules.*.level":                  "Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner`, `git-worktree` and `gh-watch`; `large-output` is `warn` or `off`).",
+	"guard.rules.*.level":                  "Makes the rule `refuse`, `warn` (the command runs and the agent is told) or `off` (default `refuse`; `warn` for `zsh-glob`, `git-stash-drop` and the hints `sleep-wait`, `poll-loop`, `test-runner` and `gh-watch`; `large-output` is `warn` or `off`).",
 	"guard.rules.*.paths":                  "Allows a recursive delete under the globs of these path sets (schema 6; the globs themselves below 6), each written below the project's top or below `~/` (only `rm-recursive` and `find-delete`).",
 	"ids":                                  "Declares the number series that `jst id` hands out, by series name.",
 	"ids.*":                                "Defines one number series: where its files are and how its numbers are written.",

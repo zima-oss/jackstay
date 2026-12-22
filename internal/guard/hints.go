@@ -16,7 +16,6 @@ const (
 	hintSleep      = "sleep-wait"
 	hintPollLoop   = "poll-loop"
 	hintTestRunner = "test-runner"
-	hintWorktree   = "git-worktree"
 	hintGhWatch    = "gh-watch"
 )
 
@@ -195,26 +194,6 @@ func runsTests(program string, words []string) bool {
 		return slices.ContainsFunc(given, func(task string) bool { return task == "test" || strings.HasSuffix(task, ":test") })
 	}
 	return false
-}
-
-// worktreeHint warns of `git worktree add` and `git worktree remove`: jst start and jst tidy
-// make and remove a worktree with its branch, and tidy removes only what is finished.
-func (job *gitJob) worktreeHint(found report) {
-	if len(job.call.rest) == 0 || slices.ContainsFunc(job.call.rest, func(one arg) bool {
-		return one.value() == "-h" || one.value() == "--help"
-	}) {
-		return
-	}
-	sub, _ := job.call.rest[0].single()
-	switch sub {
-	case "add":
-		found("", "`jst start NAME` makes the branch and its worktree on the default branch as fetched")
-	case "remove":
-		if parseOptions(job.call.rest[1:], gitOptions["worktree"]).on("--force") {
-			return // git-worktree-force's row, which names jst tidy, judges a forced remove
-		}
-		found("", "`jst tidy --fix --worktree PATH` (or `--branch NAME`) removes a worktree and its branch once its work is merged")
-	}
 }
 
 // ghWatch warns of `gh run watch` and of `gh pr checks` with `--watch`, found as gh-pr-merge finds
