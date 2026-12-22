@@ -231,6 +231,11 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Fixed
 
+- `card-line-incomplete` does not ask for a card, a `(closes)` or a `Batch-member:` line that the base
+  has landed since the commit that gives it left the base: after a lower stacked branch is
+  squash-merged, the upper description names only its own. It demanded the lower branch's lines, which
+  would have credited the upper change. A landing that was reverted does not count, and a shallow
+  clone asks for every line (#264).
 - `jst adopt --apply --pin` moves a file below schema 5 whose `guard.regenerable` names a folder a
   detected preset salvages from (`.omc` with an `.omc` folder there). It listed the preset beside
   the folder as `disposable`, which `jst check` refuses, and wrote nothing. The file's own classes

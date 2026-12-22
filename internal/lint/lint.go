@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -456,12 +457,8 @@ func (space workspace) judgePullRequest(facts inputs, revision string) ([]Findin
 					"(card-line-incomplete): give --base and --head")
 			} else {
 				ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-				commits, err := CommitsBetween(ctx, space.git, facts.base, facts.head)
+				incomplete, err := IncompleteLines(ctx, space.git, section, facts.body, facts.base, facts.head)
 				cancel()
-				if err != nil {
-					return nil, nil, err
-				}
-				incomplete, err := IncompleteLines(section, facts.body, commits)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -588,9 +585,13 @@ func ClosingCards(rules cards.Rules, files Files, names []string, message string
 // CommitsBetween are the commits of base..head (what head adds to merge-base(base, head)), oldest
 // first, with their whole messages; git asked within ctx.
 func CommitsBetween(ctx context.Context, git gitRunner, base, head string) ([]cards.Commit, error) {
-	out, err := git.Run(ctx, "log", "--reverse", "--format=%H%x1f%B%x1e", base+".."+head, "--")
+	return commitsOf(ctx, git, base+".."+head)
+}
+
+func commitsOf(ctx context.Context, git gitRunner, selection ...string) ([]cards.Commit, error) {
+	out, err := git.Run(ctx, append(append([]string{"log", "--reverse", "--format=%H%x1f%s%x1f%B%x1e"}, selection...), "--")...)
 	if err != nil {
-		return nil, fmt.Errorf("the commits of %s..%s: %w", base, head, err)
+		return nil, fmt.Errorf("the commits of %s: %w", strings.Join(selection, " "), err)
 	}
 	var commits []cards.Commit
 	for _, record := range strings.Split(string(out), "\x1e") {
@@ -598,22 +599,33 @@ func CommitsBetween(ctx context.Context, git gitRunner, base, head string) ([]ca
 		if record == "" {
 			continue
 		}
-		hash, message, found := strings.Cut(record, "\x1f")
-		if !found {
+		parts := strings.SplitN(record, "\x1f", 3)
+		if len(parts) != 3 {
 			return nil, &problem{code: 5, message: "a git log record of an unexpected shape: " + strconv.Quote(record)}
 		}
-		commits = append(commits, cards.Commit{Hash: hash, Message: message})
+		commits = append(commits, cards.Commit{Hash: parts[0], Subject: parts[1], Message: parts[2]})
 	}
 	return commits, nil
 }
 
 // IncompleteLines is rule card-line-incomplete on a description (section is the base's `cards`
-// section): one finding when it lacks a card, a `(closes)` or a `Batch-member:` line that one of
-// commits gives, naming each with the commit that brought it and the full lines to paste.
-func IncompleteLines(section map[string]any, body string, commits []cards.Commit) ([]Finding, error) {
+// section): one finding when it lacks a card, a `(closes)` or a `Batch-member:` line that a commit of
+// base..head gives, naming each with the commit that brought it and the full lines to paste. What the
+// base has landed since the commit left it is not asked for (withoutLanded).
+func IncompleteLines(ctx context.Context, git gitRunner, section map[string]any, body, base, head string) ([]Finding, error) {
 	rules, err := cards.FromSection(section)
 	if err != nil {
 		return nil, &problem{code: 2, message: err.Error()}
+	}
+	commits, err := CommitsBetween(ctx, git, base, head)
+	if err != nil {
+		return nil, err
+	}
+	if len(rules.Missing(body, commits)) == 0 {
+		return nil, nil
+	}
+	if commits, err = withoutLanded(ctx, git, rules, body, base, commits); err != nil {
+		return nil, err
 	}
 	missing := rules.Missing(body, commits)
 	if len(missing) == 0 {
@@ -637,6 +649,40 @@ func IncompleteLines(section map[string]any, body string, commits []cards.Commit
 	}
 	return []Finding{{Rule: cards.Incomplete, Text: fmt.Sprintf("the description lacks what the change's commits give (%s): "+
 		"its lines should read %s", strings.Join(lacks, "; "), strings.Join(paste, " and "))}}, nil
+}
+
+// withoutLanded are commits, those that ask for a line body lacks without the lines the base has
+// landed since they left it (cards.Rules.Unlanded): the commits of a lower branch stay in the upper
+// one after a squash, and the squash carries their lines. The base is read along its first parent, as
+// `jst cards` reads what landed. In a shallow clone, or where a commit and the base have no merge
+// base, what landed since cannot be told: the commit asks for all its lines.
+func withoutLanded(ctx context.Context, git gitRunner, rules cards.Rules, body, base string, commits []cards.Commit) ([]cards.Commit, error) {
+	var refused *gitcli.ExitError
+	shallow, err := git.Run(ctx, "rev-parse", "--is-shallow-repository")
+	if err != nil && !errors.As(err, &refused) {
+		return nil, err
+	}
+	if strings.TrimSpace(string(shallow)) != "false" {
+		return commits, nil
+	}
+	left := slices.Clone(commits)
+	for index, commit := range commits {
+		if len(rules.Missing(body, []cards.Commit{commit})) == 0 {
+			continue
+		}
+		if _, err := git.Run(ctx, "merge-base", base, commit.Hash); errors.As(err, &refused) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		// Not from the merge base: there can be several, and git names one.
+		landed, err := commitsOf(ctx, git, "--first-parent", commit.Hash+".."+base)
+		if err != nil {
+			return nil, err
+		}
+		left[index] = rules.Unlanded(commit, landed)
+	}
+	return left, nil
 }
 
 // stateText is a card's state as a reader sees it.

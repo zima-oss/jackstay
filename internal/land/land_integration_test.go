@@ -1565,6 +1565,45 @@ func TestADescriptionLackingACommitsCardIsRefused(t *testing.T) {
 	contains(t, out, "[card-line-incomplete]")
 }
 
+// jst land judges as jst lint pr does: what the base has landed since the commits of a lower branch
+// left it (its card, closure and batch member) is not asked of the upper description, and is again
+// once that landing is reverted.
+func TestALandedLowerBranchAsksForNothing(t *testing.T) {
+	for name, reverted := range map[string]bool{"landed": false, "landed and reverted": true} {
+		t.Run(name, func(t *testing.T) {
+			land := newLandRepo(t, cardSettings, twoCards, nil)
+			land.Commit("lower\n\nCard: APP-2 (closes)\nBatch-member: slice-2@0123456789abcdef0123456789abcdef01234567",
+				map[string]string{"log.md": "- lower\n"})
+			land.Git("checkout", "-q", "main")
+			land.Git("merge", "-q", "--squash", "feat")
+			land.Commit("the lower change (#6)\n\nCard: APP-2 (closes)\nBatch-member: slice-2@0123456789abcdef0123456789abcdef01234567", nil)
+			land.Git("checkout", "-q", "feat")
+			land.Git("merge", "-q", "-m", "Merge main", "main")
+			land.Commit("upper\n\nCard: APP-1", map[string]string{"upper.txt": "upper\n"})
+			land.Git("checkout", "-q", "main")
+			if reverted {
+				land.Git("revert", "--no-edit", "HEAD")
+			} else {
+				land.Commit("later work", map[string]string{"log.md": "- later\n- lower\n"})
+			}
+			land.Git("push", "-q", "origin", "main")
+			land.Git("checkout", "-q", "feat")
+			land.host.template.HeadSHA, land.host.template.BaseSHA = land.Git("rev-parse", "feat"), land.remoteBranch("main")
+			bodyFile := filepath.Join(t.TempDir(), "body.md")
+			if err := os.WriteFile(bodyFile, []byte("What it does.\n\nCard: APP-1\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if !reverted {
+				land.expect(0, "landed", "--title", "upper", "--body-file", bodyFile)
+				return
+			}
+			out := land.expect(1, "refused", "--title", "upper", "--body-file", bodyFile)
+			contains(t, out, "`Card: APP-1, APP-2 (closes)`")
+			contains(t, out, "`Batch-member: slice-2@0123456789abcdef0123456789abcdef01234567`")
+		})
+	}
+}
+
 // Without --card or --body-file the description carries the union of the commits' lines: every
 // card, `(closes)` where any commit closes it, and every `Batch-member:` line.
 func TestTheFilledDescriptionCarriesTheUnionOfTheCommitsLines(t *testing.T) {

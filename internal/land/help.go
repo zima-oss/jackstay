@@ -39,7 +39,8 @@ moved", never re-checked, and the refusal names what it looked for.
                    it); on an open change request it replaces the Card line of the description
                    Where the base's cards.unit is pr, a description that lacks a card, an ID
                    (closes) or a Batch-member: line one of the branch's commits gives is refused,
-                   with the lines to paste (card-line-incomplete)
+                   with the lines to paste (card-line-incomplete), unless the base has landed it
+                   since that commit left it (a lower stacked branch, squash-merged)
                    Without --card, the cards the branch is bound to (jst start --card, jst cards
                    bind) stand in for it, unless cards.binding_defaults is false: they join the
                    commits' lines in a new change request's description; an open one, or a
