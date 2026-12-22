@@ -3,6 +3,7 @@ package adopt
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -88,6 +89,28 @@ func (planner *planner) dropRemovedGuardRules() {
 		planner.noteOnce(fmt.Sprintf("jackstay %s removed the guard rule `%s`: moving to schema 6 drops guard.rules.%s",
 			config.Schema6Release, id, id))
 	}
+}
+
+// withoutRemovedGuardRules are a profile's defaults without entries for guard rules schema 6 dropped,
+// which a file at 6 would be refused for; an object left empty goes too. The profile's own objects
+// are not changed.
+func withoutRemovedGuardRules(defaults map[string]any) map[string]any {
+	guard, _ := defaults["guard"].(map[string]any)
+	rules, _ := guard["rules"].(map[string]any)
+	if !slices.ContainsFunc(config.RemovedGuardRules, func(id string) bool { _, present := rules[id]; return present }) {
+		return defaults
+	}
+	kept, keptGuard, keptRules := maps.Clone(defaults), maps.Clone(guard), maps.Clone(rules)
+	for _, id := range config.RemovedGuardRules {
+		delete(keptRules, id)
+	}
+	if keptGuard["rules"] = keptRules; len(keptRules) == 0 {
+		delete(keptGuard, "rules")
+	}
+	if kept["guard"] = keptGuard; len(keptGuard) == 0 {
+		delete(kept, "guard")
+	}
+	return kept
 }
 
 // The sets the schema-6 rewrite names: one per selection scope, the person's paths, one per guard rule.

@@ -927,6 +927,36 @@ func TestMovingToSchema6DropsTheRemovedGuardRule(t *testing.T) {
 	}
 }
 
+// A profile whose defaults set the removed rule `git-worktree` never brings it back into a file at
+// schema 6: not in the plan that moves the file, nor in one after it. Its other defaults are taken.
+func TestAProfilesRemovedGuardRuleStaysOutOfSchema6(t *testing.T) {
+	saved := hostOS
+	t.Cleanup(func() { hostOS = saved })
+	hostOS = "linux"
+	for defaults, want := range map[string]string{
+		`{"guard": {"rules": {"git-worktree": {"level": "off"}, "sleep-wait": {"level": "off"}}}}`: `"guard":{"rules":{"sleep-wait":{"level":"off"}}}`,
+		`{"guard": {"rules": {"git-worktree": {"level": "off"}}}}`:                                 "",
+	} {
+		root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":5,"project":"p","extends":["jackstay:agents/claude@1"],` +
+			`"guard":{"rules":{"git-worktree":{"level":"off"}}}}`})
+		exampleProfile(t, root, defaults, nil)
+		options := optionsFor(root)
+		options.Version = "0.8.0"
+		options.Profile = "profiles/profile.json"
+		options.Pin = true
+		apply(t, options)
+		again := plan(t, options)
+		if len(again.Changes)+len(again.Conflicts) != 0 {
+			t.Errorf("%s: the second plan has %v %v", defaults, changeIDs(again.Changes), ids(again.Conflicts))
+		}
+		text := strings.Join(strings.Fields(read(t, root, "jackstay.json")), "")
+		if !strings.Contains(text, `"jackstay_schema":6`) || strings.Contains(text, "git-worktree") || !strings.Contains(text, want) ||
+			(want == "" && strings.Contains(text, `"guard"`)) {
+			t.Errorf("%s wrote:\n%s", defaults, text)
+		}
+	}
+}
+
 // A release candidate counts as its release (W-152): its binary proposes the step to the schema
 // the release reads, and its pin reads that schema. Shown on the schema-5 step, the one the
 // schema-6 step copies.

@@ -497,6 +497,9 @@ func (planner *planner) prospective(original *jsondoc.Object, chosen *profile.Pr
 		for key, value := range chosen.Defaults {
 			defaults[key] = value
 		}
+		if planner.target >= 6 {
+			defaults = withoutRemovedGuardRules(defaults)
+		}
 		// The layers a profile adds come first: the other defaults are judged against what they give.
 		if layers, present := defaults["extends"]; present {
 			planner.fillDefaults(map[string]any{"extends": layers}, nil)
