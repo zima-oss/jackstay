@@ -541,16 +541,6 @@ func Ready(ctx context.Context, git Git, branch string) error {
 	return nil
 }
 
-// Current is the checked-out branch ("" when HEAD is detached) and the cards it is bound to.
-func Current(ctx context.Context, git Git) (string, []string, error) {
-	branch, err := CheckedOut(ctx, git)
-	if err != nil {
-		return "", nil, err
-	}
-	ids, err := Cards(ctx, git, branch)
-	return branch, ids, err
-}
-
 // CheckedOut is the checked-out branch ("" when HEAD is detached). A detached HEAD is no error; git
 // failing to say is one. The name is the full ref less exactly `refs/heads/`: git's short name of a
 // branch a tag shares its name with is `heads/NAME`, not the name its binding is kept under.

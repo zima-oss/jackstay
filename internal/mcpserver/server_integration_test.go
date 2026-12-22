@@ -357,7 +357,11 @@ func TestMain(m *testing.M) {
 			os.Exit(127)
 		}
 	}
-	os.Exit(m.Run())
+	status := m.Run()
+	if builtFolder != "" {
+		_ = os.RemoveAll(builtFolder)
+	}
+	os.Exit(status)
 }
 
 // startSlow starts x-slow through server as an operation would, without a connection.
@@ -663,7 +667,7 @@ func TestALandingsPlanAndStatusAnswerWithWords(t *testing.T) {
 	}
 }
 
-// closes names cards among cards, else among those the branch is bound to; another is refused
+// closes with a card that is not among cards, and other calls that contradict themselves, are refused
 // before anything runs.
 func TestClosesIsCheckedAgainstTheCards(t *testing.T) {
 	harness := newHarness(t)
@@ -673,8 +677,7 @@ func TestClosesIsCheckedAgainstTheCards(t *testing.T) {
 	}
 	cases := []map[string]any{
 		{"cards": []string{"T-1"}, "closes": []string{"T-9"}},
-		{"closes": []string{"T-1"}}, // the branch is bound to none
-		{"closes_all": true},
+		{"cards": []string{"none"}, "reason": "docs", "closes_all": true},
 		{"closes_all": true, "closes": []string{"T-1"}},
 	}
 	for _, arguments := range cases {
@@ -684,9 +687,8 @@ func TestClosesIsCheckedAgainstTheCards(t *testing.T) {
 			}
 		}
 	}
-	harness.bind("T-1", "T-2")
-	if code := harness.client.errorCode(opLandRun, map[string]any{"closes": []string{"T-3"}}); code != codeInvalidArgument {
-		t.Fatalf("a card the branch is not bound to: %s", code)
+	if code := harness.client.errorCode(opBranchStart, map[string]any{"name": "x", "exclusive": true, "shared": true}); code != codeInvalidArgument {
+		t.Errorf("branch.start exclusive and shared: %s", code)
 	}
 	runs, _ := harness.client.call(opRunsList, map[string]any{})
 	if list := runs["runs"].([]any); len(list) != 0 {

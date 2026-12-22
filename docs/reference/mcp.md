@@ -7,7 +7,12 @@ to connect a client and run a long operation.
 Each operation runs the `jst` command named in its description, in the checkout `repo` names
 (default: the server's `--repo`, else its working folder). A command that runs and exits
 non-zero is a result, not an error: read its `exit_status` and `outcome`. An error is a
-refusal before anything ran, with `isError` true and a code below.
+refusal before anything ran, with `isError` true and a code below; `invalid_argument` is only a
+malformed call, never a command's own refusal.
+
+`busy` has two meanings. The error `busy` is the server refusing to start a run, because one of the
+same kind is running or it runs 8 already. The outcome `busy` is a command's exit 4: it ran, and the lock
+of a branch or a card was not free in time.
 
 | Operation | Answers | Read-only | Destructive | Idempotent | Open world |
 |---|---|---|---|---|---|
@@ -23,6 +28,11 @@ refusal before anything ran, with `isError` true and a code below.
 | `branch.start` | a run id | no | no | no | yes |
 | `cards.new_from_review` | in the call | no | no | no | no |
 | `cards.held` | in the call | yes | no | yes | no |
+| `cards.bind` | in the call | no | no | yes | no |
+| `cards.unbind` | in the call | no | no | yes | no |
+| `cards.show` | in the call | yes | no | yes | no |
+| `cards.next` | in the call | yes | no | yes | no |
+| `stage.show` | in the call | yes | no | yes | no |
 | `batch.new` | a run id | no | no | no | yes |
 | `batch.add` | a run id | no | no | no | no |
 | `batch.show` | in the call | yes | no | yes | yes |
@@ -142,14 +152,16 @@ Result: [a command's result](#a-commands-result).
 
 ## branch.start
 
-Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file. A held card (bound to a branch checked out in a worktree of this clone; cards.held lists them) is bound all the same, and `start` names the branch and the worktree that hold it in held; where the project sets `cards.exclusive` it is refused instead (exit 3, `held`), and nothing is made.
+Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. A call whose repo is that path runs in the new worktree. A branch that is already there is refused (exit 2), and so is a card with no file. A held card (bound to a branch checked out in a worktree of this clone; cards.held lists them) is bound all the same, and `start.held` names the branch and the worktree that hold it; with exclusive, or where the project sets `cards.exclusive` and shared is not given, it is refused instead: exit 3 (`held`), nothing is made, and `start.held` names the holders. Exit 4 (`busy`): another command held the lock of the name or of a card for five minutes, and nothing was made.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
 | `cards` | list of string, at most 16 | no | the cards the branch is work for (jst land reads them) |
+| `exclusive` | boolean | no | refuse a card another branch holds (exit 3), whatever cards.exclusive says (not with shared) |
 | `from` | string | no | the commit or branch to start from (default: the default branch as fetched) |
 | `name` | string | yes | the new branch's name |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `shared` | boolean | no | bind a held card and name its holders, whatever cards.exclusive says (not with exclusive) |
 
 Result: `run`, [a run](#a-run).
 
@@ -169,7 +181,7 @@ Result: [a command's result](#a-commands-result), with the new card's `id` and `
 
 ## cards.held
 
-`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start of a held card binds it and names the holder, or refuses it where the project sets `cards.exclusive`); held lists them as card, branch and worktree. Reads local git state only.
+`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start and cards.bind of a held card bind it and name the holder, or refuse it when exclusive); held lists them as card, branch and worktree. Reads local git state only.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
@@ -177,9 +189,84 @@ Result: [a command's result](#a-commands-result), with the new card's `id` and `
 
 Result: [a command's result](#a-commands-result), with `held`, the held cards (`card`, `branch`, `worktree`; empty: none), once listed.
 
+## cards.bind
+
+`jst cards bind ID... --json`: add cards to those a branch of this clone is bound to; land.plan, land.run and batch.add take the bound cards. Exit 0 (`bound`, bound already too): report gives `branch`, `cards` (all it is bound to now) and `held`, the other branches that hold a card asked for. With exclusive, or where the project sets `cards.exclusive` and shared is not given, a held card is refused: exit 3 (`held`), nothing is written, and report gives `error`, `branch` and `held`. `unreadable`, beside held, lists binding files that could not be read and may hide a holder. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: no such branch, a detached HEAD without branch, `cards.branch` or `release.base`, a card with no file, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only; nothing is fetched.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `branch` | string | no | the branch (default: the one checked out in repo; a detached HEAD needs it) |
+| `cards` | list of string, at most 16 | yes | the cards the branch is work for |
+| `exclusive` | boolean | no | refuse a card another branch holds (exit 3), whatever cards.exclusive says (not with shared) |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `shared` | boolean | no | bind a held card and name its holders, whatever cards.exclusive says (not with exclusive) |
+
+Result: [a command's result](#a-commands-result), whose `report` has:
+
+| Member of `report` | Meaning |
+|---|---|
+| `branch` | the branch |
+| `cards` | all the branch is bound to now |
+| `error` | why the command did not do it: `code` (`failed`, `invalid`, `held`, `busy` or `unexpected`) and `message`; absent at exit 0 |
+| `held` | the other branches that hold a card asked for (empty: none) |
+| `unreadable` | binding files that could not be read and may hide a holder |
+
+## cards.unbind
+
+`jst cards unbind [ID...] --json`: take cards, or without cards all, out of a branch's binding; the branch may be deleted already. Exit 0 (`unbound`, a card it was not bound to included): report gives `branch`, `cards` (those it is still bound to) and `removed`. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: a detached HEAD without branch, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `branch` | string | no | the branch (default: the one checked out in repo; a detached HEAD needs it) |
+| `cards` | list of string, at most 16 | no | the cards to take out (default: all) |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+
+Result: [a command's result](#a-commands-result), whose `report` has:
+
+| Member of `report` | Meaning |
+|---|---|
+| `branch` | the branch |
+| `cards` | those the branch is still bound to |
+| `error` | why the command did not do it: `code` (`failed`, `invalid`, `held`, `busy` or `unexpected`) and `message`; absent at exit 0 |
+| `removed` | those taken out |
+
+## cards.show
+
+`jst cards show ID --json`: report gives one card: `state`, `stage`, `depends_on`, `blocked_on`, `bound_branches`, `held_by`, `batches`, `landings` (a list, each with `closes`), `front_matter`, and `source`: `cards.branch` as last fetched, or `branch B` for a card whose file is only on a branch bound to it. `depends_on_unreadable`, items of `depends_on` that are no text, is there only when there are any. Exit 2 (`invalid`): no such card, a project with no `cards` section, or a shallow clone. Local git only; the host is not asked.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `card` | string | yes | a card id |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+
+Result: [a command's result](#a-commands-result).
+
+## cards.next
+
+`jst cards next --json`: report gives `cards`, the cards whose state is ready, that no landing closed, with no `blocked_on` and every card of `depends_on` closed, by wave and id, each as in stage.show, with its `held_by` (free leaves the held ones out), and the `ref` and `commit` they were read at: `cards.branch` as last fetched. An empty list is exit 0. Exit 1 (`cycle`): the `depends_on` go round, `cycle` names the cards and none is listed. Exit 2 (`invalid`): no card names stage, a project with no `cards` section, or a shallow clone. Local git only.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `free` | boolean | no | leave out the cards a branch holds |
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `stage` | string | no | the stage, as the cards' files name it |
+
+Result: [a command's result](#a-commands-result).
+
+## stage.show
+
+`jst stage show STAGE --json`: report gives the stage's `cards` (each with `state`, `wave`, `depends_on`, `bound_branches`, `held_by`, `batches`, `landings` as a count, `closed_by`, and `depends_on_unreadable` only when an item of `depends_on` is no text), `next` (the ids of the ready ones), `blocked`, and the `ref` and `commit` they were read at: `cards.branch` as last fetched. Exit 1 (`cycle`): the `depends_on` go round, `cycle` names the cards, and `next` is empty. Exit 2 (`invalid`): no card names stage, a project with no `cards` section, or a shallow clone. Local git only.
+
+| Input | Type | Required | Meaning |
+|---|---|---|---|
+| `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `stage` | string | yes | the stage, as the cards' files name it |
+
+Result: [a command's result](#a-commands-result).
+
 ## batch.new
 
-Start `jst batch new NAME` as a run: `jst start NAME` whose branch begins with the empty commit `Batch: NAME`, in a worktree of its own, from the default branch as fetched (or from). A batch gathers slices, one commit each, and lands through one change request. Answers with the run's id at once; once it ended with exit status 0, runs.status gives `start`: the branch and its worktree's path (cards empty). Add slices with batch.add in that worktree (give it as repo). A branch or folder that is already there is refused (exit 2).
+Start `jst batch new NAME` as a run: `jst start NAME` whose branch begins with the empty commit `Batch: NAME`, in a worktree of its own, from the default branch as fetched (or from). A batch gathers slices, one commit each, and lands through one change request. Answers with the run's id at once; once it ended with exit status 0, runs.status gives `start`: the branch and its worktree's path (cards empty). batch.add, with that worktree as its repo, adds a slice. A branch or folder that is already there is refused (exit 2).
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
@@ -192,10 +279,11 @@ Result: `run`, [a run](#a-run).
 
 ## batch.add
 
-`jst batch add SLICE`, in the batch's checkout (repo), clean: the slice's first add squashes it into one commit (never a rebase) with its Card lines and `Batch-member: SLICE@TIP`; an add after review fixes applies only its new commits, as `Batch: update SLICE`. Local git only, but it runs the commit hooks and waits for the batch's lock, so it is a run: it answers with the run's id at once; one add of a batch runs at a time (busy). Once it ended, runs.status gives `batch_add`: its outcome, `added`, `nothing to add` (the batch holds the slice at its tip), `conflict` (a first add stopped at a conflict: the checkout is mid-squash, conflict names the files still unmerged and what to run), `not added` (exit 1: a slice touching land.alone paths, a rewritten slice, nothing of its own, a re-add's conflict, which changes nothing, or git refused), `refused` (exit 2: not a batch, uncommitted work, no such branch, closes_all with no bound card, a slice of several commits without subject) or `unexpected` (exit 5).
+`jst batch add SLICE`, in the batch's checkout (repo), clean: the slice's first add squashes it into one commit (never a rebase) with its Card lines and `Batch-member: SLICE@TIP`; an add after review fixes applies only its new commits, as `Batch: update SLICE`. Local git only, but it runs the commit hooks and waits for the batch's lock, so it is a run: it answers with the run's id at once; one add of a batch runs at a time (busy). Once it ended, runs.status gives `batch_add`: its outcome, `added`, `nothing to add` (the batch holds the slice at its tip), `conflict` (a first add stopped at a conflict: the checkout is mid-squash, conflict names the files still unmerged and what to run), `not added` (exit 1: a slice touching land.alone paths, a rewritten slice, nothing of its own, a re-add's conflict, which changes nothing, or git refused), `refused` (exit 2: not a batch, uncommitted work, no such branch, closes_all with no bound card, or whose bound cards are not taken, a slice of several commits without subject) or `unexpected` (exit 5). `bound_cards` are the slice's bound cards the command took for the member commit.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
+| `binding_defaults` | boolean | no | whether the cards the slice is bound to are taken (default: the project's cards.binding_defaults) |
 | `closes_all` | boolean | no | write the cards the slice is bound to as (closes): the batch finishes them (`--closes`) |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
 | `slice` | string | yes | the slice's branch |
@@ -239,10 +327,11 @@ Result: [a command's result](#a-commands-result).
 
 ## land.plan
 
-`jst land --plan`: what land.run would do with these arguments (push, open, wait, merge or stop for a person), printed and stopped before any push.
+`jst land --plan`: what land.run would do with these arguments (push, open, wait, merge or stop for a person), printed and stopped before any push. `bound_cards` are the cards of the branch's binding the plan writes into the description.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
+| `binding_defaults` | boolean | no | without cards, whether those the branch is bound to are taken (default: the project's cards.binding_defaults); cards go before it |
 | `body` | string, at most 65536 characters | no | its description (default: one from the branch's commits) |
 | `cards` | list of string, at most 16 | no | the cards the change is for |
 | `change` | integer, 1 to 2147483647 | no | an existing open change request from this branch |
@@ -254,14 +343,15 @@ Result: [a command's result](#a-commands-result).
 | `timeout` | integer, 1 to 21600 | no | seconds to wait for the checks (default github.wait.timeout_seconds, else 1800) |
 | `title` | string, at most 200 characters | no | the new change request's title |
 
-Result: [a command's result](#a-commands-result).
+Result: [a command's result](#a-commands-result), with `bound_cards`, the cards taken from the branch's binding: absent when the command printed no `bound cards:` line, `[]` when it said none.
 
 ## land.run
 
-Start `jst land` as a run: push the branch, open the change request, wait for its required checks, and merge only when the project's policy lets the agent (land.autonomy, no land.human_paths touched); otherwise it stops at `jst land: ready for a person`, which is where an agent stops, with the `head SHA` line a person approves land.confirm at. Answers with the run's id at once; runs.status gives the `jst land: STATE` line.
+Start `jst land` as a run: push the branch, open the change request, wait for its required checks, and merge only when the project's policy lets the agent (land.autonomy, no land.human_paths touched); otherwise it stops at `jst land: ready for a person`, which is where an agent stops, with the `head SHA` line a person approves land.confirm at. Answers with the run's id at once; runs.status gives the `jst land: STATE` line and `bound_cards`, the cards taken from the branch's binding.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
+| `binding_defaults` | boolean | no | without cards, whether those the branch is bound to are taken (default: the project's cards.binding_defaults); cards go before it |
 | `body` | string, at most 65536 characters | no | its description (default: one from the branch's commits) |
 | `cards` | list of string, at most 16 | no | the cards the change is for |
 | `change` | integer, 1 to 2147483647 | no | an existing open change request from this branch |
@@ -341,7 +431,8 @@ newest 50 of a project, for 7 days; a running one is never removed.
 | `outcome` | that line's outcome word, or the exit status as a word |
 | `lines` | the last lines of its output (`runs.status`'s `lines`, default 40) |
 | `log` | the file its whole output is in |
-| `start` | a `branch.start` or `batch.new` run's `branch`, `worktree` (its absolute path) and `cards` (the cards it is bound to; empty: none), once it ended with exit status 0 |
+| `start` | a `branch.start` or `batch.new` run's `branch`, `worktree` (its absolute path), `cards` (the cards it is bound to; empty: none) and `held` (the other branches that hold a card asked for, each as `card`, `branch` and `worktree`; empty: none found), once it ended with exit status 0. After a `branch.start` refused for a held card (exit status 3) only `held` and an empty `cards`: nothing was made |
+| `bound_cards` | the cards an ended `land.run` or `batch.add` said it takes from the branch's binding, as its last `bound cards:` line says; for a landing that opened or found a change request, those its description holds. Absent when the command printed no such line (an unbound branch, or a stop before the plan), `[]` when it said none |
 | `batch_add` | a `batch.add` run's `outcome` (`added`, `nothing to add`, `conflict`, `not added`, `refused`, `unexpected`), once it ended; on a `conflict`, `conflict`: the `files` still unmerged in the mid-squash checkout and `next`, what to run |
 
 ## Error codes
@@ -353,6 +444,6 @@ newest 50 of a project, for 7 days; a running one is never removed.
 | `not_a_checkout` | the repository is not an absolute path to a folder in a git checkout with a `jackstay.json` inside it |
 | `unknown_scope` | the scope is not one of the project's (`test.list`), nor `changed` (nor `uncovered`, for `test.run`) |
 | `run_not_found` | no run of that id in the project's runs (removed past the newest 50 or 7 days, or never made) |
-| `busy` | a run of the same kind runs in this worktree (the same scope, task, change, branch to start or batch to add to; any landing), or the server runs 8 |
+| `busy` | a run of the same kind runs in this worktree (the same scope, task, change, branch to start or batch to add to; any landing), or the server runs 8. Not the outcome `busy`, which is a command's exit 4: it ran, and a lock it needs was not free in time |
 | `timeout` | an operation that answers in the call did not end within 50 seconds; its command was stopped |
 | `failed` | the command could not start, or the run store cannot be written or read |

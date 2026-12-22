@@ -1171,10 +1171,11 @@ Serve jackstay's commands to an agent over MCP.
 ```text
 usage: jst mcp [--repo PATH]
 
-Serve jackstay's commands to an agent over stdio MCP (docs/guide/mcp.md): tests, checks, review,
-status, doctor, starting a branch, batches, held cards, cards from review findings and landing, each
-run as the CLI runs it in the checkout. A long operation returns
-a run id at once and runs.status reads it. land.confirm merges on the host: the client must have a
+Serve jackstay's commands to an agent over stdio MCP (docs/guide/mcp-server.md): tests, checks, review,
+status, doctor, starting a branch, batches, what is known of cards and stages, binding a branch to its
+cards, cards from review findings and landing, each run as the CLI runs it in the checkout. A command's
+own refusal is a result with its exit status and an outcome word. A long operation returns a run id at
+once and runs.status reads it. land.confirm merges on the host: the client must have a
 person approve each call.
   --repo PATH   the checkout a call uses when it names none (default: the working folder)
 

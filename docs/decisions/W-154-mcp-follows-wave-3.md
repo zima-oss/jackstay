@@ -12,15 +12,17 @@ was a yes or no for every card).
 
 ## Decision
 
-- `branch.start` is `jst start NAME [--card ID]... [--from REF]`. It answers in the call with the
-  branch, its worktree's absolute path and the cards bound. It changes the clone and fetches, so it
+- `branch.start` is `jst start NAME [--card ID]... [--from REF]`. It answers with a run's id at once,
+  and once the run ended `runs.status` gives the branch, its worktree's absolute path and the cards
+  bound. It changes the clone and fetches, so it
   is not read-only; it deletes nothing, so it is not destructive.
 - `cards.new_from_review` is `jst cards new --from-review TASK ROUND --finding ID [--slug SLUG]`,
   answering with the new card's id and path.
 - `land.plan` and `land.run` take `closes_all` (every card) or `closes`, a list of the card ids the
-  change finishes. Giving both, naming a card that is not among the change's cards (those given,
-  else those the branch is bound to), or closing with no cards at all is refused with
-  `invalid_argument` before anything runs.
+  change finishes. Giving both, naming a card that is not among `cards` when those are given, or
+  closing with `cards` `[none]` is refused with `invalid_argument` before anything runs. What
+  depends on the branch's binding (no card to finish, or one the branch is not bound to) is
+  `jst land`'s to refuse, and arrives as a result: exit 2, `invalid`, with its message (W-158).
 - Each call is recorded in jackstay's journal as an `mcp.call` span: the operation, its outcome
   (`ok`, `refused` with the stable code, `failed`), the exit status of a command it ran or the run it
   started, the checkout once it is one, and only the arguments that are names or numbers, masked
