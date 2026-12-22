@@ -276,7 +276,7 @@ func endCall(span *telemetry.Span, problem *opError) {
 // readArguments are a call's arguments, refused when one is not the operation's or is missing.
 func readArguments(operation operation, raw json.RawMessage) (arguments, *opError) {
 	var input arguments
-	if len(raw) == 0 || string(raw) == "null" {
+	if len(raw) == 0 { // left out; an explicit null is no object, refused below
 		raw = json.RawMessage("{}")
 	}
 	members, err := strictjson.Members(raw)

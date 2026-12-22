@@ -214,14 +214,15 @@ func withOutput(more map[string]any) map[string]any {
 }
 
 // withReport is a command's result whose report is an object with these members, or, when the command
-// did not do it, error.
-func withReport(members map[string]any) map[string]any {
-	properties := map[string]any{"error": map[string]any{"type": "object", "description": "why the command did not do it: `code` (`failed`, `invalid`, `held`, `busy` or `unexpected`) and `message`; absent at exit 0",
+// did not do it, error, its code one of codes.
+func withReport(codes []string, reported map[string]any) map[string]any {
+	properties := map[string]any{"error": map[string]any{"type": "object",
+		"description": "why the command did not do it: `code` (`" + strings.Join(codes, "`, `") + "`) and `message`; absent at exit 0",
 		"properties": map[string]any{
-			"code":    map[string]any{"type": "string", "enum": []string{"failed", "invalid", "held", "busy", "unexpected"}},
+			"code":    map[string]any{"type": "string", "enum": codes},
 			"message": map[string]any{"type": "string"}},
 		"required": []string{"code", "message"}}}
-	for name, schema := range members {
+	for name, schema := range reported {
 		properties[name] = schema
 	}
 	return withOutput(map[string]any{"report": map[string]any{"type": "object", "description": "its --json report", "properties": properties}})
@@ -476,7 +477,7 @@ var operations = []operation{
 		description: "`jst cards bind ID... --json`: add cards to those a branch of this clone is bound to; land.plan, land.run and batch.add take the bound cards. Exit 0 (`bound`, bound already too): report gives `branch`, `cards` (all it is bound to now) and `held`, the other branches that hold a card asked for. With exclusive, or where the project sets `cards.exclusive` and shared is not given, a held card is refused: exit 3 (`held`), nothing is written, and report gives `error`, `branch` and `held`. `unreadable`, beside held, lists binding files that could not be read and may hide a holder. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: no such branch, a detached HEAD without branch, `cards.branch` or `release.base`, a card with no file, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only; nothing is fetched.",
 		properties: map[string]field{"repo": repoField, "cards": arrayField("the cards the branch is work for", cardIDField, 1, 16),
 			"branch": bindingBranch, "exclusive": exclusiveField, "shared": sharedField},
-		required: []string{"cards"}, output: withReport(map[string]any{
+		required: []string{"cards"}, output: withReport([]string{"failed", "invalid", "held", "busy", "unexpected"}, map[string]any{
 			"branch": map[string]any{"type": "string", "description": "the branch"}, "cards": cardListSchema("all the branch is bound to now"),
 			"held": map[string]any{"type": "array", "items": holdingSchema, "description": "the other branches that hold a card asked for (empty: none)"},
 			"unreadable": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
@@ -493,9 +494,9 @@ var operations = []operation{
 		description: "`jst cards unbind [ID...] --json`: take cards, or without cards all, out of a branch's binding; the branch may be deleted already. Exit 0 (`unbound`, a card it was not bound to included): report gives `branch`, `cards` (those it is still bound to) and `removed`. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: a detached HEAD without branch, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only.",
 		properties: map[string]field{"repo": repoField, "cards": arrayField("the cards to take out (default: all)", cardIDField, 1, 16),
 			"branch": bindingBranch},
-		output: withReport(map[string]any{"branch": map[string]any{"type": "string", "description": "the branch"},
+		output: withReport([]string{"failed", "invalid", "busy", "unexpected"}, map[string]any{"branch": map[string]any{"type": "string", "description": "the branch"},
 			"cards": cardListSchema("those the branch is still bound to"), "removed": cardListSchema("those taken out")}),
-		idempotent: true,
+		destructive: true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			words, problem := bindWords("unbind", input)
 			if problem != nil {

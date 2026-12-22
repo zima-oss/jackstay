@@ -56,7 +56,7 @@ func TestTheConfirmOperationIsMarkedAMergeAndTheReadersReadOnly(t *testing.T) {
 		opCardsFromReview:  {false, false, false, false},
 		opCardsHeld:        {true, false, true, false},
 		opCardsBind:        {false, false, true, false},
-		opCardsUnbind:      {false, false, true, false},
+		opCardsUnbind:      {false, true, true, false}, // it removes a binding
 		opCardsShow:        {true, false, true, false},
 		opCardsNext:        {true, false, true, false},
 		opStageShow:        {true, false, true, false},
@@ -397,6 +397,36 @@ func TestStartWordsAreJstStartsFlags(t *testing.T) {
 	for _, input := range []arguments{{Name: "-x"}, {Name: "a", Cards: []string{"none"}}, {Name: "a", From: "a..b"}, {Name: "a", Exclusive: true, Shared: true}} {
 		if _, problem := startWords(input); problem == nil || problem.Code != codeInvalidArgument {
 			t.Errorf("%+v: %v", input, problem)
+		}
+	}
+}
+
+// Arguments that are left out are none; an explicit null is no object, and must not read as "all".
+func TestNullArgumentsAreRefused(t *testing.T) {
+	for _, each := range operations {
+		if _, problem := readArguments(each, json.RawMessage("null")); problem == nil || problem.Code != codeInvalidArgument {
+			t.Errorf("%s with null: %v", each.name, problem)
+		}
+		if _, problem := readArguments(each, nil); (problem == nil) != (len(each.required) == 0) {
+			t.Errorf("%s with no arguments: %v", each.name, problem)
+		}
+	}
+}
+
+// The error codes a report's schema lists are those its command's exit statuses have.
+func TestAReportsErrorCodesAreItsCommands(t *testing.T) {
+	for name, want := range map[string][]string{
+		opCardsBind:   {"failed", "invalid", "held", "busy", "unexpected"},
+		opCardsUnbind: {"failed", "invalid", "busy", "unexpected"},
+	} {
+		operation, _ := operationNamed(name)
+		failure, _ := members(operation.output["report"])["error"].(map[string]any)
+		code, _ := members(failure)["code"].(map[string]any)
+		if got, _ := code["enum"].([]string); !slices.Equal(got, want) {
+			t.Errorf("%s: error codes %q, want %q", name, got, want)
+		}
+		if said, _ := failure["description"].(string); strings.Contains(said, "held") != slices.Contains(want, "held") {
+			t.Errorf("%s: %q", name, said)
 		}
 	}
 }

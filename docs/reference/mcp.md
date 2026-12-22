@@ -29,7 +29,7 @@ of a branch or a card was not free in time.
 | `cards.new_from_review` | in the call | no | no | no | no |
 | `cards.held` | in the call | yes | no | yes | no |
 | `cards.bind` | in the call | no | no | yes | no |
-| `cards.unbind` | in the call | no | no | yes | no |
+| `cards.unbind` | in the call | no | yes | yes | no |
 | `cards.show` | in the call | yes | no | yes | no |
 | `cards.next` | in the call | yes | no | yes | no |
 | `stage.show` | in the call | yes | no | yes | no |
@@ -207,7 +207,7 @@ Result: [a command's result](#a-commands-result), whose `report` has:
 |---|---|
 | `branch` | the branch |
 | `cards` | all the branch is bound to now |
-| `error` | why the command did not do it: `code` (`failed`, `invalid`, `held`, `busy` or `unexpected`) and `message`; absent at exit 0 |
+| `error` | why the command did not do it: `code` (`failed`, `invalid`, `held`, `busy`, `unexpected`) and `message`; absent at exit 0 |
 | `held` | the other branches that hold a card asked for (empty: none) |
 | `unreadable` | binding files that could not be read and may hide a holder |
 
@@ -227,7 +227,7 @@ Result: [a command's result](#a-commands-result), whose `report` has:
 |---|---|
 | `branch` | the branch |
 | `cards` | those the branch is still bound to |
-| `error` | why the command did not do it: `code` (`failed`, `invalid`, `held`, `busy` or `unexpected`) and `message`; absent at exit 0 |
+| `error` | why the command did not do it: `code` (`failed`, `invalid`, `busy`, `unexpected`) and `message`; absent at exit 0 |
 | `removed` | those taken out |
 
 ## cards.show

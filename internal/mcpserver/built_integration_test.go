@@ -192,6 +192,14 @@ func TestBindingOverMCP(t *testing.T) {
 	if got := asJSON(t, report); got != `{"branch":"two","cards":["T-2"],"removed":["T-1"]}` {
 		t.Fatalf("one card taken out: %s", got)
 	}
+	// The server's checkout is on main: null arguments must not clear the binding of its branch.
+	harness.bind("T-4")
+	if code := harness.client.errorCode(opCardsUnbind, nil); code != codeInvalidArgument {
+		t.Fatalf("cards.unbind with null arguments: %s", code)
+	}
+	if cards := harness.bound("main"); !slices.Equal(cards, []string{"T-4"}) {
+		t.Fatalf("null arguments left main bound to %v", cards)
+	}
 	harness.repo.Git("worktree", "remove", one)
 	harness.repo.Git("branch", "-D", "one")
 	report = harness.result(opCardsUnbind, map[string]any{"branch": "one"}, 0, "unbound")["report"].(map[string]any)
