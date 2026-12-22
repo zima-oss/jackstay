@@ -55,7 +55,7 @@ func runBatchNew(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	request.name = positional[0]
-	request.marker = batchPrefix + request.name
+	request.marker = batchPrefix
 	workDir, err := os.Getwd()
 	if err != nil {
 		return finish("batch new", refused("%v", err), stderr)
@@ -211,12 +211,15 @@ func batchAdd(request addRequest, workDir string, stdout, stderr io.Writer) erro
 	if err := here.readyToMerge(); err != nil {
 		return err
 	}
-	slice := request.slice
-	switch {
-	case slice == name || slice == base.Short:
+	slice, err := here.listed(request.slice)
+	if err != nil {
+		return err
+	}
+	request.slice = slice
+	if own, err := here.listed(name); err != nil {
+		return err
+	} else if slice == base.Short || slice == own {
 		return refused("%s is the batch or the default branch, not a slice", slice)
-	case strings.HasPrefix(slice, "-") || !here.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+slice):
-		return refused("there is no branch %s here", slice)
 	}
 	ends, err := here.pin("refs/heads/" + slice)
 	if err != nil {
@@ -323,7 +326,7 @@ func (here repo) takeBound(ctx context.Context, request addRequest, checkout con
 	bound, unread := cardbinding.Cards(ctx, here.git, slice)
 	unbound := unread == nil && len(bound) == 0
 	if request.closes && unbound {
-		return boundToSlice{}, refused("--closes finishes the cards %s is bound to (`jst start --card`), and it is bound to none", slice)
+		return boundToSlice{}, refused("--closes finishes the cards %s is bound to (`jst start --card`, `jst cards bind`), and it is bound to none", slice)
 	}
 	policy, err := landed.ReadPolicy(here.git, checkout)
 	if err != nil {

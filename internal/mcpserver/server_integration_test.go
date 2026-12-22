@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -856,6 +857,7 @@ func TestBranchStartReadsTheRealCommandsOutput(t *testing.T) {
 	t.Setenv("MCP_TEST_REAL", "1")
 	harness.repo.Commit("cards", map[string]string{"cards/T-1-a.md": "---\n{\"id\": \"T-1\"}\n---\n# One\n",
 		"jackstay.json": `{"jackstay_schema": 6, "project": "fixture", "cards": {"dir": "cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`})
+	holders := []any{}
 	for _, name := range []string{"one", "two"} {
 		started, isError := harness.client.call(opBranchStart, map[string]any{"name": name, "cards": []string{"T-1"}})
 		if isError {
@@ -865,9 +867,65 @@ func TestBranchStartReadsTheRealCommandsOutput(t *testing.T) {
 		made, _ := run["start"].(map[string]any)
 		worktree, _ := made["worktree"].(string)
 		if _, err := os.Stat(worktree); err != nil || run["outcome"] != "started" || made["branch"] != name || fmt.Sprint(made["cards"]) != "[T-1]" ||
-			strings.Contains(fmt.Sprint(run["lines"]), "card T-1 is also held by branch one") != (name == "two") {
+			fmt.Sprint(made["held"]) != fmt.Sprint(holders) {
 			t.Fatalf("branch.start %s: %v", name, run)
 		}
+		holders = append(holders, map[string]any{"card": "T-1", "branch": name, "worktree": worktree})
+	}
+}
+
+// What a real start says last is read from a run's log whose beginning is past the bound of what is
+// read; and of an exclusive start that made nothing, who holds the card.
+func TestTheEndOfALongLogSaysWhatAStartMade(t *testing.T) {
+	harness := newHarness(t)
+	harness.repo.Commit("cards", map[string]string{"cards/T-1-a.md": "---\n{\"id\": \"T-1\"}\n---\n# One\n",
+		"jackstay.json": `{"jackstay_schema": 6, "project": "fixture", "cards": {"dir": "cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`})
+	harness.bind("T-1") // main, checked out in the repository's root, holds it
+	holder := []cardbinding.Holding{{Card: "T-1", Branch: "main", Worktree: harness.repo.Root}}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func(want int, words ...string) *startMade {
+		t.Helper()
+		command := exec.Command(self, append([]string{"start"}, words...)...) // #nosec G204 -- this test's own binary
+		command.Dir, command.Env = harness.repo.Root, append(os.Environ(), "MCP_TEST_HOLDER=1", "MCP_TEST_REAL=1")
+		said, err := command.Output()
+		if command.ProcessState == nil || command.ProcessState.ExitCode() != want {
+			t.Fatalf("jst start %v: %v, want exit %d\n%s", words, err, want, said)
+		}
+		log := filepath.Join(t.TempDir(), "run.log")
+		const first = "the first line of the log"
+		text := first + "\n" + strings.Repeat("a line of a hook\n", tailBytes/8) + string(said)
+		if err := os.WriteFile(log, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		lines := logTail(log)
+		if slices.Contains(lines, first+"\n") || slices.Contains(lines, first) || len(lines) == 0 {
+			t.Fatalf("the log was read from its beginning: %d lines", len(lines))
+		}
+		return madeBy(lines)
+	}
+	base, err := filepath.EvalSymlinks(t.TempDir()) // as git names the worktree
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, none := filepath.Join(base, "tree"), filepath.Join(base, "none")
+	if made := start(0, "shared", "--card", "T-1", "--shared", "--path", tree); made.Branch != "shared" || made.Worktree != tree ||
+		!slices.Equal(made.Cards, []string{"T-1"}) || !slices.Equal(made.Held, holder) {
+		t.Fatalf("a shared start: %+v", made)
+	}
+	// shared holds the card as well now.
+	holder = append(holder, cardbinding.Holding{Card: "T-1", Branch: "shared", Worktree: tree})
+	slices.SortFunc(holder, func(one, other cardbinding.Holding) int { return strings.Compare(one.Worktree, other.Worktree) })
+	if made := start(3, "refused", "--card", "T-1", "--exclusive", "--path", none); made.Branch != "" || made.Worktree != "" || !slices.Equal(made.Held, holder) {
+		t.Fatalf("an exclusive start: %+v, want held %v", made, holder)
+	}
+	if _, err := os.Stat(none); err == nil {
+		t.Fatal("a refused start made a worktree")
+	}
+	if listed, err := cardbinding.Listed(t.Context(), gitcli.Git{Dir: harness.repo.Root}, "refused"); err != nil || listed != "" {
+		t.Fatalf("a refused start made a branch (%v)", err)
 	}
 }
 

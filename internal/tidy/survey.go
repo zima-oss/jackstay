@@ -208,6 +208,22 @@ func (tidy *tidier) survey(ctx context.Context, wanted scope) (*report, error) {
 			local = append(local, name)
 		}
 	}
+	// Where the clone folds case, HEAD and the caller may spell a branch otherwise than git lists it.
+	spelling, err := cardbinding.SpellingOf(ctx, here.git())
+	if err != nil {
+		return nil, project.Fail("%v", err)
+	}
+	for index := range trees {
+		if name := spelling.Listed(local, trees[index].branch); name != "" {
+			trees[index].branch = name
+		}
+	}
+	wanted.branches = slices.Clone(wanted.branches)
+	for index, name := range wanted.branches {
+		if listed := spelling.Listed(local, name); listed != "" {
+			wanted.branches[index] = listed
+		}
+	}
 	var missing []string
 	for _, name := range wanted.branches {
 		if !slices.Contains(local, name) {

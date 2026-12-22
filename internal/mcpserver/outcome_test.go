@@ -146,10 +146,10 @@ func TestEachOperationsWords(t *testing.T) {
 		opReviewRun: {"clear", "blocks", "refused", "redesign due", "the owner decides", "no usable answer",
 			"the environment refuses", "exit 7"},
 		opReviewCheck:     {"clear", "not clear", "invalid", "exit 3"},
-		opBranchStart:     {"started", "failed", "refused", "exit 3", "exit 4", "exit 5"},
+		opBranchStart:     {"started", "failed", "refused", "held", "busy", "exit 5"},
 		opCardsFromReview: {"written", "exit 1", "refused", "exit 3"},
 		opCardsHeld:       {"listed", "exit 1", "invalid", "exit 3"},
-		opBatchNew:        {"started", "failed", "refused", "exit 3", "exit 4"},
+		opBatchNew:        {"started", "failed", "refused", "exit 3", "busy"},
 		opBatchAdd:        {"added", "not added", "refused", "exit 3", "exit 4", "unexpected"},
 		opBatchShow:       {"shown", "failed", "refused", "exit 3", "exit 4", "unexpected"},
 		opBatchBlame:      {"named", "failed", "refused", "none", "exit 4", "unexpected"},
@@ -179,7 +179,7 @@ func TestTheExitsThatHadNoWord(t *testing.T) {
 	want := map[string][]string{ // by exit status
 		opLandPlan:   {"planned", "refused", "invalid", "pending", "moved", "unexpected", "ready for a person", "exit 7"},
 		opLandStatus: {"reported", "not green", "invalid", "pending", "moved", "unexpected", "exit 6"},
-		opBatchNew:   {"started", "failed", "refused", "exit 3", "exit 4", "unexpected"},
+		opBatchNew:   {"started", "failed", "refused", "exit 3", "busy", "unexpected"},
 	}
 	for operation, words := range want {
 		for status, word := range words {

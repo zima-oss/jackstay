@@ -99,9 +99,26 @@ func (here repo) run(input []byte, args ...string) (string, error) {
 	defer cancel()
 	out, err := here.git.RunInput(ctx, input, args...)
 	if err != nil {
-		return "", project.Fail("%v", err)
+		return "", gitFailure(err)
 	}
 	return string(out), nil
+}
+
+// gitError is git failing to answer, as the cause of a Problem.
+type gitError struct{ error }
+
+func (failure gitError) Unwrap() error { return failure.error }
+
+// gitFailure is err, git failing to answer, as the exit status 2 `jst cards` gives it.
+func gitFailure(err error) error {
+	return &project.Problem{Code: 2, Message: err.Error(), Cause: gitError{err}}
+}
+
+// GitFailed says whether an error of this package is git failing to answer (not there, out of time,
+// unable to read an object), and not something the caller can correct.
+func GitFailed(err error) bool {
+	var failure gitError
+	return errors.As(err, &failure)
 }
 
 // succeeds says whether git answers 0 (an ancestor, a ref that exists).
@@ -124,7 +141,7 @@ func (here repo) answers(args ...string) (bool, error) {
 	case errors.As(err, &exitErr) && exitErr.Code == 1:
 		return false, nil
 	}
-	return false, project.Fail("%v", err)
+	return false, gitFailure(err)
 }
 
 // noBranchError is a cards.branch that is not here. It unwraps to its *project.Problem (exit 2).

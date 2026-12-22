@@ -72,9 +72,13 @@ func Inside(root, relative string) (string, error) {
 type Problem struct {
 	Code    int
 	Message string
+	// Cause is the error behind it, when a caller may need to tell what failed (nil: none).
+	Cause error
 }
 
 func (failure *Problem) Error() string { return failure.Message }
+
+func (failure *Problem) Unwrap() error { return failure.Cause }
 
 // Fail is a Problem with exit status 2 (the request, jackstay.json, git or a state folder unusable).
 func Fail(format string, values ...any) error {

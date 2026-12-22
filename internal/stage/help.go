@@ -72,7 +72,8 @@ clone, whose history may lack one, is refused, and git fetch --unshallow complet
 
   --json   as JSON: id, title, state, stage, depends_on, blocked_on, file, source, ref, commit,
            bound_branches, held_by, batches, landings (as in jst cards --json, with closes and
-           reverted), closed_by, and front_matter, the file's own
+           reverted), closed_by, and front_matter, the file's own; depends_on_unreadable, the
+           items of depends_on that are no text, when there are any
 
 exit: 0 shown; 2 the request, jackstay.json (no cards section on cards.branch), the card file, a
 binding or git cannot be used, the clone is shallow, or no card file of ID is there; 5 git gave

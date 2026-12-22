@@ -3,12 +3,14 @@ package landed
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/cards"
 	settings "github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/project"
+	"github.com/zima-oss/jackstay/internal/release"
 	"github.com/zima-oss/jackstay/internal/remote"
 )
 
@@ -23,12 +25,16 @@ type Policy struct {
 	// Exclusive is cards.exclusive (off when not set) and BindingDefaults cards.binding_defaults
 	// (on when not set).
 	Exclusive, BindingDefaults bool
+	// Unbindable are the branches no binding is for, by the key that names each: cards.branch and
+	// release.base.
+	Unbindable map[string]string
 	// section is the whole `cards` section of that commit's file, for Landings.
 	section Section
 }
 
 // NoSectionError is a project that keeps no cards: the jackstay.json on cards.branch has no `cards`
-// section, or the checkout's has none and there is no branch main to look at instead. It unwraps to its *project.Problem (exit 2).
+// section, or the checkout's has none and there is no branch main to look at instead. It unwraps to
+// its *project.Problem (exit 2).
 type NoSectionError struct{ problem error }
 
 func (none *NoSectionError) Error() string { return none.problem.Error() }
@@ -39,8 +45,8 @@ func (none *NoSectionError) Unwrap() error { return none.problem }
 // ReadPolicy reads the card policy of the repository git asks. Which branch is cards.branch and
 // which remote is github.remote come from checkout, the jackstay.json of the caller's checkout; the
 // rest from the committed file on that branch. Nothing is fetched. A *project.Problem (exit 2) when
-// there is no such branch, or its file has no usable `cards` section. checkout is loaded as for
-// ResolveBranch.
+// there is no such branch, or its file has no usable `cards` section; GitFailed tells git failing
+// apart. checkout is loaded as for ResolveBranch.
 func ReadPolicy(git gitcli.Git, checkout settings.Config) (Policy, error) {
 	return ReadPolicyWithin(context.Background(), git, checkout)
 }
@@ -65,7 +71,8 @@ func ReadPolicyFetched(git gitcli.Git, checkout settings.Config, remote, branch 
 
 // readPolicy is ReadPolicy, the branch looked for on here's remote first.
 func (here repo) readPolicy(checkout settings.Config) (Policy, error) {
-	ref, err := here.resolveBranch(cardsBranch(checkout.Section("cards")))
+	branch := cardsBranch(checkout.Section("cards"))
+	ref, err := here.resolveBranch(branch)
 	var absent *noBranchError
 	if errors.As(err, &absent) && checkout.Section("cards") == nil {
 		return Policy{}, &NoSectionError{project.Fail("jackstay.json has no `cards` section, and %v", err)}
@@ -80,7 +87,7 @@ func (here repo) readPolicy(checkout settings.Config) (Policy, error) {
 	commit = strings.TrimSpace(commit)
 	loaded, err := here.configAt(commit)
 	if err != nil {
-		return Policy{}, project.Fail("jackstay.json on %s (%s) cannot be used: %v", ref, short(commit), err)
+		return Policy{}, &project.Problem{Code: 2, Message: fmt.Sprintf("jackstay.json on %s (%s) cannot be used: %v", ref, short(commit), err), Cause: err}
 	}
 	members := loaded.Section("cards")
 	if members == nil {
@@ -91,7 +98,9 @@ func (here repo) readPolicy(checkout settings.Config) (Policy, error) {
 	if err != nil {
 		return Policy{}, project.Fail("jackstay.json on %s (%s): %v", ref, short(commit), err)
 	}
-	policy := Policy{Ref: ref, Commit: commit, Rules: section.Rules, BindingDefaults: true, section: section}
+	policy := Policy{Ref: ref, Commit: commit, Rules: section.Rules, BindingDefaults: true, section: section,
+		Unbindable: map[string]string{release.BaseOf(loaded): "release.base"}}
+	policy.Unbindable[branch] = "cards.branch"
 	if value, set := members["exclusive"].(bool); set {
 		policy.Exclusive = value
 	}

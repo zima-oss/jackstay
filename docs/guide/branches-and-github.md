@@ -30,6 +30,14 @@ or of `--from`. `cards.branch` is read as last fetched: the remote's copy (`gith
 is set, else `origin`'s), or the local branch when that is ahead of it. `jst start` fetches first,
 unless given `--no-fetch`.
 
+`jst cards bind ID...` binds a branch that is there, one a harness made with its worktree for
+example: the checked-out branch, or `--branch NAME`'s (a detached HEAD needs `--branch`). The cards
+join those the branch is bound to already, by the same rules, and nothing is fetched.
+`jst cards unbind` takes the cards it is given, or all, off the branch; it works after the branch is
+deleted, so whoever ends a branch's work can clear its name. `cards.branch` and `release.base` are
+bound to no card. `git branch -m` leaves the binding on the old name: `jst cards bind ID --branch NEW`
+sets it on the new one.
+
 The binding is one small file per branch in the clone's jackstay folder, `.git/jackstay/bindings` of
 the main checkout, written whole right after the branch is made. It is never in git's
 configuration, which the sandbox of an agent harness often may not write. `jst start` must be able
@@ -39,7 +47,7 @@ to write that folder, `.git/jackstay`: when it cannot, it says so and makes no b
 made again under the name is bound as before, until `jst start` takes the name or a `jst tidy --fix`
 without `--branch` and `--worktree` removes every binding whose branch is gone. (That sweep looks for
 the branch again right before each removal; one that git makes at that moment, without `jst`,
-can still lose its binding.) `git branch -m` leaves the binding on the old name.
+can still lose its binding.)
 
 A start and a tidy of one name wait for each other (a tidy finds a branch being started
 checked out, and keeps it, with its worktree, for that sweep), and a binding a deleted branch of the name left is cleared, with or
@@ -49,16 +57,34 @@ fails after them (a `post-checkout` hook, say), the branch and its binding stay,
 says what is left.
 
 A branch holds a card while it is bound to it and checked out in a worktree of the clone (the main
-checkout included); `jst cards held` (`--json`) lists the holders. A held card is a fact, not a
-lock: `jst start --card` of one makes and binds the new branch, and its output names each branch
-that already holds the card, with its worktree. Nothing is stored: once a branch's worktree is
-gone, it no longer holds the card. Two starts of one card at once take turns, so the second names
-the first. When a binding of another checked-out branch cannot be read (its file is broken), the
-start goes on and its output names the file; `jst cards held` fails (exit 2) and names it. Delete the
-file to unbind that branch. Other clones of the repository are not seen.
+checkout included); `jst cards held` (`--json`) lists the holders. By default a held card is a fact,
+not a lock: `jst start --card` and `jst cards bind` bind it all the same and print a line for each
+branch that already holds it: `card held`, the card, the branch and its worktree, separated by tabs.
+Nothing is stored: once a branch's worktree is gone, it no longer holds the card. Two starts of one
+card at once take turns, so the second names the first. Other clones of the repository are not seen.
+
+With `"exclusive": true` in the `cards` section (schema 6) both refuse a held card: exit 3, the same
+lines, and on stderr the `jst cards unbind` that ends each hold; nothing is made or written.
+`--exclusive` asks for that in one call, and `--shared` lifts it for one; a flag goes before the key.
+The key is read with `cards.dir`, from the committed file on `cards.branch`. Only checked-out
+branches count, so two branches bound before either has a worktree do not see each other.
+
+When a binding of another checked-out branch cannot be read (its file is broken), a holder may be
+hidden: the command says so, naming the file, and goes on; an exclusive one is refused (exit 1), and
+`jst cards held` fails (exit 2). `jst cards unbind --branch NAME` removes such a file.
+
+A script reads both commands with `--json`. `jst cards bind` prints `branch`, `cards` (all it is
+bound to now) and `held` (each `card`, `branch` and `worktree`), and `unreadable`, a list of files,
+only when a binding that cannot be read may hide a holder: `held` is then not known to be complete.
+`jst cards unbind` prints `branch`, `cards` (what is left) and `removed`. An error is
+`{"error": {"code", "message"}}`, the code one of `failed` (exit 1), `invalid` (2), `held` (3, with
+`branch`, `held` and any `unreadable` beside `error`), `busy` (4) and `unexpected` (5). `busy` is a lock another command held for 30 seconds (five minutes for `jst start`,
+which waits for a start still checking out): nothing was written, and the call can be made again.
 
 ```sh
 jst start fix-parser --card T-140
+jst cards bind T-141 --branch fix-parser
+jst cards unbind --branch fix-parser
 ```
 
 ### Cards a branch is bound to
@@ -131,9 +157,9 @@ its commits; nothing else is stored.
   slice into one commit (`git merge --squash`, never a rebase). Its message is `--subject` (for a
   slice of one commit, merges aside, that commit's subject may stand in; a slice of several needs `--subject`,
   else exit 2), one `Card:` line naming every card the slice's commits name
-  and the cards the slice is bound to (`jst start --card`, [above](#cards-a-branch-is-bound-to);
-  `--closes` writes them `(closes)`), the
-  slice's revert lines, and `Batch-member: SLICE@TIP`. `jst land` copies every `Batch-member:`
+  and the cards the slice is bound to (`jst start --card`, `jst cards bind`,
+  [above](#cards-a-branch-is-bound-to); `--closes` writes them `(closes)`), the slice's revert lines,
+  and `Batch-member: SLICE@TIP`. `jst land` copies every `Batch-member:`
   line into the description, so they reach the default branch. `--closes` warns when the card's
   file at the slice's tip does not say `done` or `verified`: `jst land` would refuse the batch.
 - Adding a slice again, after review fixes, brings only what it gained since the tip the batch
@@ -323,12 +349,12 @@ ID` on a change request that is open already replaces the `Card:` line of its de
 say `done` or `verified` in the merge; `--closes ID` finishes one of the cards and leaves the others
 bare.
 
-Without `--card`, the cards the branch is bound to (`jst start --card`) stand in for it. In a new
-change request's description they join the commits' lines, first, so a card or a `(closes)` a
+Without `--card`, the cards the branch is bound to (`jst start --card`, `jst cards bind`) stand in for
+it. In a new change request's description they join the commits' lines, first, so a card or a `(closes)` a
 commit gives is kept. An open change request or a `--body-file` keeps its description unless
 `--closes` is given: a second `jst land` after a pending wait does not undo a `(closes)` the first
 one wrote. A bound card whose ID the base's `cards.id` does not match is refused (exit 2), naming
-it: give `--card`, or bind the branch again.
+it: give `--card`, or change the binding with `jst cards unbind` and `jst cards bind`.
 
 The human paths are those of the path sets `human_paths` names (schema 6; a schema-5 file lists
 the globs themselves); `jst adopt` proposes the set `human` holding `.claude/settings.json`, and

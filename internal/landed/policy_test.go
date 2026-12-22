@@ -130,7 +130,7 @@ func TestThePolicyIsReadFromCardsBranch(t *testing.T) {
 		}
 		return policy
 	}
-	if policy := read(); policy.Exclusive || !policy.BindingDefaults {
+	if policy := read(); policy.Exclusive || !policy.BindingDefaults || policy.Unbindable["main"] != "cards.branch" || len(policy.Unbindable) != 1 {
 		t.Errorf("unset: %+v", policy)
 	}
 	repo.Git("switch", "-q", "-c", "work")

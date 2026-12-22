@@ -52,10 +52,10 @@ var outcomeWords = map[string]map[int]string{
 		review.ExitRedesign: "redesign due", review.ExitOwner: "the owner decides", review.ExitReviewer: "no usable answer",
 		review.ExitEnvironment: "the environment refuses"},
 	opReviewCheck:     {0: "clear", 1: "not clear", 2: "invalid"},
-	opBranchStart:     {0: "started", 1: "failed", 2: "refused"},
+	opBranchStart:     {0: "started", 1: "failed", 2: "refused", 3: "held", 4: "busy"},
 	opCardsFromReview: {0: "written", 2: "refused"},
 	opCardsHeld:       {0: "listed", 2: "invalid"},
-	opBatchNew:        {0: "started", 1: "failed", 2: "refused", 5: "unexpected"},
+	opBatchNew:        {0: "started", 1: "failed", 2: "refused", 4: "busy", 5: "unexpected"},
 	// addedBy tells batch.add's `nothing to add` and `conflict` apart.
 	opBatchAdd:  {0: "added", 1: "not added", 2: "refused", 5: "unexpected"},
 	opBatchShow: {0: "shown", 1: "failed", 2: "refused", 5: "unexpected"},

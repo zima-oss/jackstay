@@ -95,7 +95,7 @@ func (chosen options) marked(ids []string) []string {
 	return written
 }
 
-// boundCards is what a call takes from the branch's binding (`jst start --card`,
+// boundCards is what a call takes from the branch's binding (`jst start --card`, `jst cards bind`,
 // internal/cardbinding).
 type boundCards struct {
 	// line is the Card line of the bound cards this call writes into the description ("": none).
@@ -164,7 +164,7 @@ func (work *session) boundCards(open bool, baseFile []byte) (boundCards, error) 
 	if unread == nil && len(ids) == 0 {
 		if closing {
 			return boundCards{}, failf(exitInvalid, "--closes marks cards finished: give --card ID, or bind the branch "+
-				"to its cards with `jst start NAME --card ID`")
+				"to its cards with `jst cards bind ID` or `jst start NAME --card ID`")
 		}
 		if chosen.bindingDefaults == nil {
 			return boundCards{}, nil

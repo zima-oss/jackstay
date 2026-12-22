@@ -11,8 +11,8 @@ import (
 )
 
 // TestABindingIsNotInGitsConfiguration runs the built jst. With the clone's config locked, git
-// refuses every write of it, as a harness's sandbox does, and starting, binding, listing and
-// tidying branches all work; with it writable, they still leave no binding there.
+// refuses every write of it, as a harness's sandbox does, and starting, binding, unbinding,
+// listing and tidying branches all work; with it writable, they still leave no binding there.
 func TestABindingIsNotInGitsConfiguration(t *testing.T) {
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -83,6 +83,14 @@ func TestABindingIsNotInGitsConfiguration(t *testing.T) {
 	if out := run(0, binary, "cards", "show", "T-1"); !strings.Contains(out, "bound to    blocked, writable\n") ||
 		!strings.Contains(out, "held by     blocked in "+tree("blocked")+"\n") {
 		t.Fatalf("show: %s", out)
+	}
+	run(0, binary, "cards", "unbind", "--branch", "blocked")
+	if out := run(0, binary, "cards", "held"); strings.Contains(out, "blocked") {
+		t.Fatalf("held after the unbind: %s", out)
+	}
+	run(0, binary, "cards", "bind", "T-1", "--branch", "blocked")
+	if out := run(0, binary, "cards", "held"); !strings.Contains(out, "T-1\tbranch blocked\t"+tree("blocked")+"\n") {
+		t.Fatalf("held after the bind: %s", out)
 	}
 	run(0, "git", "worktree", "remove", tree("blocked"))
 	run(0, binary, "tidy", "--fix", "--no-github", "--branch", "blocked")
