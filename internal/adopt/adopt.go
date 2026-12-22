@@ -62,6 +62,9 @@ type Options struct {
 	// GuardCommand is the hook command a new guard hook gets; "" is GuardCommand(), the launcher of
 	// the install this jst runs from.
 	GuardCommand string
+	// Preview is --plan's: the plan also shows, as a conflict, why `--apply --pin` would be refused for
+	// the file it would write. An --apply without --pin writes another file, so it does not ask.
+	Preview bool
 	// landNow is Make's own: the upgrade's first step is done, so this plan is its second.
 	landNow bool
 	// Autonomy is --autonomy: the `land.autonomy` written ("": not given, so a person is asked
@@ -130,6 +133,12 @@ type Plan struct {
 	profile *profile.Profile
 	// asksAutonomy says the plan writes a new `land` section whose autonomy nobody chose.
 	asksAutonomy bool
+	// moves are the notes on what a move of the schema changes that a person must know of: an apply
+	// that makes the move prints them.
+	moves []string
+	// movable says `jst adopt --apply --pin` would move the project's pin, and its file with it, to
+	// this jackstay's: the project has a file, and its pin is not a later release's.
+	movable bool
 	// asksChoices says a question would be asked at a terminal: nothing settles it.
 	asksChoices bool
 }
@@ -223,11 +232,54 @@ func newPlanner(options Options, root string) *planner {
 		plan: &Plan{Root: root, Changes: []Change{}, Conflicts: []Conflict{}, Exceptions: []Exception{}, Notes: []string{}, Choices: []Choice{}, inputs: map[string]fileInput{}}}
 }
 
-// Make computes the plan; an error is a usage or reading problem (exit 2). For a project upgrading
+// Make computes the plan; an error is a usage or reading problem (exit 2). A preview (--plan) also
+// judges the file `jst adopt --apply --pin` would write.
+func Make(options Options) (*Plan, error) {
+	plan, err := makeSteps(options)
+	if err == nil && options.Preview && plan.movable && !options.Pin {
+		plan.judgeMove(options)
+	}
+	return plan, err
+}
+
+// invalidFile is the conflict of a jackstay.json `jst check` would refuse.
+const invalidFile = "jackstay.json:invalid"
+
+// pinnedMove begins what only `jst adopt --apply --pin` would meet or do.
+const pinnedMove = "with `jst adopt --apply --pin`: "
+
+// judgeMove adds what only `jst adopt --apply --pin` would meet: its conflicts that this plan does not
+// have, the refusal when it can plan nothing, and what its move of the schema changes (Plan.moves).
+func (plan *Plan) judgeMove(options Options) {
+	options.Pin, options.Ask = true, nil
+	moved, err := makeSteps(options)
+	if err != nil {
+		if !slices.ContainsFunc(plan.Conflicts, func(conflict Conflict) bool { return conflict.ID == invalidFile }) {
+			plan.Conflicts = append(plan.Conflicts, Conflict{ID: invalidFile, Path: config.Name, What: pinnedMove + err.Error(),
+				Settle: "change jackstay.json as the refusal says; this cannot be excepted"})
+		}
+	} else {
+		for _, conflict := range moved.Conflicts {
+			if !slices.ContainsFunc(plan.Conflicts, func(known Conflict) bool { return known.ID == conflict.ID }) {
+				conflict.What = pinnedMove + conflict.What
+				plan.Conflicts = append(plan.Conflicts, conflict)
+			}
+		}
+		for _, text := range moved.moves {
+			if !slices.Contains(plan.Notes, text) {
+				plan.Notes = append(plan.Notes, pinnedMove+text)
+			}
+		}
+	}
+	sort.SliceStable(plan.Conflicts, func(one, other int) bool { return plan.Conflicts[one].ID < plan.Conflicts[other].ID })
+	sort.Strings(plan.Notes)
+}
+
+// makeSteps is the plan of the step that is due. For a project upgrading
 // from 0.5.x past the pin (docs/design/land.md section 5), the whole plan, its settlements and
 // exceptions applied, says whether the workflows of the first step are done; only then is the
 // plan the second step, schema 3 with the `land` section.
-func Make(options Options) (*Plan, error) {
+func makeSteps(options Options) (*Plan, error) {
 	plan, planner, err := makePlan(options)
 	if err != nil || !planner.upgrading {
 		return plan, err
@@ -261,6 +313,8 @@ func makePlan(options Options) (*Plan, *planner, error) {
 		return nil, nil, err
 	}
 	planner.existed = existed
+	pin := strings.TrimPrefix(textOf(planner.was("adopt.pin")), "v")
+	planner.plan.movable = existed && (pin == "" || install.CompareCore(pin, options.Version) <= 0)
 	exceptions := stringMap(planner.was("adopt.exceptions"))
 	planner.exceptions = stringMap(planner.was("adopt.exceptions"))
 	chosen, err := planner.readProfile()
@@ -909,7 +963,7 @@ func (planner *planner) effective() error {
 // configChange judges the prospective jackstay.json, its `extends` applied, and plans its write.
 func (planner *planner) configChange(original *jsondoc.Object, existed bool) {
 	if problems := check.ConfigProblems(planner.plain); len(problems) > 0 {
-		planner.conflict(Conflict{ID: "jackstay.json:invalid", Path: config.Name,
+		planner.conflict(Conflict{ID: invalidFile, Path: config.Name,
 			What:   "with what jst adopt adds, jackstay.json would not be usable (jst check): " + strings.Join(problems, "; "),
 			Settle: "set the value in jackstay.json yourself (a value the project sets is never replaced); this cannot be excepted"})
 		return
