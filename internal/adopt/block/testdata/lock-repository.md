@@ -11,9 +11,6 @@
   `jst test` records evidence the agent sandbox may only read: run it outside the sandbox.
 - **Instead of `sleep N`**, run `jst wait … --timeout S`: until a process ends, a file appears or a
   log line matches.
-- **Instead of `git worktree add` or `remove`**, run `jst start NAME` and, once it is merged,
-  `jst tidy --fix --branch NAME`. `jst sync` merges the default branch in; never rebase.
-  When `jst start` says to run `jst setup` once outside the sandbox, ask the owner to run it.
 - **Instead of `&` or `nohup`**, run `jst bg --for MIN --name N -- COMMAND`; `jst procs stop N`
   stops it.
 - **Instead of `git restore` or `git checkout -- PATH`**, run `jst discard PATH…`;
@@ -21,6 +18,9 @@
 
 ### The other tools
 
+- **Branches and worktrees**: `jst start NAME` makes a branch and its worktree on the default
+  branch as fetched; `jst tidy --fix --branch NAME` removes them once merged; a harness may make its
+  own. `jst sync` merges the default branch in; never rebase.
 - **A heavy command** the other worktrees of this repository must not overlap: `jst lock -- COMMAND`.
 - **When the guard refuses** a command, run what it names instead, never a workaround. Read a
   `jst guard let this command run, with a warning` line before going on.

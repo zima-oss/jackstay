@@ -64,10 +64,10 @@ var items = []item{
 	{id: "wait", commands: []string{"wait"}, wanted: always, first: true, text: fixed(
 		"- **Instead of `sleep N`**, run `jst wait … --timeout S`: until a process ends, a file appears or a\n" +
 			"  log line matches.")},
-	{id: "branches", commands: []string{"start", "sync", "tidy"}, wanted: always, first: true, text: fixed(
-		"- **Instead of `git worktree add` or `remove`**, run `jst start NAME` and, once it is merged,\n" +
-			"  `jst tidy --fix --branch NAME`. `jst sync` merges the default branch in; never rebase.\n" +
-			"  When `jst start` says to run `jst setup` once outside the sandbox, ask the owner to run it.")},
+	{id: "branches", commands: []string{"start", "sync", "tidy"}, wanted: always, text: fixed(
+		"- **Branches and worktrees**: `jst start NAME` makes a branch and its worktree on the default\n" +
+			"  branch as fetched; `jst tidy --fix --branch NAME` removes them once merged; a harness may make its\n" +
+			"  own. `jst sync` merges the default branch in; never rebase.")},
 	{id: "bg", commands: []string{"bg", "procs", "procs stop"}, wanted: always, first: true, text: fixed(
 		"- **Instead of `&` or `nohup`**, run `jst bg --for MIN --name N -- COMMAND`; `jst procs stop N`\n" +
 			"  stops it.")},
@@ -88,11 +88,12 @@ var items = []item{
 	}, text: outText},
 	{id: "land", commands: []string{"land"}, wanted: hasSection("land"), text: landText},
 	{id: "batch", commands: []string{"batch new", "batch add", "batch show", "batch blame", "land"}, wanted: hasSection("land"), text: fixed(
-		"- **Several slices in one change request**: `jst batch new NAME`, then in its worktree\n" +
-			"  `jst batch add SLICE` once per slice, and again after the slice's review fixes (only its new\n" +
-			"  commits go in); `jst batch show` lists the members. Land the batch with `jst land`; never rebase\n" +
-			"  a slice that is in a batch. When a CI check fails on it, `jst batch blame CHECK` names the\n" +
-			"  members whose own diff touches what the check judges (`test.checks`).")},
+		"- **Several slices in one change request**: `jst batch new NAME` makes a batch branch and its\n" +
+			"  worktree; `jst batch add SLICE` adds a slice's new commits to it (adding a slice again takes only\n" +
+			"  its new commits); `jst batch show` lists the members; `jst land` on a batch lands it;\n" +
+			"  `jst batch blame CHECK` names the members whose own diff touches what the check judges\n" +
+			"  (`test.checks`). Never rebase a slice that is in a batch: a re-add takes only commits the batch\n" +
+			"  lacks.")},
 	// Advertise review where the project declares a review section.
 	{id: "review", commands: []string{"review", "review check"}, wanted: hasSection("review"), text: fixed(
 		"- **Review**, outside the agent sandbox (it records the round): `jst review BASE..REV --task NAME`\n" +
@@ -383,19 +384,11 @@ func cardsText(config map[string]any) string {
 	text := "- **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`; check with\n" +
 		"  `jst lint range origin/" + branch + "..HEAD` before pushing; `jst cards ID` shows what landed per card.\n" +
 		"  A new card keeps `\"commits\": []`: its commits are the `Card:` lines, never written into the card.\n" +
-		"- **Work for a card** starts with `jst start NAME --card ID`, which binds the branch to the card"
-	var uses []string
+		"- **A branch's cards**: `jst start NAME --card ID` binds a branch to cards;\n  "
 	if section(config, "land") != nil {
-		uses = append(uses, "`jst land` names it without `--card` (`--closes` when the change finishes it)")
+		text += "`jst land` names bound cards in the `Card:` line; "
 	}
-	if section(config, "review") != nil {
-		uses = append(uses, "`jst review` without `--task` files the rounds under it when the branch has one card")
-	}
-	held := "\n  A card held by another worktree's branch is refused; `jst cards held` lists them: work there instead."
-	if len(uses) == 0 {
-		return text + "." + held
-	}
-	return text + ":\n  " + strings.Join(uses, ";\n  ") + "." + held
+	return text + "`jst cards held` lists cards a\n  checked-out branch is bound to."
 }
 
 func idsText(config map[string]any) string {

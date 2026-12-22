@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -119,6 +120,20 @@ func TestEveryItemIsPrintedForSomeConfig(t *testing.T) {
 	}
 	if len(ItemIDs()) != len(items) {
 		t.Fatal("ItemIDs")
+	}
+}
+
+// The block is a reference of commands: no item prescribes an order of work, how a harness makes
+// its worktrees, or what a card's branch is for.
+func TestTheBlockPrescribesNoOrderOfWork(t *testing.T) {
+	order := regexp.MustCompile(`(?i)work for a card|starts with|work there|files the rounds under|ask the owner to run|to start|next step|` +
+		`after a compaction|as their branches have them|, then in its worktree|once per slice|then land|land the batch with|instead of .git worktree`)
+	text := strings.Join(strings.Fields(Render(Inputs{Config: everySection, Has: everyCommand})), " ")
+	if found := order.FindAllString(text, -1); len(found) > 0 {
+		t.Errorf("the block prescribes: %q", found)
+	}
+	if !strings.Contains(strings.ToLower(text), "never rebase a slice that is in a batch") {
+		t.Error("the batch item lost its rebase constraint")
 	}
 }
 
