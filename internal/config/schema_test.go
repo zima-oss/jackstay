@@ -229,39 +229,46 @@ func TestCardsSeriesAndTemplateNeedSchema6(t *testing.T) {
 	}
 }
 
-// `adopt.skills` is schema 6's, and names only skills jackstay ships: a schema-5 file with it is
-// refused naming schema 6, and an unknown name is refused listing the shipped ones.
-func TestAdoptSkillsNeedSchema6AndAShippedSkill(t *testing.T) {
-	saved := ShippedSkills
-	t.Cleanup(func() { ShippedSkills = saved })
-	parsed, err := Parse([]byte(`{"jackstay_schema":5,"adopt":{"skills":[]}}`))
+// `adopt.skills` is no key of any schema, nor of the editor schema.
+func TestAdoptSkillsIsAnUnknownKey(t *testing.T) {
+	for _, schema := range []string{"5", "6"} {
+		parsed, err := Parse([]byte(`{"jackstay_schema":` + schema + `,"adopt":{"skills":[]}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if problems := SectionProblems(parsed); len(problems.Of("")) != 0 || len(problems.Of("adopt")) != 1 ||
+			!strings.Contains(problems.Of("adopt")[0], "unknown key `adopt.skills`") {
+			t.Errorf("schema %s: %v %v", schema, problems.Of(""), problems.Of("adopt"))
+		}
+	}
+	content, err := JSONSchema()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if problems := SectionProblems(parsed).Of(""); len(problems) != 1 ||
-		!strings.Contains(problems[0], "`adopt.skills` need `\"jackstay_schema\": 6`") {
-		t.Fatalf("at 5: %v", problems)
+	if bytes.Contains(content, []byte(`"skills"`)) {
+		t.Error("the editor schema offers `skills`")
 	}
-	parsed, err = Parse([]byte(`{"jackstay_schema":6,"adopt":{"skills":["nope"]}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ShippedSkills = nil
-	if problems := SectionProblems(parsed).Of("adopt"); len(problems) != 1 ||
-		!strings.Contains(problems[0], "`adopt.skills[0]` (\"nope\") is no skill jackstay ships (the shipped skills: none yet)") {
-		t.Fatalf("none shipped: %v", problems)
-	}
-	ShippedSkills = []string{"jst-one", "jst-two"}
-	if problems := SectionProblems(parsed).Of("adopt"); len(problems) != 1 ||
-		!strings.Contains(problems[0], "(the shipped skills: `jst-one`, `jst-two`)") {
-		t.Fatalf("two shipped: %v", problems)
-	}
-	parsed, err = Parse([]byte(`{"jackstay_schema":6,"adopt":{"skills":["jst-two"]}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if problems := SectionProblems(parsed); len(problems.Of("")) != 0 || len(problems.Of("adopt")) != 0 {
-		t.Fatalf("a shipped skill: %v %v", problems.Of(""), problems.Of("adopt"))
+}
+
+// The guard rule `git-worktree` was removed with schema 6: a file at 4 or 5 that sets it loads as
+// before, and one at 6 is refused, saying so.
+func TestARemovedGuardRuleIsRefusedFromSchema6(t *testing.T) {
+	for _, schema := range []string{"4", "5", "6"} {
+		directory := t.TempDir()
+		document := `{"jackstay_schema":` + schema + `,"project":"p","guard":{"rules":{"git-worktree":{"level":"refuse"}}}}`
+		if err := os.WriteFile(filepath.Join(directory, Name), []byte(document), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := Load(directory, nil)
+		if schema != "6" {
+			if err != nil {
+				t.Errorf("schema %s: %v", schema, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "`guard.rules.git-worktree`: the rule was removed in jackstay 0.8.0") {
+			t.Errorf("schema 6: %v", err)
+		}
 	}
 }
 

@@ -35,14 +35,6 @@
           "description": "Pins the profile bundle to this SHA-256 digest (64 hex digits), so a later plan or apply refuses a changed bundle.",
           "pattern": "^[0-9a-fA-F]{64}$",
           "type": "string"
-        },
-        "skills": {
-          "description": "Names the agent skills jackstay ships that `jst adopt` writes into the project; a name jackstay does not ship is refused (schema 6).",
-          "items": {
-            "pattern": "\\S",
-            "type": "string"
-          },
-          "type": "array"
         }
       },
       "type": "object"

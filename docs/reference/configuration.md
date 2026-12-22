@@ -24,7 +24,6 @@ Holds what `jst adopt` keeps in the project's file: the workflows' pin, the prof
 | `pin` | string | Names the jst release the generated workflows download, moved only by `jst adopt --pin`. |
 | `profile` | string | Names the profile `jst adopt` and `jst doctor` read, relative to the project's root unless it starts with `/` or `~/`. |
 | `profile_sha256` | string | Pins the profile bundle to this SHA-256 digest (64 hex digits), so a later plan or apply refuses a changed bundle. |
-| `skills` | list of strings | Names the agent skills jackstay ships that `jst adopt` writes into the project; a name jackstay does not ship is refused (schema 6). |
 
 ## `baseline`
 

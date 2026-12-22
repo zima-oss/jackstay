@@ -16,7 +16,6 @@ var keyDescriptions = map[string]string{
 	"adopt.pin":                            "Names the jst release the generated workflows download, moved only by `jst adopt --pin`.",
 	"adopt.profile":                        "Names the profile `jst adopt` and `jst doctor` read, relative to the project's root unless it starts with `/` or `~/`.",
 	"adopt.profile_sha256":                 "Pins the profile bundle to this SHA-256 digest (64 hex digits), so a later plan or apply refuses a changed bundle.",
-	"adopt.skills":                         "Names the agent skills jackstay ships that `jst adopt` writes into the project; a name jackstay does not ship is refused (schema 6).",
 	"baseline":                             "Says what `jst baseline` counts when it measures the project's test runs, merges and destructive commands.",
 	"baseline.branch":                      "Names the branch whose merges `jst baseline` counts.",
 	"baseline.kinds":                       "Lists the kinds of test run `jst baseline` counts; a Bash call takes the first kind one of its simple commands matches.",

@@ -29,8 +29,6 @@ What changed in each jackstay release, newest first. The form follows
   project's known clones (`~/.jackstay/<project>/clones`); `jst setup` lets Claude Code's sandbox write each known clone's
   folder and the list, `jst doctor` reports `sandbox-blocks-clone-state` while it may not, and
   `jst start` says to run `jst setup` when it adds a clone whose folder is not granted yet.
-- `adopt.skills` (schema 6) names the agent skills jackstay ships that `jst adopt` writes; a name
-  jackstay does not ship is refused, listing the shipped names (none yet).
 - A `Card:` item can say the change finishes the card: `Card: T-140 (closes)`. `jst land`,
   `jst lint pr` and, for `cards.unit` `commit`, `jst lint range` refuse it while the card's file in
   the tree judged does not say `done` or `verified` (`card-closes-open`); `jst land --closes` writes
