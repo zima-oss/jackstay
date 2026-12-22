@@ -78,9 +78,8 @@ const Schema6Release = "0.8.0"
 // sectionKey is a key inside a section of jackstay.json.
 type sectionKey struct{ section, key string }
 
-// stage6Keys are the keys inside a section that need "jackstay_schema": 6. Schema 6 stays open
-// until 0.8.0 is released: a change that brings keys fills its group's line, so changes made side
-// by side touch different lines.
+// stage6Keys are the keys inside a section that need "jackstay_schema": 6. Schema 6 is frozen from
+// 0.8.0-rc.1: projects may pin a candidate, so a key that comes later needs the next schema.
 var stage6Keys = []sectionKey{
 	// named path sets: paths.sets
 	{"paths", "sets"},
