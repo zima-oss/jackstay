@@ -4,8 +4,8 @@ jackstay is for parallel coding agents: `jst` counts each test pass at a commit,
 command in a queryable journal, ties changes to task cards, reviews them with Claude Code or Codex,
 and lands them once required checks pass. Proven passes are reused, not rerun: with the test cache
 on, a nine-minute gate (550.6 s) on one pnpm/vitest monorepo reran in four seconds (3.8 s) with
-nothing changed (0.6.3). Each session gets its own worktree, and commands that destroy work are
-refused.
+nothing changed (0.6.3). Sessions work in separate worktrees, which `jst` can make, and commands
+that destroy work are refused.
 
 ```sh
 script=$(curl -q --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/zima-oss/jackstay/main/install.sh) && sh -c "$script"
