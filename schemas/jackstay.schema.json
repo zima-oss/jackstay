@@ -111,7 +111,7 @@
       "description": "Turns on the `Card:` line: which commits must name their cards, where the cards are, and from when the rule holds.",
       "properties": {
         "binding_defaults": {
-          "description": "Says whether the cards a branch is bound to stand in for `--card` where a command writes `Card:` lines (schema 6; default true). Accepted and checked; no command acts on it yet.",
+          "description": "Says whether the cards a branch is bound to stand in for `--card` where a command writes `Card:` lines (schema 6; default true): `jst land` and `jst batch add` read it from the committed file on `cards.branch`, and `--binding-defaults` or `--no-binding-defaults` goes before it.",
           "type": "boolean"
         },
         "branch": {

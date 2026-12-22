@@ -22,6 +22,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/gh"
@@ -198,8 +199,11 @@ type options struct {
 	prepare, confirm, plan          bool
 	// closesAll is a bare --closes: every card (given or bound) is written `ID (closes)`;
 	// closesIDs are those --closes ID names.
-	closesAll         bool
-	closesIDs         []string
+	closesAll bool
+	closesIDs []string
+	// bindingDefaults is --binding-defaults or --no-binding-defaults: whether the cards the branch
+	// is bound to stand in for --card (nil: neither, `cards.binding_defaults` says).
+	bindingDefaults   *bool
 	timeout, interval time.Duration
 	lines             int
 }
@@ -225,6 +229,8 @@ func parseOptions(args []string, settings config.GitHub, stderr io.Writer) (opti
 	reason := flags.String("reason", "", "why a change is no card's work (with --card none)")
 	var closes closesFlag
 	flags.Var(&closes, "closes", "this change finishes the cards (all, or the one named; repeatable): written `ID (closes)`")
+	takeBound := flags.Bool("binding-defaults", false, "without --card, take the cards the branch is bound to, whatever cards.binding_defaults says")
+	leaveBound := flags.Bool("no-binding-defaults", false, "do not take the cards the branch is bound to, whatever cards.binding_defaults says")
 	prepare := flags.Bool("prepare", false, "stop before the merge: a person merges")
 	confirm := flags.Bool("confirm", false, "a person at a terminal confirms the merge by typing the change's number")
 	plan := flags.Bool("plan", false, "print the plan and stop")
@@ -242,6 +248,12 @@ func parseOptions(args []string, settings config.GitHub, stderr io.Writer) (opti
 	}
 	chosen := options{change: *change, title: *title, bodyFile: *bodyFile, reason: *reason, cards: cardIDs,
 		prepare: *prepare, confirm: *confirm, plan: *plan, lines: *lines, closesAll: closes.all, closesIDs: closes.ids}
+	switch {
+	case *takeBound && *leaveBound:
+		return options{}, failf(exitInvalid, "--binding-defaults takes the bound cards and --no-binding-defaults leaves them: give one")
+	case *takeBound || *leaveBound:
+		chosen.bindingDefaults = takeBound
+	}
 	if chosen.closing() && slices.Contains(chosen.cards, "none") {
 		return options{}, failf(exitInvalid, "--closes marks cards finished, and --card none names none")
 	}
@@ -289,6 +301,8 @@ type session struct {
 	base       string
 	// remoteName is the remote this branch's work goes to.
 	remoteName string
+	// description is the open change request's, as this call last read or wrote it (nil: none is open).
+	description *string
 }
 
 func run(args []string, deps Deps) (int, error) {
@@ -369,14 +383,10 @@ func (work *session) run() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	bound := ""
-	if len(work.options.cards) == 0 {
-		if bound, err = work.boundLine(open); err != nil {
-			return 0, err
-		}
-	}
 	if open {
 		work.base = change.Base
+		selected := change.Body
+		work.description = &selected
 	}
 	if !open && work.options.title == "" {
 		return 0, failf(exitInvalid, "a new change request needs --title")
@@ -401,17 +411,31 @@ func (work *session) run() (int, error) {
 	if err := cardsNeedAMergeCommit(methodOf(basePolicy), cardsSectionOf(baseFile) != nil); err != nil {
 		return 0, err
 	}
-	body, err := work.newDescription(open, line, bound, baseFile, baseTip, change.Body)
+	bound, err := work.boundCards(open, baseFile)
+	if err != nil {
+		return 0, err
+	}
+	body, err := work.newDescription(open, line, bound.line, baseFile, baseTip, change.Body)
 	if err != nil {
 		return 0, err
 	}
 	needsPass := baseHasPolicy && changedPassRequired(basePolicy, baseFile)
-	work.printPlan(open, ahead, rules, basePolicy, baseHasPolicy, needsPass, open && (line != "" || bound != ""))
+	work.printPlan(open, ahead, rules, basePolicy, baseHasPolicy, needsPass, open && (line != "" || bound.line != ""))
+	work.sayBound(bound, bound.ids)
 	if work.options.plan {
 		work.say("\n--plan: stopping here")
 		return exitPlanned, nil
 	}
 	work.say("")
+	// Said again at the end, however the call ends, so the last lines of a long run hold it: once a
+	// change request is open, the bound cards its description holds, not those the plan meant to write.
+	defer func() {
+		if work.description != nil {
+			// As in newDescription: a base with no usable `cards` section reads items as written.
+			rules, _ := cards.FromSection(cardsSectionOf(baseFile))
+			work.sayBound(bound, work.options.boundIn(bound, rules, *work.description))
+		}
+	}()
 	if needsPass && work.mayMerge(basePolicy, rules) {
 		// Checked before the push, so a missing pass costs no wait; checked again before the merge,
 		// on the head and base the merge is bound to.
@@ -449,6 +473,9 @@ func (work *session) run() (int, error) {
 		if change, err = work.open(body); err != nil {
 			return 0, err
 		}
+		// The host's: a request found in place of a creation that failed has its own description.
+		opened := change.Body
+		work.description = &opened
 	} else {
 		work.say("change #%d already open into %s", change.Number, work.base)
 		if pushed != "" && change.HeadSHA != pushed {
@@ -460,6 +487,7 @@ func (work *session) run() (int, error) {
 			if err := work.host.SetDescription(work.ctx, change, body); err != nil {
 				return 0, fmt.Errorf("the description of #%d could not be updated: %w", change.Number, err)
 			}
+			work.description = &body
 			work.say("updated the Card line in the description of #%d", change.Number)
 		}
 	}

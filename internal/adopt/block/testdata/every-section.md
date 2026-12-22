@@ -59,7 +59,8 @@
   `jst lint pr` judges a pull request's description; `jst cards ID` shows what landed per card.
   A new card keeps `"commits": []`: its commits are the `Card:` lines, never written into the card.
 - **A branch's cards**: `jst start NAME --card ID` binds a branch to cards;
-  `jst land` names bound cards in the `Card:` line; `jst cards held` lists cards a
+  `jst land` names bound cards in the `Card:` line (off: `cards.binding_defaults`
+  or `--no-binding-defaults`); `jst cards held` lists cards a
   checked-out branch is bound to.
 - **A review finding left for later** becomes a card: `jst cards new --from-review TASK ROUND --finding ID`
   (the ids are in `jst review show TASK ROUND --json`, `outcome.ledger`); never number a card by hand.

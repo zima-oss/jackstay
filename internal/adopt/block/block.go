@@ -391,7 +391,7 @@ func cardsText(config map[string]any) string {
 		"  A new card keeps `\"commits\": []`: its commits are the `Card:` lines, never written into the card.\n" +
 		"- **A branch's cards**: `jst start NAME --card ID` binds a branch to cards;\n  "
 	if section(config, "land") != nil {
-		text += "`jst land` names bound cards in the `Card:` line; "
+		text += "`jst land` names bound cards in the `Card:` line (off: `cards.binding_defaults`\n  or `--no-binding-defaults`); "
 	}
 	return text + "`jst cards held` lists cards a\n  checked-out branch is bound to."
 }

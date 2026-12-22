@@ -18,6 +18,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/gh"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/hosting"
+	"github.com/zima-oss/jackstay/internal/landed"
 	"github.com/zima-oss/jackstay/internal/lint"
 	"github.com/zima-oss/jackstay/internal/remote"
 )
@@ -29,7 +30,7 @@ import (
 // add applies only what the slice gained since the tip its last member line names.
 const (
 	batchNewUsage   = "usage: jst batch new NAME [--from REF] [--path DIR] [--no-fetch]"
-	batchAddUsage   = "usage: jst batch add SLICE [--closes] [--subject TEXT]"
+	batchAddUsage   = "usage: jst batch add SLICE [--closes] [--binding-defaults | --no-binding-defaults] [--subject TEXT]"
 	batchShowUsage  = "usage: jst batch show [NAME] [--json]"
 	batchBlameUsage = "usage: jst batch blame CHECK [NAME] [--json]"
 	// batchPrefix begins a batch's first commit, `Batch: NAME`, and the subject of a re-add,
@@ -66,11 +67,15 @@ func runBatchNew(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 type addRequest struct {
 	slice, subject string
 	closes         bool
+	// takeBound is --binding-defaults and leaveBound --no-binding-defaults: whether the cards the
+	// slice is bound to are taken (neither: `cards.binding_defaults` says).
+	takeBound, leaveBound bool
 }
 
 func runBatchAdd(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	var request addRequest
-	positional, err := parseArgs(args, map[string]*bool{"--closes": &request.closes},
+	positional, err := parseArgs(args, map[string]*bool{"--closes": &request.closes,
+		"--binding-defaults": &request.takeBound, "--no-binding-defaults": &request.leaveBound},
 		map[string]*string{"--subject": &request.subject}, nil)
 	switch {
 	case errors.Is(err, errHelp):
@@ -80,6 +85,8 @@ func runBatchAdd(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		err = fmt.Errorf("one slice branch, not %d", len(positional))
 	case err == nil && strings.ContainsAny(request.subject, "\r\n"):
 		err = errors.New("--subject is one line")
+	case err == nil && request.takeBound && request.leaveBound:
+		err = errors.New("--binding-defaults takes the bound cards and --no-binding-defaults leaves them: give one")
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "jst batch add: %v\n%s\n", err, batchAddUsage)
@@ -229,24 +236,15 @@ func batchAdd(request addRequest, workDir string, stdout, stderr io.Writer) erro
 			"commits cannot be told apart. Revert its commit on the batch and add the slice again under a new branch name",
 			slice, short(tip), short(previous), name)
 	}
-	_, loaded, err := config.Load(where.root, []string{"land", "cards", "paths"})
+	_, loaded, err := config.Load(where.root, []string{"github", "land", "cards", "paths"})
 	if err != nil {
 		return refused("%v", err)
 	}
-	rules := cards.Rules{}
-	section := loaded.Section("cards")
-	if section != nil {
-		if rules, err = cards.FromSection(section); err != nil {
-			return refused("cards: %v", err)
-		}
-	}
-	bound, err := cardbinding.Cards(ctx, here.git, slice)
+	taken, err := here.takeBound(ctx, request, loaded)
 	if err != nil {
-		return refused("%v", err)
+		return err
 	}
-	if request.closes && len(bound) == 0 {
-		return refused("--closes finishes the cards %s is bound to (`jst start --card`), and it is bound to none", slice)
-	}
+	rules, bound := taken.rules, taken.ids
 	settings, _ := loaded.Land()
 	// The slice's own commits: neither in the batch, nor on the default branch, nor (re-added) in
 	// the tip the batch holds.
@@ -281,10 +279,13 @@ func batchAdd(request addRequest, workDir string, stdout, stderr io.Writer) erro
 		subject, _, _ = strings.Cut(work[0].Message, "\n")
 	}
 	message := memberMessage(rules, subject, commits, bound, request.closes, slice, tip)
-	if request.closes && section != nil {
+	if request.closes {
 		if err := here.warnOpenCards(ctx, rules, tip, bound, stderr); err != nil {
 			return err
 		}
+	}
+	if taken.shown != "" {
+		fmt.Fprintln(stdout, taken.shown)
 	}
 	if previous == "" {
 		err = here.squashSlice(head, tip, slice, message)
@@ -300,6 +301,69 @@ func batchAdd(request addRequest, workDir string, stdout, stderr io.Writer) erro
 	made, _ := here.line("rev-parse", "--short", "HEAD")
 	fmt.Fprintf(stdout, "%s at %s added to batch %s as %s: %s\n", slice, short(tip), name, made, subject)
 	return nil
+}
+
+// boundToSlice is what an add takes from its slice's binding.
+type boundToSlice struct {
+	// rules are the card rules of the policy (the zero rules without one: items as written).
+	rules cards.Rules
+	// ids are the bound cards the member commit names.
+	ids []string
+	// shown is the `bound cards: …` line, which names ids, or none, and the commit the card policy was
+	// read at; "" when there is nothing to say (no binding and no flag, or no card policy).
+	shown string
+}
+
+// takeBound decides whether the cards the slice is bound to go into its member commit: a flag of
+// the call, else `cards.binding_defaults` of the committed policy on cards.branch as last fetched
+// (landed.ReadPolicy), whatever the batch's checkout or the slice says. checkout is the batch
+// checkout's jackstay.json. A project with no card policy there has no bound card to take.
+func (here repo) takeBound(ctx context.Context, request addRequest, checkout config.Config) (boundToSlice, error) {
+	slice := request.slice
+	bound, unread := cardbinding.Cards(ctx, here.git, slice)
+	unbound := unread == nil && len(bound) == 0
+	if request.closes && unbound {
+		return boundToSlice{}, refused("--closes finishes the cards %s is bound to (`jst start --card`), and it is bound to none", slice)
+	}
+	policy, err := landed.ReadPolicy(here.git, checkout)
+	if err != nil {
+		if unbound || (request.leaveBound && !request.closes) {
+			return boundToSlice{}, nil
+		}
+		return boundToSlice{}, refused("whether the cards %s is bound to are taken cannot be told: %v; --no-binding-defaults "+
+			"adds the slice without them", slice, err)
+	}
+	taken := boundToSlice{rules: policy.Rules}
+	if !request.takeBound && (request.leaveBound || !policy.BindingDefaults) {
+		if request.closes {
+			because := "--no-binding-defaults"
+			if !request.leaveBound {
+				because = fmt.Sprintf("`cards.binding_defaults` is false on %s at %s", policy.Ref, short(policy.Commit))
+			}
+			return boundToSlice{}, refused("--closes finishes the cards %s is bound to, and they are not taken (%s): "+
+				"--binding-defaults takes them", slice, because)
+		}
+	} else {
+		if unread != nil {
+			return boundToSlice{}, refused("%v", unread)
+		}
+		for _, id := range bound {
+			// The union would drop it, and a closure --closes asks for with it.
+			if !policy.Rules.ID.MatchString(id) {
+				return boundToSlice{}, refused("%s is bound to %s, which is no card ID by `cards.id` on %s at %s: "+
+					"--no-binding-defaults adds the slice without its bound cards", slice, id, policy.Ref, short(policy.Commit))
+			}
+		}
+		taken.ids = bound
+	}
+	if !unbound || request.takeBound || request.leaveBound {
+		names := "none"
+		if len(taken.ids) > 0 {
+			names = strings.Join(taken.ids, ", ")
+		}
+		taken.shown = fmt.Sprintf("bound cards: %s (policy at %s)", names, short(policy.Commit))
+	}
+	return taken, nil
 }
 
 // deltaBase is where a re-add's delta starts: the tip the batch holds, unless the slice has merged

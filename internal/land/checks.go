@@ -164,6 +164,7 @@ func (work *session) readChange(number int) (hosting.Change, error) {
 	if !found {
 		return hosting.Change{}, failf(exitUnexpected, "the host no longer finds change #%d", number)
 	}
+	work.description = &change.Body
 	// Every read is bound to the base the plan named: a retarget, at any read, stops the landing
 	// before anything else is asked of the host.
 	if work.base != "" && change.Base != work.base {

@@ -39,6 +39,8 @@ type fakeHost struct {
 	change   hosting.Change
 	opened   bool
 	openErr  error
+	// describeErr refuses SetDescription when set.
+	describeErr error
 
 	// reads counts the reads of the change by number; beforeRead runs before each one, with its
 	// count, so a test can move the head or the base at a chosen read.
@@ -219,6 +221,9 @@ var _ hosting.Host = (*fakeHost)(nil)
 
 func (host *fakeHost) SetDescription(_ context.Context, change hosting.Change, body string) error {
 	host.record("set-description #%d", change.Number)
+	if host.describeErr != nil {
+		return host.describeErr
+	}
 	host.descriptions = append(host.descriptions, body)
 	host.change.Body = body
 	return nil
