@@ -78,8 +78,8 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	if strings.HasPrefix(request.name, "-") || !main.succeeds("check-ref-format", "--branch", request.name) {
 		return refused("%q is not a branch name git accepts", request.name)
 	}
-	if main.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+request.name) {
-		return refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", request.name, request.name)
+	if err := main.nameIsFree(request.name); err != nil {
+		return err
 	}
 	if !request.noFetch {
 		if err := where.fetch(stdout); err != nil {
@@ -226,8 +226,8 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 //
 // Stopped between 4 and 5, the branch has no binding, never part of one or another's.
 func makeBranch(ctx context.Context, main repo, request startRequest, commit string, exclusive bool) (holders []cardbinding.Holding, unread *cardbinding.UnreadableError, err error) {
-	if main.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+request.name) {
-		return nil, nil, refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", request.name, request.name)
+	if err := main.nameIsFree(request.name); err != nil {
+		return nil, nil, err
 	}
 	if len(request.cards) > 0 {
 		if err := cardbinding.Ready(ctx, main.git, request.name); err != nil {
@@ -255,6 +255,27 @@ func makeBranch(ctx context.Context, main repo, request startRequest, commit str
 		}
 	}
 	return holders, unread, nil
+}
+
+// nameIsFree refuses (exit 2) a new branch whose name is taken: by a branch of the name, or, where the
+// file system folds case (git's core.ignorecase), by one that differs from it only by case. There git
+// takes the two for one as soon as either's ref is loose.
+func (here repo) nameIsFree(name string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	there, other, err := cardbinding.Find(ctx, here.git, name)
+	if err != nil {
+		return failed("%v", err)
+	}
+	if other != "" {
+		if folds, _ := here.line("config", "--type=bool", "core.ignorecase"); folds == "true" {
+			return refused("the branch %s is already there, and this clone's file system does not tell %s from it", other, name)
+		}
+	}
+	if there || here.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+name) {
+		return refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", name, name)
+	}
+	return nil
 }
 
 // bound runs between the binding and the worktree, under the lock (a test runs a tidy there).

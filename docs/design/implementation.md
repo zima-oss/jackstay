@@ -1364,6 +1364,10 @@ removes it, and tidy need not tell one worktree at a path from another.
 branch's own hash name that does not parse, names another branch or holds no list of IDs is an error
 naming the file, never read as no card: a lost binding must not read as none. Any other name in the
 folder, a write cut short (`.….partial`) included, is not read. `Cards` reads one branch's file;
+A branch
+is there only under the exact name git lists (`cardbinding.Find`). On a file system that folds case git
+finds `Fix-Parser` for `fix-parser` too: `jst cards bind` and `jst batch add` refuse the name that
+differs, `jst start` makes no branch of it, and the sweep takes its binding for a gone branch's.
 `Bound` lists the bindings of the branches the clone has, asked of git once, so the binding of a
 branch that is gone reads as none. A lookup that fails is said, never taken for no binding (a detached HEAD is no binding).
 Its readers beside the commands that write it are `jst land`, which without `--card` takes the bound

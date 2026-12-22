@@ -257,15 +257,31 @@ func RemoveIfGone(ctx context.Context, git Git, branch string) (removed bool, er
 
 // Exists says whether this clone has a local branch of exactly this name.
 func Exists(ctx context.Context, git Git, branch string) (bool, error) {
-	_, err := git.Run(ctx, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
-	var exitErr *gitcli.ExitError
-	switch {
-	case err == nil:
-		return true, nil
-	case !errors.As(err, &exitErr) || exitErr.Code != 1: // 1: there is no such ref
-		return false, fmt.Errorf("whether branch %s is there cannot be read: %w", branch, err)
+	there, _, err := Find(ctx, git, branch)
+	return there, err
+}
+
+// Find is Exists and, when there is no such branch, one whose name differs from it only by case (""
+// for none). The names are those git lists: asked for one name, git gives the loose ref of the other
+// on a file system that folds case, and a binding is kept under the exact name.
+func Find(ctx context.Context, git Git, branch string) (there bool, other string, err error) {
+	local, err := branches(ctx, git)
+	if err != nil {
+		return false, "", err
 	}
-	return false, nil
+	there, other = spelled(local, branch)
+	return there, other, nil
+}
+
+// spelled says whether branch is among names, and else gives the one that differs only by case.
+func spelled(names []string, branch string) (there bool, other string) {
+	if slices.Contains(names, branch) {
+		return true, ""
+	}
+	if index := slices.IndexFunc(names, func(name string) bool { return strings.EqualFold(name, branch) }); index >= 0 {
+		return false, names[index]
+	}
+	return false, ""
 }
 
 // Lock takes the clone-wide lock of a branch name, waiting until ctx ends: an exclusive flock on
@@ -370,6 +386,10 @@ func Held(ctx context.Context, git Git) ([]Holding, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the worktrees of this clone cannot be listed: %w", err)
 	}
+	local, err := branches(ctx, git)
+	if err != nil {
+		return nil, err
+	}
 	var found []Holding
 	var unread *UnreadableError
 	worktree, born := "", false
@@ -384,6 +404,10 @@ func Held(ctx context.Context, git Git) ([]Holding, error) {
 			branch, isBranch := strings.CutPrefix(value, "refs/heads/")
 			if !isBranch || !born {
 				continue
+			}
+			// HEAD may spell the branch otherwise, where the file system folds case.
+			if _, other := spelled(local, branch); other != "" {
+				branch = other
 			}
 			ids, err := Cards(ctx, git, branch)
 			var one *UnreadableError

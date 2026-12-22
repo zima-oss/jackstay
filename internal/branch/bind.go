@@ -385,10 +385,12 @@ func bindingOf(request bindRequest, workDir string) (here repo, policy landed.Po
 func (here repo) hasBranch(branch string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	there, err := cardbinding.Exists(ctx, here.git, branch)
+	there, other, err := cardbinding.Find(ctx, here.git, branch)
 	switch {
 	case err != nil:
 		return failed("%v", err)
+	case other != "":
+		return refused("there is no branch %s in this clone (%s differs by case)", branch, other)
 	case !there:
 		return refused("there is no branch %s in this clone", branch)
 	}

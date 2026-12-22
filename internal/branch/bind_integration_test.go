@@ -548,7 +548,7 @@ func TestGitFailingIsNoInvalidRequest(t *testing.T) {
 		command(runBind, "T-1", "--branch", "b", "--json").wantError(t, 1, "failed", "made to fail")
 		command(runUnbind, "--branch", "b", "--json").wantError(t, 1, "failed", "made to fail")
 	}
-	for _, question := range []string{"show-ref", "refs/heads/b^{commit}", " ls-tree -r ", "worktree list"} { // the branch, the card files, the holders
+	for _, question := range []string{"for-each-ref", "refs/heads/b^{commit}", " ls-tree -r ", "worktree list"} { // the branch, the card files, the holders
 		broken(question)
 		command(runBind, "T-1", "--branch", "b", "--json").wantError(t, 1, "failed", "made to fail")
 	}
@@ -590,4 +590,48 @@ func TestAnUnbindThatCannotLookRemovesNothing(t *testing.T) {
 	if got := fix.binding("b"); got != "T-1" {
 		t.Fatalf("binding %q", got)
 	}
+}
+
+// A name that differs from a branch's only by case is no branch: git takes it for that branch where
+// the file system folds case, and a binding or a slice under it would be lost to every reader.
+func TestANameThatDiffersByCaseIsNoBranch(t *testing.T) {
+	fix := cardsFixture(t)
+	fix.git(fix.root, "config", "core.ignorecase", "true") // as git finds a file system that folds case
+	fix.git(fix.root, "branch", "Fix-Parser")
+	const says = "there is no branch fix-parser in this clone (Fix-Parser differs by case)"
+	command(runBind, "T-1", "--branch", "fix-parser", "--json").wantError(t, 2, "invalid", says)
+
+	// The same under the lock: the branch is renamed while the bind waits for its name.
+	fix.git(fix.root, "branch", "slice")
+	held, err := cardbinding.Lock(context.Background(), at(fix.root).git, "slice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := cardbinding.LockWaiting
+	t.Cleanup(func() { cardbinding.LockWaiting = saved; held.Release() })
+	cardbinding.LockWaiting = func(string) {
+		fix.git(fix.root, "branch", "-m", "slice", "between")
+		fix.git(fix.root, "branch", "-m", "between", "Slice")
+		held.Release()
+	}
+	command(runBind, "T-1", "--branch", "slice").want(t, 2, "there is no branch slice in this clone (Slice differs by case)")
+	cardbinding.LockWaiting = saved
+
+	batch := filepath.Join(fix.base, "batch")
+	command(runBatchNew, "batch", "--no-fetch", "--path", batch).want(t, 0)
+	t.Chdir(batch)
+	command(runBatchAdd, "fix-parser", "--subject", "x").want(t, 2, says)
+	t.Chdir(fix.root)
+
+	for range 2 { // with loose refs, then with packed ones, which git reads by their exact names
+		fix.start("fix-parser", "--no-fetch", "--card", "T-1").
+			want(t, 2, "the branch Fix-Parser is already there, and this clone's file system does not tell fix-parser from it")
+		fix.git(fix.root, "pack-refs", "--all")
+	}
+	for _, name := range []string{"fix-parser", "slice"} {
+		if got := fix.binding(name); got != "" {
+			t.Errorf("%s is bound to %q", name, got)
+		}
+	}
+	command(runBind, "T-1", "--branch", "Fix-Parser").want(t, 0)
 }

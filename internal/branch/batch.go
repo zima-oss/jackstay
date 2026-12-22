@@ -215,8 +215,11 @@ func batchAdd(request addRequest, workDir string, stdout, stderr io.Writer) erro
 	switch {
 	case slice == name || slice == base.Short:
 		return refused("%s is the batch or the default branch, not a slice", slice)
-	case strings.HasPrefix(slice, "-") || !here.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+slice):
+	case strings.HasPrefix(slice, "-"):
 		return refused("there is no branch %s here", slice)
+	}
+	if err := here.hasBranch(slice); err != nil { // by its exact name, which its binding is kept under
+		return err
 	}
 	ends, err := here.pin("refs/heads/" + slice)
 	if err != nil {
