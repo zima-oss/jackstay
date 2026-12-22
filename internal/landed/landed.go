@@ -52,7 +52,7 @@ func SectionOf(proj project.Project) (Section, error) {
 		}
 		return otherwise
 	}
-	return Section{Rules: rules, IDText: text("id", ""), Unit: text("unit", "pr"), Branch: text("branch", "main"),
+	return Section{Rules: rules, IDText: text("id", ""), Unit: text("unit", "pr"), Branch: cardsBranch(members),
 		Since: text("since", ""), FirstNew: text("first_new", ""), Snapshots: strings.Trim(text("snapshots", ""), "/")}, nil
 }
 
@@ -74,6 +74,8 @@ func (section Section) commitIsNew(date string) bool {
 // repo asks git about the project's repository.
 type repo struct {
 	git gitcli.Git
+	// remote is github.remote ("" when not set): resolveBranch looks at its branches first.
+	remote string
 }
 
 func (here repo) run(input []byte, args ...string) (string, error) {
@@ -96,7 +98,8 @@ func (here repo) succeeds(args ...string) bool {
 
 // resolveBranch is the ref `cards.branch` is read from: the remote-tracking copy where it is at or
 // ahead of the local branch (a worktree's local `main` is often behind), the local branch where that
-// is ahead, the remote-tracking one where they went apart.
+// is ahead, the remote-tracking one where they went apart. The remote is github.remote when it has
+// the branch, else origin, else the first one that has it.
 func (here repo) resolveBranch(branch string) (string, error) {
 	listed, err := here.run(nil, "remote")
 	if err != nil {
@@ -104,12 +107,9 @@ func (here repo) resolveBranch(branch string) (string, error) {
 	}
 	remotes := strings.Fields(listed)
 	ordered := []string{}
-	if slices.Contains(remotes, "origin") {
-		ordered = append(ordered, "origin")
-	}
-	for _, remote := range remotes {
-		if remote != "origin" {
-			ordered = append(ordered, remote)
+	for _, name := range append([]string{here.remote, "origin"}, remotes...) {
+		if slices.Contains(remotes, name) && !slices.Contains(ordered, name) {
+			ordered = append(ordered, name)
 		}
 	}
 	tracking := ""

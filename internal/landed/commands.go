@@ -142,7 +142,7 @@ func cardsCommand(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	here := repo{git: gitcli.Git{Dir: proj.Root}}
+	here := repoWith(gitcli.Git{Dir: proj.Root}, proj.Config)
 	ref := given.ref
 	if ref == "" {
 		if ref, err = here.resolveBranch(section.Branch); err != nil {
@@ -738,7 +738,7 @@ func rangeCommand(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	here := repo{git: gitcli.Git{Dir: proj.Root}}
+	here := repoWith(gitcli.Git{Dir: proj.Root}, proj.Config)
 	_, tip, _ := strings.Cut(args[0], "..")
 	tip = strings.TrimPrefix(tip, ".")
 	if tip == "" {

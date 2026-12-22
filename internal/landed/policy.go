@@ -1,0 +1,139 @@
+package landed
+
+import (
+	"strings"
+
+	"github.com/zima-oss/jackstay/internal/cards"
+	settings "github.com/zima-oss/jackstay/internal/config"
+	"github.com/zima-oss/jackstay/internal/gitcli"
+	"github.com/zima-oss/jackstay/internal/project"
+	"github.com/zima-oss/jackstay/internal/remote"
+)
+
+// Policy is a project's card policy: how its cards are named and where they are, and the switches
+// of a branch's binding to them, read from the committed jackstay.json on cards.branch. Every
+// command that reads the policy reads this one copy, whatever a checkout or a work branch says.
+type Policy struct {
+	// Ref is the ref cards.branch was read as (ResolveBranch), and Commit the commit it was at:
+	// everything of the policy, and the card files read with it, is that one commit's.
+	Ref, Commit string
+	Rules       cards.Rules
+	// Exclusive is cards.exclusive (off when not set) and BindingDefaults cards.binding_defaults
+	// (on when not set).
+	Exclusive, BindingDefaults bool
+}
+
+// ReadPolicy reads the card policy of the repository git asks. Which branch is cards.branch and
+// which remote is github.remote come from checkout, the jackstay.json of the caller's checkout; the
+// rest from the committed file on that branch. Nothing is fetched. A *project.Problem (exit 2) when
+// there is no such branch, or its file has no usable `cards` section.
+func ReadPolicy(git gitcli.Git, checkout settings.Config) (Policy, error) {
+	here := repoWith(git, checkout)
+	ref, err := here.resolveBranch(cardsBranch(checkout.Section("cards")))
+	if err != nil {
+		return Policy{}, err
+	}
+	commit, err := here.run(nil, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	if err != nil {
+		return Policy{}, err
+	}
+	commit = strings.TrimSpace(commit)
+	loaded, err := here.configAt(commit)
+	if err != nil {
+		return Policy{}, project.Fail("jackstay.json on %s (%s) cannot be used: %v", ref, short(commit), err)
+	}
+	members := loaded.Section("cards")
+	if members == nil {
+		return Policy{}, project.Fail("jackstay.json on %s (%s) has no `cards` section: this project has not taken up the `Card:` line",
+			ref, short(commit))
+	}
+	rules, err := cards.FromSection(members)
+	if err != nil {
+		return Policy{}, project.Fail("jackstay.json on %s (%s): %v", ref, short(commit), err)
+	}
+	policy := Policy{Ref: ref, Commit: commit, Rules: rules, BindingDefaults: true}
+	if value, set := members["exclusive"].(bool); set {
+		policy.Exclusive = value
+	}
+	if value, set := members["binding_defaults"].(bool); set {
+		policy.BindingDefaults = value
+	}
+	return policy, nil
+}
+
+// CardFile is where a card's file was found: the commit, and its path there.
+type CardFile struct {
+	Commit, Path string
+}
+
+// CardFiles are the files of the cards ids, by ID: a card's file at work (the branch's tip, or the
+// commit it starts from; "" for none) first, else the one on cards.branch. A card with neither is
+// left out.
+func (policy Policy) CardFiles(git gitcli.Git, work string, ids []string) (map[string]CardFile, error) {
+	here := repo{git: git}
+	found := map[string]CardFile{}
+	for _, commit := range []string{work, policy.Commit} {
+		if commit == "" {
+			continue
+		}
+		paths, err := here.treePaths(commit)
+		if err != nil {
+			return nil, err
+		}
+		files := policy.Rules.Files(paths)
+		for _, id := range ids {
+			if _, known := found[id]; !known && len(files[id]) > 0 {
+				found[id] = CardFile{Commit: commit, Path: files[id][0]}
+			}
+		}
+	}
+	return found, nil
+}
+
+// ResolveBranch is the ref cards.branch is read from in the repository git asks, for every command
+// that reads cards: the remote-tracking copy (that of github.remote first, when checkout, the
+// caller's jackstay.json, sets it), unless the local branch is ahead of it.
+func ResolveBranch(git gitcli.Git, checkout settings.Config) (string, error) {
+	return repoWith(git, checkout).resolveBranch(cardsBranch(checkout.Section("cards")))
+}
+
+// repoWith is the repository git asks, with the remote checkout's `github.remote` names.
+func repoWith(git gitcli.Git, checkout settings.Config) repo {
+	return repo{git: git, remote: remote.ConfiguredRemote(checkout.Section("github"))}
+}
+
+// cardsBranch is cards.branch of a `cards` section, "main" when it is not set.
+func cardsBranch(section map[string]any) string {
+	if name, _ := section["branch"].(string); name != "" {
+		return name
+	}
+	return "main"
+}
+
+// configAt is the jackstay.json at the top of commit, its `extends` read at the same commit (empty
+// without the file); an error when the file itself or its `cards` section is unusable.
+func (here repo) configAt(commit string) (settings.Config, error) {
+	read := func(relative string) ([]byte, bool, error) {
+		listed, err := here.run(nil, "ls-tree", "-z", "--full-tree", commit, "--", relative)
+		if err != nil || listed == "" {
+			return nil, false, err
+		}
+		data, err := here.run(nil, "show", commit+":"+relative)
+		return []byte(data), err == nil, err
+	}
+	data, exists, err := read(settings.Name)
+	if err != nil || !exists {
+		return nil, err
+	}
+	loaded, _, err := settings.ResolveData(data, read)
+	if err != nil {
+		return nil, err
+	}
+	problems := settings.SectionProblems(loaded)
+	for _, section := range []string{"", "cards"} {
+		if found := problems.Of(section); len(found) > 0 {
+			return nil, &settings.Error{Message: strings.Join(found, "; ")}
+		}
+	}
+	return loaded, nil
+}

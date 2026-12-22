@@ -84,6 +84,9 @@ forced remove of a worktree with changes, stays.) A file at schema 4 or 5 that s
 `guard.rules.git-worktree` still loads, and the entry has no effect; schema 6 refuses it, and the
 move to 6 drops it with a note. In a file you move by hand, delete the entry.
 
+**Which copy of `cards.branch` is read.** `jst cards` and `jst lint range` read the copy of the remote
+`github.remote` names, when it is set, before `origin`'s.
+
 ## Upgrading to 0.7.2
 
 0.7.2 reads `"jackstay_schema": 5`, and files at 1 to 4 as before. Schema 5 says which ignored
