@@ -1270,8 +1270,8 @@ has it), unless the local branch is ahead of it; `jst cards` reads the same one.
 branch and of the remote come from the checkout's file, whose `cards` and `github` sections must
 both be usable (else exit 2): a mistake in `github` never means another remote's copy. Nothing is fetched for it: `jst start` reads
 after its own fetch. A card's file is looked for at the commit the branch starts from, then on that
-branch (`Policy.CardFiles`). `jst start` is its one caller so far, and no command acts on
-`cards.exclusive` or `cards.binding_defaults` yet.
+branch (`Policy.CardFiles`). Its callers are `jst start`, `jst land` (after its fetch of the
+base, whose remote it asks first when the base is `cards.branch`: `ReadPolicyFetched`) and `jst batch add` (as last fetched); no command acts on `cards.exclusive` yet.
 
 **The name's lock.** A branch name has a clone-wide lock: an exclusive `flock` on
 `<git common dir>/jackstay/locks/branch-<hash of the name>.lock` (`cardbinding.Lock`, the shared
@@ -1339,9 +1339,9 @@ naming the file, never read as no card: a lost binding must not read as none. An
 folder, a write cut short (`.….partial`) included, is not read. `Cards` reads one branch's file;
 `Bound` lists the bindings of the branches the clone has, asked of git once, so the binding of a
 branch that is gone reads as none. A lookup that fails is said, never taken for no binding (a detached HEAD is no binding).
-Its readers are `jst land` without `--card`, which takes the bound cards for it
-([land.md](land.md) section 3), `jst batch add` (section 8.7), `jst cards held` and the board of cards
-(section 4.6); `jst review` and
+Its readers are `jst land`, which without `--card` takes the bound cards for it unless a flag or
+`cards.binding_defaults` says no ([land.md](land.md) section 3), `jst batch add` (section 8.7),
+`jst cards held` and the board of cards (section 4.6); `jst review` and
 `jst brief` never read it ([W-157](../decisions/W-157-jackstay-helps-the-harness-decides.md)).
 
 **A branch that goes without jst.** Its binding stays: a branch deleted and made again under the name
@@ -1391,9 +1391,16 @@ follows the last one). No file, ref or config key of jackstay's records it.
      name none) refuses the slice, exit 1, naming the set and the paths;
   3. the message: subject (`--subject`; without it, a slice of one own commit, merges aside, takes that commit's
      subject and a slice of several is exit 2), a blank line, the union (`cards.Rules.UnionOf`) of the bound cards
-     (`cardbinding`, first; each `(closes)` with `--closes`) and the Card lines of the slice's own
+     (`cardbinding`, first; each `(closes)` with `--closes`; none with `--no-binding-defaults`, or
+     with `cards.binding_defaults` false and no `--binding-defaults`: `--closes` is then exit 2) and
+     the Card lines of the slice's own
      commits (`TIP ^HEAD ^DEFAULT`, and `^PREV` on a re-add), the slice's revert lines, and
-     `Batch-member: SLICE@TIP`. With `--closes`, `card-closes-open` judged at TIP is a warning;
+     `Batch-member: SLICE@TIP`. With `--closes`, `card-closes-open` judged at TIP is a warning.
+     The card policy is that of `cards.branch` as last fetched (section 8.5); without one, a slice
+     that is not bound, or added with `--no-binding-defaults`, goes in with its items kept as written
+     and no `bound cards:` line, and a bound one is exit 2. When the slice is bound or one of the two flags is
+     given, `bound cards: ID, ID (policy at COMMIT)`, or `none`, is said on standard output before
+     the merge;
   4. **first add**: the merge's tree (`git merge-tree --write-tree`) must write over no untracked
      file (sync's check), then `git merge --squash --no-overwrite-ignore TIP` and one commit. A
      conflict is left in place, the message written to `SQUASH_MSG`, exit 1 (when it cannot be

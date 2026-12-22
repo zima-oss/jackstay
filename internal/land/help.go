@@ -3,7 +3,8 @@ package land
 // help is `jst land --help`.
 const help = `usage:
   jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes [ID]]... [--reason TEXT]
-           [--prepare | --confirm] [--plan] [--timeout S] [--interval S] [--lines N]
+           [--binding-defaults | --no-binding-defaults] [--prepare | --confirm] [--plan]
+           [--timeout S] [--interval S] [--lines N]
   jst land status [--change N|URL]
   jst land find (--head BRANCH | --search TEXT) [--repo URL] [--state STATE] [--wait S]
 
@@ -40,11 +41,18 @@ moved", never re-checked, and the refusal names what it looked for.
                    (closes) or a Batch-member: line one of the branch's commits gives is refused,
                    with the lines to paste (card-line-incomplete)
                    Without --card, the cards the branch is bound to (jst start --card) stand in for
-                   it: they join the commits' lines in a new change request's description; an open
-                   one, or a --body-file, is left as it is unless --closes is given
+                   it, unless cards.binding_defaults is false: they join the commits' lines in a
+                   new change request's description; an open one, or a --body-file, is left as it
+                   is unless --closes is given. The base must have a cards section; where its
+                   cards.unit is commit, none is taken
   --closes [ID]    the change finishes the cards (--card's, else the bound ones): all of them,
                    or the one named (repeatable); they are written ID (closes), and each card's
                    file in the merge must say state done or verified (card-closes-open)
+  --binding-defaults, --no-binding-defaults
+                   take the cards the branch is bound to, or leave them, whatever
+                   cards.binding_defaults says (default true; read from the committed jackstay.json
+                   on cards.branch, after the base is fetched; another cards.branch is read as last
+                   fetched). --card wins over both. With the bound cards left, --closes needs --card
   --reason TEXT    why the change is no card's work (with --card none)
   --prepare        stop ready for a person, whatever land.autonomy says
   --confirm        a person at a terminal types the change's number to merge it; the policy and
@@ -56,6 +64,13 @@ moved", never re-checked, and the refusal names what it looked for.
 
   status           where this branch and its change request stand
   find             one change request by head branch or search text; none found is exit 1
+
+When the branch is bound to cards, or one of the two flags is given, and the base has a cards
+section, standard output says which bound cards this call takes into the description:
+"bound cards: ID, ID (policy at COMMIT)", or "bound cards: none (policy at COMMIT)". The line comes
+with the plan, and again at the end when a change request is open, naming then only the cards its
+description holds. When the policy cannot be read there is no line: a call that would take the bound
+cards is refused, and any other goes on.
 
 The last line on standard error is "jst land: STATE".
 exit: 0 landed (merged; with --confirm on a base with a merge queue, merged by the host's queue

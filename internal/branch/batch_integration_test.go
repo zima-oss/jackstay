@@ -431,3 +431,140 @@ func compactJSON(t *testing.T, text string) string {
 	}
 	return strings.TrimSpace(out.String())
 }
+
+// batchKeys are the keys newBatchFixtureWith takes besides the cards section.
+const batchKeys = `"land": {"autonomy": "prepare"}`
+
+// cardsFile is a jackstay.json whose cards section has more members.
+func cardsFile(unit, more string) string {
+	return `{"jackstay_schema": 6, "cards": {"dir": "docs/cards", "id": "T-[0-9]+", "unit": "` + unit + `", "since": "2026-01-01"` + more + `}, ` + batchKeys + `}`
+}
+
+// policy pushes a jackstay.json to main, the cards branch, and gives its commit.
+func (fix *batchFixture) policy(text string) string {
+	fix.t.Helper()
+	fix.write(fix.root, "jackstay.json", text)
+	fix.git(fix.root, "add", "jackstay.json")
+	fix.git(fix.root, "commit", "-qm", "the policy", "--allow-empty")
+	fix.git(fix.root, "push", "-q", "origin", "main")
+	return fix.git(fix.root, "rev-parse", "HEAD")
+}
+
+// Whether a slice's bound cards go into its member commit: a flag of the call, then
+// cards.binding_defaults of the committed file on cards.branch (default on, whatever cards.unit
+// says). The line on standard output says which were taken.
+func TestBatchAddTakesTheBoundCardsByFlagAndKey(t *testing.T) {
+	const off = `, "binding_defaults": false`
+	for _, row := range []struct {
+		name, unit, key string
+		args            []string
+		card, names     string
+	}{
+		{"unset", "pr", "", nil, "Card: T-1, T-2", "T-1"},
+		{"false", "pr", off, nil, "Card: T-2", "none"},
+		{"false and --binding-defaults", "pr", off, []string{"--binding-defaults"}, "Card: T-1, T-2", "T-1"},
+		{"unset and --no-binding-defaults", "pr", "", []string{"--no-binding-defaults"}, "Card: T-2", "none"},
+		{"lines in the commits, unset", "commit", "", nil, "Card: T-1, T-2", "T-1"},
+		{"lines in the commits, false", "commit", off, nil, "Card: T-2", "none"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			fix := newBatchFixtureWith(t, batchKeys)
+			commit := fix.policy(cardsFile(row.unit, row.key))
+			place := fix.slice("one", []string{"T-1"}, sliceCommit{"one: work\n\nCard: T-2", map[string]string{"one.txt": "1\n"}})
+			tip := fix.git(place, "rev-parse", "HEAD")
+			got := fix.add(append([]string{"one"}, row.args...)...)
+			got.want(t, 0)
+			line := "bound cards: " + row.names + " (policy at " + commit[:10] + ")\n"
+			if strings.Count(got.stdout, "bound cards:") != 1 || !strings.Contains(got.stdout, line) || strings.Contains(got.stderr, "bound cards:") {
+				t.Errorf("stdout %q, stderr %q, want one %q on stdout", got.stdout, got.stderr, line)
+			}
+			if message, want := fix.message(fix.batch, "HEAD"), "one: work\n\n"+row.card+"\nBatch-member: one@"+tip; message != want {
+				t.Errorf("message %q, want %q", message, want)
+			}
+		})
+	}
+}
+
+// --closes with the bound cards off is refused naming --binding-defaults, and so are both flags
+// together: the batch is left as it was. An unbound slice says nothing without a flag.
+func TestBatchAddWithTheBoundCardsOff(t *testing.T) {
+	fix := newBatchFixtureWith(t, batchKeys)
+	fix.policy(cardsFile("pr", `, "binding_defaults": false`))
+	fix.slice("one", []string{"T-1"}, sliceCommit{"one: work", map[string]string{"one.txt": "1\n"}})
+	fix.slice("two", nil, sliceCommit{"two: work", map[string]string{"two.txt": "2\n"}})
+	head := fix.git(fix.batch, "rev-parse", "HEAD")
+	fix.add("one", "--closes").want(t, 2, "`cards.binding_defaults` is false", "--binding-defaults takes them")
+	fix.add("one", "--closes", "--no-binding-defaults").want(t, 2, "(--no-binding-defaults)", "--binding-defaults takes them")
+	fix.add("one", "--binding-defaults", "--no-binding-defaults").want(t, 2, "give one")
+	if fix.git(fix.batch, "rev-parse", "HEAD") != head {
+		t.Fatal("a refused add changed the batch")
+	}
+	got := fix.add("two")
+	got.want(t, 0)
+	if strings.Contains(got.stdout, "bound cards:") {
+		t.Errorf("an unbound slice without a flag: %q", got.stdout)
+	}
+	fix.add("one", "--closes", "--binding-defaults").want(t, 0, "bound cards: T-1 (policy at ")
+	if message := fix.message(fix.batch, "HEAD"); !strings.Contains(message, "\nCard: T-1 (closes)\n") {
+		t.Errorf("message %q", message)
+	}
+}
+
+// The key, and the rule an ID is read by, are those of cards.branch: what the slice and the batch's
+// checkout say, committed or not, changes neither.
+func TestBatchAddReadsThePolicyFromCardsBranch(t *testing.T) {
+	const off = `, "binding_defaults": false`
+	for _, row := range []struct{ name, main, elsewhere, names string }{
+		{"on there", "", off, "T-1"},
+		{"off there", off, `, "binding_defaults": true`, "none"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			fix := newBatchFixtureWith(t, batchKeys)
+			commit := fix.policy(cardsFile("pr", row.main))
+			said := cardsFile("pr", row.elsewhere)
+			fix.commitIn(fix.batch, sliceCommit{"the batch's own file", map[string]string{"jackstay.json": said}})
+			place := fix.slice("one", []string{"T-1"},
+				sliceCommit{"one: work", map[string]string{"one.txt": "1\n", "jackstay.json": said}})
+			fix.write(place, "jackstay.json", said+"\n")
+			fix.add("one").want(t, 0, "bound cards: "+row.names+" (policy at "+commit[:10]+")")
+			if message := fix.message(fix.batch, "HEAD"); strings.Contains(message, "Card: T-1") != (row.names == "T-1") {
+				t.Errorf("message %q", message)
+			}
+		})
+	}
+}
+
+// A bound card cards.id does not match would be dropped from the line: refused, unless the call
+// leaves the bound cards.
+func TestBatchAddRefusesABoundCardThePolicyCannotRead(t *testing.T) {
+	fix := newBatchFixtureWith(t, batchKeys)
+	fix.slice("one", []string{"T-1"}, sliceCommit{"one: work", map[string]string{"one.txt": "1\n"}})
+	fix.bind("one", "OLD-1")
+	fix.add("one").want(t, 2, "OLD-1, which is no card ID", "--no-binding-defaults")
+	fix.add("one", "--no-binding-defaults").want(t, 0, "bound cards: none (policy at ")
+}
+
+// A project without a card policy on cards.branch gathers slices all the same, its commits' lines
+// as written.
+func TestBatchAddWithoutACardPolicy(t *testing.T) {
+	fix := newBatchFixtureWith(t, batchKeys)
+	fix.policy(`{"jackstay_schema": 6, ` + batchKeys + `}`)
+	fix.slice("one", nil, sliceCommit{"one: work\n\nCard: ANY-1", map[string]string{"one.txt": "1\n"}})
+	got := fix.add("one", "--no-binding-defaults")
+	got.want(t, 0)
+	if message := fix.message(fix.batch, "HEAD"); strings.Contains(got.stdout, "bound cards:") || !strings.Contains(message, "\nCard: ANY-1\n") {
+		t.Errorf("stdout %q, message %q", got.stdout, message)
+	}
+}
+
+// A batch needs no jst batch new: a worktree a harness made with git, whose first commit is
+// `Batch: NAME`, takes members and is shown.
+func TestABatchInAWorktreeMadeWithoutJst(t *testing.T) {
+	fix := newBatchFixtureWith(t, batchKeys)
+	fix.slice("one", []string{"T-1"}, sliceCommit{"one: work", map[string]string{"one.txt": "1\n"}})
+	place := filepath.Join(fix.base, "harness")
+	fix.git(fix.root, "worktree", "add", "-q", "-b", "gathered", place, "origin/main")
+	fix.git(place, "commit", "-q", "--allow-empty", "-m", "Batch: gathered")
+	fix.in(place, runBatchAdd, "one").want(t, 0, "bound cards: T-1 (policy at ", "added to batch gathered")
+	fix.in(place, runBatchShow).want(t, 0, "one", "T-1")
+}

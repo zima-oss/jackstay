@@ -57,14 +57,43 @@ the first. When a binding of another checked-out branch cannot be read (its file
 start goes on and its output names the file; `jst cards held` fails (exit 2) and names it. Delete the
 file to unbind that branch. Other clones of the repository are not seen.
 
-`jst land` without `--card` names the bound cards in a new change request's description, beside the
-commits' own `Card:` lines; `--closes` finishes them all, `--closes ID` one of them. `jst batch add`
-writes a slice's bound cards into its commit's `Card:` line. Reviews and briefs do not read the
-binding.
-
 ```sh
 jst start fix-parser --card T-140
 ```
+
+### Cards a branch is bound to
+
+`jst land` without `--card` names the bound cards in a new change request's description, beside the
+commits' own `Card:` lines; `--closes` finishes them all, `--closes ID` one of them. An open change
+request, or a `--body-file`, keeps its description unless `--closes` is given. `jst batch add`
+writes a slice's bound cards into its commit's `Card:` line. Reviews and briefs do not read the
+binding.
+
+What decides, first to last: `--card` (`jst land` only), which leaves the bound cards out;
+`--binding-defaults` or `--no-binding-defaults`; `cards.binding_defaults` in `jackstay.json`
+(default true). The key is that of the committed file on `cards.branch`, whatever the checkout or the
+work branch says. `jst land` reads it after it fetches the base; when `cards.branch` is another
+branch, it is read as last fetched, as `jst batch add` always reads it. With the bound cards left out,
+`--closes` without `--card` is refused (exit 2). `jst land` takes no bound card where the base has no
+`cards` section, or where its `cards.unit` is `commit`: the lines are then the commits'.
+
+Both commands say on standard output which bound cards they took:
+
+```
+bound cards: T-140 (policy at 3f2a91c04d)
+```
+
+`none` stands for the IDs when none was taken, and the commit is the one the key was read at. The
+line is there when the branch is bound to a card or one of the two flags was given. `jst land` says it
+with its plan, and again at the end when a change request is open, after the checks' output; that last
+line names only the cards the description of the change request then holds. No line is printed when
+the policy on `cards.branch` cannot be read: a call that would take the bound cards is refused (exit
+2), and any other goes on without them. A
+branch made again under the name of a deleted one is bound as that one was, and this line is where a
+landing shows it.
+
+`jst land` on a batch keeps every card its member commits name, whatever its own flags: a bound card
+is left out at `jst batch add`.
 
 ## Bring a branch up to date: `jst sync`
 
@@ -102,7 +131,8 @@ its commits; nothing else is stored.
   slice into one commit (`git merge --squash`, never a rebase). Its message is `--subject` (for a
   slice of one commit, merges aside, that commit's subject may stand in; a slice of several needs `--subject`,
   else exit 2), one `Card:` line naming every card the slice's commits name
-  and the cards the slice is bound to (`jst start --card`; `--closes` writes them `(closes)`), the
+  and the cards the slice is bound to (`jst start --card`, [above](#cards-a-branch-is-bound-to);
+  `--closes` writes them `(closes)`), the
   slice's revert lines, and `Batch-member: SLICE@TIP`. `jst land` copies every `Batch-member:`
   line into the description, so they reach the default branch. `--closes` warns when the card's
   file at the slice's tip does not say `done` or `verified`: `jst land` would refuse the batch.
@@ -236,7 +266,8 @@ jst checks run-wait release --ref main
 
 ```text
 jst land [--change N|URL] [--title T] [--body-file F] [--card ID]... [--closes [ID]]... [--reason TEXT]
-         [--prepare | --confirm] [--plan] [--timeout S] [--interval S] [--lines N]
+         [--binding-defaults | --no-binding-defaults] [--prepare | --confirm] [--plan]
+         [--timeout S] [--interval S] [--lines N]
 jst land status [--change N|URL]
 jst land find (--head BRANCH | --search TEXT) [--repo URL] [--state STATE] [--wait S]
 ```

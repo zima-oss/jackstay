@@ -92,6 +92,11 @@ In a sandboxed Claude Code session, `jst setup`, run once outside the sandbox, g
 each stage with open cards, and `--json` a `stages` member for each repository. Neither changes its
 exit status.
 
+**Bound cards in the `Card:` line.** `jst land` without `--card`, and `jst batch add`, take the cards
+a branch is bound to; a branch nobody bound lands as before. `"binding_defaults": false` in `cards`
+turns that off for the project, and `--no-binding-defaults` for one call
+([how](branches-and-github.md#cards-a-branch-is-bound-to)).
+
 **Which copy of `cards.branch` is read.** `jst cards` and `jst lint range` read the copy of the remote
 `github.remote` names, when it is set, before `origin`'s. So they refuse (exit 2) a `github` section
 that cannot be used, one without `account` for example, as `jst start` does; `jst check` names the
