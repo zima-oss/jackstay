@@ -51,8 +51,7 @@ Release candidates, `vX.Y.Z-rc.N`, are GitHub prereleases published before a rel
 tried first; each is signed, notarised and attested as a release is. Without `JACKSTAY_VERSION` the
 script installs the newest release, never a candidate: name one to install it. A project may pin a
 candidate (`adopt.pin: "v0.8.0-rc.1"`); a candidate reads the `jackstay.json` schema of its release,
-but the schema may still grow between candidates, so a file written for a later candidate can be
-refused by an earlier one.
+and from the first candidate on that schema gains no keys.
 
 The default checksum only guards against a damaged download: the archive and `checksums.txt` come
 from the same place, so it does not prove where the release came from, and the installer prints an
