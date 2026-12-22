@@ -440,7 +440,7 @@ func TestFoldersInside(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			reads := 0
-			sources := cwdSources{uid: ownUID,
+			sources := cwdSources{uid: ownUID, pause: func(time.Duration) {},
 				read: func() (map[int]procs.Process, error) {
 					reads++
 					table := map[int]procs.Process{}
@@ -459,8 +459,60 @@ func TestFoldersInside(t *testing.T) {
 				!slices.Equal(view.Unseen, test.unseen) {
 				t.Fatalf("view %+v err %v; want inside %v complete %v unseen %v", view, err, test.inside, test.complete, test.unseen)
 			}
-			if reads != 2 {
+			// Read again only for processes lsof did not name, while they may be ending.
+			if (reads == 2) == (len(test.unseen) > 0) {
 				t.Fatalf("the table read %d times", reads)
+			}
+		})
+	}
+}
+
+// A process lsof did not name that ends soon after the look proves nothing about what lsof can see; one
+// that still runs a second later, and a crowd of them at once, do.
+func TestAProcessThatWasEndingIsNotUnseen(t *testing.T) {
+	const quick, stuck = 101, 102
+	named := "p100\nfcwd\nn/elsewhere\n"
+	for _, test := range []struct {
+		name string
+		// unnamed are the processes lsof leaves out; ended says one of them is gone after that many pauses.
+		unnamed []int
+		ended   func(pid, pauses int) bool
+		how     string
+		unseen  []int
+		pauses  int
+	}{
+		{"it ended", []int{quick}, func(_, pauses int) bool { return pauses >= 3 }, "gone", nil, 3},
+		{"it became a zombie", []int{quick}, func(_, pauses int) bool { return pauses >= 1 }, "zombie", nil, 1},
+		{"its id was given again", []int{quick}, func(_, pauses int) bool { return pauses >= 1 }, "again", nil, 1},
+		{"one ended, one runs on", []int{quick, stuck}, func(pid, _ int) bool { return pid == quick }, "gone", []int{stuck}, int(endingTime / endingStep)},
+		{"a crowd is not waited for", []int{101, 102, 103, 104, 105, 106, 107, 108, 109}, func(int, int) bool { return true }, "gone",
+			[]int{101, 102, 103, 104, 105, 106, 107, 108, 109}, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			pauses := 0
+			sources := cwdSources{uid: ownUID, pause: func(time.Duration) { pauses++ },
+				list: func(context.Context) ([]byte, bool, error) { return []byte(named), true, nil },
+				read: func() (map[int]procs.Process, error) {
+					table := map[int]procs.Process{100: row(100, 1, 100, 100, 5)}
+					for _, pid := range test.unnamed {
+						entry := row(pid, 1, pid, pid, 6)
+						if pauses > 0 && test.ended(pid, pauses) {
+							switch test.how {
+							case "gone":
+								continue
+							case "zombie":
+								entry.Zombie = true
+							case "again":
+								entry = row(pid, 1, pid, pid, 99)
+							}
+						}
+						table[pid] = entry
+					}
+					return table, nil
+				}}
+			view, err := foldersInside(context.Background(), t.TempDir(), sources)
+			if err != nil || !slices.Equal(view.Unseen, test.unseen) || view.Complete != (len(test.unseen) == 0) || pauses != test.pauses {
+				t.Fatalf("view %+v err %v after %d pauses; want unseen %v after %d", view, err, pauses, test.unseen, test.pauses)
 			}
 		})
 	}

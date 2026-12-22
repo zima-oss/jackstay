@@ -8,9 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/zima-oss/jackstay/internal/procs"
 )
@@ -21,7 +23,17 @@ type cwdSources struct {
 	// list is `lsof -a -d cwd -F pn`'s output; exited says it ended with status 0.
 	list func(ctx context.Context) (output []byte, exited bool, err error)
 	uid  int
+	// pause waits between two reads of the table while unseen processes may be ending.
+	pause func(time.Duration)
 }
+
+// A process lsof did not name is given endingTime to end, looked for every endingStep, when they are at
+// most endingMost: more are the agent sandbox's, not processes that happen to end.
+const (
+	endingTime = time.Second
+	endingStep = 20 * time.Millisecond
+	endingMost = 8
+)
 
 // View is what FoldersInside saw.
 type View struct {
@@ -31,7 +43,7 @@ type View struct {
 	// each one that ran throughout its walk.
 	Complete bool
 	// Unseen are the processes of this account that ran throughout lsof's walk and whose folder it
-	// did not name, by id; empty when lsof itself could not report.
+	// did not name, by id, and did not end soon after; empty when lsof itself could not report.
 	Unseen []int
 }
 
@@ -48,8 +60,13 @@ type View struct {
 // of the implementation spec gives the measurement). A session that works in a folder has processes
 // that live there longer than a look (its agent, its shell, `jst bg`), and those hold it; `jst tidy
 // --fix` looks again just before it removes anything.
+//
+// A process that is ending is in the table and not in lsof's answer: on Linux lsof leaves out one
+// whose main thread is a zombie, which the table counts as running until its last thread has gone
+// (the memory of a large one is given back first). So the few that lsof did not name are looked for
+// again, for a second at most. One that has ended works nowhere; one that still runs is unseen.
 func FoldersInside(ctx context.Context, folder string) (View, error) {
-	return foldersInside(ctx, folder, cwdSources{read: procs.ReadTable, list: runLsof, uid: os.Getuid()})
+	return foldersInside(ctx, folder, cwdSources{read: procs.ReadTable, list: runLsof, uid: os.Getuid(), pause: time.Sleep})
 }
 
 func runLsof(ctx context.Context) ([]byte, bool, error) {
@@ -111,12 +128,36 @@ func foldersInside(ctx context.Context, folder string, sources cwdSources) (View
 			view.Unseen = append(view.Unseen, pid)
 		}
 	}
+	if exited && len(view.Unseen) <= endingMost {
+		if view.Unseen, err = stillRunning(ctx, view.Unseen, after, sources); err != nil {
+			return View{}, err
+		}
+	}
 	sort.Ints(view.Unseen)
 	view.Complete = exited && len(view.Unseen) == 0
 	if !exited {
 		view.Unseen = nil
 	}
 	return view, nil
+}
+
+// stillRunning are those of pids, running in table, that have not ended within endingTime.
+func stillRunning(ctx context.Context, pids []int, table map[int]procs.Process, sources cwdSources) ([]int, error) {
+	for waited := time.Duration(0); waited < endingTime && len(pids) > 0; waited += endingStep {
+		sources.pause(endingStep)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		now, err := sources.read()
+		if err != nil {
+			return nil, err
+		}
+		pids = slices.DeleteFunc(pids, func(pid int) bool {
+			row, found := now[pid]
+			return !found || row.Zombie || row.StartMicros != table[pid].StartMicros
+		})
+	}
+	return pids, nil
 }
 
 // parseLsof reads lsof's field output: a `p` line starts a process, its `n` line is the folder;

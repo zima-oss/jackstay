@@ -14,7 +14,7 @@ import (
 
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/procs"
-	"github.com/zima-oss/jackstay/internal/proctree"
+	"github.com/zima-oss/jackstay/internal/tidy/internal/look"
 )
 
 // tree is one record of `git worktree list --porcelain -z`.
@@ -269,10 +269,10 @@ type seen struct {
 // is complete.
 type processView func(ctx context.Context, folder string) (seen, error)
 
-// realProcesses is proctree's view (lsof checked against the process table, a process it missed
-// asked about again by its id), named from the table.
+// realProcesses is proctree's view (lsof checked against the process table, a process it missed given
+// a moment to end), named from the table.
 func realProcesses(ctx context.Context, folder string) (seen, error) {
-	view, err := proctree.FoldersInside(ctx, folder)
+	view, err := look.Folders(ctx, folder)
 	if err != nil {
 		return seen{}, err
 	}
@@ -314,8 +314,8 @@ func processReasons(found seen, err error) []reason {
 	switch {
 	case found.complete:
 	case len(found.unseen) > 0 && len(found.unseen) <= 8:
-		// A few processes of this account that lsof never named, asked about again by id: a
-		// process it cannot see (another account's view of it), not the sandbox.
+		// A few processes of this account that lsof never named and that did not end meanwhile: a
+		// process it cannot see, not the sandbox.
 		reasons = append(reasons, reason{ID: whyProcessPartial,
 			Detail: "lsof never named the working folder of " + named(found.unseen) +
 				", still running, so whether it works there is unknown"})
