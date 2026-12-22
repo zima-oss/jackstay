@@ -1349,7 +1349,8 @@ follows the last one). No file, ref or config key of jackstay's records it.
   `PathSet.Matches`, in any case, as `land.alone` is: a rule that names suspects judges more, never
   less. The members touching one are printed with the set and paths, exit 0; none is a line on
   stdout, exit 3, apart from git refusing (exit 1), so a program can tell "no member" from "not
-  known". `--json` gives `{check, batch, members: [{branch, tip, sets: [{set, paths}]}]}`. The
+  known". `--json` gives `{check, batch, members: [{branch, tip, sets: [{set, paths}]}]}`, which
+  `jst mcp`'s `batch.blame` answers with. The
   answer is as fine as the map: one umbrella check mapped to every set names most members.
 - **After landing**, a slice that does not overlap another adds nothing to the default branch
   (`adds-nothing`, section 8.4). Slices that touched the same lines, or whose lines a later slice

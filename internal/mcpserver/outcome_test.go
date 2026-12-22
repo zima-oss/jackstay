@@ -25,6 +25,7 @@ var helpOf = map[string]string{
 	opChecksStatus: "checks", opChecksWait: "checks", opReviewRun: "review", opReviewCheck: "review check",
 	opBranchStart: "start", opCardsFromReview: "cards new", opCardsHeld: "cards held",
 	opBatchNew: "batch new", opBatchAdd: "batch add", opBatchShow: "batch show",
+	opBatchBlame: "batch blame",
 	opLandStatus: "checks", // "exit as for jst checks status"
 	opLandPlan:   "land", opLandRun: "land", opLandConfirm: "land",
 }
@@ -151,6 +152,7 @@ func TestEachOperationsWords(t *testing.T) {
 		opBatchNew:        {"started", "failed", "refused", "exit 3", "exit 4"},
 		opBatchAdd:        {"added", "not added", "refused", "exit 3", "exit 4", "unexpected"},
 		opBatchShow:       {"shown", "failed", "refused", "exit 3", "exit 4", "unexpected"},
+		opBatchBlame:      {"named", "failed", "refused", "none", "exit 4", "unexpected"},
 		opLandRun:         {"exit 0", "exit 1", "exit 2", "exit 3", "exit 4", "exit 5", "exit 6"}, // read from its last line
 		opLandConfirm:     {"exit 0", "exit 1", "exit 2", "exit 3", "exit 4", "exit 5", "exit 6"},
 	}

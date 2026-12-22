@@ -26,7 +26,7 @@ inside it is refused with `not_a_checkout`, and nothing runs.
 |---|---|
 | Status | `status.repository` (`jst status`), `status.doctor` (`jst doctor`) |
 | Branches | `branch.start` (`jst start NAME --card ID`) |
-| Batches | `batch.new`, `batch.add`, `batch.show` (`jst batch`) |
+| Batches | `batch.new`, `batch.add`, `batch.show`, `batch.blame` (`jst batch`) |
 | Cards | `cards.new_from_review` (`jst cards new --from-review`), `cards.held` (`jst cards held`) |
 | Tests | `test.list`, `test.last`, `test.run` (a scope, `changed` or `uncovered`) |
 | Checks | `checks.status`, `checks.wait` |
@@ -118,6 +118,11 @@ changed: a slice that lands alone, a rewritten slice, a re-add that conflicts), 
 first add stopped at a conflict and left the checkout mid-squash. Then `batch_add.conflict` names
 the `files` still unmerged and `next`, what to run: resolve them, `git add` them and
 `git commit --no-edit --cleanup=strip` (the message is ready), or `git reset --merge`.
+
+`batch.blame` is `jst batch blame CHECK --json`: for a `check` that failed on the batch, `report`
+lists the `members` whose own diff touches what the check judges (`test.checks`), each with its
+`branch`, `tip` and `sets`. Its `outcome` is `named`, `none` (exit 3: no member touches those sets)
+or `failed` (exit 1: git refused, so nothing is known: a member's tip is not in this clone, say).
 
 ## Landing and the person's merge
 

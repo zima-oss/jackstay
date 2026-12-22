@@ -105,8 +105,8 @@ What changed in each jackstay release, newest first. The form follows
 - `jst mcp`, a stdio MCP server that gives an agent jackstay's commands as operations with typed
   inputs and structured results: `status.repository`, `status.doctor`, `test.list`, `test.last`,
   `test.run`, `checks.status`, `checks.wait`, `review.run`, `review.check`, `branch.start`,
-  `cards.new_from_review`, `cards.held`, `batch.new`, `batch.add`, `batch.show`, `land.status`,
-  `land.plan`, `land.run`, `land.confirm`, `runs.status` and `runs.list`. Each runs the `jst`
+  `cards.new_from_review`, `cards.held`, `batch.new`, `batch.add`, `batch.show`, `batch.blame`,
+  `land.status`, `land.plan`, `land.run`, `land.confirm`, `runs.status` and `runs.list`. Each runs the `jst`
   command in the checkout, and `outcome` has a word for each exit status the command can end with:
   `land.plan` is `planned` once the plan is printed, `land.status` `reported` when nothing is
   against the change or none is open (W-158). `branch.start` is
@@ -116,7 +116,8 @@ What changed in each jackstay release, newest first. The form follows
   `branch.start`; `batch.add` is a run too, one per batch at a time, and `runs.status` of an ended
   add gives `batch_add`: its outcome (`added`, `nothing to add`, `not added`, `refused`, or
   `conflict` with the files still unmerged and what to run when a first add left the checkout
-  mid-squash); `batch.show` gives `jst batch show --json`;
+  mid-squash); `batch.show` gives `jst batch show --json`, and `batch.blame`
+  `jst batch blame CHECK --json`, `none` when no member is named and `failed` when git refused;
   `cards.new_from_review` answers with the new card's id and path; `land.plan` and `land.run` take
   `closes_all` (every card) or `closes`, the cards finished (`--closes ID`), and refuse a card that
   is not among the change's or the branch's cards (W-154). Each call is an `mcp.call` span in the

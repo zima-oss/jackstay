@@ -59,6 +59,8 @@ var outcomeWords = map[string]map[int]string{
 	// addedBy tells batch.add's `nothing to add` and `conflict` apart.
 	opBatchAdd:  {0: "added", 1: "not added", 2: "refused", 5: "unexpected"},
 	opBatchShow: {0: "shown", 1: "failed", 2: "refused", 5: "unexpected"},
+	// 3 is an answer (no member touches the check's sets), 1 none.
+	opBatchBlame: {0: "named", 1: "failed", 2: "refused", 3: "none", 5: "unexpected"},
 	// land.status ends as checks.status does, but 0 is no word on the checks: no change request may
 	// be open.
 	opLandStatus: {0: "reported", 1: "not green", 2: "invalid", 3: "pending", 4: "moved", 5: "unexpected"},
