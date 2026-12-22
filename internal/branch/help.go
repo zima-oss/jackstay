@@ -160,7 +160,9 @@ worktree, separated by tabs. Two binds made before either branch is checked out 
                  whatever cards.exclusive says
   --shared       bind a held card even where cards.exclusive is true
   --json         one JSON object on stdout and no such lines: {"branch", "cards", "held": [{"card",
-                 "branch", "worktree"}]}, cards being all the branch is bound to now; at exit 3
+                 "branch", "worktree"}]}, cards being all the branch is bound to now, and
+                 "unreadable": [FILE] beside them when bindings that cannot be read may hide a
+                 holder; at exit 3
                  {"error": {"code": "held", "message"}, "branch", "held"}; at any other exit
                  {"error": {"code", "message"}}, the code failed, invalid, busy or unexpected.
                  Errors and warnings are on stderr too

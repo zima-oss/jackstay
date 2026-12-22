@@ -16,6 +16,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/flock"
+	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/landed"
 	"github.com/zima-oss/jackstay/internal/project"
 )
@@ -58,6 +59,8 @@ type bindResult struct {
 	// cards are all the branch is bound to now, and removed those an unbind took out.
 	cards, removed []string
 	held           []cardbinding.Holding
+	// unreadable are the binding files that may hide a holder.
+	unreadable []string
 	// notes are what else to say: on stdout, or on stderr with --json.
 	notes []string
 }
@@ -86,10 +89,11 @@ func runBind(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	return bindingCommand{name: "cards bind", usage: bindUsage, needsID: true, do: bind,
 		report: func(result bindResult) any {
 			return struct {
-				Branch string                `json:"branch"`
-				Cards  []string              `json:"cards"`
-				Held   []cardbinding.Holding `json:"held"`
-			}{result.branch, listOf(result.cards), listOf(result.held)}
+				Branch     string                `json:"branch"`
+				Cards      []string              `json:"cards"`
+				Held       []cardbinding.Holding `json:"held"`
+				Unreadable []string              `json:"unreadable,omitempty"`
+			}{result.branch, listOf(result.cards), listOf(result.held), result.unreadable}
 		},
 		say: func(result bindResult, stdout io.Writer) {
 			sayBound(stdout, result.branch, result.cards, result.held)
@@ -118,11 +122,7 @@ func runUnbind(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 // parse reads the command's words. asJSON is right whatever else is wrong with them, so that an
 // error is answered in the form the caller reads.
 func (command bindingCommand) parse(args []string) (request bindRequest, asJSON bool, err error) {
-	options := args
-	if end := slices.Index(args, "--"); end >= 0 {
-		options = args[:end]
-	}
-	asJSON = slices.Contains(options, "--json")
+	asJSON = slices.Contains(args, "--json")
 	switches := map[string]*bool{"--json": new(bool)}
 	if command.needsID {
 		switches["--exclusive"], switches["--shared"] = &request.exclusive, &request.shared
@@ -139,6 +139,9 @@ func (command bindingCommand) parse(args []string) (request bindRequest, asJSON 
 	case len(branches) == 1 && branches[0] == "":
 		// A caller's unset variable must not mean the checked-out branch.
 		return request, asJSON, errors.New("--branch is empty")
+	case len(branches) == 1 && strings.HasPrefix(branches[0], "-"):
+		// The name was left out and the next option taken for it; git names no branch so.
+		return request, asJSON, fmt.Errorf("--branch needs a branch's name, not %s", branches[0])
 	case request.exclusive && request.shared:
 		return request, asJSON, errBothModes
 	}
@@ -233,14 +236,7 @@ func bind(request bindRequest, workDir string) (bindResult, error) {
 	if err := here.hasBranch(branch); err != nil {
 		return result, err
 	}
-	tip, err := here.line("rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
-	if err != nil {
-		return result, refused("branch %s has no commit: %s", branch, gitSaid(err, 300))
-	}
-	if !treeID.MatchString(tip) {
-		return result, unexpected("git rev-parse gave %q for branch %s, not a commit", tip, branch)
-	}
-	if err := bindable(policy, here, branch, tip, request.ids); err != nil {
+	if err := mayBind(policy, branch); err != nil {
 		return result, err
 	}
 	exclusive := refusesHeld(policy, request.exclusive, request.shared)
@@ -253,7 +249,19 @@ func bind(request bindRequest, workDir string) (bindResult, error) {
 		return result, err
 	}
 	defer release(locks)
-	if err := here.hasBranch(branch); err != nil { // a tidy may have held the name to delete it
+	// What held the name may have deleted the branch or made it again elsewhere: its tip is read, and
+	// the cards judged by it, only now.
+	if err := here.hasBranch(branch); err != nil {
+		return result, err
+	}
+	tip, err := here.line("rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
+	if err != nil {
+		return result, failed("the tip of branch %s cannot be read: %s", branch, gitSaid(err, 300))
+	}
+	if !treeID.MatchString(tip) {
+		return result, unexpected("git rev-parse gave %q for branch %s, not a commit", tip, branch)
+	}
+	if err := bindable(policy, here, branch, tip, request.ids); err != nil {
 		return result, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
@@ -262,7 +270,10 @@ func bind(request bindRequest, workDir string) (bindResult, error) {
 	if err != nil {
 		return result, failed("%v", err)
 	}
-	holders, unread := holdersOf(ctx, here, branch, request.ids)
+	holders, unread, err := holdersOf(ctx, here, branch, request.ids)
+	if err != nil {
+		return result, err
+	}
 	result.held = holders
 	if exclusive {
 		if err := refuseHeld(request.ids, holders, unread); err != nil {
@@ -270,6 +281,7 @@ func bind(request bindRequest, workDir string) (bindResult, error) {
 		}
 	}
 	if unread != nil {
+		result.unreadable = unread.Files
 		result.notes = append(result.notes, unreadHolders(request.ids, unread))
 	}
 	result.cards = unique(append(slices.Clone(before), request.ids...))
@@ -330,8 +342,12 @@ func unbind(request bindRequest, workDir string) (bindResult, error) {
 // policy, card IDs a binding can hold, and the branch: --branch's, else the checked-out one.
 func bindingOf(request bindRequest, workDir string) (here repo, policy landed.Policy, branch string, err error) {
 	root, err := at(workDir).line("rev-parse", "--show-toplevel")
-	if err != nil {
-		return here, policy, "", refused("%s is not in a checkout of a git repository: %s", workDir, gitSaid(err, 300))
+	var exitErr *gitcli.ExitError
+	switch {
+	case errors.Is(err, gitcli.ErrNotRepository), errors.As(err, &exitErr) && strings.Contains(exitErr.Stderr, "must be run in a work tree"):
+		return here, policy, "", refused("%s is not in a checkout of a git repository", workDir)
+	case err != nil:
+		return here, policy, "", failed("the checkout around %s cannot be read: %s", workDir, gitSaid(err, 300))
 	}
 	if !filepath.IsAbs(root) {
 		return here, policy, "", unexpected("git rev-parse gave %q for the checkout's folder", root)
@@ -379,7 +395,24 @@ func cardPolicy(root string) (landed.Policy, error) {
 	if err != nil {
 		return landed.Policy{}, refused("%v", err)
 	}
-	return landed.ReadPolicy(at(root).git, loaded)
+	policy, err := landed.ReadPolicy(at(root).git, loaded)
+	return policy, gitFailed(err)
+}
+
+// gitFailed is err, with git failing to answer the landed package as exit 1.
+func gitFailed(err error) error {
+	if landed.GitFailed(err) {
+		return failed("%v", err)
+	}
+	return err
+}
+
+// mayBind refuses (exit 2) a binding of cards.branch or release.base.
+func mayBind(policy landed.Policy, branch string) error {
+	if key, named := policy.Unbindable[branch]; named {
+		return refused("branch %s is the project's `%s`, which is bound to no card", branch, key)
+	}
+	return nil
 }
 
 // wellFormed refuses (exit 2) an ID a binding cannot hold: an empty one, or one with a comma or a
@@ -400,15 +433,15 @@ func wellFormed(ids []string) error {
 // and a card with no card file by the policy, at commit (the branch's tip, or where it starts) or on
 // cards.branch.
 func bindable(policy landed.Policy, here repo, branch, commit string, ids []string) error {
-	if key, named := policy.Unbindable[branch]; named {
-		return refused("branch %s is the project's `%s`, which is bound to no card", branch, key)
+	if err := mayBind(policy, branch); err != nil {
+		return err
 	}
 	if err := wellFormed(ids); err != nil {
 		return err
 	}
 	found, err := policy.CardFiles(here.git, commit, ids)
 	if err != nil {
-		return err
+		return gitFailed(err)
 	}
 	for _, id := range ids {
 		if _, known := found[id]; !known {
@@ -425,17 +458,20 @@ func refusesHeld(policy landed.Policy, exclusive, shared bool) bool {
 
 // holdersOf are the branches other than branch, checked out in a worktree of this clone, that are
 // bound to a card of ids (cardbinding.Held). unread says which bindings could not be read, and so
-// may hide a holder.
-func holdersOf(ctx context.Context, here repo, branch string, ids []string) (holders []cardbinding.Holding, unread error) {
-	holdings, unread := cardbinding.Held(ctx, here.git)
+// may hide a holder; git failing to say is an error (exit 1).
+func holdersOf(ctx context.Context, here repo, branch string, ids []string) (holders []cardbinding.Holding, unread *cardbinding.UnreadableError, err error) {
+	holdings, err := cardbinding.Held(ctx, here.git)
+	if err != nil && !errors.As(err, &unread) {
+		return nil, nil, failed("%v", err)
+	}
 	return slices.DeleteFunc(holdings, func(holding cardbinding.Holding) bool {
 		return holding.Branch == branch || !slices.Contains(ids, holding.Card)
-	}), unread
+	}), unread, nil
 }
 
 // refuseHeld is the refusal of an exclusive binding of ids: exit 3 when another branch holds one,
 // naming the command that ends each hold; exit 1 when a binding that cannot be read may.
-func refuseHeld(ids []string, holders []cardbinding.Holding, unread error) error {
+func refuseHeld(ids []string, holders []cardbinding.Holding, unread *cardbinding.UnreadableError) error {
 	if len(holders) > 0 {
 		said := make([]string, 0, len(holders))
 		for _, holding := range holders {
@@ -451,7 +487,7 @@ func refuseHeld(ids []string, holders []cardbinding.Holding, unread error) error
 }
 
 // unreadHolders says that a binding that cannot be read may hide a holder of ids.
-func unreadHolders(ids []string, unread error) string {
+func unreadHolders(ids []string, unread *cardbinding.UnreadableError) string {
 	return fmt.Sprintf("whether another branch holds %s could not be read: %v", strings.Join(ids, ", "), unread)
 }
 

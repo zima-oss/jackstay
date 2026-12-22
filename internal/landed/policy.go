@@ -30,7 +30,7 @@ type Policy struct {
 // ReadPolicy reads the card policy of the repository git asks. Which branch is cards.branch and
 // which remote is github.remote come from checkout, the jackstay.json of the caller's checkout; the
 // rest from the committed file on that branch. Nothing is fetched. A *project.Problem (exit 2) when
-// there is no such branch, or its file has no usable `cards` section. checkout is loaded as for
+// there is no such branch, or its file has no usable `cards` section; GitFailed tells git failing apart. checkout is loaded as for
 // ResolveBranch.
 func ReadPolicy(git gitcli.Git, checkout settings.Config) (Policy, error) {
 	here := repoWith(git, checkout)
@@ -45,6 +45,9 @@ func ReadPolicy(git gitcli.Git, checkout settings.Config) (Policy, error) {
 	}
 	commit = strings.TrimSpace(commit)
 	loaded, err := here.configAt(commit)
+	if GitFailed(err) {
+		return Policy{}, err
+	}
 	if err != nil {
 		return Policy{}, project.Fail("jackstay.json on %s (%s) cannot be used: %v", ref, short(commit), err)
 	}
@@ -123,19 +126,26 @@ func cardsBranch(section map[string]any) string {
 // configAt is the jackstay.json at the top of commit, its `extends` read at the same commit (empty
 // without the file); an error when the file itself or its `cards` section is unusable.
 func (here repo) configAt(commit string) (settings.Config, error) {
+	var failure error // git's, kept from the words the configuration's errors put around it
 	read := func(relative string) ([]byte, bool, error) {
 		listed, err := here.run(nil, "ls-tree", "-z", "--full-tree", commit, "--", relative)
-		if err != nil || listed == "" {
-			return nil, false, err
+		data := ""
+		if err == nil && listed != "" {
+			data, err = here.run(nil, "show", commit+":"+relative)
 		}
-		data, err := here.run(nil, "show", commit+":"+relative)
-		return []byte(data), err == nil, err
+		if err != nil {
+			failure = err
+		}
+		return []byte(data), err == nil && listed != "", err
 	}
 	data, exists, err := read(settings.Name)
 	if err != nil || !exists {
 		return nil, err
 	}
 	loaded, _, err := settings.ResolveData(data, read)
+	if failure != nil {
+		return nil, failure
+	}
 	if err != nil {
 		return nil, err
 	}

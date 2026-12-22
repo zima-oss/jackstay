@@ -1232,8 +1232,10 @@ and refuse (exit 2) a project with no `cards` section there; no command acts on
 
 **`jst cards bind ID...`** binds a branch that is there (`--branch`, else the checked-out one; a
 detached HEAD without it is exit 2) to more cards, the union written whole and nothing written when
-it has them all. It judges the cards as a start does, at the branch's tip, holds the name's lock, and
-looks for the branch again under it. **`jst cards unbind`** takes the given cards, or all, out of the
+it has them all. It judges the cards as a start does, at the branch's tip, read under the name's lock:
+what held the name before may have made the branch again elsewhere. Git failing to answer is exit 1,
+in the policy and the card files too; exit 2 is what the caller can correct. With `--json`,
+`unreadable` lists the binding files that may hide a holder, so `held` never passes for complete. **`jst cards unbind`** takes the given cards, or all, out of the
 binding. The branch need not exist, and without IDs the file goes whatever it holds, so the errors
 about a file that cannot be read name this command. With `--json` each prints one object, errors
 included (`{"error": {"code", "message"}}`), and says errors and notes on stderr too. Neither writes

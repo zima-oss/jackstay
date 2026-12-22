@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -264,6 +265,8 @@ func TestBindingRefusals(t *testing.T) {
 		{"no ID", runBind, nil, "no card ID is given"},
 		{"an empty branch", runBind, []string{"T-1", "--branch", ""}, "--branch is empty"},
 		{"an empty branch to unbind", runUnbind, []string{"--branch="}, "--branch is empty"},
+		{"no branch's name", runBind, []string{"T-1", "--branch", "--exclusive"}, "--branch needs a branch's name, not --exclusive"},
+		{"no branch's name to unbind", runUnbind, []string{"--branch=-x"}, "--branch needs a branch's name, not -x"},
 		{"two branches", runUnbind, []string{"--branch", "a", "--branch", "b"}, "one branch"},
 		{"an unknown flag", runUnbind, []string{"--shared"}, "unknown option --shared"},
 		{"an empty ID to unbind", runUnbind, []string{"", "--branch", "other"}, "a card ID is empty"},
@@ -276,6 +279,9 @@ func TestBindingRefusals(t *testing.T) {
 			}
 			command(each.run, append(each.args, "--json")...).wantError(t, 2, "invalid", each.says)
 		})
+	}
+	for _, run := range []func([]string, io.Reader, io.Writer, io.Writer) int{runBind, runUnbind} {
+		command(run, "T-1", "--branch", "--json").wantError(t, 2, "invalid", "--branch needs a branch's name, not --json")
 	}
 	fix.start("release-work", "--no-fetch", "--card", "T-1").want(t, 0)
 
@@ -438,7 +444,7 @@ func TestABindWhoseHoldersCannotBeRead(t *testing.T) {
 	const removes = "jst cards unbind --branch torn"
 
 	shared := command(runBind, "T-1", "--branch", "b", "--json")
-	shared.wantObject(t, 0, map[string]any{"branch": "b", "cards": []any{"T-1"}, "held": []any{heldBy("T-1", "first", first)}})
+	shared.wantObject(t, 0, map[string]any{"branch": "b", "cards": []any{"T-1"}, "held": []any{heldBy("T-1", "first", first)}, "unreadable": []any{broken}})
 	if !strings.Contains(shared.stderr, broken) || !strings.Contains(shared.stderr, removes) {
 		t.Fatalf("stderr %q", shared.stderr)
 	}
@@ -452,4 +458,98 @@ func TestABindWhoseHoldersCannotBeRead(t *testing.T) {
 	}
 	command(runUnbind, "--branch", "torn").want(t, 0)
 	fix.start("s", "--no-fetch", "--card", "T-2", "--exclusive").want(t, 0)
+}
+
+// A branch made again elsewhere while a bind waits for its name is judged at its new tip: a card only
+// its old tip has is refused.
+func TestABindJudgesTheTipItWaitedFor(t *testing.T) {
+	fix := cardsFixture(t)
+	fix.git(fix.root, "switch", "-q", "-c", "slice")
+	fix.commitHere("a card", map[string]string{"docs/cards/T-7-g.md": "---\n{\"id\": \"T-7\", \"state\": \"active\"}\n---\n# Seven\n"})
+	fix.git(fix.root, "switch", "-q", "main")
+	held, err := cardbinding.Lock(context.Background(), at(fix.root).git, "slice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := cardbinding.LockWaiting
+	t.Cleanup(func() { cardbinding.LockWaiting = saved; held.Release() })
+	cardbinding.LockWaiting = func(string) {
+		fix.git(fix.root, "branch", "-f", "slice", "main")
+		held.Release()
+	}
+	command(runBind, "T-7", "--branch", "slice", "--json").wantError(t, 2, "invalid", `card "T-7" has no card file`)
+	if got := fix.binding("slice"); got != "" {
+		t.Fatalf("binding %q", got)
+	}
+}
+
+// A lock that comes free once the time is over is given back, and nothing is written.
+func TestALockFreeTooLateIsExitBusy(t *testing.T) {
+	fix := cardsFixture(t)
+	fix.git(fix.root, "branch", "b")
+	git := at(fix.root).git
+	saved, savedName, savedCard := lockTime, cardbinding.LockWaiting, cardbinding.CardLockWaiting
+	t.Cleanup(func() { lockTime, cardbinding.LockWaiting, cardbinding.CardLockWaiting = saved, savedName, savedCard })
+	var end context.CancelFunc
+	lockTime = func(time.Duration) (context.Context, context.CancelFunc) {
+		var ctx context.Context
+		ctx, end = context.WithCancel(context.Background())
+		return ctx, end
+	}
+	name, err := cardbinding.Lock(context.Background(), git, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cardbinding.LockWaiting = func(string) { end(); name.Release() }
+	command(runBind, "T-1", "--branch", "b", "--json").wantError(t, 4, "busy", "the lock of branch b")
+	cards, err := cardbinding.LockCards(context.Background(), git, []string{"T-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cardbinding.CardLockWaiting = func(string) { end(); release(cards) }
+	command(runBind, "T-1", "--branch", "b", "--exclusive", "--json").wantError(t, 4, "busy", "the lock of card T-1")
+	if got := fix.binding("b"); got != "" {
+		t.Fatalf("binding %q", got)
+	}
+	command(runBind, "T-1", "--branch", "b", "--exclusive").want(t, 0) // both locks were given back
+}
+
+// Git failing to answer is a failure (exit 1), whatever it was asked; exit 2 is left for the request.
+func TestGitFailingIsNoInvalidRequest(t *testing.T) {
+	fix := cardsFixture(t)
+	fix.git(fix.root, "branch", "b")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := filepath.Join(fix.base, "fake")
+	path := os.Getenv("PATH")
+	broken := func(question string) {
+		t.Helper()
+		fix.write(fake, "git", "#!/bin/sh\ncase \" $* \" in *'"+question+"'*) echo 'fatal: made to fail' >&2; exit 128 ;; esac\nexec '"+real+"' \"$@\"\n")
+		if err := os.Chmod(filepath.Join(fake, "git"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", fake+string(os.PathListSeparator)+path)
+	}
+	for _, question := range []string{"--show-toplevel", " remote ", "refs/remotes/origin/main^{commit}", "refs/heads/main^{commit}",
+		"merge-base", " ls-tree -z ", " show "} { // the checkout and the policy
+		broken(question)
+		command(runBind, "T-1", "--branch", "b", "--json").wantError(t, 1, "failed", "made to fail")
+		command(runUnbind, "--branch", "b", "--json").wantError(t, 1, "failed", "made to fail")
+	}
+	for _, question := range []string{"show-ref", "refs/heads/b^{commit}", " ls-tree -r ", "worktree list"} { // the branch, the card files, the holders
+		broken(question)
+		command(runBind, "T-1", "--branch", "b", "--json").wantError(t, 1, "failed", "made to fail")
+	}
+	broken(" ls-tree -r ")
+	fix.start("s", "--no-fetch", "--card", "T-1").want(t, 1, "made to fail")
+	t.Setenv("PATH", filepath.Join(fix.base, "nothing"))
+	command(runBind, "T-1", "--branch", "b", "--json").wantError(t, 1, "failed", "executable file not found")
+	t.Setenv("PATH", path)
+	t.Chdir(filepath.Join(fix.root, ".git"))
+	command(runBind, "T-1", "--branch", "b", "--json").wantError(t, 2, "invalid", "is not in a checkout")
+	if got := fix.binding("b"); got != "" {
+		t.Fatalf("binding %q", got)
+	}
 }

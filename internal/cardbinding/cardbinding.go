@@ -98,6 +98,18 @@ func holdable(id string) bool {
 	return id != "" && utf8.ValidString(id) && !strings.ContainsFunc(id, func(char rune) bool { return char == ',' || unicode.IsSpace(char) })
 }
 
+// UnreadableError is a binding, or several, whose file cannot be read or is not one jackstay wrote.
+type UnreadableError struct {
+	Files   []string
+	Message string
+}
+
+func (unread *UnreadableError) Error() string { return unread.Message }
+
+func unreadable(place, format string, values ...any) error {
+	return &UnreadableError{Files: []string{place}, Message: fmt.Sprintf(format, values...)}
+}
+
 // read is the binding in the file at place (nil: no file). A file that is not one jackstay wrote
 // for the branch its name stands for is an error.
 func read(place string) (*Binding, error) {
@@ -106,17 +118,17 @@ func read(place string) (*Binding, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the binding %s cannot be read: %w", place, err)
+		return nil, unreadable(place, "the binding %s cannot be read: %v", place, err)
 	}
 	var found Binding
 	if err := strictjson.Unmarshal(data, &found); err != nil {
-		return nil, fmt.Errorf("the binding %s is not one jackstay wrote: %w", place, err)
+		return nil, unreadable(place, "the binding %s is not one jackstay wrote: %v", place, err)
 	}
 	if hashOf(found.Branch)+".json" != filepath.Base(place) {
-		return nil, fmt.Errorf("the binding %s names branch %q, whose binding has another file name", place, found.Branch)
+		return nil, unreadable(place, "the binding %s names branch %q, whose binding has another file name", place, found.Branch)
 	}
 	if len(found.Cards) == 0 || slices.ContainsFunc(found.Cards, func(id string) bool { return !holdable(id) }) {
-		return nil, fmt.Errorf("the binding %s holds %q, not a list of card IDs", place, found.Cards)
+		return nil, unreadable(place, "the binding %s holds %q, not a list of card IDs", place, found.Cards)
 	}
 	return &found, nil
 }
@@ -326,10 +338,11 @@ func lock(ctx context.Context, git Git, what, prefix, name string, waiting func(
 		waiting()
 		held, err = flock.WaitFile(ctx, place)
 	}
+	if ctx.Err() != nil { // a lock that came free after the time was over is given back too
+		held.Release()
+		return nil, waited, fmt.Errorf("the lock of %s (%s) was not free in time: %w", what, place, ErrBusy)
+	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, waited, fmt.Errorf("the lock of %s (%s) was not free in time: %w", what, place, ErrBusy)
-		}
 		err = unwritable(folder, err)
 		return nil, waited, fmt.Errorf("the lock of %s (%s) cannot be taken: %w", what, place, err)
 	}
@@ -349,15 +362,15 @@ type Holding struct {
 // its branch checked out). A worktree whose branch has no commit (deleted under it, or not born yet)
 // holds nothing. The hold is not stored: removing the worktree (`jst tidy --fix`) ends it. Other
 // clones of the repository have their own worktrees and bindings, and are not seen. A binding that
-// cannot be read is an error naming its file, never read as no card; the holders that could be read
-// come with it.
+// cannot be read is an UnreadableError naming its file, never read as no card; the holders that could
+// be read come with it.
 func Held(ctx context.Context, git Git) ([]Holding, error) {
 	listed, err := git.Run(ctx, "worktree", "list", "--porcelain", "-z")
 	if err != nil {
 		return nil, fmt.Errorf("the worktrees of this clone cannot be listed: %w", err)
 	}
 	var found []Holding
-	var unread error
+	var unread *UnreadableError
 	worktree, born := "", false
 	for _, field := range strings.Split(string(listed), "\x00") {
 		keyword, value, _ := strings.Cut(field, " ")
@@ -372,11 +385,15 @@ func Held(ctx context.Context, git Git) ([]Holding, error) {
 				continue
 			}
 			ids, err := Cards(ctx, git, branch)
+			var one *UnreadableError
 			switch {
-			case err != nil && unread != nil:
-				unread = fmt.Errorf("%w; %w", unread, err)
-			case err != nil:
-				unread = err
+			case err == nil:
+			case !errors.As(err, &one):
+				return nil, err
+			case unread == nil:
+				unread = &UnreadableError{Files: one.Files, Message: err.Error()}
+			case !slices.Contains(unread.Files, one.Files[0]):
+				unread = &UnreadableError{Files: append(slices.Clone(unread.Files), one.Files...), Message: unread.Message + "; " + err.Error()}
 			}
 			for _, id := range ids {
 				found = append(found, Holding{Card: id, Branch: branch, Worktree: worktree})
@@ -386,7 +403,10 @@ func Held(ctx context.Context, git Git) ([]Holding, error) {
 	slices.SortFunc(found, func(one, other Holding) int {
 		return cmp.Or(strings.Compare(one.Card, other.Card), strings.Compare(one.Worktree, other.Worktree))
 	})
-	return found, unread
+	if unread != nil {
+		return found, unread
+	}
+	return found, nil
 }
 
 // Set makes ids (an ID given twice once) the cards branch is bound to: its file is written whole or

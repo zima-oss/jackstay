@@ -225,7 +225,7 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 //  5. with --card, the whole binding in one write.
 //
 // Stopped between 4 and 5, the branch has no binding, never part of one or another's.
-func makeBranch(ctx context.Context, main repo, request startRequest, commit string, exclusive bool) (holders []cardbinding.Holding, unread, err error) {
+func makeBranch(ctx context.Context, main repo, request startRequest, commit string, exclusive bool) (holders []cardbinding.Holding, unread *cardbinding.UnreadableError, err error) {
 	if main.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+request.name) {
 		return nil, nil, refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", request.name, request.name)
 	}
@@ -233,7 +233,9 @@ func makeBranch(ctx context.Context, main repo, request startRequest, commit str
 		if err := cardbinding.Ready(ctx, main.git, request.name); err != nil {
 			return nil, nil, failed("%v", err)
 		}
-		holders, unread = holdersOf(ctx, main, request.name, request.cards)
+		if holders, unread, err = holdersOf(ctx, main, request.name, request.cards); err != nil {
+			return nil, nil, err
+		}
 		if exclusive {
 			if err := refuseHeld(request.cards, holders, unread); err != nil {
 				return holders, nil, err

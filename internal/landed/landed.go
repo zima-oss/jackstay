@@ -83,9 +83,41 @@ func (here repo) run(input []byte, args ...string) (string, error) {
 	defer cancel()
 	out, err := here.git.RunInput(ctx, input, args...)
 	if err != nil {
-		return "", project.Fail("%v", err)
+		return "", gitFailure(err)
 	}
 	return string(out), nil
+}
+
+// gitError is git failing to answer, as the cause of a Problem.
+type gitError struct{ error }
+
+func (failure gitError) Unwrap() error { return failure.error }
+
+// gitFailure is err, git failing to answer, as the exit status 2 `jst cards` gives it.
+func gitFailure(err error) error {
+	return &project.Problem{Code: 2, Message: err.Error(), Cause: gitError{err}}
+}
+
+// GitFailed says whether an error of this package is git failing to answer (not there, out of time,
+// unable to read an object), and not something the caller can correct.
+func GitFailed(err error) bool {
+	var failure gitError
+	return errors.As(err, &failure)
+}
+
+// holds is git's yes (exit 0) or no (exit 1) to a question; any other end is an error, never a no.
+func (here repo) holds(args ...string) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	_, err := here.git.Run(ctx, args...)
+	var exitErr *gitcli.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &exitErr) && exitErr.Code == 1:
+		return false, nil
+	}
+	return false, gitFailure(err)
 }
 
 // succeeds says whether git answers 0 (an ancestor, a ref that exists).
@@ -115,13 +147,20 @@ func (here repo) resolveBranch(branch string) (string, error) {
 	tracking := ""
 	for _, remote := range ordered {
 		ref := "refs/remotes/" + remote + "/" + branch
-		if here.succeeds("rev-parse", "--verify", "--quiet", ref+"^{commit}") {
+		there, err := here.holds("rev-parse", "--verify", "--quiet", ref+"^{commit}")
+		if err != nil {
+			return "", err
+		}
+		if there {
 			tracking = ref
 			break
 		}
 	}
 	local := "refs/heads/" + branch
-	hasLocal := here.succeeds("rev-parse", "--verify", "--quiet", local+"^{commit}")
+	hasLocal, err := here.holds("rev-parse", "--verify", "--quiet", local+"^{commit}")
+	if err != nil {
+		return "", err
+	}
 	switch {
 	case tracking == "" && !hasLocal:
 		return "", project.Fail("there is no branch %s here (cards.branch), local or fetched", branch)
@@ -129,7 +168,12 @@ func (here repo) resolveBranch(branch string) (string, error) {
 		return local, nil
 	case !hasLocal:
 		return tracking, nil
-	case here.succeeds("merge-base", "--is-ancestor", tracking, local):
+	}
+	ahead, err := here.holds("merge-base", "--is-ancestor", tracking, local)
+	switch {
+	case err != nil:
+		return "", err
+	case ahead:
 		return local, nil
 	}
 	return tracking, nil
