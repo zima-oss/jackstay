@@ -2,7 +2,7 @@
 // `branch.<name>.jstCard`, one value, the IDs joined by commas, which `jst start NAME --card ID` writes
 // (docs/design/implementation.md, section 4.1). The binding lives in the clone's git config and
 // nowhere else; `jst tidy` unsets it with the branch, and both hold the name's Lock while they do.
-// `jst land`, `jst review` and `jst brief` read it for their defaults.
+// `jst land` and `jst batch add` read it for the `Card:` lines.
 package cardbinding
 
 import (
@@ -87,7 +87,7 @@ var LockWaiting = func(branch string) {}
 // names' locks), in sorted order, waiting until ctx ends, and returns them for the caller to
 // release; when one cannot be taken, those taken are given back. `jst start --card` holds them,
 // after the name's Lock, from its look at the held cards (Held) to its worktree on the new branch,
-// so two starts of one card under different names cannot both find it free. Every holder of more
+// so of two starts of one card under different names, the later sees the earlier as a holder. Every holder of more
 // than one of these locks takes the name's first and the cards' in sorted order: none waits for a
 // lock while holding one that a waiter for its own holds.
 func LockCards(ctx context.Context, git Git, ids []string) ([]*flock.File, error) {

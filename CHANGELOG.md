@@ -9,11 +9,12 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
-- A card is held while a branch bound to it (`jst start --card`) is checked out in a worktree of
-  the clone: `jst start --card` refuses a held card (exit 1), naming the branch and worktree that
-  hold it, and `jst cards held` (`--json`) lists them. Nothing is stored: once `jst tidy --fix`
-  removes the worktree, the card is free. Two starts of one card at once take turns on a
-  clone-wide lock of the card, and the second finds it held. Other clones are not seen.
+- A branch holds a card while it is bound to it (`jst start --card`) and checked out in a worktree
+  of the clone. `jst cards held` (`--json`) lists the holders, and `jst start --card` of a held card
+  makes and binds the new branch and names each holder, with its worktree, on stdout. Nothing is
+  stored: once a branch's worktree is gone, it no longer holds the card. Two starts of one card at
+  once take turns on a clone-wide lock of the card, so the second names the first. Other clones
+  are not seen (W-157).
 - Release candidates: a tag `vX.Y.Z-rc.N` publishes a GitHub prerelease, signed, notarised and
   attested as a release, never the latest release and without the documentation site;
   `install.sh` installs one only when `JACKSTAY_VERSION` names it. A candidate counts as its
@@ -106,6 +107,7 @@ What changed in each jackstay release, newest first. The form follows
   `test.run`, `checks.status`, `checks.wait`, `review.run`, `review.check`, `branch.start`,
   `cards.new_from_review`, `cards.held`, `batch.new`, `batch.add`, `batch.show`, `land.status`,
   `land.plan`, `land.run`, `land.confirm`, `runs.status` and `runs.list`. Each runs the `jst`
+  a held card is bound too, and a line of the run's output names its holder;
   command in the checkout. `branch.start` is
   `jst start NAME --card ID` and answers with the branch, its worktree and the cards bound;
   `cards.held` lists the held cards (`card`, `branch`, `worktree`); `batch.new` is a run like

@@ -73,18 +73,18 @@ refused with `busy` and runs nothing, whichever client or server asks. The syste
 back however its holder ends, so a crashed run never keeps its kind busy. `runs.list` names the
 run that is still going. One server runs at most 8 runs at once.
 
-## Cards: start, review, land
+## Cards: start, a review finding, land
 
 `branch.start` is `jst start`: it makes the branch, binds it to the cards given in `cards` (git
 config `branch.NAME.jstCard`) and checks it out in a worktree of its own. It is a run: a fetch, a
 wait for the name's lock or a `post-checkout` hook may take longer than a call. Once it ended with
 exit status 0, `runs.status` gives `start`: `branch`, `worktree` (an absolute path) and `cards` (an
-empty list for a branch bound to none); give that worktree as `repo` to the calls that do the
-work. `jst land`, `jst review` and `jst brief` read the binding there, so `land.run`
-needs no `cards` for a bound branch. A name already taken, or a card with no file at the start
-commit, ends the command with exit 2 (`outcome` `refused`), and nothing is made. A held card, one
-bound to a branch checked out in a worktree of this clone, ends it with exit 1, naming that branch
-and worktree; `cards.held` lists the held cards (`card`, `branch`, `worktree`).
+empty list for a branch bound to none); give that worktree as `repo` to the calls that do the work.
+`jst land` reads the binding there, so `land.run` needs no `cards` for a bound branch. A name
+already taken, or a card with no file at the start commit, ends the command with exit 2 (`outcome`
+`refused`), and nothing is made. A held card, one bound to a branch checked out in a worktree of
+this clone, is bound all the same, and a line of the run's output names that branch and worktree;
+`cards.held` lists the held cards (`card`, `branch`, `worktree`).
 
 `cards.new_from_review` is `jst cards new --from-review TASK ROUND --finding ID`: a card made of a
 review finding left for later. It answers with the card's `id` and `path`; each call spends a

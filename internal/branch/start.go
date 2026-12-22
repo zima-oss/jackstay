@@ -153,8 +153,8 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 		return failed("%v", err)
 	}
 	defer held.Release()
-	// With --card, each card's clone-wide lock too, after the name's and held to the worktree: the
-	// card is judged free and its new holder checked out while no other start of it can look.
+	// With --card, each card's clone-wide lock too, after the name's and held to the worktree: a
+	// card's holders are read and its new holder checked out while no other start of it can look.
 	locks := []*flock.File{held}
 	if len(request.cards) > 0 {
 		cardLocks, err := cardbinding.LockCards(ctx, main.git, request.cards)
@@ -168,7 +168,8 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 		}()
 		locks = append(locks, cardLocks...)
 	}
-	if err := makeBranch(ctx, main, request, commit); err != nil {
+	holders, err := makeBranch(ctx, main, request, commit)
+	if err != nil {
 		return err
 	}
 	short, _ := main.line("rev-parse", "--short", pinned)
@@ -178,12 +179,15 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "%s: its first commit %s\n", request.marker, marked)
 	}
 	if len(request.cards) > 0 {
-		fmt.Fprintf(stdout, "branch %s is work for %s (jst land, jst review and jst brief read it)\n", request.name, strings.Join(request.cards, ", "))
+		fmt.Fprintf(stdout, "branch %s is work for %s (jst land reads it)\n", request.name, strings.Join(request.cards, ", "))
+		for _, holding := range holders {
+			fmt.Fprintf(stdout, "card %s is also held by branch %s, checked out in %s\n", holding.Card, holding.Branch, holding.Worktree)
+		}
 	}
 	bound(request.name)
 	// The worktree on the branch, still holding the locks, which git inherits: a start that ends
 	// while git goes on (git runs in a group of its own) leaves them held until git and its hooks
-	// have ended too, so no other start finds the card free, or tidy the name, before the
+	// have ended too, so no other start reads the card's holders, or tidy the name, before the
 	// worktree is there. A failure (a post-checkout hook's included) keeps the branch and its
 	// binding, and says what is there; a branch deleted by hand since `git branch` takes its
 	// binding with it.
@@ -215,59 +219,50 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 }
 
 // makeBranch makes the branch at commit and writes its binding; the caller holds the name's lock
-// (cardbinding.Lock) and the cards' (cardbinding.LockCards):
-//  1. a branch of the name already there (made by another start) is refused, nothing written; so
-//     is a card another branch holds (cardsFree);
+// (cardbinding.Lock) and the cards' (cardbinding.LockCards). It gives the cards' other holders, for
+// the caller to say; a held card is no refusal:
+//  1. a branch of the name already there (made by another start) is refused, nothing written;
 //  2. a binding a deleted branch of the name left (a tidy stopped between the two) is unset: no
 //     branch has the name, and this start holds it;
 //  3. the branch alone (`git branch`);
 //  4. with --card, the whole list in one write.
 //
 // Stopped between 3 and 4, the branch has no binding, never part of one or another's.
-func makeBranch(ctx context.Context, main repo, request startRequest, commit string) error {
+func makeBranch(ctx context.Context, main repo, request startRequest, commit string) ([]cardbinding.Holding, error) {
 	if main.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+request.name) {
-		return refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", request.name, request.name)
+		return nil, refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", request.name, request.name)
 	}
-	if err := cardsFree(ctx, main, request.cards); err != nil {
-		return err
+	holders, err := holdersOf(ctx, main, request.cards)
+	if err != nil {
+		return nil, err
 	}
 	if err := cardbinding.Set(ctx, main.git, request.name, nil); err != nil {
-		return failed("%v", err)
+		return nil, failed("%v", err)
 	}
 	if _, err := main.run("branch", "--no-track", request.name, commit); err != nil {
-		return failed("git branch %s failed: %s", request.name, gitSaid(err, 300))
+		return nil, failed("git branch %s failed: %s", request.name, gitSaid(err, 300))
 	}
 	if len(request.cards) > 0 {
 		if err := bindCards(ctx, main.git, request.name, request.cards); err != nil {
-			return failed("branch %s is made but bound to no card (%v): `jst tidy --fix --branch %s` removes it, then start again",
+			return nil, failed("branch %s is made but bound to no card (%v): `jst tidy --fix --branch %s` removes it, then start again",
 				request.name, err, request.name)
 		}
 	}
-	return nil
+	return holders, nil
 }
 
-// cardsFree refuses (exit 1) a card of ids that a branch checked out in a worktree of this clone is
-// bound to (cardbinding.Held), naming the branch and the worktree; the caller holds the cards'
-// locks, so no other start makes a holder before it is done.
-func cardsFree(ctx context.Context, main repo, ids []string) error {
+// holdersOf are the branches checked out in a worktree of this clone that are bound to a card of
+// ids (cardbinding.Held); the caller holds the cards' locks, so no other start makes a holder
+// before it is done.
+func holdersOf(ctx context.Context, main repo, ids []string) ([]cardbinding.Holding, error) {
 	if len(ids) == 0 {
-		return nil
+		return nil, nil
 	}
 	holdings, err := cardbinding.Held(ctx, main.git)
 	if err != nil {
-		return failed("the held cards cannot be read: %v", err)
+		return nil, failed("the held cards cannot be read: %v", err)
 	}
-	var taken []string
-	for _, holding := range holdings {
-		if slices.Contains(ids, holding.Card) {
-			taken = append(taken, fmt.Sprintf("card %s is held by branch %s, checked out in %s", holding.Card, holding.Branch, holding.Worktree))
-		}
-	}
-	if len(taken) > 0 {
-		return failed("%s\na card has one branch at a time in this clone: work there, or once that branch is landed "+
-			"`jst tidy --fix` removes its worktree and frees the card (`jst cards held` lists them)", strings.Join(taken, "\n"))
-	}
-	return nil
+	return slices.DeleteFunc(holdings, func(holding cardbinding.Holding) bool { return !slices.Contains(ids, holding.Card) }), nil
 }
 
 // bound runs between the binding and the worktree, under the lock (a test runs a tidy there).

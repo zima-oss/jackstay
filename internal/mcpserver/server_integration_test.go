@@ -44,7 +44,7 @@ case "$*" in
 	"test x-slow") echo "step one"; while [ ! -s "$JST_TEST_GO" ]; do sleep 0.05; done; echo "jst test: outcome=failed scope=x-slow" >&2; exit 1 ;;
 	"status --json") echo '{"schema":1,"kind":"repository"}' ;;
 	"checks status"|"checks status 7") echo "1 check pending"; exit 3 ;;
-	"start feat/x --card T-1") echo "branch feat/x on origin/main (abc1234)"; echo "branch feat/x is work for T-1 (jst land, jst review and jst brief read it)"; echo "worktree /w/feat-x"; echo "cd /w/feat-x" ;;
+	"start feat/x --card T-1") echo "branch feat/x on origin/main (abc1234)"; echo "branch feat/x is work for T-1 (jst land reads it)"; echo "worktree /w/feat-x"; echo "cd /w/feat-x" ;;
 	"start feat/x --card T-404") echo "jst start: card T-404 has no file" >&2; exit 2 ;;
 	"start feat/y") echo "branch feat/y on origin/main (abc1234)"; echo "worktree /w/feat-y"; echo "cd /w/feat-y" ;;
 	"cards new --from-review t 2 --finding r2-codex-F1 --json") echo '{"id":"T-7","path":"cards/T-7-a-finding.md","from_review":{"task":"t","round":2,"finding":"r2-codex-F1"}}' ;;
@@ -613,7 +613,7 @@ func TestStartAndACardFromReviewAnswerWithWhatTheyMade(t *testing.T) {
 	if isError || card["outcome"] != "written" || card["id"] != "T-7" || card["path"] != "cards/T-7-a-finding.md" {
 		t.Fatalf("cards.new_from_review: %v", card)
 	}
-	// An unbound branch's review rounds are filed under the branch's name, slashes and all.
+	// A branch's review rounds are filed under the branch's name, slashes and all.
 	card, isError = harness.client.call(opCardsFromReview, map[string]any{"task": "feat/parser", "round": 2, "finding": "r2-codex-F1"})
 	if isError || card["id"] != "T-8" {
 		t.Fatalf("cards.new_from_review of a branch's task: %v", card)
@@ -803,6 +803,33 @@ func TestARenamedExecutableKeepsTheCommandMasked(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("no exec span of the landing")
+	}
+}
+
+// branch.start runs the real `jst start`: runs.status reads the branch, its worktree and its cards
+// from what that command prints, a held card's warning included.
+func TestBranchStartReadsTheRealCommandsOutput(t *testing.T) {
+	harness := newHarness(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness.server.executable = self
+	t.Setenv("MCP_TEST_REAL", "1")
+	harness.repo.Commit("cards", map[string]string{"cards/T-1-a.md": "---\n{\"id\": \"T-1\"}\n---\n# One\n",
+		"jackstay.json": `{"jackstay_schema": 6, "project": "fixture", "cards": {"dir": "cards", "id": "T-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`})
+	for _, name := range []string{"one", "two"} {
+		started, isError := harness.client.call(opBranchStart, map[string]any{"name": name, "cards": []string{"T-1"}})
+		if isError {
+			t.Fatalf("branch.start %s: %v", name, started)
+		}
+		run := harness.client.runUntilEnded(started["run"].(map[string]any)["id"].(string))
+		made, _ := run["start"].(map[string]any)
+		worktree, _ := made["worktree"].(string)
+		if _, err := os.Stat(worktree); err != nil || run["outcome"] != "started" || made["branch"] != name || fmt.Sprint(made["cards"]) != "[T-1]" ||
+			strings.Contains(fmt.Sprint(run["lines"]), "card T-1 is also held by branch one") != (name == "two") {
+			t.Fatalf("branch.start %s: %v", name, run)
+		}
 	}
 }
 
