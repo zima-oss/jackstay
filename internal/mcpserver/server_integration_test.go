@@ -52,6 +52,10 @@ case "$*" in
 	"review check --task feat/parser main..HEAD") echo "clear" ;;
 	"land --card T-1 --closes T-1 --plan") echo "plan: closes T-1" ;;
 	"land --title a secret title --card T-1 --plan") echo "plan: open" ;;
+	"land --plan") echo "jst land: a new change request needs --title" >&2; echo "jst land: invalid" >&2; exit 2 ;;
+	"land --title late --plan") echo "jst land: asking the host: context deadline exceeded" >&2; echo "jst land: pending" >&2; exit 3 ;;
+	"land status") echo "pr      none open for this branch" ;;
+	"land status --change 7") echo "pr      #7 CLEAN"; echo "1 check failing"; exit 1 ;;
 	*) echo "unexpected: $*" >&2; exit 64 ;;
 esac
 `
@@ -621,6 +625,30 @@ func TestStartAndACardFromReviewAnswerWithWhatTheyMade(t *testing.T) {
 	checked, isError := harness.client.call(opReviewCheck, map[string]any{"range": "main..HEAD", "task": "feat/parser"})
 	if isError || checked["exit_status"] != 0.0 {
 		t.Fatalf("review.check of a branch's task: %v", checked)
+	}
+}
+
+// land.plan and land.status answer in the call, each exit status with its word: a printed plan is
+// planned, a status with nothing against it reported.
+func TestALandingsPlanAndStatusAnswerWithWords(t *testing.T) {
+	harness := newHarness(t)
+	cases := []struct {
+		operation string
+		arguments map[string]any
+		status    float64
+		outcome   string
+	}{
+		{opLandPlan, map[string]any{"title": "a secret title", "cards": []string{"T-1"}}, 0, "planned"},
+		{opLandPlan, map[string]any{}, 2, "invalid"},
+		{opLandPlan, map[string]any{"title": "late"}, 3, "pending"},
+		{opLandStatus, map[string]any{}, 0, "reported"},
+		{opLandStatus, map[string]any{"change": 7}, 1, "not green"},
+	}
+	for _, each := range cases {
+		answered, isError := harness.client.call(each.operation, each.arguments)
+		if isError || answered["exit_status"] != each.status || answered["outcome"] != each.outcome {
+			t.Errorf("%s %v: %v, want exit %v %s", each.operation, each.arguments, answered, each.status, each.outcome)
+		}
 	}
 }
 

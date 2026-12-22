@@ -736,7 +736,8 @@ jst batch show look for. The flags are jst start's.
   --path DIR    the worktree's folder (jst start's default)
   --no-fetch    do not fetch the remote first
 
-exit: 0 made; 1 git refused; 2 the request (a taken name or folder, a REF that is not a commit).
+exit: 0 made; 1 git refused; 2 the request (a taken name or folder, a REF that is not a commit);
+5 git answered in an unexpected shape.
 
 example: jst batch new r2-int
 ```

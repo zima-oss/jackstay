@@ -35,8 +35,11 @@ inside it is refused with `not_a_checkout`, and nothing runs.
 | Runs | `runs.status`, `runs.list` |
 
 A command that runs and fails is a result: its `exit_status`, its `outcome` (`passed`, `pending`,
-`ready for a person`) and the end of its output. An error is a refusal before anything ran, with a
-stable code such as `unknown_scope` or `busy`.
+`ready for a person`) and the end of its output. `outcome` is a word for every exit status the
+command can end with, so a program can branch on it: `land.plan` answers `planned` when the plan is
+printed, `land.status` `reported` when nothing is against the change or none is open. `exit N`
+stands for a status that is not the command's own (it was stopped, say). An error is a refusal
+before anything ran, with a stable code such as `unknown_scope` or `busy`.
 
 ## Long operations
 

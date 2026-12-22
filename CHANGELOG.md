@@ -107,7 +107,9 @@ What changed in each jackstay release, newest first. The form follows
   `test.run`, `checks.status`, `checks.wait`, `review.run`, `review.check`, `branch.start`,
   `cards.new_from_review`, `cards.held`, `batch.new`, `batch.add`, `batch.show`, `land.status`,
   `land.plan`, `land.run`, `land.confirm`, `runs.status` and `runs.list`. Each runs the `jst`
-  command in the checkout. `branch.start` is
+  command in the checkout, and `outcome` has a word for each exit status the command can end with:
+  `land.plan` is `planned` once the plan is printed, `land.status` `reported` when nothing is
+  against the change or none is open (W-158). `branch.start` is
   `jst start NAME --card ID` and answers with the branch, its worktree and the cards bound;
   a held card is bound too, and a line of the run's output names its holder;
   `cards.held` lists the held cards (`card`, `branch`, `worktree`); `batch.new` is a run like

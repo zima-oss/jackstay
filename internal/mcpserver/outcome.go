@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/zima-oss/jackstay/internal/land"
 	"github.com/zima-oss/jackstay/internal/review"
 )
 
@@ -35,20 +36,44 @@ var testOutcome = regexp.MustCompile(`\boutcome=(\S+)`)
 // successWords are the outcomes that say a command succeeded.
 var successWords = map[string]bool{"passed": true, "reused": true, "left-to-ci": true, "exited-0": true, "landed": true, "planned": true}
 
-// The words for the exit statuses of the commands whose last line names no state.
-var (
-	checksWords = map[int]string{0: "green", 1: "not green", 2: "invalid", 3: "pending", 4: "moved", 5: "unexpected"}
-	statusWords = map[int]string{0: "complete", 1: "partial", 2: "invalid"}
-	doctorWords = map[int]string{0: "healthy", 1: "problems", 2: "invalid"}
-	listWords   = map[int]string{0: "listed", 2: "invalid"}
-	lastWords   = map[int]string{0: "shown", 1: "no run", 2: "invalid"}
-	checkWords  = map[int]string{0: "clear", 1: "not clear", 2: "invalid"}
-	branchWords = map[int]string{0: "started", 1: "failed", 2: "refused"}
-	cardWords   = map[int]string{0: "written", 2: "refused"}
-	showWords   = map[int]string{0: "shown", 1: "failed", 2: "refused", 5: "unexpected"}
-	// addWords are batch.add's; its handler tells `nothing to add` and `conflict` apart.
-	addWords = map[int]string{0: "added", 1: "not added", 2: "refused", 5: "unexpected"}
-)
+// outcomeWords is, per operation that runs a command, the word for every exit status that command can
+// end with: the one source of the words. The statuses are the command's own, read from its code (its
+// exit constants or error constructors), and its help's `exit:` paragraph names the same ones (a test
+// compares them). test.run has no row: it ends with a failed step's own status. A status without a
+// word is not the command's (what ran it was stopped, say): `exit N`.
+var outcomeWords = map[string]map[int]string{
+	opStatusRepository: {0: "complete", 1: "partial", 2: "invalid"},
+	opStatusDoctor:     {0: "healthy", 1: "problems", 2: "invalid"},
+	opTestList:         {0: "listed", 2: "invalid"},
+	opTestLast:         {0: "shown", 1: "no run", 2: "invalid"},
+	opChecksStatus:     {0: "green", 1: "not green", 2: "invalid", 3: "pending", 4: "moved", 5: "unexpected"},
+	opChecksWait:       {0: "green", 1: "not green", 2: "invalid", 3: "pending", 4: "moved", 5: "unexpected"},
+	opReviewRun: {review.ExitClear: "clear", review.ExitBlocks: "blocks", review.ExitUsage: "refused",
+		review.ExitRedesign: "redesign due", review.ExitOwner: "the owner decides", review.ExitReviewer: "no usable answer",
+		review.ExitEnvironment: "the environment refuses"},
+	opReviewCheck:     {0: "clear", 1: "not clear", 2: "invalid"},
+	opBranchStart:     {0: "started", 1: "failed", 2: "refused"},
+	opCardsFromReview: {0: "written", 2: "refused"},
+	opCardsHeld:       {0: "listed", 2: "invalid"},
+	opBatchNew:        {0: "started", 1: "failed", 2: "refused", 5: "unexpected"},
+	// addedBy tells batch.add's `nothing to add` and `conflict` apart.
+	opBatchAdd:  {0: "added", 1: "not added", 2: "refused", 5: "unexpected"},
+	opBatchShow: {0: "shown", 1: "failed", 2: "refused", 5: "unexpected"},
+	// land.status ends as checks.status does, but 0 is no word on the checks: no change request may
+	// be open.
+	opLandStatus: {0: "reported", 1: "not green", 2: "invalid", 3: "pending", 4: "moved", 5: "unexpected"},
+	opLandPlan:   planWords(),
+	// These two are read from the line the landing ends with, which says these words.
+	opLandRun:     land.StateWords(),
+	opLandConfirm: land.StateWords(),
+}
+
+// planWords are the landing's words, with a plan that stopped there planned, not landed.
+func planWords() map[int]string {
+	words := land.StateWords()
+	words[0] = "planned"
+	return words
+}
 
 // outcomeOf is the one word (or few) for how an operation's command ended: from its last line
 // where the CLI names it there, else from its exit status.
@@ -70,15 +95,10 @@ func outcomeOf(operation string, status *int, line string) string {
 	case status == nil:
 		return ""
 	}
-	words := map[string]map[int]string{opChecksWait: checksWords, opChecksStatus: checksWords, opStatusRepository: statusWords,
-		opStatusDoctor: doctorWords, opTestList: listWords, opTestLast: lastWords, opReviewCheck: checkWords,
-		opBranchStart: branchWords, opCardsFromReview: cardWords, opCardsHeld: listWords, opBatchNew: branchWords,
-		opBatchAdd: addWords, opBatchShow: showWords}[operation]
-	if operation == opReviewRun {
-		return review.OutcomeWord(*status)
-	}
-	if word, found := words[*status]; found {
-		return word
+	if _, byLine := outcomePrefix[operation]; !byLine {
+		if word, found := outcomeWords[operation][*status]; found {
+			return word
+		}
 	}
 	return "exit " + strconv.Itoa(*status)
 }

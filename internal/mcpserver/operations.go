@@ -129,7 +129,7 @@ var (
 	commandOutput = map[string]any{
 		"command":     map[string]any{"type": "string", "description": "the jst command that ran"},
 		"exit_status": map[string]any{"type": "integer", "description": "its exit status, as the CLI documents it"},
-		"outcome":     map[string]any{"type": "string", "description": "the exit status as a word"},
+		"outcome":     map[string]any{"type": "string", "description": "the exit status as a word (`exit N` for one that is not the command's own)"},
 		"stdout":      map[string]any{"type": "string", "description": "the end of its standard output (when it is no report)"},
 		"stderr":      map[string]any{"type": "string", "description": "the end of its standard error"},
 		"truncated":   map[string]any{"type": "boolean", "description": "some output was left out"},

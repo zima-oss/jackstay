@@ -304,7 +304,7 @@ Result: `runs`, a list of [runs](#a-run), newest first.
 |---|---|
 | `command` | the jst command that ran |
 | `exit_status` | its exit status, as the CLI documents it |
-| `outcome` | the exit status as a word |
+| `outcome` | the exit status as a word (`exit N` for one that is not the command's own) |
 | `report` | its --json report |
 | `stderr` | the end of its standard error |
 | `stdout` | the end of its standard output (when it is no report) |
