@@ -1,7 +1,7 @@
 // Package clonestate is the clone folder and the machine's list of known clones (W-151).
 //
 // The clone folder `C` is `<git common dir>/jackstay`: what every worktree of one clone shares
-// and what goes when the clone goes (briefs, subagent reports). Nothing under it is evidence.
+// and what goes when the clone goes (the locks of branch names and cards). Nothing under it is evidence.
 //
 // The known clones of a project are listed in `<jackstay home>/<project>/clones`, one absolute
 // common dir per line. `jst start`, `jst setup` run inside a checkout and `jst adopt` add the

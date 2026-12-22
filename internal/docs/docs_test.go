@@ -42,6 +42,40 @@ func markdownFiles(t *testing.T, root string) []string {
 
 var link = regexp.MustCompile(`\]\(([^)\s]+)\)`)
 
+// cutSurfaces are the words of what W-157 cut before 0.8.0: no source, help, guide, reference or
+// block names them.
+var cutSurfaces = regexp.MustCompile(`adopt\.skills|ShippedSkills|jst-stage|jst-card:|cards (brief|report)\b|--here\b|card-worktree-switch|` +
+	`briefs (and|or) reports|subagent reports|bound card, else|rounds under|jst review.? and .?jst brief.? read|refuses a held card|` +
+	`held card[^.]*refused with exit 1|must not be held`)
+
+// joinedLiteral is a Go string broken over lines, and a line comment's next line.
+var joinedLiteral = regexp.MustCompile("[\"`]\\s*\\+\\s*[\"`]|\\\\n|\\n\\s*//")
+
+func TestNoTextNamesWhatWasCut(t *testing.T) {
+	root := repoRoot(t)
+	out, err := exec.Command("git", "-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.go", "README.md", "AGENTS.md",
+		"docs/guide", "docs/reference", "docs/design", "site", "schemas", "internal/cli/testdata/help.txt", "internal/adopt/block/testdata").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(root, file)) // #nosec G304 -- a tracked file
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.Join(strings.Fields(joinedLiteral.ReplaceAllString(string(data), " ")), " ")
+		if found := cutSurfaces.FindAllString(text, -1); len(found) > 0 {
+			t.Errorf("%s names %q", file, found)
+		}
+	}
+}
+
 func TestRelativeLinksLead(t *testing.T) {
 	root := repoRoot(t)
 	for _, file := range markdownFiles(t, root) {

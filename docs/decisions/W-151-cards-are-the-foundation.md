@@ -2,6 +2,11 @@
 
 Date: 2026-12-17.
 
+Superseded in part by [W-157](W-157-jackstay-helps-the-harness-decides.md): jackstay writes no card
+briefs, takes no subagent reports, carries no questions to the owner, acceptance evidence or cost per
+card, and refuses no held card by default. The clone tier holds no briefs or subagent reports. Cards
+as the foundation, the stage board, `jst cards next`, batch blame and the three tiers stand.
+
 ## Context
 
 The plan for cards in multi-slice stages left views, scheduling, leases, questions and cost per

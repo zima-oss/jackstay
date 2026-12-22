@@ -105,5 +105,5 @@ the hook would.
 - [Tests](tests.md): more scopes, the gate, receipts.
 - [The guard, discard and trash](guard.md): what is refused and how to undo a discard.
 - [Reviews](review.md): a cold review by Codex or Claude Code.
-- [Branches and GitHub](branches-and-github.md): a worktree per task, tidying what is finished.
+- [Branches and GitHub](branches-and-github.md): branches and worktrees, tidying what is finished.
 - [Background processes](background.md): servers that stop at a deadline.

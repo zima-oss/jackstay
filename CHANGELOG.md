@@ -24,7 +24,7 @@ What changed in each jackstay release, newest first. The form follows
   schema-5 file moves to 6 unchanged: `jst adopt --plan` says when it can, and
   `jst adopt --apply --pin` moves it with the pin. A new file that adopt writes is schema 6.
 - The clone folder: `.git/jackstay` of a clone's main checkout, shared by every worktree of the
-  clone, for what an agent keeps per clone (briefs and reports, coming in this release). `jst start`,
+  clone, for what belongs to the clone (the locks of branch names and cards). `jst start`,
   `jst adopt --apply` and an applied `jst setup` sandbox repair add the clone they run in to the
   project's known clones (`~/.jackstay/<project>/clones`); `jst setup` lets Claude Code's sandbox write each known clone's
   folder and the list, `jst doctor` reports `sandbox-blocks-clone-state` while it may not, and
@@ -105,9 +105,9 @@ What changed in each jackstay release, newest first. The form follows
   `test.run`, `checks.status`, `checks.wait`, `review.run`, `review.check`, `branch.start`,
   `cards.new_from_review`, `cards.held`, `batch.new`, `batch.add`, `batch.show`, `land.status`,
   `land.plan`, `land.run`, `land.confirm`, `runs.status` and `runs.list`. Each runs the `jst`
-  a held card is bound too, and a line of the run's output names its holder;
   command in the checkout. `branch.start` is
   `jst start NAME --card ID` and answers with the branch, its worktree and the cards bound;
+  a held card is bound too, and a line of the run's output names its holder;
   `cards.held` lists the held cards (`card`, `branch`, `worktree`); `batch.new` is a run like
   `branch.start`; `batch.add` is a run too, one per batch at a time, and `runs.status` of an ended
   add gives `batch_add`: its outcome (`added`, `nothing to add`, `not added`, `refused`, or
@@ -161,10 +161,6 @@ What changed in each jackstay release, newest first. The form follows
 - `jst test` keeps the outputs of the newest 30 runs that ended; an output whose run has no end (one
   still going, or one that died) no longer counts toward the 30, so it no longer pushes an ended
   run's output out. It is still removed once it has had no end for a week.
-### Fixed
-
-- The journal masks a token-shaped review task and checkout path: `jackstay.review.task`,
-  `jackstay.review.store` and `jackstay.mcp.repo` are masked part by part, as free text, where they
 
 ### Removed
 
@@ -173,6 +169,10 @@ What changed in each jackstay release, newest first. The form follows
   `guard.rules.git-worktree` still loads, and the entry has no effect; schema 6 refuses it, and
   `jst adopt` drops it, with a note, when it moves a file to 6.
 
+### Fixed
+
+- The journal masks a token-shaped review task and checkout path: `jackstay.review.task`,
+  `jackstay.review.store` and `jackstay.mcp.repo` are masked part by part, as free text, where they
   were written as given.
 - `jst mcp`'s `review.run`, `review.check` and `cards.new_from_review` take a task named like a
   branch (`feat/parser`), as `jst review` files a branch's rounds; a name starting with `-`
