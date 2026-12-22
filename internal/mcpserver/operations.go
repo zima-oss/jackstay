@@ -137,6 +137,11 @@ var (
 		"truncated":   map[string]any{"type": "boolean", "description": "some output was left out"},
 		"report":      map[string]any{"description": "its --json report"},
 	}
+	holdingSchema = map[string]any{"type": "object", "properties": map[string]any{
+		"card":     map[string]any{"type": "string"},
+		"branch":   map[string]any{"type": "string", "description": "the branch bound to it"},
+		"worktree": map[string]any{"type": "string", "description": "the worktree that branch is checked out in"}},
+		"required": []string{"card", "branch", "worktree"}}
 	runSchema = map[string]any{"type": "object", "properties": map[string]any{
 		"id":           map[string]any{"type": "string"},
 		"operation":    map[string]any{"type": "string"},
@@ -154,8 +159,9 @@ var (
 			"properties": map[string]any{
 				"branch":   map[string]any{"type": "string", "description": "the branch made"},
 				"worktree": map[string]any{"type": "string", "description": "its worktree's absolute path"},
-				"cards":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the cards it is bound to (empty: none)"}},
-			"required": []string{"branch", "worktree", "cards"}},
+				"cards":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the cards it is bound to (empty: none)"},
+				"held":     map[string]any{"type": "array", "description": "the cards of it another branch holds too (empty: none)", "items": holdingSchema}},
+			"required": []string{"branch", "worktree", "cards", "held"}},
 		"batch_add": map[string]any{"type": "object", "description": "how a batch.add run ended, once it ended",
 			"properties": map[string]any{
 				"outcome": map[string]any{"type": "string",
@@ -346,7 +352,7 @@ var operations = []operation{
 			return server.run(input, opReviewCheck, []string{"review", "check", "--task", input.Task, input.Range}, false)
 		}},
 	{name: opBranchStart, title: "Start a branch",
-		description: "Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file. A held card (bound to a branch checked out in a worktree of this clone; cards.held lists them) is bound all the same: a line of the output names the branch and the worktree that hold it.",
+		description: "Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file. A held card (bound to a branch checked out in a worktree of this clone; cards.held lists them) is bound all the same, and `start` names the branch and the worktree that hold it in held; where the project sets `cards.exclusive` it is refused instead (exit 3, `held`), and nothing is made.",
 		properties: map[string]field{"repo": repoField, "name": patternField("the new branch's name", branchPattern),
 			"cards": arrayField("the cards the branch is work for (jst land reads them)", cardIDField, 0, 16),
 			"from":  patternField("the commit or branch to start from (default: the default branch as fetched)", revisionPattern)},
@@ -401,14 +407,10 @@ var operations = []operation{
 			return result, text, nil
 		}},
 	{name: opCardsHeld, title: "Held cards",
-		description: "`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start of a held card warns); held lists them as card, branch and worktree. Reads local git state only.",
+		description: "`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start of a held card binds it and names the holder, or refuses it where the project sets `cards.exclusive`); held lists them as card, branch and worktree. Reads local git state only.",
 		properties:  map[string]field{"repo": repoField},
 		output: withOutput(map[string]any{"held": map[string]any{"type": "array", "description": "the held cards (empty: none), once listed",
-			"items": map[string]any{"type": "object", "properties": map[string]any{
-				"card":     map[string]any{"type": "string"},
-				"branch":   map[string]any{"type": "string", "description": "the branch bound to it"},
-				"worktree": map[string]any{"type": "string", "description": "the worktree that branch is checked out in"}},
-				"required": []string{"card", "branch", "worktree"}}}}),
+			"items": holdingSchema}}),
 		readOnly: true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
 			place, problem := server.place(input)
@@ -838,7 +840,7 @@ func checkCloses(place checkout, input arguments) *opError {
 	case slices.Contains(ids, "none"):
 		return refuse(codeInvalidArgument, "closes marks cards finished, and cards [none] names none")
 	case len(ids) == 0:
-		return refuse(codeInvalidArgument, "closes marks cards finished: give cards, or bind the branch to its cards with branch.start")
+		return refuse(codeInvalidArgument, "closes marks cards finished: give cards, or bind the branch to its cards (`jst cards bind`, or branch.start for a new branch)")
 	}
 	for _, id := range input.Closes {
 		if !slices.Contains(ids, id) {

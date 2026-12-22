@@ -621,25 +621,30 @@ example: jst out show 18f31b0d76c40310-24998 --lines 120-180
 A new branch and its worktree on the default branch as fetched.
 
 ```text
-usage: jst start NAME [--card ID]... [--from REF] [--path DIR] [--no-fetch]
+usage: jst start NAME [--card ID]... [--exclusive | --shared] [--from REF] [--path DIR] [--no-fetch]
 
   --card ID     the card the branch is work for (repeatable): the binding is a file in the clone
                 folder, .git/jackstay/bindings, written by the start that made the branch; jst land
                 names the bound cards in the Card: line. The card needs a file in cards.dir, at the
                 start commit or on cards.branch; cards.dir and cards.id are those of the committed
                 jackstay.json on cards.branch. A card another branch holds (bound to it and checked
-                out in a worktree of this clone: jst cards held) is bound too, and stdout names that
-                branch and its worktree, or says that the holders could not be read; jst tidy --fix
-                removes the binding with the branch
+                out in a worktree of this clone: jst cards held) is bound too, and stdout has a line
+                "card held", the card, the branch and its worktree, separated by tabs, or says that
+                the holders could not be read; jst tidy --fix removes the binding with the branch
+  --exclusive   with --card: refuse a card another branch holds (exit 3, those lines on stdout,
+                nothing made), whatever cards.exclusive of that jackstay.json says
+  --shared      with --card: bind a held card even where cards.exclusive is true
   --from REF    start from REF instead of the default branch
   --path DIR    the worktree's folder (default worktrees.dir/NAME when jackstay.json sets it,
                 relative to the main checkout; else .claude/worktrees/NAME when git ignores it
                 there, else a folder beside the checkout, CHECKOUT-worktrees/NAME)
   --no-fetch    do not fetch the remote first
 
-exit: 0 made (a held card is a line on stdout, no failure); 1 git refused, or the clone folder
-cannot be written; 2 the request (a taken
-name or folder, a REF that is not a commit, a card with no card file).
+exit: 0 made; 1 git refused, the clone folder cannot be written, or an exclusive start cannot read
+who holds a card; 2 the request (a taken name or folder, a REF that is not a commit, a card with no
+card file, cards for cards.branch or release.base); 3 a card is held, and the start is exclusive;
+4 another command held the lock of the name or of a card for five minutes. After 3 and 4 nothing was
+made.
 
 example: jst start fix-parser --card T-140
 ```
@@ -673,8 +678,8 @@ Run in the batch's checkout, clean, with nothing under way. The first add of SLI
 one commit (git merge --squash, never a rebase) whose message is --subject (or, for a slice of one
 commit, that commit's subject), one
 Card line naming every card the slice's commits name and the cards SLICE is bound to (jst start
---card), the slice's revert lines, and "Batch-member: SLICE@TIP". Adding SLICE again, after review
-fixes, applies only what it gained since the tip the batch holds (git merge-tree --merge-base,
+--card, jst cards bind), the slice's revert lines, and "Batch-member: SLICE@TIP". Adding SLICE again,
+after review fixes, applies only what it gained since the tip the batch holds (git merge-tree --merge-base,
 git 2.40 or later), as one commit "Batch: update SLICE" with the new commits' Card lines and the new
 Batch-member line; when the slice has merged the batch since (to resolve a conflict), from that
 merge, so the slice's resolution goes in. One add of a batch runs at a time: a second waits.
@@ -739,7 +744,8 @@ jst batch show look for. The flags are jst start's.
   --no-fetch    do not fetch the remote first
 
 exit: 0 made; 1 git refused; 2 the request (a taken name or folder, a REF that is not a commit);
-5 git answered in an unexpected shape.
+4 another command held the name's lock too long, and nothing was made; 5 git answered in an
+unexpected shape.
 
 example: jst batch new r2-int
 ```
@@ -872,9 +878,10 @@ moved", never re-checked, and the refusal names what it looked for.
                    Where the base's cards.unit is pr, a description that lacks a card, an ID
                    (closes) or a Batch-member: line one of the branch's commits gives is refused,
                    with the lines to paste (card-line-incomplete)
-                   Without --card, the cards the branch is bound to (jst start --card) stand in for
-                   it: they join the commits' lines in a new change request's description; an open
-                   one, or a --body-file, is left as it is unless --closes is given
+                   Without --card, the cards the branch is bound to (jst start --card, jst cards
+                   bind) stand in for it: they join the commits' lines in a new change request's
+                   description; an open one, or a --body-file, is left as it is unless --closes
+                   is given
   --closes [ID]    the change finishes the cards (--card's, else the bound ones): all of them,
                    or the one named (repeatable); they are written ID (closes), and each card's
                    file in the merge must say state done or verified (card-closes-open)
@@ -1635,8 +1642,10 @@ example: jst help test last
 | [`jst release publish`](#jst-release-publish) | the release workflow's step: make, tag and publish a landed release |
 | [`jst release yank`](#jst-release-yank) | mark a release yanked, as an entry for a pull request |
 | [`jst cards`](#jst-cards) | what landed per card, read from history |
+| [`jst cards bind`](#jst-cards-bind) | bind a branch to the cards it is work for |
 | [`jst cards held`](#jst-cards-held) | the cards a branch checked out in this clone is bound to |
 | [`jst cards new`](#jst-cards-new) | a card made from a review's finding |
+| [`jst cards unbind`](#jst-cards-unbind) | take cards, or all, out of a branch's binding |
 | [`jst lint pr`](#jst-lint-pr) | a pull request's Card lines, its changelog entry and the tree's rules |
 | [`jst lint range`](#jst-lint-range) | every commit in A..B has valid Card lines |
 | [`jst lint tree`](#jst-lint-tree) | the tree's rules (numbers, new cards, snapshots, records) |
@@ -1852,6 +1861,38 @@ shape.
 example: jst cards W-012 W-013
 ```
 
+### jst cards bind
+
+Bind a branch to the cards it is work for.
+
+```text
+usage: jst cards bind ID... [--branch NAME] [--exclusive | --shared] [--json]
+
+Add the cards to those the branch is bound to; jst land names bound cards in the Card: line. Each
+card needs a file in cards.dir, at the branch's tip or on cards.branch as last fetched (nothing is
+fetched); cards.dir, cards.id and cards.exclusive are those of the committed jackstay.json on
+cards.branch. A card another branch holds (bound to it and checked out in a worktree of this clone:
+jst cards held) is bound too, and stdout has a line "card held", the card, the branch and its
+worktree, separated by tabs. Two binds made before either branch is checked out do not see each other.
+  --branch NAME  the branch (default: the checked-out one; a detached HEAD needs it)
+  --exclusive    refuse a card another branch holds (exit 3, those lines on stdout, nothing written),
+                 whatever cards.exclusive says
+  --shared       bind a held card even where cards.exclusive is true
+  --json         one JSON object on stdout and no such lines: {"branch", "cards", "held": [{"card",
+                 "branch", "worktree"}]}, cards being all the branch is bound to now; at exit 3
+                 {"error": {"code": "held", "message"}, "branch", "held"}; at any other exit
+                 {"error": {"code", "message"}}, the code failed, invalid, busy or unexpected.
+                 Errors and warnings are on stderr too
+
+exit: 0 bound, or bound already; 1 git refused, the clone folder cannot be written, or a binding
+cannot be read; 2 the request (no such branch, a detached HEAD without --branch, cards.branch or
+release.base, a card with no card file, a project with no cards section); 3 a card is held, and the
+binding is exclusive; 4 another command held the lock of the branch or of a card for 30 seconds;
+5 git answered in an unexpected shape. Except at 0, nothing was written.
+
+example: jst cards bind T-140 --branch fix-parser
+```
+
 ### jst cards held
 
 The cards a branch checked out in this clone is bound to.
@@ -1860,10 +1901,11 @@ The cards a branch checked out in this clone is bound to.
 usage: jst cards held [--json]
 
 The cards held in this clone, one line each: card, branch, worktree. A card is held while a branch
-bound to it (jst start --card) is checked out in a worktree of this clone, the main checkout
-included. jst start --card of a held card warns: it binds the card and names the branch and the
-worktree holding it. Nothing is stored: once the worktree is gone, or has another branch checked
-out, that branch no longer holds the card. Other clones of the repository are not seen.
+bound to it (jst start --card, jst cards bind) is checked out in a worktree of this clone, the main
+checkout included. jst start --card and jst cards bind of a held card bind it and name the branch
+and the worktree holding it; with --exclusive or cards.exclusive they refuse it (exit 3). Nothing is
+stored: once the worktree is gone, or has another branch checked out, that branch no longer holds the
+card. Other clones of the repository are not seen.
   --json   as JSON: a list of {"card", "branch", "worktree"}
 
 exit: 0 listed (none too); 2 the request, git, or a binding that cannot be read, its file named.
@@ -1893,6 +1935,28 @@ unset, schema 6), the review, the finding, the counter, the template or the card
 be used, or the file exists (its number is spent, a gap); no file is written.
 
 example: jst cards new --from-review fix-login 2 --finding r2-codex-F3
+```
+
+### jst cards unbind
+
+Take cards, or all, out of a branch's binding.
+
+```text
+usage: jst cards unbind [ID...] [--branch NAME] [--json]
+
+Take the cards out of the branch's binding; with no ID, remove the binding, one that cannot be read
+included. A card the branch is not bound to is said, no failure.
+  --branch NAME  the branch, there or deleted (default: the checked-out one; a detached HEAD needs it)
+  --json         one JSON object on stdout: {"branch", "cards", "removed"}, cards being those the
+                 branch is still bound to; at any other exit than 0 {"error": {"code", "message"}},
+                 the code failed, invalid, busy or unexpected. Errors and notes are on stderr too
+
+exit: 0 unbound, or not bound; 1 git refused, the clone folder cannot be written, or an ID is given
+and the binding cannot be read; 2 the request (a detached HEAD without --branch, a project with no
+cards section); 4 another command held the lock of the branch for 30 seconds; 5 git answered in an
+unexpected shape.
+
+example: jst cards unbind T-140 --branch fix-parser
 ```
 
 ### jst lint pr

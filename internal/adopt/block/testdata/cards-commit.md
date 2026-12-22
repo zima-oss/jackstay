@@ -28,7 +28,8 @@
 - **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`:
   `jst lint range origin/trunk..HEAD` judges each commit; `jst cards ID` shows what landed per card.
   A new card keeps `"commits": []`: its commits are the `Card:` lines, never written into the card.
-- **A branch's cards**: `jst start NAME --card ID` binds a branch to cards;
+- **A branch's cards**: `jst start NAME --card ID` binds a new branch to cards,
+  `jst cards bind ID --branch NAME` an existing one, and `jst cards unbind` takes cards off it;
   `jst cards held` lists cards a
   checked-out branch is bound to.
 - **After a surprising failure**, read `jst log --session ID` (or `--trace ID`) and

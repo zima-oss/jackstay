@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/durable"
 	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/strictjson"
@@ -199,21 +200,28 @@ func addedBy(worktree string, status int, lines []string) *batchAdded {
 }
 
 // startMade is what `jst start` made, read from its output: the branch, its worktree's absolute
-// path and the cards it is bound to (empty: none).
+// path, the cards it is bound to and those another branch holds too (empty: none).
 type startMade struct {
-	Branch   string   `json:"branch"`
-	Worktree string   `json:"worktree"`
-	Cards    []string `json:"cards"`
+	Branch   string                `json:"branch"`
+	Worktree string                `json:"worktree"`
+	Cards    []string              `json:"cards"`
+	Held     []cardbinding.Holding `json:"held"`
 }
 
 // madeBy reads startMade from `jst start`'s lines: `branch NAME on BASE (…)`, `branch NAME is work
-// for A, B (…)` and `worktree PATH`.
+// for A, B (…)`, `worktree PATH` and, tab-separated, `card held`, card, branch and worktree. A start
+// that refused a held card prints only the last.
 func madeBy(lines []string) *startMade {
-	made := &startMade{Cards: []string{}}
+	made := &startMade{Cards: []string{}, Held: []cardbinding.Holding{}}
 	for _, line := range lines {
 		line = strings.TrimRight(line, "\r\n")
 		if path, found := strings.CutPrefix(line, "worktree "); found {
 			made.Worktree = path
+		}
+		if held, found := strings.CutPrefix(line, "card held\t"); found {
+			if parts := strings.SplitN(held, "\t", 3); len(parts) == 3 {
+				made.Held = append(made.Held, cardbinding.Holding{Card: parts[0], Branch: parts[1], Worktree: parts[2]})
+			}
 		}
 		rest, found := strings.CutPrefix(line, "branch ")
 		if !found {

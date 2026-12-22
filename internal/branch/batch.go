@@ -245,7 +245,7 @@ func batchAdd(request addRequest, workDir string, stdout, stderr io.Writer) erro
 		return refused("%v", err)
 	}
 	if request.closes && len(bound) == 0 {
-		return refused("--closes finishes the cards %s is bound to (`jst start --card`), and it is bound to none", slice)
+		return refused("--closes finishes the cards %s is bound to (`jst start --card`, `jst cards bind`), and it is bound to none", slice)
 	}
 	settings, _ := loaded.Land()
 	// The slice's own commits: neither in the batch, nor on the default branch, nor (re-added) in

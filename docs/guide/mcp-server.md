@@ -82,11 +82,14 @@ run that is still going. One server runs at most 8 runs at once.
 file in the clone's `.git/jackstay/bindings`) and checks it out in a worktree of its own. It is a run: a fetch, a
 wait for the name's lock or a `post-checkout` hook may take longer than a call. Once it ended with
 exit status 0, `runs.status` gives `start`: `branch`, `worktree` (an absolute path) and `cards` (an
-empty list for a branch bound to none); give that worktree as `repo` to the calls that do the work.
+empty list for a branch bound to none) and `held`; give that worktree as
+`repo` to the calls that do the work.
 `jst land` reads the binding there, so `land.run` needs no `cards` for a bound branch. A name
 already taken, or a card with no file at the start commit or on `cards.branch`, ends the command with exit 2 (`outcome`
 `refused`), and nothing is made. A held card, one bound to a branch checked out in a worktree of
-this clone, is bound all the same, and a line of the run's output names that branch and worktree;
+this clone, is bound all the same, and `start.held` names that branch and worktree. Where the project
+sets `cards.exclusive` it is refused instead: exit 3 (`held`), nothing made, the holders in the run's
+output. Exit 4 (`busy`) is a lock another command held for five minutes; nothing was made.
 `cards.held` lists the held cards (`card`, `branch`, `worktree`).
 
 `cards.new_from_review` is `jst cards new --from-review TASK ROUND --finding ID`: a card made of a

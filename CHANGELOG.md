@@ -9,10 +9,11 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
-- A branch holds a card while it is bound to it (`jst start --card`) and checked out in a worktree
-  of the clone. `jst cards held` (`--json`) lists the holders, and `jst start --card` of a held card
-  makes and binds the new branch and names each holder, with its worktree, on stdout. Nothing is
-  stored: once a branch's worktree is gone, it no longer holds the card. Two starts of one card at
+- A branch holds a card while it is bound to it (`jst start --card`, `jst cards bind`) and checked
+  out in a worktree of the clone. `jst cards held` (`--json`) lists the holders, and `jst start --card`
+  of a held card makes and binds the new branch and prints a line for each holder: `card held`, the
+  card, the branch and its worktree, separated by tabs. Nothing is stored: once a branch's worktree
+  is gone, it no longer holds the card. Two starts of one card at
   once take turns on a clone-wide lock of the card, so the second names the first. Other clones
   are not seen (W-157).
 - Release candidates: a tag `vX.Y.Z-rc.N` publishes a GitHub prerelease, signed, notarised and
@@ -57,7 +58,8 @@ What changed in each jackstay release, newest first. The form follows
   start commit or on `cards.branch` is refused; `cards.dir` and `cards.id` are read from the
   committed `jackstay.json` on `cards.branch`. A clone folder that cannot be written stops the start
   (exit 1) before it makes a branch. When a binding of another branch cannot be read, the start goes
-  on and names the file; `jst cards held` fails on it. `jst start`
+  on and names the file and the `jst cards unbind` that removes it, and an exclusive one is refused
+  (exit 1); `jst cards held` fails on it. `jst start`
   now makes the branch first and its worktree last, holding a lock of the name that `jst tidy --fix`
   holds while it deletes a branch, so neither undoes the other's binding; a second `jst tidy --fix`
   of a clone waits for the first; a worktree that fails (a
@@ -67,8 +69,19 @@ What changed in each jackstay release, newest first. The form follows
   `jst tidy --fix` removes the binding with the branch. A branch deleted without it and made again
   keeps its binding until a `jst tidy --fix` without `--branch` and `--worktree`, which also removes
   the bindings of branches the clone no longer has (a plain `jst tidy` notes them).
-- `cards.exclusive` and `cards.binding_defaults` (schema 6) are accepted and checked in
-  `jackstay.json`; no command acts on them yet (W-158).
+- `jst cards bind ID... [--branch NAME]` binds a branch that is there to cards, beside those it is
+  bound to, and `jst cards unbind [ID...] [--branch NAME]` takes cards, or all, off a branch, one
+  that is deleted too. `--json` gives one object, an error as `{"error": {"code", "message"}}`. Both
+  wait at most 30 seconds for their locks (exit 4). `cards.branch` and `release.base` are bound to no
+  card, by `jst start --card` too (W-158).
+- `cards.exclusive` (schema 6, default false) has `jst cards bind` and `jst start --card` refuse a card
+  another branch holds: exit 3, the holders on stdout, the `jst cards unbind` that ends each hold on
+  stderr, nothing made or written. `--exclusive` and `--shared` say it for one call and go before the
+  key, which is read from the committed `jackstay.json` on `cards.branch` (W-158).
+- `jst start` and `jst batch new` end with exit 4, having made nothing, when another command holds the
+  lock of the name, or of a card, for five minutes (W-158).
+- `cards.binding_defaults` (schema 6) is accepted and checked in `jackstay.json`; no command acts on
+  it yet (W-158).
 - `card-line-incomplete`: where `cards.unit` is `pr`, `jst land` and `jst lint pr` refuse a
   description that lacks a card, a `(closes)` or a `Batch-member:` line one of the change's commits
   gives, naming the commit that brought each and the full lines to paste. `jst lint pr` judges it
@@ -121,7 +134,8 @@ What changed in each jackstay release, newest first. The form follows
   `land.plan` is `planned` once the plan is printed, `land.status` `reported` when nothing is
   against the change or none is open (W-158). `branch.start` is
   `jst start NAME --card ID` and answers with the branch, its worktree and the cards bound;
-  a held card is bound too, and a line of the run's output names its holder;
+  a held card is bound too, and `start.held` names its holder, or refused (`held`) where the project
+  sets `cards.exclusive`;
   `cards.held` lists the held cards (`card`, `branch`, `worktree`); `batch.new` is a run like
   `branch.start`; `batch.add` is a run too, one per batch at a time, and `runs.status` of an ended
   add gives `batch_add`: its outcome (`added`, `nothing to add`, `not added`, `refused`, or

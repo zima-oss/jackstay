@@ -161,7 +161,7 @@ func TestHeld(t *testing.T) {
 	}
 	for _, broken := range []string{`{"branch":"wo`, `{"branch":"feat","cards":["T-9"]}`} {
 		write(t, place, broken)
-		if found, err := Held(ctx, git); err == nil || !strings.Contains(err.Error(), place) {
+		if found, err := Held(ctx, git); err == nil || !strings.Contains(err.Error(), place) || !slices.Equal(found, want[1:2]) {
 			t.Fatalf("%q read as %v, %v", broken, found, err)
 		}
 	}
@@ -239,7 +239,7 @@ func TestBoundAndGone(t *testing.T) {
 	run("branch", "team/b")
 	expect("made again after the removal", nil, nil)
 	write(t, place, `{"branch":"feat"`)
-	if found, err := Bound(ctx, git); err == nil || !strings.Contains(err.Error(), place) {
+	if found, err := Bound(ctx, git); err == nil || !strings.Contains(err.Error(), place) || !strings.Contains(err.Error(), "`jst cards unbind --branch feat`") {
 		t.Fatalf("a broken file of an existing branch: %v %v", found, err)
 	}
 }

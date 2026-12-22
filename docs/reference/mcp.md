@@ -142,7 +142,7 @@ Result: [a command's result](#a-commands-result).
 
 ## branch.start
 
-Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file. A held card (bound to a branch checked out in a worktree of this clone; cards.held lists them) is bound all the same: a line of the output names the branch and the worktree that hold it.
+Start `jst start NAME` as a run: a new branch from the default branch as fetched (or from), bound to the cards it is work for, in a worktree of its own. Answers with the run's id at once (a fetch, a wait for the name's lock or a post-checkout hook may take long); once it ended with exit status 0, runs.status gives `start`: the branch, its worktree's path and the cards bound. The worktree is where the work goes on (give it as repo). A branch that is already there is refused (exit 2), and so is a card with no file. A held card (bound to a branch checked out in a worktree of this clone; cards.held lists them) is bound all the same, and `start` names the branch and the worktree that hold it in held; where the project sets `cards.exclusive` it is refused instead (exit 3, `held`), and nothing is made.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
@@ -169,7 +169,7 @@ Result: [a command's result](#a-commands-result), with the new card's `id` and `
 
 ## cards.held
 
-`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start of a held card warns); held lists them as card, branch and worktree. Reads local git state only.
+`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start of a held card binds it and names the holder, or refuses it where the project sets `cards.exclusive`); held lists them as card, branch and worktree. Reads local git state only.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|

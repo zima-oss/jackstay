@@ -88,6 +88,10 @@ move to 6 drops it with a note. In a file you move by hand, delete the entry.
 bound to (`--card`), in the clone's `.git/jackstay`, and makes no branch while it cannot write there.
 In a sandboxed Claude Code session, `jst setup`, run once outside the sandbox, grants the folder.
 
+**New exits of `jst start`.** Exit 4 is a lock of the branch name, or of a card, that another command
+held for five minutes; exit 3 a held card, only with `--exclusive` or `cards.exclusive`. Nothing was
+made after either.
+
 **Which copy of `cards.branch` is read.** `jst cards` and `jst lint range` read the copy of the remote
 `github.remote` names, when it is set, before `origin`'s. So they refuse (exit 2) a `github` section
 that cannot be used, one without `account` for example, as `jst start` does; `jst check` names the

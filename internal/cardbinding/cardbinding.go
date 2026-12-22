@@ -1,6 +1,6 @@
 // Package cardbinding is a branch's binding to the cards it is work for, which `jst start NAME
-// --card ID` writes (docs/design/implementation.md, section 8.5): one file per bound branch in the
-// clone folder, `<git common dir>/jackstay/bindings/<hash of the branch's name>.json`, holding
+// --card ID` and `jst cards bind` write (docs/design/implementation.md, section 8.5): one file per
+// bound branch in the clone folder, `<git common dir>/jackstay/bindings/<hash of the branch's name>.json`, holding
 // `{"branch": NAME, "cards": [ID, ...]}`. It lives there and nowhere else, never in git's
 // configuration, which a harness's sandbox often may not write. It is written and removed only by
 // the holder of the name's Lock. `jst land` and `jst batch add` read it for the `Card:` lines.
@@ -17,6 +17,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -65,6 +66,22 @@ func hashOf(name string) string {
 // the one harness jackstay can set up itself.
 func unwritable(folder string, err error) error {
 	return fmt.Errorf("jackstay must be able to write %s (%w); in Claude Code, `jst setup`, run once outside the sandbox, grants it", folder, err)
+}
+
+// plainWord is a word a shell reads back as it is.
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
+
+// UnbindCommand is the command that removes ids (none: the whole binding, whatever its file holds)
+// from branch's binding, for a message: a name a shell would read otherwise is quoted.
+func UnbindCommand(branch string, ids ...string) string {
+	words := "jst cards unbind"
+	for _, word := range append(slices.Clone(ids), "--branch", branch) {
+		if !plainWord.MatchString(word) {
+			word = "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+		}
+		words += " " + word
+	}
+	return words
 }
 
 // Path is the file that holds branch's binding, there or not.
@@ -117,7 +134,7 @@ func Cards(ctx context.Context, git Git, branch string) ([]string, error) {
 	}
 	found, err := read(place)
 	if err != nil {
-		return nil, fmt.Errorf("the cards of branch %s cannot be read: %w (delete that file to unbind the branch)", branch, err)
+		return nil, fmt.Errorf("the cards of branch %s cannot be read: %w (`%s` removes it)", branch, err, UnbindCommand(branch))
 	}
 	if found == nil {
 		return nil, nil
@@ -177,7 +194,7 @@ func Bound(ctx context.Context, git Git) ([]Binding, error) {
 		}
 		one, err := read(filepath.Join(folder, name))
 		if err != nil {
-			return nil, fmt.Errorf("the cards of branch %s cannot be read: %w (delete that file to unbind the branch)", branch, err)
+			return nil, fmt.Errorf("the cards of branch %s cannot be read: %w (`%s` removes it)", branch, err, UnbindCommand(branch))
 		}
 		if one != nil {
 			found = append(found, *one)
@@ -219,26 +236,39 @@ func Gone(ctx context.Context, git Git) ([]string, error) {
 // is false when it has one again. The caller holds the name's Lock, which keeps `jst start` out; a
 // branch git makes without that lock between this look and the removal loses the binding.
 func RemoveIfGone(ctx context.Context, git Git, branch string) (removed bool, err error) {
-	_, err = git.Run(ctx, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
-	var exitErr *gitcli.ExitError
-	switch {
-	case err == nil:
-		return false, nil
-	case !errors.As(err, &exitErr) || exitErr.Code != 1: // 1: there is no such ref
-		return false, fmt.Errorf("whether branch %s is there cannot be read: %w", branch, err)
+	if there, err := Exists(ctx, git, branch); err != nil || there {
+		return false, err
 	}
 	return true, Set(ctx, git, branch, nil)
 }
 
+// Exists says whether this clone has a local branch of exactly this name.
+func Exists(ctx context.Context, git Git, branch string) (bool, error) {
+	_, err := git.Run(ctx, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+	var exitErr *gitcli.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case !errors.As(err, &exitErr) || exitErr.Code != 1: // 1: there is no such ref
+		return false, fmt.Errorf("whether branch %s is there cannot be read: %w", branch, err)
+	}
+	return false, nil
+}
+
 // Lock takes the clone-wide lock of a branch name, waiting until ctx ends: an exclusive flock on
 // `<git common dir>/jackstay/locks/branch-<hash of the name>.lock`, which the kernel gives back
-// when the process ends however it ends. `jst start` holds it while it makes the branch and writes
-// its binding, and `jst tidy --fix` while it deletes the branch and removes the binding, so neither
-// sees the other half done: a binding is only ever written or removed by the one holding the name.
+// when the process ends however it ends. The error is ErrBusy when ctx ended first. `jst start` holds
+// it while it makes the branch and writes its binding, `jst cards bind` and `jst cards unbind` while
+// they change the binding, and `jst tidy --fix` while it deletes the branch and removes the binding,
+// so none sees another half done: a binding is only ever written or removed by the one holding the
+// name.
 func Lock(ctx context.Context, git Git, branch string) (*flock.File, error) {
 	held, _, err := LockWaited(ctx, git, branch)
 	return held, err
 }
+
+// ErrBusy is a lock another process still held when the time to wait for it ended.
+var ErrBusy = flock.ErrBusy
 
 // LockWaited is Lock, and says whether it had to wait: another start or tidy held the name.
 func LockWaited(ctx context.Context, git Git, branch string) (*flock.File, bool, error) {
@@ -253,9 +283,10 @@ var LockWaiting = func(branch string) {}
 // names' locks), in sorted order, waiting until ctx ends, and returns them for the caller to
 // release; when one cannot be taken, those taken are given back. `jst start --card` holds them,
 // after the name's Lock, from its look at the held cards (Held) to its worktree on the new branch,
-// so of two starts of one card under different names, the later sees the earlier as a holder. Every holder of more
-// than one of these locks takes the name's first and the cards' in sorted order: none waits for a
-// lock while holding one that a waiter for its own holds.
+// so of two starts of one card under different names, the later sees the earlier as a holder; an
+// exclusive `jst cards bind` holds them from that look to its write. Every holder of more than one
+// of these locks takes the name's first and the cards' in sorted order: none waits for a lock while
+// holding one that a waiter for its own holds.
 func LockCards(ctx context.Context, git Git, ids []string) ([]*flock.File, error) {
 	sorted := slices.Clone(ids)
 	slices.Sort(sorted)
@@ -283,6 +314,9 @@ var CardLockWaiting = func(id string) {}
 func lock(ctx context.Context, git Git, what, prefix, name string, waiting func()) (*flock.File, bool, error) {
 	folder, err := cloneFolder(ctx, git)
 	if err != nil {
+		if ctx.Err() != nil { // the time went on the locks before this one
+			err = ErrBusy
+		}
 		return nil, false, fmt.Errorf("the lock of %s: %w", what, err)
 	}
 	place := filepath.Join(folder, locksFolder, prefix+hashOf(name)+".lock")
@@ -293,9 +327,10 @@ func lock(ctx context.Context, git Git, what, prefix, name string, waiting func(
 		held, err = flock.WaitFile(ctx, place)
 	}
 	if err != nil {
-		if ctx.Err() == nil {
-			err = unwritable(folder, err)
+		if ctx.Err() != nil {
+			return nil, waited, fmt.Errorf("the lock of %s (%s) was not free in time: %w", what, place, ErrBusy)
 		}
+		err = unwritable(folder, err)
 		return nil, waited, fmt.Errorf("the lock of %s (%s) cannot be taken: %w", what, place, err)
 	}
 	return held, waited, nil
@@ -314,13 +349,15 @@ type Holding struct {
 // its branch checked out). A worktree whose branch has no commit (deleted under it, or not born yet)
 // holds nothing. The hold is not stored: removing the worktree (`jst tidy --fix`) ends it. Other
 // clones of the repository have their own worktrees and bindings, and are not seen. A binding that
-// cannot be read is an error, never read as no card.
+// cannot be read is an error naming its file, never read as no card; the holders that could be read
+// come with it.
 func Held(ctx context.Context, git Git) ([]Holding, error) {
 	listed, err := git.Run(ctx, "worktree", "list", "--porcelain", "-z")
 	if err != nil {
 		return nil, fmt.Errorf("the worktrees of this clone cannot be listed: %w", err)
 	}
 	var found []Holding
+	var unread error
 	worktree, born := "", false
 	for _, field := range strings.Split(string(listed), "\x00") {
 		keyword, value, _ := strings.Cut(field, " ")
@@ -335,8 +372,11 @@ func Held(ctx context.Context, git Git) ([]Holding, error) {
 				continue
 			}
 			ids, err := Cards(ctx, git, branch)
-			if err != nil {
-				return nil, err
+			switch {
+			case err != nil && unread != nil:
+				unread = fmt.Errorf("%w; %w", unread, err)
+			case err != nil:
+				unread = err
 			}
 			for _, id := range ids {
 				found = append(found, Holding{Card: id, Branch: branch, Worktree: worktree})
@@ -346,7 +386,7 @@ func Held(ctx context.Context, git Git) ([]Holding, error) {
 	slices.SortFunc(found, func(one, other Holding) int {
 		return cmp.Or(strings.Compare(one.Card, other.Card), strings.Compare(one.Worktree, other.Worktree))
 	})
-	return found, nil
+	return found, unread
 }
 
 // Set makes ids (an ID given twice once) the cards branch is bound to: its file is written whole or
@@ -416,25 +456,33 @@ func Ready(ctx context.Context, git Git, branch string) error {
 	return nil
 }
 
-// Current is the checked-out branch ("" when HEAD is detached) and the cards it is bound to. A
-// detached HEAD is no error; git failing to say is one. The name is the full ref less exactly
-// `refs/heads/`: git's short name of a branch a tag shares its name with is `heads/NAME`, not the
-// name its binding is kept under.
+// Current is the checked-out branch ("" when HEAD is detached) and the cards it is bound to.
 func Current(ctx context.Context, git Git) (string, []string, error) {
-	out, err := git.Run(ctx, "symbolic-ref", "--quiet", "HEAD")
-	var exitErr *gitcli.ExitError
-	if errors.As(err, &exitErr) && exitErr.Code == 1 { // --quiet: 1 is a detached HEAD
-		return "", nil, nil
-	}
+	branch, err := CheckedOut(ctx, git)
 	if err != nil {
-		return "", nil, fmt.Errorf("the checked-out branch cannot be read: %w", err)
-	}
-	branch, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "refs/heads/")
-	if !ok {
-		return "", nil, nil // HEAD names no branch
+		return "", nil, err
 	}
 	ids, err := Cards(ctx, git, branch)
 	return branch, ids, err
+}
+
+// CheckedOut is the checked-out branch ("" when HEAD is detached). A detached HEAD is no error; git
+// failing to say is one. The name is the full ref less exactly `refs/heads/`: git's short name of a
+// branch a tag shares its name with is `heads/NAME`, not the name its binding is kept under.
+func CheckedOut(ctx context.Context, git Git) (string, error) {
+	out, err := git.Run(ctx, "symbolic-ref", "--quiet", "HEAD")
+	var exitErr *gitcli.ExitError
+	if errors.As(err, &exitErr) && exitErr.Code == 1 { // --quiet: 1 is a detached HEAD
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("the checked-out branch cannot be read: %w", err)
+	}
+	branch, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "refs/heads/")
+	if !ok {
+		return "", nil // HEAD names no branch
+	}
+	return branch, nil
 }
 
 // Title is a card's `title` member, else the text of its body's first `# ` heading.

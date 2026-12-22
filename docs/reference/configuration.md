@@ -56,7 +56,7 @@ Turns on the `Card:` line: which commits must name their cards, where the cards 
 | `binding_defaults` | boolean | Says whether the cards a branch is bound to stand in for `--card` where a command writes `Card:` lines (schema 6; default true). Accepted and checked; no command acts on it yet. |
 | `branch` | string | Names the branch whose history `jst cards` reads and whose pushes the guard checks for `Card:` lines (default `main`). |
 | `dir` | string | Names the folder of card files, written from the repository's root. |
-| `exclusive` | boolean | Says whether a card held by a branch checked out in the clone is refused to another branch (schema 6; default false: it is a warning). Accepted and checked; no command acts on it yet. |
+| `exclusive` | boolean | Says whether a card held by a branch checked out in the clone is refused to another branch (exit 3) by `jst cards bind` and `jst start --card` (schema 6; default false: they bind it and name the holder). `--exclusive` or `--shared` of the call goes first. Read from the committed file on `cards.branch`. |
 | `exempt_branches` | list of strings | Lists head branches whose pull requests are judged by the tree's rules only, without `Card:` lines (a bot's branch). |
 | `first_new` | string | Names the first card number under the new rules: cards numbered from it up keep `"commits": []`. |
 | `id` | regex | Matches a card ID (RE2, without inline flags). |

@@ -1012,7 +1012,7 @@ func TestAStartOfAHeldCardWarnsAndBinds(t *testing.T) {
 	first, second := filepath.Join(fix.base, "first"), filepath.Join(fix.base, "second")
 	alone := fix.start("first", "--no-fetch", "--card", "T-1", "--path", first)
 	alone.want(t, 0, "branch first is work for T-1 (jst land reads it)")
-	if strings.Contains(alone.stdout, "also held") {
+	if strings.Contains(alone.stdout, "card held") {
 		t.Fatalf("a card no other branch holds: %s", alone.stdout)
 	}
 	fix.cardsHeld(fix.root).want(t, 0, "T-1\tbranch first\t"+first)
@@ -1021,8 +1021,8 @@ func TestAStartOfAHeldCardWarnsAndBinds(t *testing.T) {
 	t.Chdir(first)
 	both := fix.start("second", "--no-fetch", "--card", "T-2", "--card", "T-1", "--path", second)
 	both.want(t, 0, "work for T-2, T-1")
-	if !strings.Contains(both.stdout, "card T-1 is also held by branch first, checked out in "+first+"\n") ||
-		strings.Contains(both.stdout, "card T-2 is also held") {
+	if !strings.Contains(both.stdout, "card held\tT-1\tfirst\t"+first+"\n") ||
+		strings.Contains(both.stdout, "card held\tT-2") {
 		t.Fatalf("the holders on stdout: %s", both.stdout)
 	}
 	if got := fix.binding("second"); got != "T-2,T-1" {
@@ -1042,7 +1042,7 @@ func TestAStartOfAHeldCardWarnsAndBinds(t *testing.T) {
 	fix.cardsHeld(fix.root).want(t, 0, "no card is held in this clone")
 	fix.git(fix.root, "switch", "-q", "parked")
 	fix.cardsHeld(fix.root).want(t, 0, "T-2\tbranch parked\t"+fix.root)
-	fix.start("third", "--no-fetch", "--card", "T-2").want(t, 0, "card T-2 is also held by branch parked, checked out in "+fix.root)
+	fix.start("third", "--no-fetch", "--card", "T-2").want(t, 0, "card held\tT-2\tparked\t"+fix.root)
 }
 
 // A binding of another checked-out branch that cannot be read hides who holds a card. Holding is a
@@ -1170,10 +1170,10 @@ func TestTwoStartsOfOneCardUnderTwoNamesSeeEachOther(t *testing.T) {
 	}
 	sooner := fix.start("sooner", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "sooner"))
 	sooner.want(t, 0, "work for T-1")
-	if strings.Contains(sooner.stdout, "also held") {
+	if strings.Contains(sooner.stdout, "card held") {
 		t.Fatalf("the first start: %s", sooner.stdout)
 	}
-	(<-other).want(t, 0, "card T-1 is also held by branch sooner")
+	(<-other).want(t, 0, "card held\tT-1\tsooner\t")
 }
 
 // TestStartChild runs `jst start` in a process of its own , for a test to kill it.
@@ -1267,5 +1267,5 @@ func TestAStartKilledDuringItsWorktreeAddLeavesItsLocksToGit(t *testing.T) {
 		t.Fatal(err)
 	}
 	fix.start("later", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "later")).
-		want(t, 0, "card T-1 is also held by branch killed, checked out in "+filepath.Join(fix.base, "killed"))
+		want(t, 0, "card held\tT-1\tkilled\t"+filepath.Join(fix.base, "killed"))
 }

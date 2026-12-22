@@ -91,7 +91,7 @@ func (chosen options) marked(ids []string) []string {
 	return written
 }
 
-// boundLine is the Card line of the cards the branch is bound to (`jst start --card`,
+// boundLine is the Card line of the cards the branch is bound to (`jst start --card`, `jst cards bind`,
 // internal/cardbinding), standing in for --card when none is given: "" when the branch is bound
 // to none. A bare --closes finishes them all, --closes ID one of them. Without --closes, an open
 // change request or --body-file keeps the description it has: a second call (after a pending
@@ -104,7 +104,7 @@ func (work *session) boundLine(open bool) (string, error) {
 	if len(ids) == 0 {
 		if work.options.closing() {
 			return "", failf(exitInvalid, "--closes marks cards finished: give --card ID, or bind the branch "+
-				"to its cards with `jst start NAME --card ID`")
+				"to its cards with `jst cards bind ID` or `jst start NAME --card ID`")
 		}
 		return "", nil
 	}

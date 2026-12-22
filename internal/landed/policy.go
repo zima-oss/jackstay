@@ -7,6 +7,7 @@ import (
 	settings "github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/project"
+	"github.com/zima-oss/jackstay/internal/release"
 	"github.com/zima-oss/jackstay/internal/remote"
 )
 
@@ -21,6 +22,9 @@ type Policy struct {
 	// Exclusive is cards.exclusive (off when not set) and BindingDefaults cards.binding_defaults
 	// (on when not set).
 	Exclusive, BindingDefaults bool
+	// Unbindable are the branches no binding is for, by the key that names each: cards.branch and
+	// release.base.
+	Unbindable map[string]string
 }
 
 // ReadPolicy reads the card policy of the repository git asks. Which branch is cards.branch and
@@ -30,7 +34,8 @@ type Policy struct {
 // ResolveBranch.
 func ReadPolicy(git gitcli.Git, checkout settings.Config) (Policy, error) {
 	here := repoWith(git, checkout)
-	ref, err := here.resolveBranch(cardsBranch(checkout.Section("cards")))
+	branch := cardsBranch(checkout.Section("cards"))
+	ref, err := here.resolveBranch(branch)
 	if err != nil {
 		return Policy{}, err
 	}
@@ -52,7 +57,9 @@ func ReadPolicy(git gitcli.Git, checkout settings.Config) (Policy, error) {
 	if err != nil {
 		return Policy{}, project.Fail("jackstay.json on %s (%s): %v", ref, short(commit), err)
 	}
-	policy := Policy{Ref: ref, Commit: commit, Rules: rules, BindingDefaults: true}
+	policy := Policy{Ref: ref, Commit: commit, Rules: rules, BindingDefaults: true,
+		Unbindable: map[string]string{release.BaseOf(loaded): "release.base"}}
+	policy.Unbindable[branch] = "cards.branch"
 	if value, set := members["exclusive"].(bool); set {
 		policy.Exclusive = value
 	}
