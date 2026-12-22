@@ -126,6 +126,8 @@ nothing at all. Each conflict has a stable ID:
 | `jackstay.json:invalid` | the file with the profile's defaults would not pass `jst check` | changing your value |
 | `hook:settings-unreadable` | `.claude/settings.json` is not a JSON object | fixing the file by hand |
 
+`--plan` also shows the conflicts only `--apply --pin` would meet, each beginning with that command.
+
 `--accept ID` lets `--apply` overwrite the one thing that conflict protects, for this run only. An
 exception keeps a conflict on purpose, with a reason, in `jackstay.json`:
 
@@ -213,8 +215,9 @@ while the pin is older than 0.7.0**; `jst adopt` refuses to, and moves the file 
 adds one, so a file without them keeps its number. Schema 5 is the same with 0.7.2, and more: with
 a jackstay of 0.7.2 or later a new file is written at 5, and `jst adopt --apply --pin` moves a file
 whose pin then reads 5. Moving, adopt writes an `extends` of the presets it detects (build tools'
-files, agents' folders, a Mac; in a linked worktree, also those in the main checkout) and turns `guard.regenerable` into disposable `paths.classes`
-entries; `--plan` on a file that stays below 5 says what it would write
+files, agents' folders, a Mac; in a linked worktree, also those in the main checkout), leaving out
+one that clashes with the file's own classes, and turns `guard.regenerable` into disposable
+`paths.classes` entries; `--plan` on a file that stays below 5 says what it would write
 ([Upgrading to 0.7.2](upgrading.md#upgrading-to-072)). When you move the pin, land the workflows that
 download it before a change that adds keys of the newer schema: until then, CI still runs the older
 release.

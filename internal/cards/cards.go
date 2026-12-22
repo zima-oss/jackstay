@@ -241,6 +241,36 @@ func Reverted(message string) (commits []string, pulls []int) {
 	return commits, pulls
 }
 
+// Reverts are what commits say they revert (Reverted): commits, in full or by a prefix, and pull
+// requests.
+type Reverts struct {
+	Commits []string
+	Pulls   []int
+}
+
+// Names says whether one of them names a landing, by any hash its commit has had or by the pull
+// request it landed (nil: none). It matches by hash or number, not by position.
+func (reverts Reverts) Names(hashes []string, pull *int) bool {
+	return pull != nil && slices.Contains(reverts.Pulls, *pull) || slices.ContainsFunc(reverts.Commits, func(prefix string) bool {
+		return slices.ContainsFunc(hashes, func(hash string) bool { return strings.HasPrefix(hash, prefix) })
+	})
+}
+
+var pullNumber = regexp.MustCompile(`\(#([0-9]+)\)\s*$`)
+
+// PullOf is the pull request a landed commit's subject ends with, `(#N)`, or nil.
+func PullOf(subject string) *int {
+	match := pullNumber.FindStringSubmatch(subject)
+	if match == nil {
+		return nil
+	}
+	number, err := strconv.Atoi(match[1])
+	if err != nil {
+		return nil
+	}
+	return &number
+}
+
 // RevertLines are a message's lines that say what it reverts (Reverted's), trimmed, in order; the
 // revert of a merge keeps the line git continues it with (`This reverts commit H, reversing` /
 // `changes made to P.`).
@@ -372,9 +402,11 @@ func (rules Rules) key(item string) string {
 	return item
 }
 
-// Commit is one commit of a change: its hash and whole message.
+// Commit is one commit of a change: its hash and whole message. Subject is git's (`%s`, a wrapped
+// one joined), for who judges a landing by it; "" where it is not read.
 type Commit struct {
 	Hash    string
+	Subject string
 	Message string
 }
 
@@ -424,6 +456,54 @@ func (rules Rules) Missing(description string, commits []Commit) []Finding {
 		}
 	}
 	return found
+}
+
+// Unlanded is a commit with only the lines that none of landed gives: each card, `(closes)` and
+// `Batch-member:` line that a commit of landed carries is taken out of its message. A commit of landed
+// that another of them reverts gives nothing, and neither does one that reverts something itself: its
+// lines are those of what it undoes. A card written `(closes)` stays while they only name it.
+func (rules Rules) Unlanded(commit Commit, landed []Commit) Commit {
+	var undone Reverts
+	for _, each := range landed {
+		commits, pulls := Reverted(each.Message)
+		undone.Commits, undone.Pulls = append(undone.Commits, commits...), append(undone.Pulls, pulls...)
+	}
+	named, closed, members := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, each := range landed {
+		if len(RevertLines(each.Message)) > 0 || undone.Names([]string{each.Hash}, PullOf(each.Subject)) {
+			continue
+		}
+		for _, line := range Lines(each.Message) {
+			read, _ := rules.Parse(line)
+			for _, id := range read.IDs {
+				named[id] = true
+			}
+			for _, id := range read.Closes {
+				closed[id] = true
+			}
+		}
+		for _, member := range BatchMembers(each.Message) {
+			members[member] = true
+		}
+	}
+	var left []string
+	for _, line := range Lines(commit.Message) {
+		read, _ := rules.Parse(line)
+		for _, id := range read.IDs {
+			switch closes := slices.Contains(read.Closes, id); {
+			case closes && !closed[id]:
+				left = append(left, "Card: "+id+" (closes)")
+			case !closes && !named[id]:
+				left = append(left, "Card: "+id)
+			}
+		}
+	}
+	for _, member := range BatchMembers(commit.Message) {
+		if !members[member] {
+			left = append(left, member)
+		}
+	}
+	return Commit{Hash: commit.Hash, Message: strings.Join(left, "\n")}
 }
 
 // shortHash is a commit's hash as a reader sees it.

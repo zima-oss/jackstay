@@ -96,7 +96,11 @@ Card: none (dependency update)
   line names, `(closes)` where a commit closes it, and every `Batch-member:` line. `jst land`
   builds such a description from the commits when given neither `--card` nor `--body-file`; a
   description that lacks one is refused by `jst land` and `jst lint pr` with the lines to paste
-  (`card-line-incomplete`).
+  (`card-line-incomplete`). What the base has landed since the commit left it is not asked for: in
+  stacked branches, once the lower one is squash-merged, the upper description names only its own
+  cards. A landing that was reverted does not count. So when other work of the same card lands while
+  your branch is open, a description that leaves the card out is not refused: name it yourself, or
+  let `jst land` write the line.
 - `since`: commits before it are read loosely. `first_new`: cards from this number on keep
   `"commits": []`; nothing writes hashes into them.
 

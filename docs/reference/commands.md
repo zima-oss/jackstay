@@ -888,7 +888,8 @@ moved", never re-checked, and the refusal names what it looked for.
                    it); on an open change request it replaces the Card line of the description
                    Where the base's cards.unit is pr, a description that lacks a card, an ID
                    (closes) or a Batch-member: line one of the branch's commits gives is refused,
-                   with the lines to paste (card-line-incomplete)
+                   with the lines to paste (card-line-incomplete), unless the base has landed it
+                   since that commit left it (a lower stacked branch, squash-merged)
                    Without --card, the cards the branch is bound to (jst start --card, jst cards
                    bind) stand in for it, unless cards.binding_defaults is false: they join the
                    commits' lines in a new change request's description; an open one, or a
@@ -1171,10 +1172,11 @@ Serve jackstay's commands to an agent over MCP.
 ```text
 usage: jst mcp [--repo PATH]
 
-Serve jackstay's commands to an agent over stdio MCP (docs/guide/mcp.md): tests, checks, review,
-status, doctor, starting a branch, batches, held cards, cards from review findings and landing, each
-run as the CLI runs it in the checkout. A long operation returns
-a run id at once and runs.status reads it. land.confirm merges on the host: the client must have a
+Serve jackstay's commands to an agent over stdio MCP (docs/guide/mcp-server.md): tests, checks, review,
+status, doctor, starting a branch, batches, what is known of cards and stages, binding a branch to its
+cards, cards from review findings and landing, each run as the CLI runs it in the checkout. A command's
+own refusal is a result with its exit status and an outcome word. A long operation returns a run id at
+once and runs.status reads it. land.confirm merges on the host: the client must have a
 person approve each call.
   --repo PATH   the checkout a call uses when it names none (default: the working folder)
 
@@ -2097,7 +2099,8 @@ Exactly one of --event, --pr, --body-file gives the description.
   --head-branch NAME  the head branch
 
 Where the base's cards.unit is pr, the description must carry every card, ID (closes) and
-Batch-member: line of the commits in merge-base(base, head)..head (card-line-incomplete). It is
+Batch-member: line of the commits in merge-base(base, head)..head (card-line-incomplete), except
+what the base has landed since the commit left it (a lower stacked branch, squash-merged). It is
 judged with --event, --pr, or --body-file with both --base and --head; --body-file alone notes
 that it is not.
 

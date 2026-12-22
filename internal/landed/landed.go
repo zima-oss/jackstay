@@ -10,9 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -310,10 +308,7 @@ type Entry struct {
 
 // Reverts are the revert references of commits that left no entry (a revert with `Card: none`):
 // history's alone, as no snapshot keeps a commit without a card.
-type Reverts struct {
-	Commits []string
-	Pulls   []int
-}
+type Reverts = cards.Reverts
 
 // identities are every hash an entry's commit has had: now, as a snapshot kept it, and those of
 // the copies merged into it, once each.
@@ -366,26 +361,16 @@ func merge(entries, more []Entry) []Entry {
 // reference names: `This reverts commit H` with H the entry's commit (full or a prefix of at least
 // 7 characters, now or as a snapshot kept it), or `Reverts OWNER/REPO#N` with N the pull request
 // its subject ends with. The references are every entry's own and other's (history's commits
-// without a card). It matches by hash or number, not by position, so order does not matter. The
-// one place that decides, for history and snapshots alike.
+// without a card). cards.Reverts.Names matches them, by hash or number, not by position,
+// so order does not matter. The one place that decides, for history and snapshots alike.
 func cancel(entries []Entry, other Reverts) {
-	commits := slices.Clone(other.Commits)
-	pulls := map[int]bool{}
-	for _, number := range other.Pulls {
-		pulls[number] = true
-	}
+	all := Reverts{Commits: slices.Clone(other.Commits), Pulls: slices.Clone(other.Pulls)}
 	for _, entry := range entries {
-		commits = append(commits, entry.Reverts...)
-		for _, number := range entry.RevertsPulls {
-			pulls[number] = true
-		}
+		all.Commits, all.Pulls = append(all.Commits, entry.Reverts...), append(all.Pulls, entry.RevertsPulls...)
 	}
 	for index := range entries {
 		entry := &entries[index]
-		names := func(prefix string) bool {
-			return slices.ContainsFunc(entry.identities(), func(hash string) bool { return strings.HasPrefix(hash, prefix) })
-		}
-		entry.cancelled = entry.Closes && (entry.PR != nil && pulls[*entry.PR] || slices.ContainsFunc(commits, names))
+		entry.cancelled = entry.Closes && all.Names(entry.identities(), entry.PR)
 	}
 }
 
@@ -400,20 +385,6 @@ type Disagreement struct {
 	Path    string   `json:"path,omitempty"`
 	Where   []string `json:"where,omitempty"`
 	ReadAs  string   `json:"read_as"`
-}
-
-var prNumber = regexp.MustCompile(`\(#([0-9]+)\)\s*$`)
-
-func prOf(subject string) *int {
-	match := prNumber.FindStringSubmatch(subject)
-	if match == nil {
-		return nil
-	}
-	number, err := strconv.Atoi(match[1])
-	if err != nil {
-		return nil
-	}
-	return &number
 }
 
 // history is (entries, disagreements, the revert references of commits that left no entry) from
@@ -434,7 +405,7 @@ func (here repo) history(section Section, ref string) ([]Entry, []Disagreement, 
 	var other Reverts
 	for _, commit := range commits {
 		reverted, pulls := cards.Reverted(commit.Message)
-		base := Entry{Date: commit.Date, Author: commit.Author, Subject: commit.Subject, PR: prOf(commit.Subject),
+		base := Entry{Date: commit.Date, Author: commit.Author, Subject: commit.Subject, PR: cards.PullOf(commit.Subject),
 			Hash: commit.Hash, Source: "history", Reverts: reverted, RevertsPulls: pulls}
 		lines := cards.Lines(commit.Message)
 		closing := section.Rules.Closing(commit.Message)

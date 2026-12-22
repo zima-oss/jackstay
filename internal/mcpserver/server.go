@@ -1,4 +1,4 @@
-// Package mcpserver is `jst mcp` (docs/guide/mcp.md): jackstay's commands as MCP tools for an
+// Package mcpserver is `jst mcp` (docs/guide/mcp-server.md): jackstay's commands as MCP tools for an
 // agent, over the stdio transport internal/mcpstdio shares with `jst chat serve`. Each operation
 // runs the `jst` binary itself in the checkout, as a person would at a terminal, so the commands'
 // own rules hold unchanged; the server adds no policy. A long command runs under `jst bg` and is
@@ -41,10 +41,11 @@ import (
 
 const usage = `usage: jst mcp [--repo PATH]
 
-Serve jackstay's commands to an agent over stdio MCP (docs/guide/mcp.md): tests, checks, review,
-status, doctor, starting a branch, batches, held cards, cards from review findings and landing, each
-run as the CLI runs it in the checkout. A long operation returns
-a run id at once and runs.status reads it. land.confirm merges on the host: the client must have a
+Serve jackstay's commands to an agent over stdio MCP (docs/guide/mcp-server.md): tests, checks, review,
+status, doctor, starting a branch, batches, what is known of cards and stages, binding a branch to its
+cards, cards from review findings and landing, each run as the CLI runs it in the checkout. A command's
+own refusal is a result with its exit status and an outcome word. A long operation returns a run id at
+once and runs.status reads it. land.confirm merges on the host: the client must have a
 person approve each call.
   --repo PATH   the checkout a call uses when it names none (default: the working folder)
 
@@ -234,7 +235,7 @@ func (server *Server) call(params json.RawMessage) any {
 }
 
 // recordCall puts a call's operation and its safe arguments on its span: names, numbers and ids,
-// never free text (title, body, reason, focus, subject), the environment or a token. The checkout is
+// never free text (title, body, reason, focus, subject, a stage or a check), the environment or a token. The checkout is
 // recorded by place, once it is one: a refused repo is never written.
 func recordCall(span *telemetry.Span, operation string, input arguments) {
 	attributes := []attribute.KeyValue{attribute.String(telemetry.AttrMCPOperation, operation)}
@@ -246,7 +247,11 @@ func recordCall(span *telemetry.Span, operation string, input arguments) {
 	if input.Change > 0 {
 		attributes = append(attributes, attribute.Int(telemetry.AttrMCPChange, input.Change))
 	}
-	if cards := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(input.Cards), input.Closes...)))); len(cards) > 0 {
+	named := append(slices.Clone(input.Cards), input.Closes...)
+	if input.Card != "" {
+		named = append(named, input.Card)
+	}
+	if cards := slices.Compact(slices.Sorted(slices.Values(named))); len(cards) > 0 {
 		attributes = append(attributes, attribute.StringSlice(telemetry.AttrMCPCards, cards))
 	}
 	span.Set(attributes...)
@@ -271,7 +276,7 @@ func endCall(span *telemetry.Span, problem *opError) {
 // readArguments are a call's arguments, refused when one is not the operation's or is missing.
 func readArguments(operation operation, raw json.RawMessage) (arguments, *opError) {
 	var input arguments
-	if len(raw) == 0 || string(raw) == "null" {
+	if len(raw) == 0 { // left out; an explicit null is no object, refused below
 		raw = json.RawMessage("{}")
 	}
 	members, err := strictjson.Members(raw)
@@ -408,6 +413,8 @@ type commandResult struct {
 	// ID and Path are cards.new_from_review's.
 	ID   string `json:"id,omitempty"`
 	Path string `json:"path,omitempty"`
+	// BoundCards are land.plan's (boundBy).
+	BoundCards []string `json:"bound_cards,omitzero"`
 }
 
 // command runs `jst WORDS` in the checkout within the server's bound. With report, standard

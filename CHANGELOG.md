@@ -149,14 +149,17 @@ What changed in each jackstay release, newest first. The form follows
 - `jst mcp`, a stdio MCP server that gives an agent jackstay's commands as operations with typed
   inputs and structured results: `status.repository`, `status.doctor`, `test.list`, `test.last`,
   `test.run`, `checks.status`, `checks.wait`, `review.run`, `review.check`, `branch.start`,
-  `cards.new_from_review`, `cards.held`, `batch.new`, `batch.add`, `batch.show`, `batch.blame`,
+  `cards.new_from_review`, `cards.held`, `cards.bind`, `cards.unbind`, `cards.show`, `cards.next`,
+  `stage.show`, `batch.new`, `batch.add`, `batch.show`, `batch.blame`,
   `land.status`, `land.plan`, `land.run`, `land.confirm`, `runs.status` and `runs.list`. Each runs the `jst`
   command in the checkout, and `outcome` has a word for each exit status the command can end with:
   `land.plan` is `planned` once the plan is printed, `land.status` `reported` when nothing is
   against the change or none is open (W-158). `branch.start` is
   `jst start NAME --card ID` and answers with the branch, its worktree and the cards bound;
-  a held card is bound too, and `start.held` names its holder, or refused (`held`) where the project
-  sets `cards.exclusive`;
+  a held card is bound too, and `start.held` names its holder; with `exclusive`, or where the project
+  sets `cards.exclusive` and `shared` is not given, it is refused (`held`), `start.held` naming the
+  holder there too; `cards.bind` and `cards.unbind` bind any branch of the clone, and `cards.show`,
+  `cards.next` and `stage.show` answer with what the commands print with `--json` (W-158);
   `cards.held` lists the held cards (`card`, `branch`, `worktree`); `batch.new` is a run like
   `branch.start`; `batch.add` is a run too, one per batch at a time, and `runs.status` of an ended
   add gives `batch_add`: its outcome (`added`, `nothing to add`, `not added`, `refused`, or
@@ -164,8 +167,11 @@ What changed in each jackstay release, newest first. The form follows
   mid-squash); `batch.show` gives `jst batch show --json`, and `batch.blame`
   `jst batch blame CHECK --json`, `none` when no member is named and `failed` when git refused;
   `cards.new_from_review` answers with the new card's id and path; `land.plan` and `land.run` take
-  `closes_all` (every card) or `closes`, the cards finished (`--closes ID`), and refuse a card that
-  is not among the change's or the branch's cards (W-154). Each call is an `mcp.call` span in the
+  `closes_all` (every card) or `closes`, the cards finished (`--closes ID`) (W-154); they and
+  `batch.add` take `binding_defaults`, and answer with `bound_cards`, the cards taken from the
+  branch's binding: absent when the command said nothing of them, `[]` when it took none. What a
+  command refuses is a result with its exit status and message; `invalid_argument` is only a
+  malformed call, `closes` naming a card that is not in `cards`, say (W-158). Each call is an `mcp.call` span in the
   journal with its operation, outcome, refusal code, exit status or run id and its arguments that
   are names or numbers, masked; the commands it runs are recorded under it. No span of a call
   holds free text: the journal keeps only the size of the value of `--title`, `--body`, `--reason`,
@@ -225,6 +231,20 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Fixed
 
+- `card-line-incomplete` does not ask for a card, a `(closes)` or a `Batch-member:` line that the base
+  has landed since the commit that gives it left the base: after a lower stacked branch is
+  squash-merged, the upper description names only its own. It demanded the lower branch's lines, which
+  would have credited the upper change. A landing that was reverted does not count, and a shallow
+  clone asks for every line (#264).
+- `jst adopt --apply --pin` moves a file below schema 5 whose `guard.regenerable` names a folder a
+  detected preset salvages from (`.omc` with an `.omc` folder there). It listed the preset beside
+  the folder as `disposable`, which `jst check` refuses, and wrote nothing. The file's own classes
+  now come first: such a preset stays out of `extends`, its entries that can stand beside them are
+  written into the file, and a note names the preset and what `jst tidy` will delete that it moved
+  to `jst trash` until then.
+- `jst adopt --plan` shows the conflicts that only `jst adopt --apply --pin` would meet, such as a file
+  `jst check` would refuse or a workflow the project wrote itself, and exits 1; it showed none until
+  the move was tried.
 - The journal masks a token-shaped review task and checkout path: `jackstay.review.task`,
   `jackstay.review.store` and `jackstay.mcp.repo` are masked part by part, as free text, where they
   were written as given.
@@ -244,6 +264,11 @@ What changed in each jackstay release, newest first. The form follows
 - `jst tidy --fix` keeps, for that sweep, a worktree whose branch's lock it had to wait for: a
   sweep that surveyed a worktree `jst start` had just checked out, while the start still held the
   name, removed it with its branch and binding.
+- `jst tidy` no longer keeps a finished worktree because an unrelated process was ending while it
+  looked: on Linux `lsof` leaves out a process whose main thread has ended while its others are
+  still going, and tidy took it for one it cannot see (`process-view-partial`). When it
+  found nobody in the worktree it now looks again, for about a second at most; a process still not
+  seen then keeps the worktree, as before.
 - `jst land --closes true` and `--closes false` (also `--closes=ID`) name the card with that ID;
   they were read as a bare `--closes` (every card) and as no `--closes`.
 - `jst cards new --from-review` refuses, before a number is taken and again for the number taken,

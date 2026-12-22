@@ -93,7 +93,9 @@ func TestABindingIsNotInGitsConfiguration(t *testing.T) {
 		t.Fatalf("held after the bind: %s", out)
 	}
 	run(0, "git", "worktree", "remove", tree("blocked"))
-	run(0, binary, "tidy", "--fix", "--no-github", "--branch", "blocked")
+	if out := run(0, binary, "tidy", "--fix", "--no-github", "--branch", "blocked"); !strings.Contains(out, "deleted branch blocked") {
+		t.Fatalf("tidy did not delete the branch: %s", out)
+	}
 	run(1, "git", "rev-parse", "--verify", "--quiet", "refs/heads/blocked")
 	run(0, "git", "branch", "blocked")
 	run(0, "git", "worktree", "add", "-q", tree("blocked"), "blocked")

@@ -891,6 +891,162 @@ func TestMovingToSchema5MigratesGuardRegenerable(t *testing.T) {
 	}
 }
 
+// The file's own word goes before a detected preset: a preset with an entry `jst check` refuses
+// beside a class the file gives is left out of `extends`, and what else it says is written into the
+// file, so the move is made and each path keeps its class. The plan says what is left out.
+func TestAPresetThatClashesWithTheFilesClassesIsLeftOut(t *testing.T) {
+	saved := hostOS
+	t.Cleanup(func() { hostOS = saved })
+	hostOS = "linux"
+	for name, each := range map[string]struct {
+		regenerable, extends, classes, left string
+		same                                []string // paths whose class the move does not change
+	}{
+		"a folder a preset salvages from": {regenerable: ".omc", extends: `["jackstay:agents/claude@1"]`,
+			classes: `{".omc":"disposable"}`, left: "jackstay:agents/omc@1", same: []string{".omc/state/x", ".omc/logs", "web/.omc"}},
+		"another preset, and an entry of it that does not clash": {regenerable: ".claude", extends: `["jackstay:agents/omc@1"]`,
+			classes: `{".claude":"disposable",".cc-writes":"disposable"}`, left: "jackstay:agents/claude@1",
+			same: []string{".cc-writes/x", ".omc/state", ".omc/plans/x"}},
+		"a name inside the preset's folder": {regenerable: "plans", extends: `["jackstay:agents/claude@1"]`,
+			classes: `{"plans":"disposable",".omc/artifacts":"salvage",".omc/handoffs":"salvage",".omc/logs":"disposable",` +
+				`".omc/notepad.md":"salvage",".omc/project-memory.json":"salvage",".omc/research":"salvage",` +
+				`".omc/sessions":"disposable",".omc/state":"disposable",".omc/ultragoal":"salvage"}`,
+			left: "jackstay:agents/omc@1", same: []string{"plans", ".omc/state/x", ".omc/research/x"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":3,"project":"p","guard":{"regenerable":["` + each.regenerable + `"]},` +
+				`"adopt":{"pin":"v0.7.3"}}`, ".omc/state/x": "", ".claude/settings.local.json": "{}"})
+			before, _, _, err := config.ClassesAt(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			options := optionsFor(root)
+			options.Version, options.Preview = "0.8.0", true
+			made := plan(t, options)
+			if len(made.Conflicts) != 0 {
+				t.Errorf("the plan has conflicts %v", made.Conflicts)
+			}
+			says := func(made *Plan) bool {
+				return slices.ContainsFunc(made.Notes, func(note string) bool { return strings.Contains(note, "leaves "+each.left+" out") })
+			}
+			if !says(made) || !slices.ContainsFunc(made.Notes, func(note string) bool { return strings.Contains(note, `"extends": `+each.extends) }) {
+				t.Errorf("the plan's notes: %q", made.Notes)
+			}
+			options.Preview, options.Pin = false, true
+			if made := plan(t, options); !says(made) {
+				t.Errorf("the move's notes: %q", made.Notes)
+			}
+			applyTwice(t, options)
+			_, loaded, err := config.Load(root, nil)
+			if err != nil {
+				t.Fatalf("the moved file: %v", err)
+			}
+			text := strings.Join(strings.Fields(read(t, root, "jackstay.json")), "")
+			for _, want := range []string{`"jackstay_schema":6`, `"extends":` + each.extends, `"classes":` + each.classes} {
+				if !strings.Contains(text, want) {
+					t.Errorf("%s not in:\n%s", want, text)
+				}
+			}
+			after := loaded.PathClasses()
+			for _, relative := range each.same {
+				was, _ := before.Class(relative)
+				if is, _ := after.Class(relative); is != was {
+					t.Errorf("%s was %q and is %q", relative, was, is)
+				}
+			}
+			if after.Classes[each.regenerable] != config.PathDisposable {
+				t.Errorf("the guard no longer lets %s be deleted", each.regenerable)
+			}
+		})
+	}
+}
+
+// --plan of a file that `--apply --pin` would move shows why that move would be refused: the file
+// it would write fails `jst check`, or none can be planned. An --apply without --pin still works.
+func TestThePlanShowsAMoveThatWouldBeRefused(t *testing.T) {
+	saved := hostOS
+	t.Cleanup(func() { hostOS = saved })
+	hostOS = "linux"
+	for name, each := range map[string]struct{ file, want string }{
+		"the moved file fails the check": {want: "human",
+			file: `{"jackstay_schema":5,"project":"p","adopt":{"pin":"v0.7.3"},"land":{"host":"github","autonomy":"prepare","method":"squash",` +
+				`"checks":[],"human_paths":["~/notes/**"]}}`},
+		"no moved file can be planned": {want: "scope-x-a",
+			file: `{"jackstay_schema":5,"project":"p","adopt":{"pin":"v0.7.3"},"test":{"scopes":{"x-A":{"run":["true"]},"x-a":{"run":["true"]}},` +
+				`"selection":{"order":["x-A","x-a"],"rules":[{"glob":"x/**","scope":"x-A"},{"glob":"y/**","scope":"x-a"}]}}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			options := optionsFor(project(t, map[string]string{"jackstay.json": each.file}))
+			options.Version = "0.8.0"
+			if made := plan(t, options); len(made.Conflicts) != 0 {
+				t.Errorf("an apply without --pin has conflicts: %v", made.Conflicts)
+			}
+			options.Preview = true
+			made := plan(t, options)
+			if len(made.Conflicts) != 1 || made.Conflicts[0].ID != "jackstay.json:invalid" ||
+				!strings.Contains(made.Conflicts[0].What, "--pin") || !strings.Contains(made.Conflicts[0].What, each.want) {
+				t.Errorf("the plan's conflicts: %+v", made.Conflicts)
+			}
+		})
+	}
+}
+
+// --plan shows what only `--apply --pin` meets, saying so, and once: a conflict of a file the move
+// brings, and, when the pin the project has cannot read schema 5, the folders whose files `jst tidy`
+// stops salvaging, which the apply that moves the file prints too. A plan of the pin alone has none.
+func TestThePlanShowsWhatOnlyThePinnedMoveMeets(t *testing.T) {
+	saved := hostOS
+	t.Cleanup(func() { hostOS = saved })
+	hostOS = "linux"
+	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema":2,"project":"p","adopt":{"pin":"v0.5.11"}}`,
+		".github/workflows/card-line.yml": "name: ours\n"})
+	options := optionsFor(root)
+	options.Version, options.Preview = "0.8.0", true
+	made := plan(t, options)
+	if got := ids(made.Conflicts); !slices.Equal(got, []string{"workflow:card-line:unmarked"}) || !strings.Contains(made.Conflicts[0].What, "--apply --pin") {
+		t.Errorf("the plan's conflicts: %+v", made.Conflicts)
+	}
+	options.Preview = false
+	if made := plan(t, options); len(made.Conflicts) != 0 {
+		t.Errorf("an apply without --pin is held by %v", made.Conflicts)
+	}
+
+	root = project(t, map[string]string{"jackstay.json": `{"jackstay_schema":3,"project":"p","guard":{"regenerable":[".omc"]},"adopt":{"pin":"v0.6.0"}}`,
+		".omc/plans/x": ""})
+	options = optionsFor(root)
+	options.Version, options.Preview = "0.8.0", true
+	warned := func(texts []string) int {
+		return len(slices.DeleteFunc(slices.Clone(texts), func(text string) bool {
+			return !strings.Contains(text, "jackstay:agents/omc@1") || !strings.Contains(text, "deleted as disposable")
+		}))
+	}
+	if made := plan(t, options); warned(made.Notes) != 1 {
+		t.Errorf("the plan's notes: %q", made.Notes)
+	}
+	options.Preview, options.Pin = false, true
+	var said strings.Builder
+	writeApplied(&said, apply(t, options))
+	if warned([]string{said.String()}) != 1 {
+		t.Errorf("the apply said:\n%s", said.String())
+	}
+
+	// A pin that reads schema 5: the plan says it once, and an apply that leaves the file where it is
+	// does not.
+	root = project(t, map[string]string{"jackstay.json": `{"jackstay_schema":3,"project":"p","guard":{"regenerable":[".omc"]},"adopt":{"pin":"v0.7.3"}}`,
+		".omc/plans/x": ""})
+	options = optionsFor(root)
+	options.Version, options.Preview = "0.8.0", true
+	if made := plan(t, options); warned(made.Notes) != 1 {
+		t.Errorf("the plan's notes: %q", made.Notes)
+	}
+	options.Preview = false
+	said.Reset()
+	writeApplied(&said, apply(t, options))
+	if warned([]string{said.String()}) != 0 {
+		t.Errorf("an apply that moves nothing said:\n%s", said.String())
+	}
+}
+
 // Moving a file to schema 6 drops its entry for the guard rule `git-worktree`, which 6 refuses,
 // with a note, and keeps the others; an object left empty goes with it.
 func TestMovingToSchema6DropsTheRemovedGuardRule(t *testing.T) {

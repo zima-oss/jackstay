@@ -69,6 +69,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		_, _ = io.WriteString(stdout, body)
 		return 0
 	}
+	options.Preview = mode == "plan"
 	if options.Autonomy == "" {
 		// The machine's answer only orders the offer; a failure to read it offers the recommended one.
 		options.Offered, _ = MachineAutonomy()
@@ -395,6 +396,9 @@ func writeApplied(out io.Writer, plan *Plan) {
 	}
 	for _, change := range plan.Changes {
 		fmt.Fprintf(out, "wrote  %-24s %s: %s\n", change.ID, change.Path, change.What)
+	}
+	for _, text := range plan.moves {
+		fmt.Fprintf(out, "jst adopt: note: %s\n", text)
 	}
 	fmt.Fprintf(out, "jst adopt: %d change(s) written; `jst adopt --plan` should now find nothing\n", len(plan.Changes))
 }

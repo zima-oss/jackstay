@@ -15,6 +15,7 @@ import (
 	_ "github.com/zima-oss/jackstay/internal/receipts"
 	_ "github.com/zima-oss/jackstay/internal/records"
 	"github.com/zima-oss/jackstay/internal/review"
+	_ "github.com/zima-oss/jackstay/internal/stage"
 	_ "github.com/zima-oss/jackstay/internal/status"
 	_ "github.com/zima-oss/jackstay/internal/testing"
 )
@@ -24,7 +25,9 @@ var helpOf = map[string]string{
 	opStatusRepository: "status", opStatusDoctor: "doctor", opTestList: "test list", opTestLast: "test last",
 	opChecksStatus: "checks", opChecksWait: "checks", opReviewRun: "review", opReviewCheck: "review check",
 	opBranchStart: "start", opCardsFromReview: "cards new", opCardsHeld: "cards held",
-	opBatchNew: "batch new", opBatchAdd: "batch add", opBatchShow: "batch show",
+	opCardsBind: "cards bind", opCardsUnbind: "cards unbind", opCardsShow: "cards show", opCardsNext: "cards next",
+	opStageShow: "stage show",
+	opBatchNew:  "batch new", opBatchAdd: "batch add", opBatchShow: "batch show",
 	opBatchBlame: "batch blame",
 	opLandStatus: "checks", // "exit as for jst checks status"
 	opLandPlan:   "land", opLandRun: "land", opLandConfirm: "land",
@@ -149,6 +152,11 @@ func TestEachOperationsWords(t *testing.T) {
 		opBranchStart:     {"started", "failed", "refused", "held", "busy", "exit 5"},
 		opCardsFromReview: {"written", "exit 1", "refused", "exit 3"},
 		opCardsHeld:       {"listed", "exit 1", "invalid", "exit 3"},
+		opCardsBind:       {"bound", "failed", "invalid", "held", "busy", "unexpected", "exit 6"},
+		opCardsUnbind:     {"unbound", "failed", "invalid", "exit 3", "busy", "unexpected", "exit 6"},
+		opCardsShow:       {"shown", "exit 1", "invalid", "exit 3", "exit 4", "unexpected", "exit 6"},
+		opCardsNext:       {"shown", "cycle", "invalid", "exit 3", "exit 4", "unexpected", "exit 6"},
+		opStageShow:       {"shown", "cycle", "invalid", "exit 3", "exit 4", "unexpected", "exit 6"},
 		opBatchNew:        {"started", "failed", "refused", "exit 3", "busy"},
 		opBatchAdd:        {"added", "not added", "refused", "exit 3", "exit 4", "unexpected"},
 		opBatchShow:       {"shown", "failed", "refused", "exit 3", "exit 4", "unexpected"},

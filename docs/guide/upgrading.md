@@ -68,7 +68,7 @@ An entry the project's own schema-5 file lists is a glob; an entry a profile bri
 name when a set of that name is in effect, and is a glob otherwise, so a profile's land defaults in
 the old form become the set `human` too. A set of the generated name that holds the same globs is
 used as it is (and written into the file when only a layer below holds it); one that holds other globs
-stops the plan (exit 2), naming both: rename that set first. Other path lists (a scope's `inputs`
+stops the move (exit 2), naming both, and `--plan` shows it as a conflict: rename that set first. Other path lists (a scope's `inputs`
 and `exclude`, the receipts keys, `paths.classes`) stay as they are. A schema-6 file with a
 `{"glob": …}` rule is refused, naming `set`.
 
@@ -131,8 +131,9 @@ jst adopt --apply --pin
 With a jackstay of 0.7.2 or later, `jst adopt --plan` on a file below 5 says what schema 5 would
 hold, and `--apply --pin` writes it once the pin is 0.7.2 or later: `"jackstay_schema": 5`, an
 `extends` of the presets the project shows, and its `guard.regenerable` names as `"disposable"`
-entries of `paths.classes` (schema 5 refuses `guard.regenerable`). Adopt looks at the project's top
-folder:
+entries of `paths.classes` (schema 5 refuses `guard.regenerable`). When `jst check` would refuse
+the file the move writes, the plan shows it as the conflict `jackstay.json:invalid`. Adopt looks at
+the project's top folder:
 
 | it finds | `extends` gets |
 |---|---|
@@ -144,6 +145,14 @@ folder:
 | a Mac (adopt runs on one) | `jackstay:os/macos@1` |
 | `.claude`, or the Claude Code hook adopt writes in the same plan | `jackstay:agents/claude@1` |
 | `.omc`, `.omx`, `.codex`, `.cursor` | `jackstay:agents/omc@1`, `…/omx@1`, `…/codex@1`, `…/cursor@1` |
+
+Your file's own classes come first. A preset with an entry `jst check` refuses beside them stays out
+of `extends`, and its entries that can stand are written into your file; the plan's notes name it.
+So `guard.regenerable: [".omc"]` becomes `".omc": "disposable"` without `jackstay:agents/omc@1`:
+the guard still lets the folder be deleted. `jst tidy` then deletes a landed worktree's `.omc` too,
+where below schema 5 it moved the folder's files, except `state`, `logs` and `sessions`, to
+`jst trash` first. To keep that, take `.omc` out of `guard.regenerable` before the move: the preset
+is then listed, and the guard refuses `rm -r .omc`.
 
 A new `jackstay.json` that adopt writes is schema 5 the same way. Check the result with
 `jst check --effective --origins`, and add what your project makes beyond the presets, such as

@@ -480,6 +480,46 @@ func nestedClassProblems(classes map[string]any) []string {
 	return found
 }
 
+// PresetBeside holds a preset's classes against the classes a file gives itself: clashes are the
+// preset's entries the check would refuse beside one of own (nestedClassProblems), sorted, and rest
+// the preset's other entries that own does not say already, by the same entry or by a disposable
+// one that covers it.
+func PresetBeside(name string, own map[string]string) (clashes []string, rest map[string]string, err error) {
+	loaded, err := presetConfig(strings.TrimPrefix(name, PresetPrefix))
+	if err != nil {
+		return nil, nil, err
+	}
+	rest = map[string]string{}
+	classes := objectOf(objectOf(loaded["paths"])["classes"])
+	for _, entry := range sortedKeys(classes) {
+		class, _ := classes[entry].(string)
+		if _, said := own[entry]; said {
+			continue // the file's own class replaces the preset's
+		}
+		clash, covered := false, false
+		for other, otherClass := range own {
+			if PathClassProblem(other, otherClass) != "" {
+				continue
+			}
+			switch {
+			case otherClass == PathDisposable && class != PathDisposable:
+				clash = clash || coversEntry(other, entry)
+			case otherClass != PathDisposable && class == PathDisposable:
+				clash = clash || coversEntry(entry, other)
+			case otherClass == PathDisposable && !strings.ContainsAny(entry, "*?["):
+				covered = covered || matchPathUnchecked(other, entry)
+			}
+		}
+		switch {
+		case clash:
+			clashes = append(clashes, entry)
+		case !covered:
+			rest[entry] = class
+		}
+	}
+	return clashes, rest, nil
+}
+
 // coversEntry says whether a protected entry (keep or salvage) can match a path at or below a
 // disposable entry. A disposable name (no `/`) can hold anything: a protected name always can be
 // below it, and an anchored one can when a part before its last is `**`, or any part (a last `**`

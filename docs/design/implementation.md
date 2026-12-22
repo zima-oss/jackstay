@@ -335,6 +335,18 @@ and `jst lint pr` with each missing item, the commit that brought it, and the fu
 `jst lint pr` judges it only when base and head are the pull request's (an event, `--pr`, or
 `--body-file` with both `--base` and `--head`); `--body-file` alone gives a note instead.
 
+What the base has landed since a commit left it is not asked for: after a lower stacked branch is
+squash-merged its commits stay in `base..head` of the upper one, and the squash carries their lines.
+Each card, `(closes)` and `Batch-member:` line of a commit C is let off when a first-parent commit of
+the base that C does not have (`C..base`) carries it, a `(closes)` only when that landing closes the card too
+(`cards.Rules.Unlanded`, one judgement for `jst land` and `jst lint pr`, made only when a line would
+otherwise be refused). A landing that a later commit reverts gives nothing, matched as `jst cards`
+matches a revert (`cards.Reverts`), nor does a commit that itself reverts something. In a shallow
+clone, or without a merge base, everything is asked for. The rule reads lines, not files, so it has a
+limit: when other work of the same card lands while a branch is open, that branch's description may
+leave the card out and is not refused. `jst land` still writes the commits' cards into the
+descriptions it builds.
+
 #### `jst cards`: what landed, read from history
 
 `jst cards` shows each card's state and what landed; `--check` shows the disagreements below (exit
@@ -715,7 +727,12 @@ did not start (EPERM: "run outside the sandbox"; another account's: "not this ac
 `lsof` silently lists only the caller's processes. So a view resting on `lsof` (`jst tidy`, section
 8.4) is complete only when `lsof` named the folder of every process of the account that ran
 throughout its walk (same start before and after); otherwise it is partial and names up to eight
-unseen processes (`proctree.View.Unseen`).
+unseen processes (`proctree.View.Unseen`). A look that is partial for at most eight, and found
+none in the folder, is taken anew, whole, for about a second: on Linux `lsof` leaves out a process
+whose main thread is a zombie, which runs on in the table until its last thread has gone. A partial
+look is never amended, since what ended may have left a child in the folder: only a look complete by
+itself says that nothing works there.
+A look that found a process there stands: by the next one it may have written in the folder and gone.
 
 **Signals.** One loop owns SIGINT, SIGTERM, SIGHUP and SIGQUIT (one ignored at start stays ignored)
 and passes each on. The first starts the stop; the grace runs from it, so a command ignoring TERM
