@@ -3,6 +3,7 @@ package proctree
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -440,14 +441,14 @@ func TestFoldersInside(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			reads := 0
-			sources := cwdSources{uid: ownUID, pause: func(time.Duration) {},
+			sources := cwdSources{uid: ownUID, clock: newWorld(),
 				read: func() (map[int]procs.Process, error) {
 					reads++
 					table := map[int]procs.Process{}
 					for _, entry := range base {
 						table[entry.PID] = entry
 					}
-					if reads == 2 && test.after != nil {
+					if reads%2 == 0 && test.after != nil {
 						test.after(table)
 					}
 					return table, nil
@@ -459,60 +460,95 @@ func TestFoldersInside(t *testing.T) {
 				!slices.Equal(view.Unseen, test.unseen) {
 				t.Fatalf("view %+v err %v; want inside %v complete %v unseen %v", view, err, test.inside, test.complete, test.unseen)
 			}
-			// Read again only for processes lsof did not name, while they may be ending.
-			if (reads == 2) == (len(test.unseen) > 0) {
+			// A new look only for processes lsof did not name, which may have been ending.
+			if reads%2 != 0 || (reads == 2) == (len(test.unseen) > 0) {
 				t.Fatalf("the table read %d times", reads)
 			}
 		})
 	}
 }
 
-// A process lsof did not name that ends soon after the look proves nothing about what lsof can see; one
-// that still runs a second later, and a crowd of them at once, do.
-func TestAProcessThatWasEndingIsNotUnseen(t *testing.T) {
-	const quick, stuck = 101, 102
-	named := "p100\nfcwd\nn/elsewhere\n"
+// lsofIn is what lsof says of w's processes: each one's folder in places; one that has none there is
+// left out, as lsof leaves out one that is ending.
+func lsofIn(w *world, places map[int]string) func(context.Context) ([]byte, bool, error) {
+	return func(context.Context) ([]byte, bool, error) {
+		var said strings.Builder
+		for pid := range w.table {
+			if place := places[pid]; place != "" {
+				fmt.Fprintf(&said, "p%d\nfcwd\nn%s\n", pid, place)
+			}
+		}
+		return []byte(said.String()), true, nil
+	}
+}
+
+// A partial look at a process that was ending is no answer, and it is not amended: the view is that
+// of a whole new look. A process that ended and left a child in the folder, or another that entered it
+// meanwhile, is seen there.
+func TestAPartialLookIsTakenAnewNotAmended(t *testing.T) {
+	const other, ending, child = 100, 101, 102
+	folder := mustResolve(t, t.TempDir())
+	places := map[int]string{other: "/elsewhere", child: folder}
 	for _, test := range []struct {
-		name string
-		// unnamed are the processes lsof leaves out; ended says one of them is gone after that many pauses.
-		unnamed []int
-		ended   func(pid, pauses int) bool
-		how     string
-		unseen  []int
-		pauses  int
+		name    string
+		onSleep func(w *world)
+		inside  map[int]string
 	}{
-		{"it ended", []int{quick}, func(_, pauses int) bool { return pauses >= 3 }, "gone", nil, 3},
-		{"it became a zombie", []int{quick}, func(_, pauses int) bool { return pauses >= 1 }, "zombie", nil, 1},
-		{"its id was given again", []int{quick}, func(_, pauses int) bool { return pauses >= 1 }, "again", nil, 1},
-		{"one ended, one runs on", []int{quick, stuck}, func(pid, _ int) bool { return pid == quick }, "gone", []int{stuck}, int(endingTime / endingStep)},
-		{"a crowd is not waited for", []int{101, 102, 103, 104, 105, 106, 107, 108, 109}, func(int, int) bool { return true }, "gone",
-			[]int{101, 102, 103, 104, 105, 106, 107, 108, 109}, 0},
+		{"it ended", func(w *world) { delete(w.table, ending) }, map[int]string{}},
+		{"it became a zombie", func(w *world) {
+			dead := w.table[ending]
+			dead.Zombie = true
+			w.table[ending] = dead
+		}, map[int]string{}},
+		{"it left a running child in the folder", func(w *world) {
+			delete(w.table, ending)
+			w.table[child] = row(child, 1, child, child, 7)
+		}, map[int]string{child: folder}},
+		{"another process entered the folder", func(w *world) {
+			delete(w.table, ending)
+			places[other] = folder
+		}, map[int]string{other: folder}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			pauses := 0
-			sources := cwdSources{uid: ownUID, pause: func(time.Duration) { pauses++ },
-				list: func(context.Context) ([]byte, bool, error) { return []byte(named), true, nil },
-				read: func() (map[int]procs.Process, error) {
-					table := map[int]procs.Process{100: row(100, 1, 100, 100, 5)}
-					for _, pid := range test.unnamed {
-						entry := row(pid, 1, pid, pid, 6)
-						if pauses > 0 && test.ended(pid, pauses) {
-							switch test.how {
-							case "gone":
-								continue
-							case "zombie":
-								entry.Zombie = true
-							case "again":
-								entry = row(pid, 1, pid, pid, 99)
-							}
-						}
-						table[pid] = entry
-					}
-					return table, nil
-				}}
-			view, err := foldersInside(context.Background(), t.TempDir(), sources)
-			if err != nil || !slices.Equal(view.Unseen, test.unseen) || view.Complete != (len(test.unseen) == 0) || pauses != test.pauses {
-				t.Fatalf("view %+v err %v after %d pauses; want unseen %v after %d", view, err, pauses, test.unseen, test.pauses)
+			places[other] = "/elsewhere"
+			w := newWorld(row(other, 1, other, other, 5), row(ending, 1, ending, ending, 6))
+			w.onSleep = test.onSleep
+			view, err := foldersInside(context.Background(), folder, cwdSources{uid: ownUID, read: w.read, list: lsofIn(w, places), clock: w})
+			if err != nil || !view.Complete || len(view.Unseen) > 0 || !reflect.DeepEqual(view.Inside, test.inside) {
+				t.Fatalf("view %+v err %v; want inside %v, complete", view, err, test.inside)
+			}
+		})
+	}
+}
+
+// A process that stays unseen leaves the view partial once lookAgain has passed, the time the looks
+// themselves take counted; a crowd of them is not looked at again.
+func TestLooksAreTakenAnewForABoundedTime(t *testing.T) {
+	crowd := make([]procs.Process, 0, fewUnseen+1)
+	for pid := 101; len(crowd) <= fewUnseen; pid++ {
+		crowd = append(crowd, row(pid, 1, pid, pid, 6))
+	}
+	const slow = 300 * time.Millisecond // what one look takes
+	for _, test := range []struct {
+		name    string
+		unnamed []procs.Process
+		looks   int
+	}{
+		// They begin 0, 350, 700 and 1,050 ms in; the next would begin at 1,400, past the second after the first.
+		{"one stays unseen", crowd[:1], 4},
+		{"a crowd", crowd, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			w := newWorld(test.unnamed...)
+			looks := 0
+			view, err := foldersInside(context.Background(), t.TempDir(), cwdSources{uid: ownUID, read: w.read, clock: w,
+				list: func(context.Context) ([]byte, bool, error) {
+					looks++
+					w.now = w.now.Add(slow)
+					return nil, true, nil
+				}})
+			if err != nil || view.Complete || len(view.Unseen) != len(test.unnamed) || looks != test.looks {
+				t.Fatalf("view %+v err %v after %d looks; want %d unseen after %d", view, err, looks, len(test.unnamed), test.looks)
 			}
 		})
 	}
@@ -527,8 +563,8 @@ func TestFoldersInsideFailures(t *testing.T) {
 		name    string
 		sources cwdSources
 	}{
-		{"no table", cwdSources{read: bad, list: listing}},
-		{"no lsof", cwdSources{read: good, list: failing}},
+		{"no table", cwdSources{read: bad, list: listing, clock: newWorld()}},
+		{"no lsof", cwdSources{read: good, list: failing, clock: newWorld()}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

@@ -269,8 +269,8 @@ type seen struct {
 // is complete.
 type processView func(ctx context.Context, folder string) (seen, error)
 
-// realProcesses is proctree's view (lsof checked against the process table, a process it missed given
-// a moment to end), named from the table.
+// realProcesses is proctree's view (lsof checked against the process table, a look that missed a few
+// taken anew), named from the table.
 func realProcesses(ctx context.Context, folder string) (seen, error) {
 	view, err := look.Folders(ctx, folder)
 	if err != nil {
@@ -314,8 +314,8 @@ func processReasons(found seen, err error) []reason {
 	switch {
 	case found.complete:
 	case len(found.unseen) > 0 && len(found.unseen) <= 8:
-		// A few processes of this account that lsof never named and that did not end meanwhile: a
-		// process it cannot see, not the sandbox.
+		// A few processes of this account that lsof did not name in the last look either: ones it
+		// cannot see, not the sandbox.
 		reasons = append(reasons, reason{ID: whyProcessPartial,
 			Detail: "lsof never named the working folder of " + named(found.unseen) +
 				", still running, so whether it works there is unknown"})

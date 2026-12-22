@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,16 +22,16 @@ type cwdSources struct {
 	// list is `lsof -a -d cwd -F pn`'s output; exited says it ended with status 0.
 	list func(ctx context.Context) (output []byte, exited bool, err error)
 	uid  int
-	// pause waits between two reads of the table while unseen processes may be ending.
-	pause func(time.Duration)
+	// clock is what a partial look waits by before a new one.
+	clock Clock
 }
 
-// A process lsof did not name is given endingTime to end, looked for every endingStep, when they are at
-// most endingMost: more are the agent sandbox's, not processes that happen to end.
+// A look that is partial for at most fewUnseen processes is taken anew after lookPause, for lookAgain at
+// most: more are the agent sandbox's, not processes that happen to end.
 const (
-	endingTime = time.Second
-	endingStep = 20 * time.Millisecond
-	endingMost = 8
+	fewUnseen = 8
+	lookPause = 50 * time.Millisecond
+	lookAgain = time.Second
 )
 
 // View is what FoldersInside saw.
@@ -43,7 +42,7 @@ type View struct {
 	// each one that ran throughout its walk.
 	Complete bool
 	// Unseen are the processes of this account that ran throughout lsof's walk and whose folder it
-	// did not name, by id, and did not end soon after; empty when lsof itself could not report.
+	// did not name, by id; empty when lsof itself could not report.
 	Unseen []int
 }
 
@@ -63,10 +62,12 @@ type View struct {
 //
 // A process that is ending is in the table and not in lsof's answer: on Linux lsof leaves out one
 // whose main thread is a zombie, which the table counts as running until its last thread has gone
-// (the memory of a large one is given back first). So the few that lsof did not name are looked for
-// again, for a second at most. One that has ended works nowhere; one that still runs is unseen.
+// (the memory of a large one is given back first). So a look that is partial for a few processes is
+// taken anew, whole, for about a second at most. A partial look is never amended: what ended may have
+// left a child in the folder, and another process may have entered it since. The view is the first
+// complete look, else the last partial one.
 func FoldersInside(ctx context.Context, folder string) (View, error) {
-	return foldersInside(ctx, folder, cwdSources{read: procs.ReadTable, list: runLsof, uid: os.Getuid(), pause: time.Sleep})
+	return foldersInside(ctx, folder, cwdSources{read: procs.ReadTable, list: runLsof, uid: os.Getuid(), clock: realClock{}})
 }
 
 func runLsof(ctx context.Context) ([]byte, bool, error) {
@@ -84,6 +85,21 @@ func runLsof(ctx context.Context) ([]byte, bool, error) {
 }
 
 func foldersInside(ctx context.Context, folder string, sources cwdSources) (View, error) {
+	view, err := look(ctx, folder, sources)
+	deadline := sources.clock.Now().Add(lookAgain)
+	// Unseen is empty when the look is complete, and when lsof itself could not report.
+	for err == nil && len(view.Unseen) > 0 && len(view.Unseen) <= fewUnseen {
+		sources.clock.Sleep(lookPause)
+		if !sources.clock.Now().Before(deadline) {
+			break
+		}
+		view, err = look(ctx, folder, sources)
+	}
+	return view, err
+}
+
+// look is one look: the table, lsof, and the table again.
+func look(ctx context.Context, folder string, sources cwdSources) (View, error) {
 	root, err := filepath.Abs(folder)
 	if err != nil {
 		return View{}, err
@@ -128,36 +144,12 @@ func foldersInside(ctx context.Context, folder string, sources cwdSources) (View
 			view.Unseen = append(view.Unseen, pid)
 		}
 	}
-	if exited && len(view.Unseen) <= endingMost {
-		if view.Unseen, err = stillRunning(ctx, view.Unseen, after, sources); err != nil {
-			return View{}, err
-		}
-	}
 	sort.Ints(view.Unseen)
 	view.Complete = exited && len(view.Unseen) == 0
 	if !exited {
 		view.Unseen = nil
 	}
 	return view, nil
-}
-
-// stillRunning are those of pids, running in table, that have not ended within endingTime.
-func stillRunning(ctx context.Context, pids []int, table map[int]procs.Process, sources cwdSources) ([]int, error) {
-	for waited := time.Duration(0); waited < endingTime && len(pids) > 0; waited += endingStep {
-		sources.pause(endingStep)
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		now, err := sources.read()
-		if err != nil {
-			return nil, err
-		}
-		pids = slices.DeleteFunc(pids, func(pid int) bool {
-			row, found := now[pid]
-			return !found || row.Zombie || row.StartMicros != table[pid].StartMicros
-		})
-	}
-	return pids, nil
 }
 
 // parseLsof reads lsof's field output: a `p` line starts a process, its `n` line is the folder;
