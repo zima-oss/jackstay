@@ -1296,7 +1296,8 @@ it they exit 4.
 one: the binding's file and the name's lock are those of the case-folded name
 (`cardbinding.Spelling.Key`), elsewhere of the exact one. Whatever compares branch names for a binding,
 `cards.branch` and `release.base` included, compares their keys, and what is printed is the name git
-lists (`cardbinding.Listed`), when there is one.
+lists (`cardbinding.Listed`), when there is one. `jst start` checks the new branch out, and
+`jst batch new` marks it, under that name: once refs are packed, git finds no other.
 
 **The name's lock.** A branch name has a clone-wide lock: an exclusive `flock` on
 `<git common dir>/jackstay/locks/branch-<hash of the name>.lock` (`cardbinding.Lock`, the shared

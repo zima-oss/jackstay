@@ -31,8 +31,8 @@ type startRequest struct {
 	// exclusive refuses a card another branch holds, and shared binds it with a warning, whatever
 	// cards.exclusive says.
 	exclusive, shared bool
-	// marker, when set, is the message of an empty commit the branch starts with, on the start
-	// commit (`jst batch new` gives `Batch: NAME`).
+	// marker, when set, begins the message of an empty commit the branch starts with, on the start
+	// commit; the branch's name follows it (`jst batch new` gives `Batch: `).
 	marker string
 }
 
@@ -118,11 +118,8 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	commit := pinned
 	if request.marker != "" {
 		// Made before the branch, so the branch is born holding it: no worktree, nothing checked out.
-		if commit, err = main.line("commit-tree", pinned+"^{tree}", "-p", pinned, "-m", request.marker); err != nil {
-			return failed("the commit %q cannot be made: %s", request.marker, gitSaid(err, 300))
-		}
-		if !treeID.MatchString(commit) {
-			return unexpected("git commit-tree gave %q, not a commit", commit)
+		if commit, err = main.markedCommit(pinned, request.marker+request.name); err != nil {
+			return err
 		}
 	}
 	path := request.path
@@ -167,15 +164,31 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 		sayHeld(stdout, holders)
 		return err
 	}
-	made, err := main.listed(request.name) // git may spell a prefix it shares with another branch as that one does
-	if err != nil {
-		made = request.name // deleted since: git worktree add says so
+	// Where refs are files that fold case, git spells a prefix the name shares with another branch as
+	// that one does. HEAD, and a batch's first commit, must hold the name git lists: packed refs are
+	// read by their exact names.
+	made, err := main.listed(request.name)
+	if err != nil && codeOf(err) != 2 { // 2: deleted since, which git worktree add says
+		return failed("branch %s is made, and its name cannot be read back (%v): `jst tidy --fix --branch %s` removes it, then start again",
+			request.name, err, request.name)
+	}
+	if err == nil && made != request.name {
+		request.name = made
+		if request.marker != "" {
+			before := commit
+			if commit, err = main.markedCommit(pinned, request.marker+made); err != nil {
+				return err
+			}
+			if _, err := main.run("update-ref", "refs/heads/"+made, commit, before); err != nil {
+				return failed("the first commit of %s cannot be written: %s", made, gitSaid(err, 300))
+			}
+		}
 	}
 	short, _ := main.line("rev-parse", "--short", pinned)
-	fmt.Fprintf(stdout, "branch %s on %s (%s)\n", made, base, short)
+	fmt.Fprintf(stdout, "branch %s on %s (%s)\n", request.name, base, short)
 	if request.marker != "" {
 		marked, _ := main.line("rev-parse", "--short", commit)
-		fmt.Fprintf(stdout, "%s: its first commit %s\n", request.marker, marked)
+		fmt.Fprintf(stdout, "%s: its first commit %s\n", request.marker+request.name, marked)
 	}
 	bound(request.name)
 	// The worktree on the branch, still holding the locks, which git inherits: a start that ends
@@ -208,7 +221,7 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 	checkedOut(request.name)
 	rememberClone(where.main, stdout)
 	if len(request.cards) > 0 {
-		sayBound(stdout, made, request.cards, holders)
+		sayBound(stdout, request.name, request.cards, holders)
 		if unread != nil {
 			fmt.Fprintln(stdout, unreadHolders(request.cards, unread))
 		}
@@ -259,6 +272,18 @@ func makeBranch(ctx context.Context, main repo, request startRequest, commit str
 		}
 	}
 	return holders, unread, nil
+}
+
+// markedCommit is an empty commit on the commit parent, with message.
+func (here repo) markedCommit(parent, message string) (string, error) {
+	commit, err := here.line("commit-tree", parent+"^{tree}", "-p", parent, "-m", message)
+	if err != nil {
+		return "", failed("the commit %q cannot be made: %s", message, gitSaid(err, 300))
+	}
+	if !treeID.MatchString(commit) {
+		return "", unexpected("git commit-tree gave %q, not a commit", commit)
+	}
+	return commit, nil
 }
 
 // nameIsFree refuses (exit 2) a new branch whose name is taken.

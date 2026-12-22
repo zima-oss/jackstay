@@ -55,7 +55,7 @@ func runBatchNew(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	request.name = positional[0]
-	request.marker = batchPrefix + request.name
+	request.marker = batchPrefix
 	workDir, err := os.Getwd()
 	if err != nil {
 		return finish("batch new", refused("%v", err), stderr)

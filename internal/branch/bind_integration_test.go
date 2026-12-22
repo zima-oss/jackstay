@@ -636,7 +636,22 @@ func TestCommandsMeetOneBindingWhereCaseFolds(t *testing.T) {
 	}
 	started.want(t, 0, "branch "+listed+" is work for T-2")
 	fix.cardsHeld(fix.root).want(t, 0, "T-2\tbranch "+listed+"\t"+two+"\n")
+	// Packed refs are read by their exact names: HEAD must hold the one git lists.
+	fix.git(fix.root, "pack-refs", "--all")
+	if head := fix.git(two, "symbolic-ref", "HEAD"); head != "refs/heads/"+listed {
+		t.Errorf("HEAD is %s, want %s", head, listed)
+	}
+	if _, err := fix.gitMay(two, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+		t.Error("HEAD has no commit once the refs are packed")
+	}
 	command(runBind, "T-2", "--branch", "other", "--exclusive").want(t, 3, "card held\tT-2\t"+listed+"\t"+two)
+	// So must a batch's first commit, which names the batch.
+	fix.git(fix.root, "branch", "Slices/one")
+	slices := filepath.Join(fix.base, "slices")
+	command(runBatchNew, "slices/all", "--no-fetch", "--path", slices).want(t, 0)
+	t.Chdir(slices)
+	command(runBatchShow).want(t, 0)
+	t.Chdir(fix.root)
 	fix.start("feature/three", "--no-fetch", "--card", "T-2", "--exclusive").want(t, 3)
 }
 
