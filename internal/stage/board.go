@@ -369,6 +369,7 @@ func ReadCard(ctx context.Context, git gitcli.Git, checkout config.Config, id st
 	for _, holder := range known.held[id] {
 		branches = append(branches, holder.Branch)
 	}
+	slices.Sort(branches)
 	for _, branch := range append(branches, known.branches[id]...) {
 		if len(found) > 0 {
 			break

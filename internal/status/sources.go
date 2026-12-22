@@ -154,7 +154,8 @@ func readCards(root string, loaded config.Config) CardStatus {
 	return result
 }
 
-// stagesTimeout bounds the read of the stages, which reads the history of cards.branch.
+// stagesTimeout bounds what git is asked for the stages, the history of cards.branch among it; a read
+// that ends later is unknown.
 const stagesTimeout = 20 * time.Second
 
 // readStages reads the board of the repository git asks and gives a row for each stage with an open
@@ -170,8 +171,20 @@ func readStages(parent context.Context, git gitcli.Git, loaded config.Config) St
 	case err != nil:
 		return StagesStatus{Status: stateUnknown, Error: err.Error()}
 	}
+	return stagesOf(ctx, board)
+}
+
+// stagesOf sums up the board's stages; unknown once ctx is over.
+func stagesOf(ctx context.Context, board stage.Board) StagesStatus {
+	late := StagesStatus{Status: stateUnknown, Error: "the stages were not read in time"}
+	if ctx.Err() != nil {
+		return late
+	}
 	result := StagesStatus{Status: stateNone}
-	for _, name := range board.Stages() {
+	for index, name := range board.Stages() {
+		if index > 0 && ctx.Err() != nil {
+			return late
+		}
 		chosen := board.Stage(name)
 		row := StageRow{Stage: name, States: map[string]int{}, Next: []string{}, Held: []string{}, Blocked: []string{}}
 		for _, card := range chosen {

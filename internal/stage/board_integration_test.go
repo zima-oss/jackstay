@@ -282,6 +282,13 @@ func TestCardsShowReadsTheHoldingBranchFirst(t *testing.T) {
 	if eight.Source != "branch z-8" || eight.State != "active" {
 		t.Errorf("T-8: %+v", eight)
 	}
+	// Of two holders the first by branch name, wherever its worktree is.
+	repo.Git("worktree", "add", "-q", "-b", "y-8", filepath.Join(filepath.Dir(repo.Root), "w-zz"), "b-8")
+	bind(repo, "y-8", "T-8")
+	decoded(t, &eight, "cards", "show", "T-8")
+	if eight.Source != "branch y-8" {
+		t.Errorf("T-8, held by y-8 and z-8: %s", eight.Source)
+	}
 }
 
 func TestRefusals(t *testing.T) {

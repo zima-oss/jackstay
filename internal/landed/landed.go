@@ -112,6 +112,21 @@ func (here repo) succeeds(args ...string) bool {
 	return err == nil
 }
 
+// answers is git's yes (exit 0) or no (exit 1) to a question; an error when git gave neither.
+func (here repo) answers(args ...string) (bool, error) {
+	ctx, cancel := here.bounded()
+	defer cancel()
+	_, err := here.git.Run(ctx, args...)
+	var exitErr *gitcli.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &exitErr) && exitErr.Code == 1:
+		return false, nil
+	}
+	return false, project.Fail("%v", err)
+}
+
 // noBranchError is a cards.branch that is not here. It unwraps to its *project.Problem (exit 2).
 type noBranchError struct{ problem error }
 
@@ -137,13 +152,20 @@ func (here repo) resolveBranch(branch string) (string, error) {
 	tracking := ""
 	for _, remote := range ordered {
 		ref := "refs/remotes/" + remote + "/" + branch
-		if here.succeeds("rev-parse", "--verify", "--quiet", ref+"^{commit}") {
+		found, err := here.answers("rev-parse", "--verify", "--quiet", ref+"^{commit}")
+		if err != nil {
+			return "", err
+		}
+		if found {
 			tracking = ref
 			break
 		}
 	}
 	local := "refs/heads/" + branch
-	hasLocal := here.succeeds("rev-parse", "--verify", "--quiet", local+"^{commit}")
+	hasLocal, err := here.answers("rev-parse", "--verify", "--quiet", local+"^{commit}")
+	if err != nil {
+		return "", err
+	}
 	switch {
 	case tracking == "" && !hasLocal:
 		return "", &noBranchError{project.Fail("there is no branch %s here (cards.branch), local or fetched", branch)}
@@ -151,7 +173,12 @@ func (here repo) resolveBranch(branch string) (string, error) {
 		return local, nil
 	case !hasLocal:
 		return tracking, nil
-	case here.succeeds("merge-base", "--is-ancestor", tracking, local):
+	}
+	ahead, err := here.answers("merge-base", "--is-ancestor", tracking, local)
+	if err != nil {
+		return "", err
+	}
+	if ahead {
 		return local, nil
 	}
 	return tracking, nil

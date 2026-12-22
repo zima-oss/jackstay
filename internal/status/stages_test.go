@@ -10,6 +10,7 @@ import (
 
 	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/gitcli"
+	"github.com/zima-oss/jackstay/internal/stage"
 )
 
 func commitAll(t *testing.T, root, message string) {
@@ -139,5 +140,37 @@ func TestTheReadOfTheStagesIsBounded(t *testing.T) {
 	loaded := map[string]any{"cards": map[string]any{"dir": "cards", "id": "T-[0-9]+"}}
 	if stages := readStages(ended, gitcli.Git{Dir: root}, loaded); stages.Status != stateUnknown || !strings.Contains(stages.Error, "in time") {
 		t.Fatalf("stages: %+v", stages)
+	}
+}
+
+// endsAfter is a context that is over once it was asked count times.
+type endsAfter struct {
+	context.Context
+	count int
+}
+
+func (ending *endsAfter) Err() error {
+	if ending.count--; ending.count < 0 {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+// A read that ends late is unknown, whether the time ran out in the read or between two stages.
+func TestStagesReadTooLateAreUnknown(t *testing.T) {
+	board := stage.Board{Cards: []stage.Card{{ID: "T-1", State: "ready", Stage: "R"}, {ID: "T-2", State: "ready", Stage: "S"}}}
+	for count := range 2 {
+		for name, read := range map[string]stage.Board{"two stages": board, "no stage": {}} {
+			if name == "no stage" && count > 0 {
+				continue
+			}
+			stages := stagesOf(&endsAfter{context.Background(), count}, read)
+			if stages.Status != stateUnknown || len(stages.Stages) != 0 || !strings.Contains(stages.Error, "in time") {
+				t.Errorf("%s, over at look %d: %+v", name, count+1, stages)
+			}
+		}
+	}
+	if stages := stagesOf(context.Background(), board); stages.Status != "ok" || len(stages.Stages) != 2 {
+		t.Errorf("in time: %+v", stages)
 	}
 }

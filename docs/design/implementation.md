@@ -632,9 +632,10 @@ request, a project with no `cards` section on `cards.branch`, a card file, a bin
 or an unknown stage or card; 5 git output of an unexpected shape.
 
 `jst status` reads the same board for its `stages`: one row per stage with an open card, its open
-cards counted by state, `next`, `held` and `blocked`. The read ends after 20 seconds, and it is no
-part of whether the report is complete: a failure, or a cycle, is said in its place and changes
-neither the exit status nor the word `status.repository` answers with over MCP.
+cards counted by state, `next`, `held` and `blocked`. Git has 20 seconds to answer, a read that ends
+later is `unknown`, and the source is no part of whether the report is complete: a failure, or a
+cycle, is said in its place and changes neither the exit status nor the word `status.repository`
+answers with over MCP.
 
 ## 5. Processes: `jst bg`, `jst procs`, `jst wait`, `jst lock`
 
