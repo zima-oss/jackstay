@@ -112,6 +112,12 @@ func (here repo) succeeds(args ...string) bool {
 	return err == nil
 }
 
+// noBranchError is a cards.branch that is not here. It unwraps to its *project.Problem (exit 2).
+type noBranchError struct{ problem error }
+
+func (none *noBranchError) Error() string { return none.problem.Error() }
+func (none *noBranchError) Unwrap() error { return none.problem }
+
 // resolveBranch is the ref `cards.branch` is read from: the remote-tracking copy where it is at or
 // ahead of the local branch (a worktree's local `main` is often behind), the local branch where that
 // is ahead, the remote-tracking one where they went apart. The remote is github.remote when it has
@@ -140,7 +146,7 @@ func (here repo) resolveBranch(branch string) (string, error) {
 	hasLocal := here.succeeds("rev-parse", "--verify", "--quiet", local+"^{commit}")
 	switch {
 	case tracking == "" && !hasLocal:
-		return "", project.Fail("there is no branch %s here (cards.branch), local or fetched", branch)
+		return "", &noBranchError{project.Fail("there is no branch %s here (cards.branch), local or fetched", branch)}
 	case tracking == "":
 		return local, nil
 	case !hasLocal:

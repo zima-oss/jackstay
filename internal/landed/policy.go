@@ -2,6 +2,7 @@ package landed
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/zima-oss/jackstay/internal/cards"
@@ -26,8 +27,8 @@ type Policy struct {
 	section Section
 }
 
-// NoSectionError is a cards.branch whose jackstay.json has no `cards` section: the project keeps no
-// cards. It unwraps to its *project.Problem (exit 2).
+// NoSectionError is a project that keeps no cards: the jackstay.json on cards.branch has no `cards`
+// section, or the checkout's has none and there is no branch main to look at instead. It unwraps to its *project.Problem (exit 2).
 type NoSectionError struct{ problem error }
 
 func (none *NoSectionError) Error() string { return none.problem.Error() }
@@ -49,6 +50,10 @@ func ReadPolicyWithin(ctx context.Context, git gitcli.Git, checkout settings.Con
 	here := repoWith(git, checkout)
 	here.within = ctx
 	ref, err := here.resolveBranch(cardsBranch(checkout.Section("cards")))
+	var absent *noBranchError
+	if errors.As(err, &absent) && checkout.Section("cards") == nil {
+		return Policy{}, &NoSectionError{project.Fail("jackstay.json has no `cards` section, and %v", err)}
+	}
 	if err != nil {
 		return Policy{}, err
 	}

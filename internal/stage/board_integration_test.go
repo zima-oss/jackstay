@@ -223,6 +223,15 @@ func TestCardsShow(t *testing.T) {
 	if eight.Source != "branch b-8" || eight.Title != "Eight" || strings.Join(eight.Branches, ",") != "b-8" || len(eight.HeldBy) != 0 {
 		t.Errorf("T-8, only on a bound branch: %+v", eight)
 	}
+	if tip := repo.Git("rev-parse", "b-8"); eight.Ref != "refs/heads/b-8" || eight.Commit != tip {
+		t.Errorf("T-8 was read at %s %s, not b-8's tip %s", eight.Ref, eight.Commit, tip)
+	}
+	if main := repo.Git("rev-parse", "main"); four.Ref != "refs/heads/main" || four.Commit != main {
+		t.Errorf("T-4 was read at %s %s, not main's tip %s", four.Ref, four.Commit, main)
+	}
+	if _, stdout, _ := jst("cards", "show", "T-8"); !strings.Contains(stdout, "source      branch b-8 (refs/heads/b-8, "+eight.Commit[:10]+")\n") {
+		t.Errorf("T-8's source:\n%s", stdout)
+	}
 	var shown Shown
 	decoded(t, &shown, "stage", "show", "S")
 	if ids(shown.Cards) != "T-1,T-2,T-3,T-4,T-5,T-6,T-9" {
@@ -465,5 +474,61 @@ func TestTheCommandsOnlyReadAndAskNoRemote(t *testing.T) {
 	_ = ask.Run() // it fails: touch is no server
 	if _, err := os.Stat(mark); err != nil {
 		t.Fatalf("asking the remote leaves no mark, so this test sees nothing: %v", err)
+	}
+}
+
+// A closing landing closes a card whose file still says ready, until a revert cancels it.
+func TestAReadyCardThatLandedClosedIsNotNext(t *testing.T) {
+	repo := testrepo.New(t, map[string]string{"jackstay.json": settings,
+		"docs/cards/T-1-one.md": card(`"state": "ready", "stage": "S"`),
+		"docs/cards/T-2-two.md": card(`"state": "blocked", "stage": "S", "blocked_on": {"card": "T-1"}`)})
+	hash := repo.Commit("Both\n\nCard: T-1 (closes), T-2 (closes)", nil)
+	check := func(what, next, blocked string) {
+		t.Helper()
+		var ready Ready
+		decoded(t, &ready, "cards", "next")
+		var shown Shown
+		decoded(t, &shown, "stage", "show", "S")
+		if ids(ready.Cards) != next || strings.Join(shown.Next, ",") != next || strings.Join(shown.Blocked, ",") != blocked {
+			t.Errorf("%s: cards next %q, stage show next %v blocked %v, want %q and %q", what, ids(ready.Cards), shown.Next, shown.Blocked, next, blocked)
+		}
+	}
+	check("landed", "", "")
+	repo.Commit("Back\n\nThis reverts commit "+hash+".\n\nCard: none (it broke)", nil)
+	check("reverted", "T-1", "T-2")
+}
+
+// In a partial clone a file git does not have yet is reported; git does not fetch it from the
+// remote, whose address here leaves a mark when it is asked.
+func TestAMissingBlobIsReportedNotFetched(t *testing.T) {
+	for missing, content := range map[string]string{
+		"docs/cards/T-1-one.md": card(`"state": "active", "stage": "S"`),
+		"jackstay.json":         strings.Replace(settings, "{", "{ ", 1),
+	} {
+		t.Run(missing, func(t *testing.T) {
+			repo := testrepo.New(t, map[string]string{"jackstay.json": settings,
+				"docs/cards/T-1-one.md": card(`"state": "ready", "stage": "S"`)})
+			repo.Git("config", "uploadpack.allowFilter", "true")
+			clone, mark := filepath.Join(t.TempDir(), "clone"), filepath.Join(t.TempDir(), "asked")
+			repo.Git("clone", "-q", "--filter=blob:none", "file://"+repo.Root, clone)
+			repo.Commit("later", map[string]string{missing: content})
+			repo.GitIn(clone, "fetch", "-q", "origin")
+			repo.GitIn(clone, "config", "protocol.ext.allow", "always")
+			repo.GitIn(clone, "remote", "set-url", "origin", "ext::touch "+mark)
+			t.Chdir(clone)
+			for _, args := range [][]string{{"stage", "show", "S"}, {"cards", "next"}, {"cards", "show", "T-1"}} {
+				if code, stdout, stderr := jst(args...); code != 2 || stdout != "" || !strings.Contains(stderr, missing) {
+					t.Errorf("jst %v: exit %d, %s%s", args, code, stdout, stderr)
+				}
+				if _, err := os.Stat(mark); err == nil {
+					t.Fatalf("jst %v asked the remote", args)
+				}
+			}
+			ask := exec.Command("git", "-C", clone, "show", "origin/main:"+missing)
+			_ = ask.Run() // it fails: touch is no server
+			if _, err := os.Stat(mark); err != nil {
+				t.Fatalf("git's own lazy fetch leaves no mark, so this test sees nothing: %v", err)
+			}
+		})
 	}
 }

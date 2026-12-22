@@ -41,7 +41,9 @@ func TestAStageWithOpenCardsIsARow(t *testing.T) {
 	// Stage R has only closed or dropped cards: no row.
 	write(t, filepath.Join(root, "cards", "T-7-e.md"), "---\n{\"state\":\"verified\",\"stage\":\"R\"}\n---\n")
 	write(t, filepath.Join(root, "cards", "T-8-f.md"), "---\n{\"state\":\"dropped\",\"stage\":\"R\"}\n---\n")
-	commitAll(t, root, "stages")
+	// T-9 still says ready, and a landing closed it: it is not open.
+	write(t, filepath.Join(root, "cards", "T-9-g.md"), "---\n{\"state\":\"ready\",\"stage\":\"S\"}\n---\n")
+	commitAll(t, root, "stages\n\nCard: T-9 (closes)")
 	// T-5 is held, and done on the branch that holds it alone: it is ready and held here.
 	worktree := filepath.Join(parent, "w-5")
 	git(t, root, "worktree", "add", "-q", "-b", "b-5", worktree, "main")
@@ -84,6 +86,21 @@ func TestWithoutAStageThereIsNoRow(t *testing.T) {
 	}
 }
 
+// With no cards section and no main, there is no cards.branch to read: the project keeps no cards.
+func TestAProjectWithNeitherCardsNorMainHasNoStages(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	root := repository(t, t.TempDir(), "trunk")
+	git(t, root, "branch", "-m", "main", "trunk")
+	stages, code, text := detail(t, root)
+	if code != 0 || stages.Status != stateUnknown || !strings.Contains(text, "  stages: there is no branch main here (cards.branch)") {
+		t.Errorf("a cards section whose branch is gone: exit %d, %+v\n%s", code, stages, text)
+	}
+	write(t, filepath.Join(root, "jackstay.json"), `{"jackstay_schema":3,"project":"shared"}`)
+	if stages, code, text := detail(t, root); code != 0 || !reflect.DeepEqual(stages, StagesStatus{Status: stateDisabled}) || strings.Contains(text, "stage") {
+		t.Errorf("no cards section: exit %d, %+v\n%s", code, stages, text)
+	}
+}
+
 // What is wrong with a stage is said beside it, and never makes the report partial.
 func TestAStageProblemLeavesTheReportComplete(t *testing.T) {
 	t.Setenv("JACKSTAY_HOME", t.TempDir())
@@ -104,6 +121,12 @@ func TestAStageProblemLeavesTheReportComplete(t *testing.T) {
 	stages, code, text = detail(t, root)
 	if code != 0 || stages.Status != stateUnknown || !strings.Contains(text, "  stages: cards/T-3-a.md on refs/heads/main: ") {
 		t.Fatalf("a broken card: exit %d, %+v\n%s", code, stages, text)
+	}
+	// It is said in a checkout without a cards section too: main has one.
+	write(t, filepath.Join(root, "jackstay.json"), `{"jackstay_schema":3,"project":"shared"}`)
+	stages, code, text = detail(t, root)
+	if code != 0 || stages.Status != stateUnknown || !strings.Contains(text, "  stages: cards/T-3-a.md on refs/heads/main: ") {
+		t.Fatalf("a broken card, no cards section here: exit %d, %+v\n%s", code, stages, text)
 	}
 }
 

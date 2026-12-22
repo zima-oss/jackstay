@@ -1,7 +1,7 @@
 // Package stage is the board of a project's cards (docs/design/implementation.md, section 4.6): each
 // card as `cards.branch` has it, with the branches bound to it, who holds it, the batches that take
 // it in and what landed for it. It reads git and the clone's bindings only, fetches nothing and
-// writes nothing. `jst stage show`, `jst cards next`, `jst cards show` and the stage rows of
+// writes nothing in the repository. `jst stage show`, `jst cards next`, `jst cards show` and the stage rows of
 // `jst status` print it.
 package stage
 
@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -107,10 +108,10 @@ func (board Board) Stages() []string {
 	return found
 }
 
-// Ready says the card's state is `ready`, it has no `blocked_on` and every card of its `depends_on`
-// is closed (one without a card file is not). Who holds it is not judged.
+// Ready says the card's state is `ready`, no landing closed it, it has no `blocked_on` and every card
+// of its `depends_on` is closed (one without a card file is not). Who holds it is not judged.
 func (board Board) Ready(card Card) bool {
-	if card.State != "ready" || card.BlockedOn != nil {
+	if card.State != "ready" || !card.Open() || card.BlockedOn != nil {
 		return false
 	}
 	for _, id := range card.DependsOn {
@@ -274,11 +275,23 @@ func (known facts) card(id, path string, matter series.FrontMatter) Card {
 	return card
 }
 
+// localOnly is git that never fetches: in a partial clone git would ask the remote for an object it
+// lacks, and here its absence is an error instead.
+func localOnly(git gitcli.Git) gitcli.Git {
+	env := git.Env
+	if env == nil {
+		env = gitcli.WithoutRepository(os.Environ())
+	}
+	git.Env = append(slices.Clone(env), "GIT_NO_LAZY_FETCH=1")
+	return git
+}
+
 // Read is the board of the repository git asks: every card file of cards.branch as last fetched,
 // with its facts. checkout is the caller's jackstay.json, loaded with `cards` and `github` needed.
 // An error is a project.Problem: exit 2 for what cannot be read, 5 for git output of an unexpected
 // shape.
 func Read(ctx context.Context, git gitcli.Git, checkout config.Config) (Board, error) {
+	git = localOnly(git)
 	policy, err := landed.ReadPolicyWithin(ctx, git, checkout)
 	if err != nil {
 		return Board{}, err
@@ -318,6 +331,8 @@ type Landing struct {
 // Detail is one card with all that is known of it here.
 type Detail struct {
 	Card
+	// Ref and Commit are where the file was read: cards.branch, or the branch Source names. What
+	// landed for the card is what landed on cards.branch either way.
 	Ref    string `json:"ref"`
 	Commit string `json:"commit"`
 	// Source is where the file was read: `cards.branch`, or `branch B` for a card whose file is only
@@ -333,6 +348,7 @@ type Detail struct {
 // on cards.branch is read from a branch bound to it, one that holds it first, then by name. An
 // error is a project.Problem, exit 2 for an ID with no file on either.
 func ReadCard(ctx context.Context, git gitcli.Git, checkout config.Config, id string) (Detail, error) {
+	git = localOnly(git)
 	policy, err := landed.ReadPolicyWithin(ctx, git, checkout)
 	if err != nil {
 		return Detail{}, err
@@ -344,7 +360,7 @@ func ReadCard(ctx context.Context, git gitcli.Git, checkout config.Config, id st
 	if err != nil {
 		return Detail{}, err
 	}
-	source := fromCardsBranch
+	source, ref, commit := fromCardsBranch, policy.Ref, policy.Commit
 	found, err := policy.CardFiles(git, "", []string{id})
 	if err != nil {
 		return Detail{}, err
@@ -357,8 +373,11 @@ func ReadCard(ctx context.Context, git gitcli.Git, checkout config.Config, id st
 		if len(found) > 0 {
 			break
 		}
-		source = "branch " + branch
-		if found, err = policy.CardFiles(git, "refs/heads/"+branch, []string{id}); err != nil {
+		source, ref = "branch "+branch, "refs/heads/"+branch
+		if commit, err = git.Line(ctx, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err != nil {
+			return Detail{}, project.Fail("branch %s cannot be read: %v", branch, err)
+		}
+		if found, err = policy.CardFiles(git, commit, []string{id}); err != nil {
 			return Detail{}, err
 		}
 	}
@@ -374,7 +393,7 @@ func ReadCard(ctx context.Context, git gitcli.Git, checkout config.Config, id st
 	if err != nil {
 		return Detail{}, project.Fail("%s (%s): %v", file.Path, source, err)
 	}
-	detail := Detail{Card: known.card(id, file.Path, matter), Ref: policy.Ref, Commit: policy.Commit, Source: source,
+	detail := Detail{Card: known.card(id, file.Path, matter), Ref: ref, Commit: commit, Source: source,
 		Landings: []Landing{}, FrontMatter: object(matter)}
 	for _, entry := range known.landings[id] {
 		detail.Landings = append(detail.Landings, Landing{Entry: entry, Reverted: entry.Closes && !entry.Closing()})
@@ -468,10 +487,12 @@ func cardFiles(ctx context.Context, git gitcli.Git, policy landed.Policy) (map[s
 func contents(ctx context.Context, git gitcli.Git, files map[string]blob) (map[string]string, error) {
 	var input bytes.Buffer
 	var objects []string
+	paths := map[string]string{}
 	for _, id := range sortedKeys(files) {
 		object := files[id].object
 		if !slices.Contains(objects, object) {
 			objects = append(objects, object)
+			paths[object] = files[id].path
 			input.WriteString(object + "\n")
 		}
 	}
@@ -486,6 +507,9 @@ func contents(ctx context.Context, git gitcli.Git, files map[string]blob) (map[s
 	for _, object := range objects {
 		header, rest, cut := bytes.Cut(out, []byte("\n"))
 		parts := strings.Fields(string(header))
+		if cut && len(parts) == 2 && parts[0] == object && parts[1] == "missing" {
+			return nil, project.Fail("%s cannot be read: its content is not in this clone (a partial clone?), and nothing is fetched here", paths[object])
+		}
 		if !cut || len(parts) != 3 || parts[0] != object {
 			return nil, &project.Problem{Code: 5, Message: fmt.Sprintf("git cat-file gave a header of another shape: %q", header)}
 		}

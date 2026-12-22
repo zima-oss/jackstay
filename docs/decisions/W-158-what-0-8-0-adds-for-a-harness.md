@@ -12,8 +12,10 @@ about cards, stages and batches, and what it can switch.
 These belong to 0.8.0. Each arrives with a change of its own; the changelog says which are in.
 
 - **Questions**: `jst cards show`, `jst cards next` (held cards listed with their holders; `--free`
-  leaves them out) and `jst stage show`. They read cards from `cards.branch` alone, never from a
-  checkout's files, and change nothing. A stage summary in `jst status` never changes its exit
+  leaves them out) and `jst stage show`. The last two read cards from `cards.branch` alone.
+  `jst cards show` does too, but falls back to a branch bound to the card when `cards.branch` has no
+  file of it, and names that branch in `source`. None reads a checkout's files or changes anything
+  in the repository. A stage summary in `jst status` never changes its exit
   status.
 - **Binding**: `jst cards bind` and `jst cards unbind` for a branch the harness made. The default
   branch cannot be bound. Bindings live in the clone's jackstay folder instead of git config, so a

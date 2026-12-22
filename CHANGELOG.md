@@ -72,8 +72,10 @@ What changed in each jackstay release, newest first. The form follows
   hold it, its batches and what landed for it. `next` lists the ready cards whose `depends_on` are all
   closed, held ones with their holder (`--free` leaves those out, `--stage` keeps one stage).
   `stage show` has a row for each card of a stage, with its wave along `depends_on`, then `next:` and
-  `blocked:`. They read cards from `cards.branch` as last fetched, never from a checkout or a work
-  branch, fetch nothing and change nothing; a `depends_on` cycle exits 1. `jst status` has a line for
+  `blocked:`. `next` and `stage show` read cards from `cards.branch` as last fetched, never from a
+  checkout or a work branch; `show` falls back to a branch bound to the card when `cards.branch` has no
+  file of it, and names that branch in `source`. They fetch nothing, in a partial clone too, and change
+  nothing in the repository; a `depends_on` cycle exits 1. `jst status` has a line for
   each stage with open cards, which never changes its exit status.
 - `cards.exclusive` and `cards.binding_defaults` (schema 6) are accepted and checked in
   `jackstay.json`; no command acts on them yet (W-158).

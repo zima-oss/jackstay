@@ -364,11 +364,7 @@ func (detail Detail) write(out io.Writer) {
 	line("depends on", strings.Join(detail.DependsOn, ", "))
 	line("blocked on", blockedText(detail.BlockedOn))
 	line("file", detail.File)
-	source := detail.Source
-	if source == fromCardsBranch {
-		source += fmt.Sprintf(" (%s, %s)", detail.Ref, short(detail.Commit))
-	}
-	line("source", source)
+	line("source", fmt.Sprintf("%s (%s, %s)", detail.Source, detail.Ref, short(detail.Commit)))
 	line("bound to", strings.Join(detail.Branches, ", "))
 	for _, holder := range detail.HeldBy {
 		line("held by", holder.Branch+" in "+holder.Worktree)

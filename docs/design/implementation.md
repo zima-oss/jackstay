@@ -596,7 +596,9 @@ and subject and no number are one.
 
 The board (`internal/stage`) is what is known of the project's cards, for whoever asks
 ([W-158](../decisions/W-158-what-0-8-0-adds-for-a-harness.md)). It is read from local git and the
-clone's bindings alone; nothing is fetched or written, and no host is asked.
+clone's bindings alone; nothing is fetched, nothing in the repository is written, and no host is
+asked. Git runs with `GIT_NO_LAZY_FETCH=1`, so in a partial clone an object that is not here is an
+error, not a fetch.
 
 - **Which copy.** One commit gives everything: the tip of `cards.branch` as `jst cards` resolves it
   (`landed.ResolveBranch`: the remote-tracking copy unless the local branch is ahead). `cards.dir`,
@@ -604,7 +606,8 @@ clone's bindings alone; nothing is fetched or written, and no host is asked.
   the card files and snapshots from its tree, the landings from its history. The checkout only says
   which branch and which remote. No work branch's copy of a card is looked at, with one exception:
   `jst cards show` of a card with no file at that commit reads it from a branch bound to it (one that
-  holds it first, then by name) and says so in `source`: `branch B` in place of `cards.branch`. Such a
+  holds it first, then by name) and says so: `source` is `branch B` in place of `cards.branch`, and
+  `ref` and `commit` are those of the branch. Its landings are still those on `cards.branch`. Such a
   card is in no list.
 - **Bound branches and holders**: `cardbinding.Bound` and `cardbinding.Held` (section 8.5). A binding
   that cannot be read is an error naming its file.
@@ -616,7 +619,7 @@ clone's bindings alone; nothing is fetched or written, and no host is asked.
   `dropped`; **blocked** is open and `blocked` or with a `blocked_on`.
 - **Waves**: among the cards asked about, 1 for a card that depends on none of them, else one more
   than the highest wave of those it depends on (the longest path over `depends_on`); a cycle names
-  its cards. **Next**: the cards `ready`, with no `blocked_on`, every card of `depends_on` closed (one
+  its cards. **Next**: the open cards `ready`, with no `blocked_on`, every card of `depends_on` closed (one
   without a card file is not), by wave and then ID. A holder does not take a card out of next: it is
   shown beside it, and `jst cards next --free` leaves held cards out.
 

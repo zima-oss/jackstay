@@ -10,14 +10,15 @@ const stageHelp = stageUsage + `
 
 The cards whose file says "stage": "STAGE", one row each: ID, state, wave, the branches that hold
 it, the batches that take it in, what landed for it and its title; then next: and blocked:. Local
-git only: nothing is fetched or written.
+git only: nothing is fetched, and nothing in the repository is written.
 
 Card files, cards.dir and cards.id are read from cards.branch as last fetched (the copy jst cards
 reads: the remote's, or the local branch when it is ahead), never from the checkout or a work
 branch. A card is held while a branch bound to it is checked out in a worktree of this clone (jst
 cards held). Its wave is 1, or one more than the highest wave of the stage's cards in its
 depends_on. next: are the cards whose state is ready, with no blocked_on, and whose depends_on are
-all done, verified or closed by a landing; a held one is listed with the branches that hold it.
+all done, verified or closed by a landing (a card a landing closed is itself no longer ready); a
+held one is listed with the branches that hold it.
 blocked: are the open cards whose state is blocked or that have a blocked_on.
 
   --json   as JSON: stage, ref, commit, cards (each with state, wave, depends_on, bound_branches,
@@ -33,11 +34,11 @@ example: jst stage show R2
 
 const nextHelp = nextUsage + `
 
-The ready cards, by wave and then ID: their state is ready, they have no blocked_on, and every card
-of their depends_on is done, verified or closed by a landing. A card held by a branch checked out
+The ready cards, by wave and then ID: their state is ready, no landing closed them, they have no
+blocked_on, and every card of their depends_on is done, verified or closed by a landing. A card held by a branch checked out
 in a worktree of this clone is listed too, with that branch and its worktree. Read as jst stage
 show reads them: from cards.branch as last fetched, never from the checkout or a work branch;
-nothing is fetched or written.
+nothing is fetched, and nothing in the repository is written.
 
   --stage STAGE   only the cards whose file says "stage": "STAGE"; waves count these alone
   --free          leave out the held cards
@@ -56,11 +57,12 @@ const showHelp = showUsage + `
 
 One card: its state, stage, depends_on and blocked_on, the branches bound to it, those of them that
 hold it (checked out in a worktree of this clone), the batches that take it in, and each change
-that landed for it, with whether it closed the card. Local git only: nothing is fetched or written,
-and the host is not asked.
+that landed for it, with whether it closed the card. Local git only: nothing is fetched, nothing
+in the repository is written, and the host is not asked.
 
 source says where its file was read: cards.branch as last fetched, or, for a card whose file is not
-there, branch B, a branch bound to it (jst stage show and jst cards next leave such a card out).
+there, branch B, a branch bound to it (jst stage show and jst cards next leave such a card out). ref
+and commit are those of the file read. Landings are those on cards.branch either way.
 
   --json   as JSON: id, title, state, stage, depends_on, blocked_on, file, source, ref, commit,
            bound_branches, held_by, batches, landings (as in jst cards --json, with closes and

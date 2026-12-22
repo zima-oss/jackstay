@@ -158,14 +158,14 @@ func readCards(root string, loaded config.Config) CardStatus {
 const stagesTimeout = 20 * time.Second
 
 // readStages reads the board of the repository git asks and gives a row for each stage with an open
-// card, by name. A project with no `cards` section on cards.branch has no stages.
+// card, by name. A project that keeps no cards (landed.NoSectionError) has no stages.
 func readStages(parent context.Context, git gitcli.Git, loaded config.Config) StagesStatus {
 	ctx, cancel := context.WithTimeout(parent, stagesTimeout)
 	defer cancel()
 	board, err := stage.Read(ctx, git, loaded)
 	var none *landed.NoSectionError
 	switch {
-	case errors.As(err, &none), err != nil && loaded.Section("cards") == nil:
+	case errors.As(err, &none):
 		return StagesStatus{Status: stateDisabled}
 	case err != nil:
 		return StagesStatus{Status: stateUnknown, Error: err.Error()}
