@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -38,9 +39,10 @@ type Card struct {
 	// State is the file's `state` ("" when it has none).
 	State string `json:"state"`
 	Stage string `json:"stage"`
-	// DependsOn are the cards of `depends_on`; an item that is no text is kept as its text, which
-	// names no card, so it is never taken for a closed one.
-	DependsOn []string `json:"depends_on"`
+	// DependsOn are the cards of `depends_on`; Unreadable are its items that are no text, as JSON.
+	// They name no card, so a card with one is never ready.
+	DependsOn  []string `json:"depends_on"`
+	Unreadable []string `json:"depends_on_unreadable,omitempty"`
 	// BlockedOn is the file's `blocked_on`, whatever its shape (nil: none).
 	BlockedOn any `json:"blocked_on,omitempty"`
 	// File is the card file's path.
@@ -109,9 +111,9 @@ func (board Board) Stages() []string {
 }
 
 // Ready says the card's state is `ready`, no landing closed it, it has no `blocked_on` and every card
-// of its `depends_on` is closed (one without a card file is not). Who holds it is not judged.
+// of its `depends_on` is closed (one without a card file, or an item that is no text, is not). Who holds it is not judged.
 func (board Board) Ready(card Card) bool {
-	if card.State != "ready" || !card.Open() || card.BlockedOn != nil {
+	if card.State != "ready" || !card.Open() || card.BlockedOn != nil || len(card.Unreadable) > 0 {
 		return false
 	}
 	for _, id := range card.DependsOn {
@@ -254,14 +256,18 @@ func (known facts) card(id, path string, matter series.FrontMatter) Card {
 		DependsOn: []string{}, BlockedOn: member(matter, "blocked_on"), File: path,
 		Branches: orEmpty(known.branches[id]), HeldBy: orEmpty(known.held[id]), Batches: orEmpty(known.batches[id]),
 		Landings: len(known.landings[id])}
-	switch listed := member(matter, "depends_on").(type) {
-	case nil:
-	case []any:
-		for _, item := range listed {
-			card.DependsOn = append(card.DependsOn, fmt.Sprint(item))
+	depends := member(matter, "depends_on")
+	listed, isList := depends.([]any)
+	if !isList && depends != nil {
+		listed = []any{depends}
+	}
+	for _, item := range listed {
+		if dependency, isText := item.(string); isText {
+			card.DependsOn = append(card.DependsOn, dependency)
+			continue
 		}
-	default:
-		card.DependsOn = append(card.DependsOn, fmt.Sprint(listed))
+		written, _ := json.Marshal(item) // read from JSON: it encodes
+		card.Unreadable = append(card.Unreadable, string(written))
 	}
 	for _, entry := range known.landings[id] {
 		if entry.Closing() {
@@ -286,13 +292,32 @@ func localOnly(git gitcli.Git) gitcli.Git {
 	return git
 }
 
+// readPolicy is the card policy of the repository git asks. A shallow clone is refused: which cards
+// landed is told by a history it does not have.
+func readPolicy(ctx context.Context, git gitcli.Git, checkout config.Config) (landed.Policy, error) {
+	policy, err := landed.ReadPolicyWithin(ctx, git, checkout)
+	if err != nil {
+		return landed.Policy{}, err
+	}
+	switch answer, err := git.Line(ctx, "rev-parse", "--is-shallow-repository"); {
+	case err != nil:
+		return landed.Policy{}, project.Fail("whether this clone is shallow cannot be read: %v", err)
+	case answer == "true":
+		return landed.Policy{}, project.Fail("this clone is shallow: its history is cut short, so what landed for a card cannot be told; " +
+			"`git fetch --unshallow` completes it")
+	case answer != "false":
+		return landed.Policy{}, &project.Problem{Code: 5, Message: fmt.Sprintf("git rev-parse --is-shallow-repository gave %q", answer)}
+	}
+	return policy, nil
+}
+
 // Read is the board of the repository git asks: every card file of cards.branch as last fetched,
 // with its facts. checkout is the caller's jackstay.json, loaded with `cards` and `github` needed.
 // An error is a project.Problem: exit 2 for what cannot be read, 5 for git output of an unexpected
 // shape.
 func Read(ctx context.Context, git gitcli.Git, checkout config.Config) (Board, error) {
 	git = localOnly(git)
-	policy, err := landed.ReadPolicyWithin(ctx, git, checkout)
+	policy, err := readPolicy(ctx, git, checkout)
 	if err != nil {
 		return Board{}, err
 	}
@@ -349,7 +374,7 @@ type Detail struct {
 // error is a project.Problem, exit 2 for an ID with no file on either.
 func ReadCard(ctx context.Context, git gitcli.Git, checkout config.Config, id string) (Detail, error) {
 	git = localOnly(git)
-	policy, err := landed.ReadPolicyWithin(ctx, git, checkout)
+	policy, err := readPolicy(ctx, git, checkout)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -539,8 +564,14 @@ func batchesOf(ctx context.Context, git gitcli.Git, rules cards.Rules, ref strin
 		if !marked || slices.Contains(names, name) {
 			continue
 		}
-		if _, err := git.Run(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+name+"^{commit}"); err == nil {
+		// show-ref answers 1 for a name no branch can have too: the subject may be any commit's.
+		_, err := git.Run(ctx, "show-ref", "--verify", "--quiet", "refs/heads/"+name)
+		var exitErr *gitcli.ExitError
+		switch {
+		case err == nil:
 			names = append(names, name)
+		case !errors.As(err, &exitErr) || exitErr.Code != 1:
+			return nil, project.Fail("whether batch %s has a branch cannot be read: %v", name, err)
 		}
 	}
 	slices.Sort(names)

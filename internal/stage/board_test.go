@@ -75,6 +75,25 @@ func TestAMisshapenFieldKeepsACardFromNext(t *testing.T) {
 	}
 }
 
+// An item of depends_on that is no text is no card's ID, though a card may be named as it prints.
+func TestADependencyThatIsNoTextIsNoCard(t *testing.T) {
+	for _, depends := range []string{`[1]`, `1`, `["1", 1]`, `[["1"]]`, `["1", null]`} {
+		matter, err := series.ReadFrontMatter("---\n{\"state\": \"ready\", \"depends_on\": " + depends + "}\n---\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		board := Board{Cards: []Card{{ID: "1", State: "done"}, facts{}.card("2", "2.md", matter)}}
+		if next, err := board.Next(board.Cards); err != nil || len(next) != 0 {
+			t.Errorf("depends_on %s: next %+v (%v)", depends, next, err)
+		}
+	}
+	matter, _ := series.ReadFrontMatter("---\n{\"state\": \"ready\", \"blocked_on\": {\"card\": 1}}\n---\n")
+	board := Board{Cards: []Card{{ID: "1", State: "done"}, facts{}.card("2", "2.md", matter)}}
+	if next, err := board.Next(board.Cards); err != nil || len(next) != 0 {
+		t.Errorf("blocked_on a number: next %+v (%v)", next, err)
+	}
+}
+
 func TestNextIsTheReadyCardsByWaveThenID(t *testing.T) {
 	board := Board{Cards: []Card{
 		{ID: "T-1", State: "done"},

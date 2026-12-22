@@ -75,7 +75,8 @@ What changed in each jackstay release, newest first. The form follows
   `blocked:`. `next` and `stage show` read cards from `cards.branch` as last fetched, never from a
   checkout or a work branch; `show` falls back to a branch bound to the card when `cards.branch` has no
   file of it, and names that branch in `source`. They fetch nothing, in a partial clone too, and change
-  nothing in the repository; a `depends_on` cycle exits 1. `jst status` has a line for
+  nothing in the repository; a shallow clone, whose history may lack a landing, is refused (exit 2), and
+  a `depends_on` cycle exits 1. `jst status` has a line for
   each stage with open cards, which never changes its exit status.
 - `cards.exclusive` (schema 6) is accepted and checked in `jackstay.json`; no command acts on it
   yet (W-158).

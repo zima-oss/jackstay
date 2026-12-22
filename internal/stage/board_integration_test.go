@@ -539,3 +539,51 @@ func TestAMissingBlobIsReportedNotFetched(t *testing.T) {
 		})
 	}
 }
+
+// A shallow clone lacks the history that says which cards landed: the commands refuse, and complete
+// nothing themselves.
+func TestAShallowCloneIsRefused(t *testing.T) {
+	repo := testrepo.New(t, map[string]string{"jackstay.json": settings,
+		"docs/cards/T-1-one.md": card(`"state": "ready", "stage": "S"`)})
+	repo.Commit("One\n\nCard: T-1 (closes)", nil)
+	repo.Commit("Two\n\nCard: none (later)", nil)
+	clone := filepath.Join(t.TempDir(), "clone")
+	repo.Git("clone", "-q", "--depth=1", "file://"+repo.Root, clone)
+	t.Chdir(clone)
+	for _, args := range [][]string{{"stage", "show", "S"}, {"cards", "next"}, {"cards", "show", "T-1"}} {
+		if code, stdout, stderr := jst(args...); code != 2 || stdout != "" || !strings.Contains(stderr, "shallow") || !strings.Contains(stderr, "git fetch --unshallow") {
+			t.Errorf("jst %v: exit %d, %s%s", args, code, stdout, stderr)
+		}
+	}
+	if still := repo.GitIn(clone, "rev-parse", "--is-shallow-repository"); still != "true" {
+		t.Errorf("shallow: %s", still)
+	}
+	repo.GitIn(clone, "fetch", "-q", "--unshallow")
+	var ready Ready
+	decoded(t, &ready, "cards", "next")
+	if len(ready.Cards) != 0 {
+		t.Errorf("with its history: next %s", ids(ready.Cards))
+	}
+}
+
+// A batch branch git cannot look up is an error, not a batch that is gone; a commit whose subject
+// only looks like a batch's is none.
+func TestAFailedBatchLookupIsAnError(t *testing.T) {
+	repo := fixture(t)
+	repo.GitIn(filepath.Join(filepath.Dir(repo.Root), "w-b-6"), "commit", "-q", "--allow-empty", "-m", "Batch: fix: a..b")
+	where, checkout, err := here()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Read(context.Background(), where, checkout); err != nil {
+		t.Fatalf("a subject that names no branch: %v", err)
+	}
+	where.Git = filepath.Join(t.TempDir(), "git")
+	script := "#!/bin/sh\ncase \"$*\" in\n*'refs/heads/bat^{commit}' | show-ref*refs/heads/bat) echo 'disk trouble' >&2; exit 128 ;;\nesac\nexec git \"$@\"\n"
+	if err := os.WriteFile(where.Git, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Read(context.Background(), where, checkout); err == nil || !strings.Contains(err.Error(), "disk trouble") {
+		t.Errorf("a failed lookup: %v", err)
+	}
+}

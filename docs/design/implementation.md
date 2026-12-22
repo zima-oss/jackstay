@@ -598,7 +598,8 @@ The board (`internal/stage`) is what is known of the project's cards, for whoeve
 ([W-158](../decisions/W-158-what-0-8-0-adds-for-a-harness.md)). It is read from local git and the
 clone's bindings alone; nothing is fetched, nothing in the repository is written, and no host is
 asked. Git runs with `GIT_NO_LAZY_FETCH=1`, so in a partial clone an object that is not here is an
-error, not a fetch.
+error, not a fetch. A shallow clone is refused (exit 2): a closing landing outside its history would
+leave a finished card ready.
 
 - **Which copy.** One commit gives everything: the tip of `cards.branch` as `jst cards` resolves it
   (`landed.ResolveBranch`: the remote-tracking copy unless the local branch is ahead). `cards.dir`,
@@ -620,7 +621,7 @@ error, not a fetch.
 - **Waves**: among the cards asked about, 1 for a card that depends on none of them, else one more
   than the highest wave of those it depends on (the longest path over `depends_on`); a cycle names
   its cards. **Next**: the open cards `ready`, with no `blocked_on`, every card of `depends_on` closed (one
-  without a card file is not), by wave and then ID. A holder does not take a card out of next: it is
+  without a card file, or an item that is no text, is not), by wave and then ID. A holder does not take a card out of next: it is
   shown beside it, and `jst cards next --free` leaves held cards out.
 
 `jst stage show STAGE` gives the cards whose file says `"stage": "STAGE"`, with `next:` and

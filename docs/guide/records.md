@@ -165,7 +165,8 @@ too, never on a work branch, so a card that is `done` only on a branch that has 
 done here. `jst cards show` does the same, and falls back to a branch bound to the card when
 `cards.branch` has no file of it: `source` is then `branch B`, and `ref` and `commit` are that
 branch's. Such a card is in neither list. In a partial clone, a file git has not downloaded is an
-error that names it.
+error that names it. A shallow clone is refused (exit 2), as its history may lack a landing;
+`git fetch --unshallow` completes it.
 
 `--json` gives every field. A `depends_on` cycle among the cards asked about ends the two lists with
 exit 1, naming it. Every flag and exit status: `jst cards show --help`, `jst cards next --help`,

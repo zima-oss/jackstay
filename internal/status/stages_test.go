@@ -174,3 +174,17 @@ func TestStagesReadTooLateAreUnknown(t *testing.T) {
 		t.Errorf("in time: %+v", stages)
 	}
 }
+
+// The stages of a shallow clone cannot be told, and the report is complete all the same.
+func TestTheStagesOfAShallowCloneAreUnknown(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	parent := t.TempDir()
+	root := repository(t, parent, "whole")
+	write(t, filepath.Join(root, "cards", "T-3-a.md"), "---\n{\"state\":\"ready\",\"stage\":\"S\"}\n---\n")
+	commitAll(t, root, "stage")
+	git(t, parent, "clone", "-q", "--depth=1", "file://"+root, "shallow")
+	stages, code, text := detail(t, filepath.Join(parent, "shallow"))
+	if code != 0 || stages.Status != stateUnknown || !strings.Contains(stages.Error, "git fetch --unshallow") || !strings.Contains(text, "  stages: this clone is shallow") {
+		t.Fatalf("exit %d, %+v\n%s", code, stages, text)
+	}
+}

@@ -362,6 +362,9 @@ func (detail Detail) write(out io.Writer) {
 	line("state", detail.State)
 	line("stage", detail.Stage)
 	line("depends on", strings.Join(detail.DependsOn, ", "))
+	if len(detail.Unreadable) > 0 {
+		line("", "unreadable, no card's ID: "+strings.Join(detail.Unreadable, ", "))
+	}
 	line("blocked on", blockedText(detail.BlockedOn))
 	line("file", detail.File)
 	line("source", fmt.Sprintf("%s (%s, %s)", detail.Source, detail.Ref, short(detail.Commit)))
