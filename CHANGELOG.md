@@ -165,7 +165,7 @@ What changed in each jackstay release, newest first. The form follows
   `jackstay.review.store` and `jackstay.mcp.repo` are masked part by part, as free text, where they
   were written as given.
 - `jst mcp`'s `review.run`, `review.check` and `cards.new_from_review` take a task named like a
-  branch (`feat/parser`), as `jst review` files an unbound branch's rounds; a name starting with `-`
+  branch (`feat/parser`), as `jst review` files a branch's rounds; a name starting with `-`
   or holding a control character is still refused.
 - The journal masks the free text of a command `jst mcp` runs (`--title`, `--body`, `--reason`,
   `--focus`) whatever jst's file is called: a call's exec span keeps it as `jst …`, and `jst bg`
@@ -187,12 +187,8 @@ What changed in each jackstay release, newest first. The form follows
   prefix match differs from its whole match); it wrote a card no card tool found.
 - `jst land` runs git with `git replace` refs ignored: a replacement of the head no longer hides
   from `land.alone`, `human_paths` or the Card line the commits the host merges.
-- `jst review` without `--task` on a branch bound to a card refuses to continue the card's chain
-  when its newest reviewed commit is not in the commit under review, naming `--fresh` and
-  `--task`: a second branch of the card was reviewed as a step from the first's head.
-- A branch that shares its name with a tag keeps its card binding: `jst land`, `jst review`,
-  `jst brief` and the MCP server read the branch from its full ref, not git's short name
-  (`heads/NAME`).
+- A branch that shares its name with a tag keeps its card binding: `jst land` and the MCP server
+  read the branch from its full ref, not git's short name (`heads/NAME`).
 - `jst land` refuses a bound card whose ID the base's `cards.id` does not match (exit 2), naming
   the card and the rule; it was dropped from the description's Card line, with a `--closes` asked
   for it.
