@@ -22,6 +22,8 @@ const (
 	didPrune        = "pruned"
 	didFailPrune    = "prune-failed"
 	didNotSweep     = "not-pruned"
+	didUnbind       = "removed-binding"
+	didFailUnbind   = "remove-binding-failed"
 )
 
 // fix removes what the report marks removable and returns the number of failures (an item called
@@ -88,7 +90,44 @@ func (tidy *tidier) fix(ctx context.Context, found *report, say func(action)) in
 		}
 		say(action{ID: id, Target: item.Name, Detail: detail})
 	}
+	if !found.Scoped {
+		failures += sweepBindings(ctx, here, say)
+	}
 	return failures
+}
+
+// sweepBindings removes the card bindings of branches this clone no longer has, and returns the
+// number of failures. A deleted branch keeps its binding, so that one made again under the name (a
+// harness restoring a worktree) is bound as before; only a sweep of the whole clone ends that. Each
+// branch is looked for again holding its name's lock: one made since the list keeps its binding.
+func sweepBindings(ctx context.Context, here repo, say func(action)) int {
+	gone, err := cardbinding.Gone(ctx, here.git())
+	if err != nil {
+		say(action{ID: didFailUnbind, Target: here.dir, Detail: err.Error()})
+		return 1
+	}
+	failures := 0
+	for _, branch := range gone {
+		revisitingBinding(branch)
+		if removed, err := removeBinding(ctx, here, branch); err != nil {
+			failures++
+			say(action{ID: didFailUnbind, Target: branch, Detail: err.Error()})
+		} else if removed {
+			say(action{ID: didUnbind, Target: branch, Detail: "this clone has no such branch"})
+		}
+	}
+	return failures
+}
+
+// removeBinding removes the binding of branch, holding its name's lock, unless the branch is there
+// again.
+func removeBinding(ctx context.Context, here repo, branch string) (bool, error) {
+	held, err := cardbinding.Lock(ctx, here.git(), branch)
+	if err != nil {
+		return false, err
+	}
+	defer held.Release()
+	return cardbinding.RemoveIfGone(ctx, here.git(), branch)
 }
 
 // fixTree removes a finished worktree and then the finished branch checked out there, holding the
@@ -163,8 +202,8 @@ func (tidy *tidier) fixTree(ctx context.Context, here repo, found *report, item 
 	return done
 }
 
-// fixBranch deletes a finished branch and unsets its card binding (update-ref leaves the branch's
-// config, and a new branch of the name would be bound to the old cards), holding the name's
+// fixBranch deletes a finished branch and removes its card binding (a new branch of the name would
+// be bound to the old cards), holding the name's
 // clone-wide lock from its last look at the branch: `jst start` holds the lock from making a
 // branch to checking it out, so a branch a start has made is judged only once it is checked out,
 // and a start of the name waits until the old binding is gone. What was done, and its detail.
@@ -179,7 +218,7 @@ func fixBranch(ctx context.Context, here repo, item branchItem, again func(scope
 
 // judgeAndDelete judges the branch again (without fetching), its name's lock held, and deletes it
 // only at the tip that was judged (`git update-ref -d`, which git refuses when the branch has
-// moved), then unsets its binding.
+// moved), then removes its binding.
 func judgeAndDelete(ctx context.Context, here repo, item branchItem, again func(scope) (*report, string)) (string, string) {
 	fresh, whyNot := again(scope{branches: []string{item.Name}})
 	var now *branchItem
@@ -219,6 +258,10 @@ func judgeAndDelete(ctx context.Context, here repo, item branchItem, again func(
 // revisitingTree runs when a worktree is about to be judged again, before its branch's lock (a
 // test replaces it there).
 var revisitingTree = func(string) {}
+
+// revisitingBinding runs when the binding of a gone branch is about to be looked at again, before its
+// name's lock (a test makes the branch again there).
+var revisitingBinding = func(string) {}
 
 // refDeleted runs between the ref's deletion and the binding's (a test starts the name there).
 var refDeleted = func(string) {}

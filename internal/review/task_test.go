@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zima-oss/jackstay/internal/cardbinding"
+	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/testrepo"
 )
 
@@ -15,7 +17,9 @@ func TestTheTaskIsTheBranchWhateverItIsBoundTo(t *testing.T) {
 	repository := testrepo.New(t, map[string]string{"jackstay.json": `{"jackstay_schema":3,"project":"branch-task"}`, "a.txt": "a\n"})
 	repository.Git("switch", "-q", "-c", "feat")
 	repository.Commit("change", map[string]string{"a.txt": "b\n"})
-	repository.Git("config", "branch.feat.jstCard", "T-1")
+	if err := cardbinding.Set(t.Context(), gitcli.Git{Dir: repository.Root}, "feat", []string{"T-1"}); err != nil {
+		t.Fatal(err)
+	}
 	inFolder(t, repository.Root)
 	original := launchDetached
 	launchDetached = func([]string, string, string) (int, int64, <-chan struct{}, error) {

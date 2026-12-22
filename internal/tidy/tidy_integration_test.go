@@ -728,6 +728,24 @@ func TestGitHubMergedPullRequestWithThisTip(t *testing.T) {
 	}
 }
 
+// binding is the cards branch is bound to, joined by commas ("" for none).
+func (fix *fixture) binding(branch string) string {
+	fix.t.Helper()
+	ids, err := cardbinding.Cards(context.Background(), repo{dir: fix.root}.git(), branch)
+	if err != nil {
+		fix.t.Fatal(err)
+	}
+	return strings.Join(ids, ",")
+}
+
+// bind binds branch to cards, as `jst start branch --card ID` does.
+func (fix *fixture) bind(branch string, ids ...string) {
+	fix.t.Helper()
+	if err := cardbinding.Set(context.Background(), repo{dir: fix.root}.git(), branch, ids); err != nil {
+		fix.t.Fatal(err)
+	}
+}
+
 func TestWhatPrLandLeavesIsRemovedByFix(t *testing.T) {
 	// W-019: pr-land merges on GitHub, deletes only the remote branch and leaves the local one.
 	fix := newFixture(t)
@@ -736,7 +754,7 @@ func TestWhatPrLandLeavesIsRemovedByFix(t *testing.T) {
 	fix.squashOntoMain(map[string]string{"e.txt": "e\n"})
 	fix.squashOntoMain(map[string]string{"e.txt": "changed on main afterwards\n"})
 	fix.repo.Git("push", "-q", "origin", ":refs/heads/landed")
-	fix.repo.Git("config", "--add", "branch.landed.jstCard", "T-1") // as `jst start landed --card T-1` binds it
+	fix.bind("landed", "T-1") // as `jst start landed --card T-1` binds it
 	tidy := fix.tidier(fix.hub(map[string][]githubapi.PullRequest{"landed": {merged(7, tip, "")}}, nil, nil), nobody)
 	found := fix.survey(tidy, scope{})
 	var done []action
@@ -746,13 +764,62 @@ func TestWhatPrLandLeavesIsRemovedByFix(t *testing.T) {
 	if slices.Contains(heads(fix), "landed") {
 		t.Errorf("landed is still there: %+v", done)
 	}
-	if listed := fix.repo.Git("config", "--local", "--list"); strings.Contains(strings.ToLower(listed), "branch.landed.jstcard") {
+	if listed := fix.binding("landed"); listed != "" {
 		t.Errorf("the card binding outlived its branch: %q", listed)
 	}
 }
 
-// A start of a name tidy is deleting waits for tidy's lock of the name, so tidy's unset never
-// takes the new branch's binding: tidy is paused after the ref is gone, the start of the name
+// The binding of a branch deleted without jst stays for one made again under its name, until a
+// `jst tidy --fix` of the whole clone; one scoped to a branch or a worktree touches no other binding,
+// and a branch made again between the sweep's list and its removal keeps its own.
+func TestASweepRemovesTheBindingsOfGoneBranches(t *testing.T) {
+	fix := newFixture(t)
+	fix.branch("other", map[string]string{"o.txt": "o\n"}, "main")
+	sweep := func(wanted scope, failed int) (*report, []action) {
+		t.Helper()
+		tidy := fix.tidier(nil, nobody)
+		var done []action
+		found := fix.survey(tidy, wanted)
+		if failures := tidy.fix(context.Background(), found, func(one action) { done = append(done, one) }); failures != failed {
+			t.Fatalf("failures %d: %+v", failures, done)
+		}
+		return found, done
+	}
+	noted := func(found *report) bool {
+		return slices.ContainsFunc(found.Notes, func(one note) bool { return one.ID == noteBindings && strings.HasSuffix(one.Detail, ": gone") })
+	}
+	fix.repo.Git("branch", "gone")
+	fix.bind("gone", "T-1")
+	fix.repo.Git("branch", "-D", "gone")
+
+	if found, done := sweep(scope{branches: []string{"other"}}, 0); len(done) != 0 || noted(found) || fix.binding("gone") != "T-1" {
+		t.Fatalf("a scoped sweep: %+v %+v, binding %q", found.Notes, done, fix.binding("gone"))
+	}
+
+	saved := revisitingBinding
+	t.Cleanup(func() { revisitingBinding = saved })
+	revisitingBinding = func(branch string) { fix.repo.Git("branch", branch, "other") } // unfinished work, so kept
+	found, done := sweep(scope{}, 0)
+	revisitingBinding = saved
+	if len(done) != 0 || !noted(found) || fix.binding("gone") != "T-1" {
+		t.Fatalf("a branch made again during the sweep: %+v %+v, binding %q", found.Notes, done, fix.binding("gone"))
+	}
+	if found, done := sweep(scope{}, 0); len(done) != 0 || noted(found) || fix.binding("gone") != "T-1" {
+		t.Fatalf("the branch is there: %+v %+v, binding %q", found.Notes, done, fix.binding("gone"))
+	}
+
+	fix.repo.Git("branch", "-D", "gone")
+	if _, done := sweep(scope{}, 0); len(done) != 1 || done[0].ID != didUnbind || done[0].Target != "gone" {
+		t.Fatalf("the sweep: %+v", done)
+	}
+	fix.repo.Git("branch", "gone", "other")
+	if got := fix.binding("gone"); got != "" {
+		t.Fatalf("made again after the sweep, bound to %q", got)
+	}
+}
+
+// A start of a name tidy is deleting waits for tidy's lock of the name, so tidy never
+// removes the new branch's binding: tidy is paused after the ref is gone, the start of the name
 // must not get past the lock, and once tidy is done the new binding is there.
 func TestAStartOfTheNameWaitsForTidyAndKeepsItsBinding(t *testing.T) {
 	fix := newFixture(t)
@@ -766,7 +833,7 @@ func TestAStartOfTheNameWaitsForTidyAndKeepsItsBinding(t *testing.T) {
 	fix.repo.Git("push", "-q", "-u", "origin", "landed")
 	fix.squashOntoMain(map[string]string{"e.txt": "e\n"})
 	fix.repo.Git("push", "-q", "origin", ":refs/heads/landed")
-	fix.repo.Git("config", "--add", "branch.landed.jstCard", "T-1")
+	fix.bind("landed", "T-1")
 	start, _, found := cli.Find([]string{"start"})
 	if !found {
 		t.Fatal("no jst start")
@@ -807,7 +874,7 @@ func TestAStartOfTheNameWaitsForTidyAndKeepsItsBinding(t *testing.T) {
 	if got := <-started; !strings.HasPrefix(got, "0 ") || !strings.Contains(got, "work for T-9") {
 		t.Fatalf("the start: %s", got)
 	}
-	if got := fix.repo.Git("config", "--get-all", "branch.landed.jstCard"); strings.TrimSpace(got) != "T-9" {
+	if got := fix.binding("landed"); got != "T-9" {
 		t.Fatalf("the new branch's binding became %q", got)
 	}
 }
@@ -820,7 +887,7 @@ func TestASecondTidyFixWaitsForTheFirst(t *testing.T) {
 	fix := newFixture(t)
 	t.Chdir(fix.root)
 	place := fix.add("done", nil)
-	fix.repo.Git("config", "--add", "branch.done.jstCard", "T-1")
+	fix.bind("done", "T-1")
 	savedTree, savedWaiting := revisitingTree, fixWaiting
 	t.Cleanup(func() { revisitingTree, fixWaiting = savedTree, savedWaiting })
 	waiting := make(chan struct{}, 1)
@@ -863,7 +930,7 @@ func TestASecondTidyFixWaitsForTheFirst(t *testing.T) {
 	if _, err := os.Stat(place); err == nil || slices.Contains(heads(fix), "done") {
 		t.Fatal("the worktree or the branch is still there")
 	}
-	if listed := fix.repo.Git("config", "--local", "--list"); strings.Contains(strings.ToLower(listed), "branch.done.jstcard") {
+	if listed := fix.binding("done"); listed != "" {
 		t.Fatalf("the binding outlived its branch: %q", listed)
 	}
 }

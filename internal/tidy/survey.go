@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/githubapi"
@@ -215,6 +216,13 @@ func (tidy *tidier) survey(ctx context.Context, wanted scope) (*report, error) {
 	}
 	if len(missing) > 0 {
 		return nil, project.Fail("no such local branch: %s", strings.Join(missing, ", "))
+	}
+
+	if !found.Scoped {
+		if gone, err := cardbinding.Gone(ctx, here.git()); err == nil && len(gone) > 0 { // --fix says why they cannot be read
+			found.Notes = append(found.Notes, note{ID: noteBindings, Detail: "card bindings of branches this clone no longer has, which " +
+				"`jst tidy --fix` without --branch or --worktree removes: " + strings.Join(gone, ", ")})
+		}
 	}
 
 	// Every local batch is read, whatever the scope, before anything is judged: a sweep that

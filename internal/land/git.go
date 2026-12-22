@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/hosting"
 	"github.com/zima-oss/jackstay/internal/lint"
@@ -250,8 +249,8 @@ func (work *session) boundFits(rules cards.Rules, bound string) error {
 	for _, item := range strings.Split(strings.TrimPrefix(bound, "Card: "), ", ") {
 		if id := strings.TrimSuffix(item, " (closes)"); !rules.ID.MatchString(id) {
 			return failf(exitInvalid, "branch %s is bound to %s, which is no card ID by the base's `cards.id` (%s): "+
-				"give --card ID, or bind the branch again (git config branch.%s.%s)",
-				work.branch, id, strings.TrimSuffix(strings.TrimPrefix(rules.ID.String(), "^(?:"), ")$"), work.branch, cardbinding.Key)
+				"give --card ID",
+				work.branch, id, strings.TrimSuffix(strings.TrimPrefix(rules.ID.String(), "^(?:"), ")$"))
 		}
 	}
 	return nil

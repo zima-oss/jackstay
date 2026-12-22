@@ -91,8 +91,8 @@ func (chosen options) marked(ids []string) []string {
 	return written
 }
 
-// boundLine is the Card line of the cards the branch is bound to (`jst start --card`, git config
-// `branch.NAME.jstCard`), standing in for --card when none is given: "" when the branch is bound
+// boundLine is the Card line of the cards the branch is bound to (`jst start --card`,
+// internal/cardbinding), standing in for --card when none is given: "" when the branch is bound
 // to none. A bare --closes finishes them all, --closes ID one of them. Without --closes, an open
 // change request or --body-file keeps the description it has: a second call (after a pending
 // wait, say) must not undo the `(closes)` an earlier one wrote.
@@ -114,7 +114,7 @@ func (work *session) boundLine(open bool) (string, error) {
 	if !work.options.closing() && (open || work.options.bodyFile != "") {
 		return "", nil
 	}
-	work.say("branch %s is work for %s (git config branch.%s.%s)", work.branch, strings.Join(ids, ", "), work.branch, cardbinding.Key)
+	work.say("branch %s is work for %s (the cards it is bound to)", work.branch, strings.Join(ids, ", "))
 	return "Card: " + strings.Join(work.options.marked(ids), ", "), nil
 }
 

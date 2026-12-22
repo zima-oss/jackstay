@@ -84,6 +84,10 @@ forced remove of a worktree with changes, stays.) A file at schema 4 or 5 that s
 `guard.rules.git-worktree` still loads, and the entry has no effect; schema 6 refuses it, and the
 move to 6 drops it with a note. In a file you move by hand, delete the entry.
 
+**Card bindings and Claude Code's sandbox.** `jst start` keeps its locks, and the cards a branch is
+bound to (`--card`), in the clone's `.git/jackstay`, and makes no branch while it cannot write there.
+In a sandboxed Claude Code session, `jst setup`, run once outside the sandbox, grants the folder.
+
 **Which copy of `cards.branch` is read.** `jst cards` and `jst lint range` read the copy of the remote
 `github.remote` names, when it is set, before `origin`'s.
 

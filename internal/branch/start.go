@@ -14,11 +14,11 @@ import (
 	"unicode"
 
 	"github.com/zima-oss/jackstay/internal/cardbinding"
-	"github.com/zima-oss/jackstay/internal/cards"
 	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/doctor"
 	"github.com/zima-oss/jackstay/internal/flock"
+	"github.com/zima-oss/jackstay/internal/landed"
 )
 
 const startUsage = "usage: jst start NAME [--card ID]... [--from REF] [--path DIR] [--no-fetch]"
@@ -104,7 +104,7 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 		return refused("%s is not a commit here", base)
 	}
 	if len(request.cards) > 0 {
-		if err := knownCards(main, pinned, request.cards); err != nil {
+		if err := knownCards(where, pinned, request.cards); err != nil {
 			return err
 		}
 	}
@@ -168,7 +168,7 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 		}()
 		locks = append(locks, cardLocks...)
 	}
-	holders, err := makeBranch(ctx, main, request, commit)
+	holders, unread, err := makeBranch(ctx, main, request, commit)
 	if err != nil {
 		return err
 	}
@@ -182,6 +182,9 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "branch %s is work for %s (jst land reads it)\n", request.name, strings.Join(request.cards, ", "))
 		for _, holding := range holders {
 			fmt.Fprintf(stdout, "card %s is also held by branch %s, checked out in %s\n", holding.Card, holding.Branch, holding.Worktree)
+		}
+		if unread != nil {
+			fmt.Fprintf(stdout, "whether another branch holds %s could not be read: %v\n", strings.Join(request.cards, ", "), unread)
 		}
 	}
 	bound(request.name)
@@ -203,9 +206,9 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 		if !main.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+request.name) {
 			if unsetErr := cardbinding.Set(ctx, main.git, request.name, nil); unsetErr != nil {
 				return failed("git worktree add failed: %s\nbranch %s is gone (deleted since it was made), and its binding "+
-					"cannot be unset (%v); %s", gitSaid(err, 300), request.name, unsetErr, left)
+					"cannot be removed (%v); %s", gitSaid(err, 300), request.name, unsetErr, left)
 			}
-			return failed("git worktree add failed: %s\nbranch %s is gone (deleted since it was made); its binding is unset, "+
+			return failed("git worktree add failed: %s\nbranch %s is gone (deleted since it was made); its binding is removed, "+
 				"and %s: start again", gitSaid(err, 300), request.name, left)
 		}
 		return failed("git worktree add failed: %s\nbranch %s is kept with its binding, and %s: finish it there, or "+
@@ -219,48 +222,48 @@ func start(request startRequest, workDir string, stdout io.Writer) error {
 }
 
 // makeBranch makes the branch at commit and writes its binding; the caller holds the name's lock
-// (cardbinding.Lock) and the cards' (cardbinding.LockCards). It gives the cards' other holders, for
-// the caller to say; a held card is no refusal:
+// (cardbinding.Lock) and the cards' (cardbinding.LockCards). It gives the cards' other holders, or
+// why they could not be read, for the caller to say: neither is a refusal.
 //  1. a branch of the name already there (made by another start) is refused, nothing written;
-//  2. a binding a deleted branch of the name left (a tidy stopped between the two) is unset: no
-//     branch has the name, and this start holds it;
-//  3. the branch alone (`git branch`);
-//  4. with --card, the whole list in one write.
+//  2. with --card, a clone folder that cannot be written is refused before the branch is made;
+//  3. a binding a deleted branch of the name left is removed, whatever its file holds: no branch
+//     has the name, and this start holds it;
+//  4. the branch alone (`git branch`);
+//  5. with --card, the whole binding in one write.
 //
-// Stopped between 3 and 4, the branch has no binding, never part of one or another's.
-func makeBranch(ctx context.Context, main repo, request startRequest, commit string) ([]cardbinding.Holding, error) {
+// Stopped between 4 and 5, the branch has no binding, never part of one or another's.
+func makeBranch(ctx context.Context, main repo, request startRequest, commit string) (holders []cardbinding.Holding, unread, err error) {
 	if main.succeeds("rev-parse", "--verify", "--quiet", "refs/heads/"+request.name) {
-		return nil, refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", request.name, request.name)
+		return nil, nil, refused("the branch %s is already there (`jst tidy --branch %s` says whether it is finished)", request.name, request.name)
 	}
-	holders, err := holdersOf(ctx, main, request.cards)
-	if err != nil {
-		return nil, err
+	if len(request.cards) > 0 {
+		if err := cardbinding.Ready(ctx, main.git, request.name); err != nil {
+			return nil, nil, failed("%v", err)
+		}
+		holders, unread = holdersOf(ctx, main, request.cards)
 	}
 	if err := cardbinding.Set(ctx, main.git, request.name, nil); err != nil {
-		return nil, failed("%v", err)
+		return nil, nil, failed("%v", err)
 	}
 	if _, err := main.run("branch", "--no-track", request.name, commit); err != nil {
-		return nil, failed("git branch %s failed: %s", request.name, gitSaid(err, 300))
+		return nil, nil, failed("git branch %s failed: %s", request.name, gitSaid(err, 300))
 	}
 	if len(request.cards) > 0 {
 		if err := bindCards(ctx, main.git, request.name, request.cards); err != nil {
-			return nil, failed("branch %s is made but bound to no card (%v): `jst tidy --fix --branch %s` removes it, then start again",
+			return nil, nil, failed("branch %s is made but bound to no card (%v): `jst tidy --fix --branch %s` removes it, then start again",
 				request.name, err, request.name)
 		}
 	}
-	return holders, nil
+	return holders, unread, nil
 }
 
 // holdersOf are the branches checked out in a worktree of this clone that are bound to a card of
 // ids (cardbinding.Held); the caller holds the cards' locks, so no other start makes a holder
 // before it is done.
 func holdersOf(ctx context.Context, main repo, ids []string) ([]cardbinding.Holding, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
 	holdings, err := cardbinding.Held(ctx, main.git)
 	if err != nil {
-		return nil, failed("the held cards cannot be read: %v", err)
+		return nil, err
 	}
 	return slices.DeleteFunc(holdings, func(holding cardbinding.Holding) bool { return !slices.Contains(ids, holding.Card) }), nil
 }
@@ -277,58 +280,33 @@ var lockName = cardbinding.Lock
 // bindCards writes the binding (a test makes it stop).
 var bindCards = cardbinding.Set
 
-// knownCards refuses (exit 2) an ID a binding cannot hold (a comma or a space), and a card that has no card file at commit, by the `cards` section of
-// jackstay.json at that commit (its `extends` applied): a branch is bound only to cards that exist
-// where it starts, judged by the rules there.
-func knownCards(main repo, commit string, ids []string) error {
+// knownCards refuses (exit 2) an ID a binding cannot hold (a comma or a space), and a card with no
+// card file at commit, where the branch starts, or on cards.branch, by the card policy there
+// (landed.ReadPolicy): the rules never come from the checkout or from --from.
+func knownCards(where place, commit string, ids []string) error {
 	for _, id := range ids {
 		if strings.ContainsFunc(id, func(char rune) bool { return char == ',' || unicode.IsSpace(char) }) {
-			return refused("card %q has a comma or a space, which a binding cannot hold (branch.NAME.jstCard joins IDs by commas)", id)
+			return refused("card %q has a comma or a space, which a binding cannot hold (a `Card:` line joins IDs by commas)", id)
 		}
 	}
-	section, err := cardsSectionAt(main, commit)
+	_, loaded, err := config.Load(where.root, []string{"github", "cards"})
 	if err != nil {
-		return refused("jackstay.json at %s cannot be read: %v", short(commit), err)
+		return refused("%v", err)
 	}
-	if section == nil {
-		return refused("--card needs a `cards` section in jackstay.json at %s: this project has not taken up the Card line", short(commit))
-	}
-	rules, err := cards.FromSection(section)
+	policy, err := landed.ReadPolicy(at(where.main).git, loaded)
 	if err != nil {
-		return refused("cards: %v", err)
+		return err
 	}
-	listed, err := main.run("ls-tree", "-r", "-z", "--name-only", "--full-tree", commit, "--", rules.Dir)
+	found, err := policy.CardFiles(at(where.main).git, commit, ids)
 	if err != nil {
-		return refused("the card files at %s cannot be read: %s", short(commit), gitSaid(err, 300))
+		return err
 	}
-	known := rules.Known(splitNames(listed))
 	for _, id := range ids {
-		if !known[id] {
-			return refused("card %q has no card file in %s at %s", id, rules.Dir, short(commit))
+		if _, known := found[id]; !known {
+			return refused("card %q has no card file in %s, at %s or on %s", id, policy.Rules.Dir, short(commit), policy.Ref)
 		}
 	}
 	return nil
-}
-
-// cardsSectionAt is the `cards` section of jackstay.json at commit, its `extends` read at the same
-// commit (nil without the file or the section).
-func cardsSectionAt(main repo, commit string) (map[string]any, error) {
-	read := func(relative string) ([]byte, bool, error) {
-		if !main.succeeds("cat-file", "-e", commit+":"+relative) {
-			return nil, false, nil
-		}
-		data, err := main.run("show", commit+":"+relative)
-		return data, err == nil, err
-	}
-	data, exists, err := read("jackstay.json")
-	if err != nil || !exists {
-		return nil, err
-	}
-	loaded, _, err := config.ResolveData(data, read)
-	if err != nil {
-		return nil, err
-	}
-	return loaded.Section("cards"), nil
 }
 
 // short is a commit's first ten characters.
@@ -337,16 +315,17 @@ func short(commit string) string { return commit[:min(10, len(commit))] }
 // accountSettings is the Claude Code settings whose sandbox is read (tests give their own).
 var accountSettings = doctor.SettingsPath
 
-// rememberClone adds the clone whose main checkout is main to its project's known clones; the
-// first time, when the sandbox may not write its clone folder yet, it says that `jst setup` must
-// run once outside it. A worktree is made either way: the list only serves the sandbox grant.
+// rememberClone adds the clone whose main checkout is main to its project's known clones, and says
+// so when the list cannot be written, or when Claude Code's sandbox, by its settings, may not write
+// a clone folder added now. A worktree is made either way: the list only serves that sandbox's grant.
 func rememberClone(main string, stdout io.Writer) {
 	common, added, err := clonestate.RememberHere(main)
 	switch {
 	case err != nil:
-		fmt.Fprintf(stdout, "this clone could not be added to the known clones (%v): `jst setup` adds it, run once outside the sandbox\n", err)
+		fmt.Fprintf(stdout, "this clone could not be added to the known clones: %v; in Claude Code, `jst setup`, run once "+
+			"outside the sandbox, adds it\n", err)
 	case added && !doctor.CloneStateGranted(accountSettings(), common):
-		fmt.Fprintf(stdout, "the sandbox may not write this clone's folder %s yet: run `jst setup` once outside the sandbox\n",
-			clonestate.Folder(common))
+		fmt.Fprintf(stdout, "jackstay must be able to write %s, and Claude Code's sandbox may not yet: in Claude Code, `jst setup`, "+
+			"run once outside the sandbox, grants it\n", clonestate.Folder(common))
 	}
 }

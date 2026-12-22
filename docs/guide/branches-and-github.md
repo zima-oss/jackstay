@@ -24,10 +24,24 @@ worktrees through git, wherever they are. `--path` chooses the folder;
 `--from REF` starts from another commit. Every flag and exit status: `jst start --help`.
 
 `--card ID` (repeatable) says which cards the branch is work for. Each card needs a file in
-`cards.dir` at the commit the branch starts from (else exit 2). The binding is written to the
-clone's git config as `branch.NAME.jstCard`, one value with the IDs joined by commas (`T-1,T-2`),
-in one write right after the branch is made, and nowhere else; `jst tidy --fix` removes it with the
-branch. A start and a tidy of one name wait for each other (a tidy finds a branch being started
+`cards.dir`, at the commit the branch starts from or on `cards.branch` (else exit 2). `cards.dir`
+and `cards.id` are those of the committed `jackstay.json` on `cards.branch`, never of the checkout
+or of `--from`. `cards.branch` is read as last fetched: the remote's copy (`github.remote`'s when it
+is set, else `origin`'s), or the local branch when that is ahead of it. `jst start` fetches first,
+unless given `--no-fetch`.
+
+The binding is one small file per branch in the clone's jackstay folder, `.git/jackstay/bindings` of
+the main checkout, written whole right after the branch is made. It is never in git's
+configuration, which the sandbox of an agent harness often may not write. `jst start` must be able
+to write that folder, `.git/jackstay`: when it cannot, it says so and makes no branch (exit 1).
+
+`jst tidy --fix` removes the binding with the branch. A branch deleted by hand keeps it, so a branch
+made again under the name is bound as before, until `jst start` takes the name or a `jst tidy --fix`
+without `--branch` and `--worktree` removes every binding whose branch is gone. (That sweep looks for
+the branch again right before each removal; one that git makes at that moment, without `jst`,
+can still lose its binding.) `git branch -m` leaves the binding on the old name.
+
+A start and a tidy of one name wait for each other (a tidy finds a branch being started
 checked out, and keeps it, with its worktree, for that sweep), and a binding a deleted branch of the name left is cleared, with or
 without `--card`. A start stopped between the branch and its binding leaves the branch with no
 binding, never part of one: run `jst tidy --fix --branch NAME` and start again. When the worktree
@@ -39,7 +53,9 @@ checkout included); `jst cards held` (`--json`) lists the holders. A held card i
 lock: `jst start --card` of one makes and binds the new branch, and its output names each branch
 that already holds the card, with its worktree. Nothing is stored: once a branch's worktree is
 gone, it no longer holds the card. Two starts of one card at once take turns, so the second names
-the first. Other clones of the repository are not seen.
+the first. When a binding of another checked-out branch cannot be read (its file is broken), the
+start goes on and its output names the file; `jst cards held` fails (exit 2) and names it. Delete the
+file to unbind that branch. Other clones of the repository are not seen.
 
 `jst land` without `--card` names the bound cards in a new change request's description, beside the
 commits' own `Card:` lines; `--closes` finishes them all, `--closes ID` one of them. `jst batch add`
@@ -170,6 +186,8 @@ kept.
   `jackstay:legacy@1`'s classes apply. Each line that keeps a worktree names the entry or key that decided, where it came from, and what
   to change. Without `--fix`, the report says what each removal would delete and salvage, with
   sizes.
+- With no `--branch` and no `--worktree`, `--fix` also removes the card bindings of branches the
+  clone no longer has; the report notes them.
 - `--fix` judges each item again right before removing it, runs `git worktree remove` without
   `--force`, and deletes the branch only at the tip it judged. Remote branches are never touched.
 - Inside an agent sandbox `jst tidy` cannot see every process, so it keeps every worktree and says

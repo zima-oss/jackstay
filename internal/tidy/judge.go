@@ -53,6 +53,7 @@ const (
 	noteSearchRefused   = "github-search-refused"
 	noteProcessUnusable = "process-table-unreadable"
 	noteBatchUnknown    = "batch-landing-unknown"
+	noteBindings        = "bindings-of-gone-branches"
 )
 
 // A reason is a verdict or a reason to keep an item: an identifier and its words.
