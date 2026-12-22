@@ -52,6 +52,10 @@ case "$*" in
 	"review check --task feat/parser main..HEAD") echo "clear" ;;
 	"land --card T-1 --closes T-1 --plan") echo "plan: closes T-1" ;;
 	"land --title a secret title --card T-1 --plan") echo "plan: open" ;;
+	"land --plan") echo "jst land: a new change request needs --title" >&2; echo "jst land: invalid" >&2; exit 2 ;;
+	"land --title late --plan") echo "jst land: asking the host: context deadline exceeded" >&2; echo "jst land: pending" >&2; exit 3 ;;
+	"land status") echo "pr      none open for this branch" ;;
+	"land status --change 7") echo "pr      #7 CLEAN"; echo "1 check failing"; exit 1 ;;
 	*) echo "unexpected: $*" >&2; exit 64 ;;
 esac
 `
@@ -624,6 +628,30 @@ func TestStartAndACardFromReviewAnswerWithWhatTheyMade(t *testing.T) {
 	}
 }
 
+// land.plan and land.status answer in the call, each exit status with its word: a printed plan is
+// planned, a status with nothing against it reported.
+func TestALandingsPlanAndStatusAnswerWithWords(t *testing.T) {
+	harness := newHarness(t)
+	cases := []struct {
+		operation string
+		arguments map[string]any
+		status    float64
+		outcome   string
+	}{
+		{opLandPlan, map[string]any{"title": "a secret title", "cards": []string{"T-1"}}, 0, "planned"},
+		{opLandPlan, map[string]any{}, 2, "invalid"},
+		{opLandPlan, map[string]any{"title": "late"}, 3, "pending"},
+		{opLandStatus, map[string]any{}, 0, "reported"},
+		{opLandStatus, map[string]any{"change": 7}, 1, "not green"},
+	}
+	for _, each := range cases {
+		answered, isError := harness.client.call(each.operation, each.arguments)
+		if isError || answered["exit_status"] != each.status || answered["outcome"] != each.outcome {
+			t.Errorf("%s %v: %v, want exit %v %s", each.operation, each.arguments, answered, each.status, each.outcome)
+		}
+	}
+}
+
 // closes names cards among cards, else among those the branch is bound to; another is refused
 // before anything runs.
 func TestClosesIsCheckedAgainstTheCards(t *testing.T) {
@@ -973,6 +1001,76 @@ func TestBatchOperationsRunTheRealCommands(t *testing.T) {
 			}
 			return nil
 		})
+	}
+}
+
+// batch.blame runs the real command and tells its answers apart: members named, none (exit 3 with
+// an empty list), a member whose tip the clone lacks (failed, naming it) and a check with no entry
+// (refused). A call's span holds the operation and the exit status, not the check's name.
+func TestBatchBlameTellsNoneFromAFailure(t *testing.T) {
+	harness := newHarness(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness.server.executable = self
+	t.Setenv("MCP_TEST_REAL", "1")
+	harness.repo.Commit("checks", map[string]string{"jackstay.json": `{"jackstay_schema": 6, "project": "fixture",
+ "paths": {"sets": {"code": ["src/**"], "notes": ["notes/**"]}}, "test": {"checks": {"nightly build": ["code"], "nightly notes": ["notes"]}}}`})
+	harness.repo.Git("checkout", "-q", "-b", "parser")
+	harness.repo.Commit("parser: a file", map[string]string{"src/parser.txt": "one\n"})
+	tip := harness.repo.Git("rev-parse", "HEAD")
+	harness.repo.Git("checkout", "-q", "-b", "int", "main")
+	harness.repo.Git("commit", "-q", "--allow-empty", "-m", "Batch: int")
+	harness.repo.Git("commit", "-q", "--allow-empty", "-m", "parser: a file\n\nBatch-member: parser@"+tip)
+	home := telemetrytest.Begin(t, "mcp", nil, nil)
+
+	blame := func(check string, status float64, outcome string) map[string]any {
+		t.Helper()
+		blamed, isError := harness.client.call(opBatchBlame, map[string]any{"check": check, "name": "int"})
+		if isError || blamed["exit_status"] != status || blamed["outcome"] != outcome {
+			t.Fatalf("batch.blame of %s: %v, want exit %v %s", check, blamed, status, outcome)
+		}
+		return blamed
+	}
+	report := func(blamed map[string]any) string {
+		t.Helper()
+		data, err := json.Marshal(blamed["report"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	named := `{"batch":"int","check":"nightly build","members":[{"branch":"parser","sets":[{"paths":["src/parser.txt"],"set":"code"}],"tip":"` + tip + `"}]}`
+	if got := report(blame("nightly build", 0, "named")); got != named {
+		t.Errorf("the members named: %s, want %s", got, named)
+	}
+	if got := report(blame("nightly notes", 3, "none")); got != `{"batch":"int","check":"nightly notes","members":[]}` {
+		t.Errorf("none named: %s", got)
+	}
+	blame("nightly lint", 2, "refused")
+	harness.repo.Git("commit", "-q", "--allow-empty", "-m", "by hand\n\nBatch-member: parser@"+strings.Repeat("0", 40))
+	failed := blame("nightly notes", 1, "failed")
+	if said, _ := failed["stderr"].(string); failed["report"] != nil || !strings.Contains(said, "parser") {
+		t.Errorf("a member whose tip is missing: %v", failed)
+	}
+
+	telemetry.Finish(0)
+	var statuses []string
+	for _, span := range telemetrytest.Named(telemetrytest.Spans(t, home), "mcp.call") {
+		if span.Attributes[telemetry.AttrMCPOperation] != opBatchBlame {
+			t.Errorf("a call of another operation: %v", span.Attributes)
+		}
+		statuses = append(statuses, fmt.Sprint(span.Attributes[telemetry.AttrExitCode]))
+		for name, value := range span.Attributes {
+			if strings.Contains(fmt.Sprint(value), "nightly") {
+				t.Errorf("the call's span holds the check's name: %s=%v", name, value)
+			}
+		}
+	}
+	slices.Sort(statuses)
+	if !slices.Equal(statuses, []string{"0", "1", "2", "3"}) {
+		t.Errorf("the exit statuses of the calls' spans: %v", statuses)
 	}
 }
 

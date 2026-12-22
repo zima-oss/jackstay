@@ -26,7 +26,7 @@ inside it is refused with `not_a_checkout`, and nothing runs.
 |---|---|
 | Status | `status.repository` (`jst status`), `status.doctor` (`jst doctor`) |
 | Branches | `branch.start` (`jst start NAME --card ID`) |
-| Batches | `batch.new`, `batch.add`, `batch.show` (`jst batch`) |
+| Batches | `batch.new`, `batch.add`, `batch.show`, `batch.blame` (`jst batch`) |
 | Cards | `cards.new_from_review` (`jst cards new --from-review`), `cards.held` (`jst cards held`) |
 | Tests | `test.list`, `test.last`, `test.run` (a scope, `changed` or `uncovered`) |
 | Checks | `checks.status`, `checks.wait` |
@@ -35,8 +35,11 @@ inside it is refused with `not_a_checkout`, and nothing runs.
 | Runs | `runs.status`, `runs.list` |
 
 A command that runs and fails is a result: its `exit_status`, its `outcome` (`passed`, `pending`,
-`ready for a person`) and the end of its output. An error is a refusal before anything ran, with a
-stable code such as `unknown_scope` or `busy`.
+`ready for a person`) and the end of its output. `outcome` is a word for every exit status the
+command can end with, so a program can branch on it: `land.plan` answers `planned` when the plan is
+printed, `land.status` `reported` when nothing is against the change or none is open. `exit N`
+stands for a status that is not the command's own (it was stopped, say). An error is a refusal
+before anything ran, with a stable code such as `unknown_scope` or `busy`.
 
 ## Long operations
 
@@ -115,6 +118,11 @@ changed: a slice that lands alone, a rewritten slice, a re-add that conflicts), 
 first add stopped at a conflict and left the checkout mid-squash. Then `batch_add.conflict` names
 the `files` still unmerged and `next`, what to run: resolve them, `git add` them and
 `git commit --no-edit --cleanup=strip` (the message is ready), or `git reset --merge`.
+
+`batch.blame` is `jst batch blame CHECK --json`: for a `check` that failed on the batch, `report`
+lists the `members` whose own diff touches what the check judges (`test.checks`), each with its
+`branch`, `tip` and `sets`. Its `outcome` is `named`, `none` (exit 3: no member touches those sets)
+or `failed` (exit 1: git refused, so nothing is known: a member's tip is not in this clone, say).
 
 ## Landing and the person's merge
 

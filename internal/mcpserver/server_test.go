@@ -55,6 +55,7 @@ func TestTheConfirmOperationIsMarkedAMergeAndTheReadersReadOnly(t *testing.T) {
 		opCardsFromReview:  {false, false, false, false},
 		opCardsHeld:        {true, false, true, false},
 		opBatchShow:        {true, false, true, true},
+		opBatchBlame:       {true, false, true, false},
 		opBatchNew:         {false, false, false, true},
 		opBatchAdd:         {false, false, false, false},
 	}
@@ -229,6 +230,9 @@ func TestValuesOutsideTheirAdvertisedSchemaAreRefused(t *testing.T) {
 		{opCardsHeld, `{"name":"x"}`},
 		{opBatchShow, `{"name":"-x"}`},
 		{opBatchShow, `{"name":"a b"}`},
+		{opBatchBlame, `{}`},
+		{opBatchBlame, `{"check":7}`},
+		{opBatchBlame, `{"check":"lint","name":"-x"}`},
 		{opBatchNew, `{}`},
 		{opBatchNew, `{"name":"-x"}`},
 		{opBatchNew, `{"name":"a","from":"--exec"}`},
@@ -295,6 +299,7 @@ func TestTheAdvertisedSchemaAndTheCheckAgree(t *testing.T) {
 		{opCardsFromReview, `{"task":"fix-login","round":2,"finding":"r2-codex-F3","slug":"login-after-update"}`},
 		{opCardsHeld, `{}`},
 		{opBatchShow, `{"name":"r2/int"}`},
+		{opBatchBlame, `{"check":"jst test ci (linux)","name":"r2/int"}`},
 		{opBatchNew, `{"name":"r2-int","from":"origin/main","no_fetch":true}`},
 		{opBatchAdd, `{"slice":"feat/parser","closes_all":true,"subject":"parser: read the header and the body"}`},
 	}
@@ -394,6 +399,15 @@ func TestBatchWordsAreJstBatchsFlags(t *testing.T) {
 	for _, input := range []arguments{{Slice: "-x"}, {Slice: "a", Subject: "--closes"}, {Slice: "a", Subject: "two\nlines"}, {Slice: "a", Subject: "a\x7f"}} {
 		if _, problem := batchAddWords(input); problem == nil || problem.Code != codeInvalidArgument {
 			t.Errorf("batch add %+v: %v", input, problem)
+		}
+	}
+	words, problem = batchBlameWords(arguments{Check: "jst test ci (linux)", Name: "r2-int"})
+	if want := []string{"batch", "blame", "jst test ci (linux)", "r2-int", "--json"}; problem != nil || !slices.Equal(words, want) {
+		t.Fatalf("batch blame words %q (%v), want %q", words, problem, want)
+	}
+	for _, input := range []arguments{{Check: "--json"}, {Check: "a\nb"}, {Check: "lint", Name: "-x"}} {
+		if _, problem := batchBlameWords(input); problem == nil || problem.Code != codeInvalidArgument {
+			t.Errorf("batch blame %+v: %v", input, problem)
 		}
 	}
 	one, two, five := 1, 2, 5

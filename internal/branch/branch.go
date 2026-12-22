@@ -4,7 +4,8 @@
 // docs/design/implementation.md section 8.5; and `jst batch` (slices gathered on one branch, one
 // commit each: section 8.7, batch.go). Exit 0 done or nothing to do; 1 a
 // conflict (the files named, the merge left to resolve or abort), branches moved apart, git
-// refused; 2 the request (uncommitted work, a detached HEAD, a merge under way, a taken name).
+// refused; 2 the request (uncommitted work, a detached HEAD, a merge under way, a taken name); 3 no
+// member named (jst batch blame); 5 git answered in an unexpected shape.
 package branch
 
 import (

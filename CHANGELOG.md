@@ -92,9 +92,11 @@ What changed in each jackstay release, newest first. The form follows
   merge or squash leaves its slices kept.
 - `jst batch blame CHECK [NAME]`: for a CI check that failed on a batch, the members whose own diff
   touches a path of the sets the new `test.checks` (schema 6, `{"CHECK": ["SET", ...]}`) maps the
-  check to, with the paths; exit 1 when none does, exit 2 for a check with no entry. A set named
-  there must exist and hold no `~/` glob, refused when the file is read. With one umbrella check
-  mapped to every set the answer is coarse.
+  check to, with the paths, or with `--json` as one object (`check`, `batch`, `members` with their
+  `branch`, `tip` and `sets`); exit 3 when no member does, exit 1 when git refused (a member's tip is
+  not in this clone, say), exit 2 for a check with no entry (W-158). A set named there must exist
+  and hold no `~/` glob, refused when the file is read. With one umbrella check mapped to every set
+  the answer is coarse.
 - `jst cards new --from-review TASK ROUND --finding ID` makes a card of a review's finding (a
   deferred one, say): the number from `jst id next` of `cards.series`, the file a copy of
   `cards.template` with `id` and `from_review` (`task`, `round`, `finding`) set and the finding
@@ -103,16 +105,19 @@ What changed in each jackstay release, newest first. The form follows
 - `jst mcp`, a stdio MCP server that gives an agent jackstay's commands as operations with typed
   inputs and structured results: `status.repository`, `status.doctor`, `test.list`, `test.last`,
   `test.run`, `checks.status`, `checks.wait`, `review.run`, `review.check`, `branch.start`,
-  `cards.new_from_review`, `cards.held`, `batch.new`, `batch.add`, `batch.show`, `land.status`,
-  `land.plan`, `land.run`, `land.confirm`, `runs.status` and `runs.list`. Each runs the `jst`
-  command in the checkout. `branch.start` is
+  `cards.new_from_review`, `cards.held`, `batch.new`, `batch.add`, `batch.show`, `batch.blame`,
+  `land.status`, `land.plan`, `land.run`, `land.confirm`, `runs.status` and `runs.list`. Each runs the `jst`
+  command in the checkout, and `outcome` has a word for each exit status the command can end with:
+  `land.plan` is `planned` once the plan is printed, `land.status` `reported` when nothing is
+  against the change or none is open (W-158). `branch.start` is
   `jst start NAME --card ID` and answers with the branch, its worktree and the cards bound;
   a held card is bound too, and a line of the run's output names its holder;
   `cards.held` lists the held cards (`card`, `branch`, `worktree`); `batch.new` is a run like
   `branch.start`; `batch.add` is a run too, one per batch at a time, and `runs.status` of an ended
   add gives `batch_add`: its outcome (`added`, `nothing to add`, `not added`, `refused`, or
   `conflict` with the files still unmerged and what to run when a first add left the checkout
-  mid-squash); `batch.show` gives `jst batch show --json`;
+  mid-squash); `batch.show` gives `jst batch show --json`, and `batch.blame`
+  `jst batch blame CHECK --json`, `none` when no member is named and `failed` when git refused;
   `cards.new_from_review` answers with the new card's id and path; `land.plan` and `land.run` take
   `closes_all` (every card) or `closes`, the cards finished (`--closes ID`), and refuse a card that
   is not among the change's or the branch's cards (W-154). Each call is an `mcp.call` span in the

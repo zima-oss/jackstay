@@ -31,6 +31,8 @@ func (clock *fakeClock) Sleep(_ context.Context, wait time.Duration) error {
 // the hooks change the host's state directly.
 type fakeHost struct {
 	defaultBranch string
+	// defaultBranchErr answers DefaultBranch when set, the first question of every landing.
+	defaultBranchErr error
 	// template is the change Open opens (its number, head and base); change is the host's change
 	// now, and opened says one is open from the head branch.
 	template hosting.Change
@@ -102,7 +104,7 @@ func (host *fakeHost) Name() string { return "fake" }
 
 func (host *fakeHost) DefaultBranch(context.Context) (string, error) {
 	host.record("default-branch")
-	return host.defaultBranch, nil
+	return host.defaultBranch, host.defaultBranchErr
 }
 
 func (host *fakeHost) Change(_ context.Context, ref hosting.ChangeRef) (hosting.Change, bool, error) {
