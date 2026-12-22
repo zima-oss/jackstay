@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/hosting"
@@ -1397,7 +1398,10 @@ func TestClosesNeedsACard(t *testing.T) {
 
 // bind binds the branch feat to cards, as `jst start feat --card ID` does.
 func (land *landRepo) bind(ids ...string) {
-	land.Git("config", "--replace-all", "branch.feat.jstCard", strings.Join(ids, ","))
+	land.T.Helper()
+	if err := cardbinding.Set(context.Background(), gitcli.Git{Dir: land.Root}, "feat", ids); err != nil {
+		land.T.Fatal(err)
+	}
 }
 
 // Without --card the cards the branch is bound to name the change: the description names them,

@@ -2,6 +2,7 @@ package cardbinding
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -33,8 +34,12 @@ func TestSetCardsAndCurrent(t *testing.T) {
 	if err := Set(ctx, git, "feat", []string{"T-1", "T-2", "T-1"}); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := git.Run(ctx, "config", "--get-all", "branch.feat.jstCard"); err != nil || string(out) != "T-1,T-2\n" {
-		t.Fatalf("written as %q %v, want one value", out, err)
+	place, err := Path(ctx, git, "feat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(place); err != nil || string(data) != `{"branch":"feat","cards":["T-1","T-2"]}`+"\n" {
+		t.Fatalf("written as %q %v", data, err)
 	}
 	if err := Set(ctx, git, "feat", []string{"T-1", "a,b"}); err == nil {
 		t.Fatal("an ID with a comma was written")
@@ -57,26 +62,20 @@ func TestSetCardsAndCurrent(t *testing.T) {
 	if ids, err := Cards(ctx, git, "feat"); err != nil || ids != nil {
 		t.Fatalf("unbound again: %q %v", ids, err)
 	}
-	// A key jackstay did not write is an error, never read as a binding.
-	for _, values := range [][]string{{"T-1", "T-2"}, {"T-1,"}, {"T-1, T-2"}, {""}} {
-		if err := Set(ctx, git, "feat", nil); err != nil {
-			t.Fatal(err)
-		}
-		for _, value := range values {
-			if _, err := git.Run(ctx, "config", "--add", "branch.feat.jstCard", value); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if ids, err := Cards(ctx, git, "feat"); err == nil {
-			t.Errorf("%q read as %q", values, ids)
+	// A file jackstay did not write is an error naming it, never read as a binding or as none; Set
+	// removes it whatever it holds.
+	for _, data := range []string{``, `{"branch":"feat","cards":["T-1"`, `{"branch":"other","cards":["T-1"]}`, `{"branch":"feat","cards":[]}`,
+		`{"branch":"feat"}`, `{"branch":"feat","cards":["T-1, T-2"]}`, `{"branch":"feat","cards":[""]}`, `{"branch":"feat","cards":["T-1"]} {}`} {
+		write(t, place, data)
+		if ids, err := Cards(ctx, git, "feat"); err == nil || !strings.Contains(err.Error(), place) {
+			t.Errorf("%q read as %q, %v", data, ids, err)
 		}
 	}
-	// A value with a line end is one value jackstay did not write, said as such.
-	if _, err := git.Run(ctx, "config", "--replace-all", "branch.feat.jstCard", "T-1\nT-2"); err != nil {
+	if err := Set(ctx, git, "feat", nil); err != nil {
 		t.Fatal(err)
 	}
-	if ids, err := Cards(ctx, git, "feat"); err == nil || !strings.Contains(err.Error(), "not a list of card IDs") {
-		t.Errorf("a value with a line end: %q %v", ids, err)
+	if ids, err := Cards(ctx, git, "feat"); err != nil || ids != nil {
+		t.Fatalf("a broken file removed: %q %v", ids, err)
 	}
 	if _, err := git.Run(ctx, "checkout", "--quiet", "--detach"); err != nil {
 		t.Fatal(err)
@@ -123,7 +122,7 @@ func TestTitle(t *testing.T) {
 
 // A card is held by a branch bound to it that a worktree has checked out (the main checkout's
 // included); a bound branch with no worktree holds nothing; a binding jackstay did not write is an
-// error.
+// error naming its file.
 func TestHeld(t *testing.T) {
 	ctx := context.Background()
 	root, err := filepath.EvalSymlinks(newRepo(t))
@@ -150,11 +149,98 @@ func TestHeld(t *testing.T) {
 	if found, err := Held(ctx, gitcli.Git{Dir: tree}); err != nil || !slices.Equal(found, want) {
 		t.Fatalf("held %v %v, want %v", found, err, want)
 	}
-	if _, err := git.Run(ctx, "config", "--add", "branch.work.jstCard", "T-5"); err != nil {
+	// What is at no existing branch's name is not read: a write cut short, a stray file.
+	place, err := Path(ctx, git, "work")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if found, err := Held(ctx, git); err == nil {
-		t.Fatalf("a binding with two values read as %v", found)
+	write(t, filepath.Join(filepath.Dir(place), "."+filepath.Base(place)+".1234.partial"), `{"bra`)
+	write(t, filepath.Join(filepath.Dir(place), "0123456789abcdef01234567.json"), `{"bra`)
+	if found, err := Held(ctx, git); err != nil || !slices.Equal(found, want) {
+		t.Fatalf("beside stray files: %v %v, want %v", found, err, want)
+	}
+	for _, broken := range []string{`{"branch":"wo`, `{"branch":"feat","cards":["T-9"]}`} {
+		write(t, place, broken)
+		if found, err := Held(ctx, git); err == nil || !strings.Contains(err.Error(), place) {
+			t.Fatalf("%q read as %v, %v", broken, found, err)
+		}
+	}
+	// A branch deleted under its worktree holds nothing.
+	if _, err := git.Run(ctx, "update-ref", "-d", "refs/heads/work"); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := Held(ctx, git); err != nil || !slices.Equal(found, want[1:2]) {
+		t.Fatalf("with work gone: %v %v, want %v", found, err, want[1:2])
+	}
+}
+
+func write(t *testing.T, place, data string) {
+	t.Helper()
+	if err := os.WriteFile(place, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Bound lists the bindings of the branches that exist, and Gone the branches of the others. A
+// deleted branch keeps its binding for one made again under its name, until RemoveIfGone; a renamed
+// one leaves it on the old name.
+func TestBoundAndGone(t *testing.T) {
+	ctx := context.Background()
+	git := gitcli.Git{Dir: newRepo(t)}
+	run := func(arguments ...string) {
+		t.Helper()
+		if _, err := git.Run(ctx, arguments...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(when string, bound, gone []string) {
+		t.Helper()
+		bindings, err := Bound(ctx, git)
+		if err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		var names []string
+		for _, one := range bindings {
+			names = append(names, one.Branch+"="+strings.Join(one.Cards, ","))
+		}
+		missing, err := Gone(ctx, git)
+		if err != nil || !slices.Equal(names, bound) || !slices.Equal(missing, gone) {
+			t.Fatalf("%s: bound %q, gone %q, %v; want %q and %q", when, names, missing, err, bound, gone)
+		}
+	}
+	expect("no folder", nil, nil)
+	run("branch", "team/b")
+	if err := Set(ctx, git, "team/b", []string{"T-1", "T-2"}); err != nil {
+		t.Fatal(err)
+	}
+	expect("bound", []string{"team/b=T-1,T-2"}, nil)
+	if removed, err := RemoveIfGone(ctx, git, "team/b"); err != nil || removed {
+		t.Fatalf("removed the binding of a branch that is there: %v %v", removed, err)
+	}
+	run("branch", "-D", "team/b")
+	expect("deleted", nil, []string{"team/b"})
+	run("branch", "team/b")
+	expect("made again", []string{"team/b=T-1,T-2"}, nil)
+	run("branch", "-m", "team/b", "c")
+	expect("renamed", nil, []string{"team/b"})
+	if ids, err := Cards(ctx, git, "c"); err != nil || ids != nil {
+		t.Fatalf("the new name is bound to %q, %v", ids, err)
+	}
+	place, err := Path(ctx, git, "feat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(filepath.Dir(place), "0123456789abcdef01234567.json"), `{"branch":"lost","cards":["T-1"]}`)
+	write(t, filepath.Join(filepath.Dir(place), ".x.json.1234.partial"), "")
+	expect("beside stray files", nil, []string{"team/b"})
+	if removed, err := RemoveIfGone(ctx, git, "team/b"); err != nil || !removed {
+		t.Fatalf("not removed: %v %v", removed, err)
+	}
+	run("branch", "team/b")
+	expect("made again after the removal", nil, nil)
+	write(t, place, `{"branch":"feat"`)
+	if found, err := Bound(ctx, git); err == nil || !strings.Contains(err.Error(), place) {
+		t.Fatalf("a broken file of an existing branch: %v %v", found, err)
 	}
 }
 

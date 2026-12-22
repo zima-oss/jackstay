@@ -48,6 +48,10 @@ var cutSurfaces = regexp.MustCompile(`adopt\.skills|ShippedSkills|jst-stage|jst-
 	`briefs (and|or) reports|subagent reports|bound card, else|rounds under|jst review.? and .?jst brief.? read|refuses a held card|` +
 	`held card[^.]*refused with exit 1|must not be held`)
 
+// configBindings are the words for a binding kept in git's configuration, where it never was in a
+// release (W-158).
+var configBindings = regexp.MustCompile(`jstCard|git config branch\.|branch\.NAME\.`)
+
 // joinedLiteral is a Go string broken over lines, and a line comment's next line.
 var joinedLiteral = regexp.MustCompile("[\"`]\\s*\\+\\s*[\"`]|\\\\n|\\n\\s*//")
 
@@ -70,7 +74,7 @@ func TestNoTextNamesWhatWasCut(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := strings.Join(strings.Fields(joinedLiteral.ReplaceAllString(string(data), " ")), " ")
-		if found := cutSurfaces.FindAllString(text, -1); len(found) > 0 {
+		if found := append(cutSurfaces.FindAllString(text, -1), configBindings.FindAllString(text, -1)...); len(found) > 0 {
 			t.Errorf("%s names %q", file, found)
 		}
 	}

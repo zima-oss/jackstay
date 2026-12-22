@@ -6,7 +6,8 @@ const cardsHelp = `usage: jst cards [ID... | --stage S] [--json] [--ref REF]
        jst cards snapshot [--write]
        jst cards compare FILE
 
-Each card's state and its commits, read from the history of cards.branch.
+Each card's state and its commits, read from the history of cards.branch as last fetched: the
+remote's copy (github.remote's when it is set, else origin's), or the local branch when it is ahead.
   ID...               only these cards
   --stage S           only the cards whose file says "stage": "S" (with --check, their disagreements)
   --json              as JSON

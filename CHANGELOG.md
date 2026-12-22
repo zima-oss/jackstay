@@ -24,11 +24,13 @@ What changed in each jackstay release, newest first. The form follows
   schema-5 file moves to 6 unchanged: `jst adopt --plan` says when it can, and
   `jst adopt --apply --pin` moves it with the pin. A new file that adopt writes is schema 6.
 - The clone folder: `.git/jackstay` of a clone's main checkout, shared by every worktree of the
-  clone, for what belongs to the clone (the locks of branch names and cards). `jst start`,
+  clone, for what belongs to the clone (the locks of branch names and cards, and the card bindings of
+  branches). `jst start`,
   `jst adopt --apply` and an applied `jst setup` sandbox repair add the clone they run in to the
   project's known clones (`~/.jackstay/<project>/clones`); `jst setup` lets Claude Code's sandbox write each known clone's
   folder and the list, `jst doctor` reports `sandbox-blocks-clone-state` while it may not, and
-  `jst start` says to run `jst setup` when it adds a clone whose folder is not granted yet.
+  `jst start` says what the folder needs, and that `jst setup` grants it in Claude Code, when it adds
+  a clone whose folder is not granted yet.
 - A `Card:` item can say the change finishes the card: `Card: T-140 (closes)`. `jst land`,
   `jst lint pr` and, for `cards.unit` `commit`, `jst lint range` refuse it while the card's file in
   the tree judged does not say `done` or `verified` (`card-closes-open`); `jst land --closes` writes
@@ -49,16 +51,24 @@ What changed in each jackstay release, newest first. The form follows
   (schema 6; absent, nothing is skipped; a skipped scope that a scope with `run` needs is refused).
   `jst test list` names what it would run; `pre-pr`, like `ci` and `uncovered`, is no scope's name.
   The agents block names it where CI covers some scope. `jst test uncovered` is unchanged.
-- `jst start NAME --card ID` (repeatable) binds the new branch to the cards it is work for, in git
-  config as `branch.NAME.jstCard` (one value, `T-1,T-2`, written whole by the start that made the
-  branch); a card with no file at the start commit, by its `jackstay.json`, is refused. `jst start`
+- `jst start NAME --card ID` (repeatable) binds the new branch to the cards it is work for: one file
+  per bound branch in the clone folder (`.git/jackstay/bindings`), never git's configuration, so a
+  session whose sandbox denies writing `.git/config` can bind (W-158). A card with no file at the
+  start commit or on `cards.branch` is refused; `cards.dir` and `cards.id` are read from the
+  committed `jackstay.json` on `cards.branch`. A clone folder that cannot be written stops the start
+  (exit 1) before it makes a branch. When a binding of another branch cannot be read, the start goes
+  on and names the file; `jst cards held` fails on it. `jst start`
   now makes the branch first and its worktree last, holding a lock of the name that `jst tidy --fix`
   holds while it deletes a branch, so neither undoes the other's binding; a second `jst tidy --fix`
   of a clone waits for the first; a worktree that fails (a
   `post-checkout` hook, say) keeps the branch and says what is left. Without `--card`, `jst land` names the bound cards in a new change request's description beside the
   commits' lines; `--closes` finishes them all and `--closes ID` one of them (also with `--card`).
   An open change request or a `--body-file` keeps its description unless `--closes` is given.
-  `jst tidy --fix` removes the binding with the branch.
+  `jst tidy --fix` removes the binding with the branch. A branch deleted without it and made again
+  keeps its binding until a `jst tidy --fix` without `--branch` and `--worktree`, which also removes
+  the bindings of branches the clone no longer has (a plain `jst tidy` notes them).
+- `cards.exclusive` and `cards.binding_defaults` (schema 6) are accepted and checked in
+  `jackstay.json`; no command acts on them yet (W-158).
 - `card-line-incomplete`: where `cards.unit` is `pr`, `jst land` and `jst lint pr` refuse a
   description that lacks a card, a `(closes)` or a `Batch-member:` line one of the change's commits
   gives, naming the commit that brought each and the full lines to paste. `jst lint pr` judges it
@@ -153,6 +163,9 @@ What changed in each jackstay release, newest first. The form follows
   either, and say so. A new file's `land.human_paths` is `["human"]`, with
   `paths.sets.human: [".claude/settings.json"]`.
 
+- `jst cards` and `jst lint range` read the copy of `cards.branch` of the remote `github.remote`
+  names, when it is set, before `origin`'s, as `jst start` and `jst land` choose their remote. A
+  `github` section that cannot be used is refused (exit 2), no longer passed over.
 - `jst mcp`'s `branch.start` is a run, like `land.run`: it answers with the run's id, and once it
   ended with exit status 0 `runs.status` gives `start` (`branch`, `worktree` and `cards`, an empty
   list for a branch bound to none). A fetch, a wait for the name's lock or a `post-checkout` hook no

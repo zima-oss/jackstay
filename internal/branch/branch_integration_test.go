@@ -640,7 +640,7 @@ func TestStartRemembersTheClone(t *testing.T) {
 	fix.write(home, ".claude/settings.json", `{"sandbox": {"enabled": true}}`)
 	common := filepath.Join(fix.root, ".git")
 	got := fix.start("one", "--no-fetch")
-	got.want(t, 0, "run `jst setup` once outside the sandbox", clonestate.Folder(common))
+	got.want(t, 0, "jackstay must be able to write "+clonestate.Folder(common), "in Claude Code, `jst setup`, run once outside the sandbox, grants it")
 	if data, err := os.ReadFile(list); err != nil || string(data) != common+"\n" {
 		t.Fatalf("known clones %q %v", data, err)
 	}
@@ -708,10 +708,8 @@ func TestStartTwiceFromTheCommandLine(t *testing.T) {
 	fix.start("cli-made", "--no-fetch").want(t, 2, "jst tidy --branch cli-made")
 }
 
-// --card binds the new branch to its cards in git config (branch.NAME.jstCard, one value: the IDs
-// joined by commas), each once; a card
-// with no file at the start commit, or a project without a `cards` section, is exit 2 and makes
-// nothing.
+// --card binds the new branch to its cards, each once; a card with no file at the start commit nor on
+// cards.branch, or a project without a `cards` section there, is exit 2 and makes nothing.
 func TestStartBindsTheBranchToItsCards(t *testing.T) {
 	fix := newFixture(t, "origin")
 	fix.write(fix.root, "jackstay.json", `{"jackstay_schema": 5}`)
@@ -723,7 +721,7 @@ func TestStartBindsTheBranchToItsCards(t *testing.T) {
 	})
 	fix.git(fix.root, "push", "-q", "origin", "main")
 	fix.start("bound", "--no-fetch", "--card", "T-1", "--card=T-2", "--card", "T-1").want(t, 0, "work for T-1, T-2")
-	if got := fix.git(fix.root, "config", "--get-all", "branch.bound.jstCard"); got != "T-1,T-2" {
+	if got := fix.binding("bound"); got != "T-1,T-2" {
 		t.Fatalf("binding %q", got)
 	}
 	fix.start("unknown", "--no-fetch", "--card", "T-9").want(t, 2, `card "T-9" has no card file`)
@@ -733,25 +731,53 @@ func TestStartBindsTheBranchToItsCards(t *testing.T) {
 	}
 	// A binding a deleted branch of the name left behind (a tidy stopped after the ref) is not the
 	// new branch's: cleared without --card, replaced with it.
-	fix.git(fix.root, "config", "--add", "branch.stale.jstCard", "T-2")
+	fix.bind("stale", "T-2")
 	fix.start("stale", "--no-fetch").want(t, 0)
-	if got, err := fix.gitMay(fix.root, "config", "--get-all", "branch.stale.jstCard"); err == nil {
+	if got := fix.binding("stale"); got != "" {
 		t.Fatalf("a new branch took an old binding: %q", got)
 	}
 	// T-1 is held while bound's worktree is there (TestAHeldCardIsRefusedUntilItsWorktreeIsTidied).
 	fix.git(fix.root, "worktree", "remove", filepath.Join(fix.base, "work-worktrees", "bound"))
-	fix.git(fix.root, "config", "--add", "branch.restarted.jstCard", "T-2")
+	fix.bind("restarted", "T-2")
 	fix.start("restarted", "--no-fetch", "--card", "T-1").want(t, 0)
-	if got := fix.git(fix.root, "config", "--get-all", "branch.restarted.jstCard"); got != "T-1" {
+	if got := fix.binding("restarted"); got != "T-1" {
 		t.Fatalf("binding %q", got)
 	}
 
-	// The cards are judged by jackstay.json at the commit the branch starts on, not the main
-	// checkout's file: here the checkout's has no `cards` section, and T-3 is only on the fetched main.
+	// The cards are judged by jackstay.json on cards.branch as fetched, not the checkout's file:
+	// here the checkout's has no `cards` section, and T-3 is only on the fetched main.
 	fix.git(fix.other, "pull", "-q", "--ff-only", "origin", "main")
 	fix.advanceMain("docs/cards/T-3-c.md", "---\n{\"id\": \"T-3\", \"state\": \"active\"}\n---\n# Three\n")
 	fix.write(fix.root, "jackstay.json", `{"jackstay_schema": 5}`)
 	fix.start("pinned", "--card", "T-3").want(t, 0, "work for T-3")
+}
+
+// binding is the cards branch is bound to, joined by commas ("" for none).
+func (fix *fixture) binding(branch string) string {
+	fix.t.Helper()
+	ids, err := cardbinding.Cards(context.Background(), at(fix.root).git, branch)
+	if err != nil {
+		fix.t.Fatal(err)
+	}
+	return strings.Join(ids, ",")
+}
+
+// bind binds branch, there or not, to cards.
+func (fix *fixture) bind(branch string, ids ...string) {
+	fix.t.Helper()
+	if err := cardbinding.Set(context.Background(), at(fix.root).git, branch, ids); err != nil {
+		fix.t.Fatal(err)
+	}
+}
+
+// bindingFile is the file of branch's binding.
+func (fix *fixture) bindingFile(branch string) string {
+	fix.t.Helper()
+	place, err := cardbinding.Path(context.Background(), at(fix.root).git, branch)
+	if err != nil {
+		fix.t.Fatal(err)
+	}
+	return place
 }
 
 // cardsFixture is a fixture whose pushed main has a cards section and the cards T-1 and T-2.
@@ -786,18 +812,18 @@ func TestStartRefusesACardIDABindingCannotHold(t *testing.T) {
 }
 
 // A branch deleted between its making and its worktree is not said to be kept: the start says it
-// is gone and unsets the binding it wrote.
-func TestAStartWhoseBranchVanishesUnsetsItsBinding(t *testing.T) {
+// is gone and removes the binding it wrote.
+func TestAStartWhoseBranchVanishesRemovesItsBinding(t *testing.T) {
 	fix := cardsFixture(t)
 	saved := bound
 	t.Cleanup(func() { bound = saved })
 	bound = func(name string) { fix.git(fix.root, "update-ref", "-d", "refs/heads/"+name) }
 	got := fix.start("vanishing", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "vanishing"))
-	got.want(t, 1, "branch vanishing is gone", "its binding is unset")
+	got.want(t, 1, "branch vanishing is gone", "its binding is removed")
 	if strings.Contains(got.stderr, "is kept") {
 		t.Fatalf("said kept: %s", got.stderr)
 	}
-	if binding, err := fix.gitMay(fix.root, "config", "--get-all", "branch.vanishing.jstCard"); err == nil {
+	if binding := fix.binding("vanishing"); binding != "" {
 		t.Fatalf("binding %q left", binding)
 	}
 }
@@ -817,7 +843,7 @@ func TestTwoStartsOfOneNameLeaveTheWinnersBinding(t *testing.T) {
 	fix.start("race", "--no-fetch", "--card", "T-1", "--card", "T-2", "--path", filepath.Join(fix.base, "loser")).
 		want(t, 2, "the branch race is already there")
 	winner.want(t, 0, "work for T-1")
-	if got := fix.git(fix.root, "config", "--get-all", "branch.race.jstCard"); got != "T-1" {
+	if got := fix.binding("race"); got != "T-1" {
 		t.Fatalf("the winner's binding became %q", got)
 	}
 	if _, err := os.Stat(filepath.Join(fix.base, "loser")); err == nil {
@@ -866,7 +892,7 @@ func TestATidyWaitsForAStartPausedBetweenBindingAndWorktreeAdd(t *testing.T) {
 		t.Fatalf("the tidy: %+v", got)
 	}
 	fix.git(fix.root, "rev-parse", "--verify", "refs/heads/fresh")
-	if binding := fix.git(fix.root, "config", "--get-all", "branch.fresh.jstCard"); binding != "T-1" {
+	if binding := fix.binding("fresh"); binding != "T-1" {
 		t.Fatalf("binding %q after the tidy: %+v", binding, got)
 	}
 }
@@ -913,7 +939,7 @@ func TestATidyKeepsAWorktreeAStartIsStillPublishing(t *testing.T) {
 		t.Fatalf("the worktree is gone: %v; the tidy: %+v", err, got)
 	}
 	fix.git(fix.root, "rev-parse", "--verify", "refs/heads/publishing")
-	if binding := fix.git(fix.root, "config", "--get-all", "branch.publishing.jstCard"); binding != "T-1" {
+	if binding := fix.binding("publishing"); binding != "T-1" {
 		t.Fatalf("binding %q after the tidy: %+v", binding, got)
 	}
 }
@@ -927,7 +953,7 @@ func TestAStartStoppedAfterTheBranchLeavesNoBinding(t *testing.T) {
 	bindCards = func(context.Context, cardbinding.Git, string, []string) error { return errors.New("stopped") }
 	fix.start("cut", "--no-fetch", "--card", "T-1", "--card", "T-2").want(t, 1, "bound to no card", "jst tidy --fix --branch cut")
 	fix.git(fix.root, "rev-parse", "--verify", "refs/heads/cut")
-	if got, err := fix.gitMay(fix.root, "config", "--get-all", "branch.cut.jstCard"); err == nil {
+	if got := fix.binding("cut"); got != "" {
 		t.Fatalf("a binding after the stop: %q", got)
 	}
 	bindCards = saved
@@ -946,7 +972,7 @@ func TestAFailingPostCheckoutHookKeepsTheBranchAndItsBinding(t *testing.T) {
 	fix.start("hooked", "--no-fetch", "--card", "T-1", "--card", "T-2", "--path", tree).
 		want(t, 1, "git worktree add failed", "branch hooked is kept with its binding", "the worktree "+tree+" is there",
 			"jst tidy --fix --branch hooked")
-	if got := fix.git(fix.root, "config", "--get-all", "branch.hooked.jstCard"); got != "T-1,T-2" {
+	if got := fix.binding("hooked"); got != "T-1,T-2" {
 		t.Fatalf("binding %q", got)
 	}
 }
@@ -999,7 +1025,7 @@ func TestAStartOfAHeldCardWarnsAndBinds(t *testing.T) {
 		strings.Contains(both.stdout, "card T-2 is also held") {
 		t.Fatalf("the holders on stdout: %s", both.stdout)
 	}
-	if got := fix.git(fix.root, "config", "--get-all", "branch.second.jstCard"); got != "T-2,T-1" {
+	if got := fix.binding("second"); got != "T-2,T-1" {
 		t.Fatalf("binding %q", got)
 	}
 	fix.cardsHeld(fix.root).want(t, 0, "T-1\tbranch first\t"+first, "T-1\tbranch second\t"+second)
@@ -1012,11 +1038,103 @@ func TestAStartOfAHeldCardWarnsAndBinds(t *testing.T) {
 
 	// A bound branch that is not checked out holds nothing; the main checkout on it does.
 	fix.git(fix.root, "branch", "parked")
-	fix.git(fix.root, "config", "branch.parked.jstCard", "T-2")
+	fix.bind("parked", "T-2")
 	fix.cardsHeld(fix.root).want(t, 0, "no card is held in this clone")
 	fix.git(fix.root, "switch", "-q", "parked")
 	fix.cardsHeld(fix.root).want(t, 0, "T-2\tbranch parked\t"+fix.root)
 	fix.start("third", "--no-fetch", "--card", "T-2").want(t, 0, "card T-2 is also held by branch parked, checked out in "+fix.root)
+}
+
+// A binding of another checked-out branch that cannot be read hides who holds a card. Holding is a
+// warning, so the start goes on: it binds the branch and says on stdout that the holders could not
+// be read, naming the file. `jst cards held`, which is asked for nothing else, fails.
+func TestAStartGoesOnWhenTheHoldersCannotBeRead(t *testing.T) {
+	fix := cardsFixture(t)
+	fix.start("first", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "first")).want(t, 0)
+	broken := fix.bindingFile("first")
+	if err := os.WriteFile(broken, []byte(`{"branch":"first","ca`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	second := fix.start("second", "--no-fetch", "--card", "T-1", "--path", filepath.Join(fix.base, "second"))
+	second.want(t, 0, "branch second is work for T-1", "whether another branch holds T-1 could not be read: ", "worktree "+filepath.Join(fix.base, "second"))
+	if !strings.Contains(second.stdout, broken) {
+		t.Fatalf("stdout does not name %s: %s", broken, second.stdout)
+	}
+	if got := fix.binding("second"); got != "T-1" {
+		t.Fatalf("binding %q", got)
+	}
+	fix.cardsHeld(fix.root).want(t, 2, broken)
+
+	// A start of the name removes a broken file a deleted branch left.
+	fix.tidyFix("second").want(t, 0)
+	if err := os.WriteFile(fix.bindingFile("second"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fix.start("second", "--no-fetch").want(t, 0)
+	if got := fix.binding("second"); got != "" {
+		t.Fatalf("binding %q", got)
+	}
+}
+
+// A clone folder jackstay cannot write stops a start before it makes a branch, with or without
+// --card, saying which folder it needs; a known-clones list it cannot write stops nothing, and is
+// named. `jst setup` is named only as what grants them in Claude Code.
+func TestAStartThatCannotWriteItsFolders(t *testing.T) {
+	const inClaudeCode = "in Claude Code, `jst setup`, run once outside the sandbox, "
+	fix := cardsFixture(t)
+	folder := clonestate.Folder(filepath.Join(fix.root, ".git"))
+	bindings := filepath.Join(folder, "bindings")
+	refusedStart := func(stops string, args ...string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(stops), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(stops, nil, 0o600); err != nil { // a file where a folder must be, for root too
+			t.Fatal(err)
+		}
+		got := fix.start(append([]string{"--no-fetch"}, args...)...)
+		got.want(t, 1, "jackstay must be able to write "+folder+" (", inClaudeCode+"grants it")
+		if strings.Count(got.stdout+got.stderr, "jst setup") != 1 {
+			t.Errorf("jst setup named elsewhere: %+v", got)
+		}
+		if _, err := fix.gitMay(fix.root, "rev-parse", "--verify", "--quiet", "refs/heads/stopped"); err == nil {
+			t.Fatal("a branch was made")
+		}
+		if err := os.Remove(stops); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refusedStart(folder, "stopped")
+	refusedStart(folder, "stopped", "--card", "T-1")
+	refusedStart(bindings, "stopped", "--card", "T-1")
+
+	list := clonestate.ListPath(filepath.Join(fix.base, "home", ".jackstay"), homedir.MarkerName("work"))
+	if err := os.MkdirAll(list, 0o750); err != nil { // a folder where the list must be
+		t.Fatal(err)
+	}
+	got := fix.start("listed", "--no-fetch", "--card", "T-1")
+	got.want(t, 0, "jackstay must be able to write the list "+list, inClaudeCode+"adds it")
+	if strings.Count(got.stdout+got.stderr, "jst setup") != 1 {
+		t.Errorf("jst setup named elsewhere: %+v", got)
+	}
+}
+
+// The cards of a start are judged by jackstay.json on cards.branch, whatever the checkout's or
+// --from's says; a card's file may be at the start commit or on cards.branch.
+func TestAStartJudgesItsCardsByCardsBranch(t *testing.T) {
+	fix := cardsFixture(t)
+	before := fix.git(fix.root, "rev-parse", "HEAD~1") // no cards section and no card yet
+	fix.start("early", "--no-fetch", "--from", before, "--card", "T-1").want(t, 0, "work for T-1")
+
+	fix.git(fix.root, "switch", "-q", "-c", "proposal")
+	fix.commitHere("other rules", map[string]string{
+		"jackstay.json":       `{"jackstay_schema": 5, "cards": {"dir": "elsewhere", "id": "X-[0-9]+", "unit": "pr", "since": "2026-01-01"}}`,
+		"docs/cards/T-7-g.md": "---\n{\"id\": \"T-7\", \"state\": \"active\"}\n---\n# Seven\n",
+		"elsewhere/X-1-x.md":  "---\n{\"id\": \"X-1\", \"state\": \"active\"}\n---\n# X\n",
+	})
+	fix.start("ours", "--no-fetch", "--from", "proposal", "--card", "T-7", "--card", "T-2").want(t, 0, "work for T-7, T-2")
+	fix.start("theirs", "--no-fetch", "--from", "proposal", "--card", "X-1").want(t, 2, `card "X-1" has no card file in docs/cards`)
+	fix.start("theirs", "--no-fetch", "--card", "T-7").want(t, 2, `card "T-7" has no card file`)
 }
 
 // Two starts of one card under different names: the second waits for the card's lock, held by the

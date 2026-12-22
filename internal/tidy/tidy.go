@@ -32,7 +32,8 @@ func init() {
 
 const usage = `usage: jst tidy [--fix] [--branch NAME]... [--worktree PATH]... [--no-fetch] [--no-github] [--json] [DIR]
 
-  --fix          remove what is finished (default: only report)
+  --fix          remove what is finished (default: only report); without --branch and --worktree
+                 also the card bindings of branches this clone no longer has
   --branch NAME  only this branch (and its worktree); may repeat
   --worktree P   only this worktree (and its branch); may repeat
   --no-fetch     do not fetch the remote first
@@ -285,6 +286,10 @@ func actionLine(done action) string {
 		return "pruned the worktree record for " + done.Target + ": " + done.Detail
 	case didFailPrune:
 		return "could not prune the worktree record for " + done.Target + ": " + done.Detail
+	case didUnbind:
+		return "removed the card binding of branch " + done.Target + ": " + done.Detail
+	case didFailUnbind:
+		return "could not remove the card binding of " + done.Target + ": " + done.Detail
 	default:
 		return done.Detail + ": " + done.Target
 	}

@@ -92,6 +92,8 @@ var stage6Keys = []sectionKey{
 	{"test", "pre_pr"},
 	// cards made from a review: cards.series, cards.template
 	{"cards", "series"}, {"cards", "template"},
+	// the switches of a branch's binding to cards: cards.exclusive, cards.binding_defaults
+	{"cards", "exclusive"}, {"cards", "binding_defaults"},
 	// output shortening: guard.output
 	{"guard", "output"},
 }
@@ -620,7 +622,8 @@ var Table = object(
 	"baseline", object("kinds", list(object("name", str(), "pattern", regex(), "gate", boolean())),
 		"merge_unit", str(), "branch", str(), "transcripts", texts()),
 	"cards", object("dir", str(), "id", regex(), "unit", str(), "branch", str(), "since", str(), "first_new", str(),
-		"exempt_branches", texts(), "snapshots", str(), "series", str(), "template", str()),
+		"exempt_branches", texts(), "snapshots", str(), "series", str(), "template", str(),
+		"exclusive", boolean(), "binding_defaults", boolean()),
 	"ids", mapOf(object("files", str(), "width", integer(), "also_in", texts())),
 	"records", mapOf(object("dir", str(), "template", str(), "columns", texts(), "before", str())),
 	"changes", object("dir", str(), "into", str(), "heading", str(), "template", str(), "newest", str(),

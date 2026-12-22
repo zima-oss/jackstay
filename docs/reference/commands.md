@@ -623,20 +623,22 @@ A new branch and its worktree on the default branch as fetched.
 ```text
 usage: jst start NAME [--card ID]... [--from REF] [--path DIR] [--no-fetch]
 
-  --card ID     the card the branch is work for (repeatable): written to git config as
-                branch.NAME.jstCard (the IDs joined by commas, in one write, by the start that
-                made the branch); jst land names the bound cards in the Card: line. The card needs a
-                file in cards.dir at the start commit, by jackstay.json there. A card another branch
-                holds (bound to it and checked out in a worktree of this clone: jst cards held) is
-                bound too, and stdout names that branch and its worktree; jst tidy --fix removes the
-                binding with the branch
+  --card ID     the card the branch is work for (repeatable): the binding is a file in the clone
+                folder, .git/jackstay/bindings, written by the start that made the branch; jst land
+                names the bound cards in the Card: line. The card needs a file in cards.dir, at the
+                start commit or on cards.branch; cards.dir and cards.id are those of the committed
+                jackstay.json on cards.branch. A card another branch holds (bound to it and checked
+                out in a worktree of this clone: jst cards held) is bound too, and stdout names that
+                branch and its worktree, or says that the holders could not be read; jst tidy --fix
+                removes the binding with the branch
   --from REF    start from REF instead of the default branch
   --path DIR    the worktree's folder (default worktrees.dir/NAME when jackstay.json sets it,
                 relative to the main checkout; else .claude/worktrees/NAME when git ignores it
                 there, else a folder beside the checkout, CHECKOUT-worktrees/NAME)
   --no-fetch    do not fetch the remote first
 
-exit: 0 made (a held card is a line on stdout, no failure); 1 git refused; 2 the request (a taken
+exit: 0 made (a held card is a line on stdout, no failure); 1 git refused, or the clone folder
+cannot be written; 2 the request (a taken
 name or folder, a REF that is not a commit, a card with no card file).
 
 example: jst start fix-parser --card T-140
@@ -769,7 +771,8 @@ Report, or remove, the branches and worktrees whose work is done.
 ```text
 usage: jst tidy [--fix] [--branch NAME]... [--worktree PATH]... [--no-fetch] [--no-github] [--json] [DIR]
 
-  --fix          remove what is finished (default: only report)
+  --fix          remove what is finished (default: only report); without --branch and --worktree
+                 also the card bindings of branches this clone no longer has
   --branch NAME  only this branch (and its worktree); may repeat
   --worktree P   only this worktree (and its branch); may repeat
   --no-fetch     do not fetch the remote first
@@ -869,10 +872,9 @@ moved", never re-checked, and the refusal names what it looked for.
                    Where the base's cards.unit is pr, a description that lacks a card, an ID
                    (closes) or a Batch-member: line one of the branch's commits gives is refused,
                    with the lines to paste (card-line-incomplete)
-                   Without --card, the cards the branch is bound to (jst start --card, git config
-                   branch.NAME.jstCard) stand in for it: they join the commits' lines in a new
-                   change request's description; an open one, or a --body-file, is left as it is
-                   unless --closes is given
+                   Without --card, the cards the branch is bound to (jst start --card) stand in for
+                   it: they join the commits' lines in a new change request's description; an open
+                   one, or a --body-file, is left as it is unless --closes is given
   --closes [ID]    the change finishes the cards (--card's, else the bound ones): all of them,
                    or the one named (repeatable); they are written ID (closes), and each card's
                    file in the merge must say state done or verified (card-closes-open)
@@ -1829,7 +1831,8 @@ usage: jst cards [ID... | --stage S] [--json] [--ref REF]
        jst cards snapshot [--write]
        jst cards compare FILE
 
-Each card's state and its commits, read from the history of cards.branch.
+Each card's state and its commits, read from the history of cards.branch as last fetched: the
+remote's copy (github.remote's when it is set, else origin's), or the local branch when it is ahead.
   ID...               only these cards
   --stage S           only the cards whose file says "stage": "S" (with --check, their disagreements)
   --json              as JSON
@@ -1863,7 +1866,7 @@ worktree holding it. Nothing is stored: once the worktree is gone, or has anothe
 out, that branch no longer holds the card. Other clones of the repository are not seen.
   --json   as JSON: a list of {"card", "branch", "worktree"}
 
-exit: 0 listed (none too); 2 the request, git, or a binding jst start did not write.
+exit: 0 listed (none too); 2 the request, git, or a binding that cannot be read, its file named.
 
 example: jst cards held --json
 ```

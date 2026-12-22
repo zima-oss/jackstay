@@ -1,7 +1,8 @@
 // Package clonestate is the clone folder and the machine's list of known clones (W-151).
 //
 // The clone folder `C` is `<git common dir>/jackstay`: what every worktree of one clone shares
-// and what goes when the clone goes (the locks of branch names and cards). Nothing under it is evidence.
+// and what goes when the clone goes (the locks of branch names and
+// cards, and the card bindings of branches). Nothing under it is evidence.
 //
 // The known clones of a project are listed in `<jackstay home>/<project>/clones`, one absolute
 // common dir per line. `jst start`, `jst setup` run inside a checkout and `jst adopt` add the
@@ -14,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -88,7 +90,7 @@ func isCommonDir(common string) bool {
 }
 
 // Remember adds common to the known clones of the project kept under marker in home, and makes
-// its clone folder; added is false when it was known already.
+// its clone folder; added is false when it was known already. An error of the list names it.
 func Remember(home, marker, common string) (added bool, err error) {
 	if !filepath.IsAbs(common) || strings.ContainsAny(common, "\n\r") {
 		return false, errors.New("a clone is named by an absolute path on one line: " + common)
@@ -97,26 +99,28 @@ func Remember(home, marker, common string) (added bool, err error) {
 	if err := os.MkdirAll(Folder(common), 0o700); err != nil && !errors.Is(err, fs.ErrPermission) {
 		return false, err
 	}
-	data, err := durable.ReadLimited(ListPath(home, marker), listLimit)
+	list := ListPath(home, marker)
+	refused := func(err error) error { return fmt.Errorf("jackstay must be able to write the list %s (%w)", list, err) }
+	data, err := durable.ReadLimited(list, listLimit)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return false, err
+		return false, refused(err)
 	}
 	for _, line := range bytes.Split(data, []byte("\n")) {
 		if string(bytes.TrimSpace(line)) == common {
 			return false, nil
 		}
 	}
-	if err := os.MkdirAll(filepath.Join(home, marker), 0o700); err != nil {
-		return false, err
+	if err := os.MkdirAll(filepath.Dir(list), 0o700); err != nil {
+		return false, refused(err)
 	}
-	file, err := os.OpenFile(ListPath(home, marker), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600) // #nosec G304 -- jackstay's own list under its home
+	file, err := os.OpenFile(list, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600) // #nosec G304 -- jackstay's own list under its home
 	if err != nil {
-		return false, err
+		return false, refused(err)
 	}
 	// One write: lines added at once by two commands never mix.
 	if _, err := file.WriteString(common + "\n"); err != nil {
 		_ = file.Close()
-		return false, err
+		return false, refused(err)
 	}
 	return true, file.Close()
 }

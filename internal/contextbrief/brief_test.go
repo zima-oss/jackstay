@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zima-oss/jackstay/internal/cardbinding"
+	"github.com/zima-oss/jackstay/internal/gitcli"
 )
 
 func testProject(t *testing.T) string {
@@ -237,13 +240,10 @@ func TestABoundCardIsNotInTheBrief(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bind := func(card string) {
-		t.Helper()
-		if output, err := exec.Command("git", "-C", root, "config", "--add", "branch."+strings.TrimSpace(string(branch))+".jstCard", card).CombinedOutput(); err != nil {
-			t.Fatalf("bind: %s: %v", output, err)
-		}
+	git, bound := gitcli.Git{Dir: root}, strings.TrimSpace(string(branch))
+	if err := cardbinding.Set(t.Context(), git, bound, []string{"T-1"}); err != nil {
+		t.Fatal(err)
 	}
-	bind("T-1")
 	hookInput, _ := json.Marshal(map[string]string{"hook_event_name": "SessionStart", "source": "compact", "cwd": root})
 	var restored, output, diagnostics bytes.Buffer
 	if code := runClaudeHook(nil, bytes.NewReader(hookInput), &restored, &diagnostics); code != 0 || restored.Len() != 0 {
@@ -255,7 +255,13 @@ func TestABoundCardIsNotInTheBrief(t *testing.T) {
 	}
 	for _, binding := range []string{"one card", "a binding that cannot be read"} {
 		if binding != "one card" {
-			bind("T-2")
+			place, err := cardbinding.Path(t.Context(), git, bound)
+			if err == nil {
+				err = os.WriteFile(place, []byte(`{"branch"`), 0o600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 		var shown bytes.Buffer
 		if code := runShow(nil, nil, &shown, &diagnostics); code != 0 || !strings.HasPrefix(shown.String(), `{"revision":1,`) ||

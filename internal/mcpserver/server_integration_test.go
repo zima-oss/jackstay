@@ -17,8 +17,10 @@ import (
 	"time"
 
 	_ "github.com/zima-oss/jackstay/internal/branch" // the real jst batch and jst cards held
+	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/flock"
+	"github.com/zima-oss/jackstay/internal/gitcli"
 	_ "github.com/zima-oss/jackstay/internal/procs/background" // the real jst bg
 	"github.com/zima-oss/jackstay/internal/telemetry"
 	"github.com/zima-oss/jackstay/internal/telemetry/journal"
@@ -161,6 +163,14 @@ type harness struct {
 	release string
 	// confirmed are the calls of land --confirm.
 	confirmed chan string
+}
+
+// bind binds main to cards, as `jst start --card` binds the branch it makes; none unbinds it.
+func (harness *harness) bind(ids ...string) {
+	harness.repo.T.Helper()
+	if err := cardbinding.Set(harness.repo.T.Context(), gitcli.Git{Dir: harness.repo.Root}, "main", ids); err != nil {
+		harness.repo.T.Fatal(err)
+	}
 }
 
 func newHarness(t *testing.T) *harness {
@@ -673,7 +683,7 @@ func TestClosesIsCheckedAgainstTheCards(t *testing.T) {
 			}
 		}
 	}
-	harness.repo.Git("config", "branch.main.jstCard", "T-1,T-2")
+	harness.bind("T-1", "T-2")
 	if code := harness.client.errorCode(opLandRun, map[string]any{"closes": []string{"T-3"}}); code != codeInvalidArgument {
 		t.Fatalf("a card the branch is not bound to: %s", code)
 	}
@@ -881,13 +891,13 @@ func TestBatchOperationsRunTheRealCommands(t *testing.T) {
 	if list, isList := held["held"].([]any); isError || held["outcome"] != "listed" || !isList || len(list) != 0 {
 		t.Fatalf("cards.held with none held: %v", held)
 	}
-	harness.repo.Git("config", "branch.main.jstCard", "T-1")
+	harness.bind("T-1")
 	held, isError = client.call(opCardsHeld, map[string]any{})
 	if list, _ := held["held"].([]any); isError || len(list) != 1 ||
 		fmt.Sprint(list[0]) != fmt.Sprint(map[string]any{"card": "T-1", "branch": "main", "worktree": harness.repo.Root}) {
 		t.Fatalf("cards.held with main bound to T-1: %v", held)
 	}
-	harness.repo.Git("config", "--unset", "branch.main.jstCard")
+	harness.bind()
 
 	started, isError := client.call(opBatchNew, map[string]any{"name": "int", "no_fetch": true})
 	if isError {

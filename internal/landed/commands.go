@@ -134,7 +134,7 @@ func cardsCommand(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	proj, err := project.Here([]string{"cards"})
+	proj, err := project.Here([]string{"cards", "github"}) // github.remote says which copy of cards.branch is read
 	if err != nil {
 		return project.Fail("%v", err)
 	}
@@ -142,7 +142,7 @@ func cardsCommand(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	here := repo{git: gitcli.Git{Dir: proj.Root}}
+	here := repoWith(gitcli.Git{Dir: proj.Root}, proj.Config)
 	ref := given.ref
 	if ref == "" {
 		if ref, err = here.resolveBranch(section.Branch); err != nil {
@@ -730,7 +730,7 @@ func rangeCommand(args []string, stdout io.Writer) error {
 	if len(args) != 1 || !strings.Contains(args[0], "..") || strings.HasPrefix(args[0], "-") {
 		return project.Fail(rangeUsage)
 	}
-	proj, err := project.Here([]string{"cards"})
+	proj, err := project.Here([]string{"cards", "github"}) // github.remote says which copy of cards.branch is read
 	if err != nil {
 		return project.Fail("%v", err)
 	}
@@ -738,7 +738,7 @@ func rangeCommand(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	here := repo{git: gitcli.Git{Dir: proj.Root}}
+	here := repoWith(gitcli.Git{Dir: proj.Root}, proj.Config)
 	_, tip, _ := strings.Cut(args[0], "..")
 	tip = strings.TrimPrefix(tip, ".")
 	if tip == "" {

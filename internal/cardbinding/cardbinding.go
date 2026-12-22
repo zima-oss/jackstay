@@ -1,8 +1,9 @@
-// Package cardbinding is a branch's binding to the cards it is work for: the git config key
-// `branch.<name>.jstCard`, one value, the IDs joined by commas, which `jst start NAME --card ID` writes
-// (docs/design/implementation.md, section 4.1). The binding lives in the clone's git config and
-// nowhere else; `jst tidy` unsets it with the branch, and both hold the name's Lock while they do.
-// `jst land` and `jst batch add` read it for the `Card:` lines.
+// Package cardbinding is a branch's binding to the cards it is work for, which `jst start NAME
+// --card ID` writes (docs/design/implementation.md, section 8.5): one file per bound branch in the
+// clone folder, `<git common dir>/jackstay/bindings/<hash of the branch's name>.json`, holding
+// `{"branch": NAME, "cards": [ID, ...]}`. It lives there and nowhere else, never in git's
+// configuration, which a harness's sandbox often may not write. It is written and removed only by
+// the holder of the name's Lock. `jst land` and `jst batch add` read it for the `Card:` lines.
 package cardbinding
 
 import (
@@ -10,65 +11,230 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
+	"github.com/zima-oss/jackstay/internal/durable"
 	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/series"
+	"github.com/zima-oss/jackstay/internal/strictjson"
 )
-
-// Key is the name of the binding in a branch's git config section.
-const Key = "jstCard"
 
 // Git asks git a question (internal/gitcli.Git is one).
 type Git interface {
 	Run(ctx context.Context, args ...string) ([]byte, error)
 }
 
-func configKey(branch string) string { return "branch." + branch + "." + Key }
+// Binding is a branch and the cards it is bound to, as its file holds them.
+type Binding struct {
+	Branch string   `json:"branch"`
+	Cards  []string `json:"cards"`
+}
 
-// separator joins the IDs in the binding's one value: `T-1,T-2`.
-const separator = ","
+// The folders of the clone folder this package keeps.
+const (
+	bindingsFolder = "bindings"
+	locksFolder    = "locks"
+)
 
-// Cards are the cards branch is bound to, in the order they were bound (nil: none). The binding
-// is one value, the IDs joined by commas, written in one git operation (Set); a key with more than
-// one value, an empty item or an item with a space is not one jackstay wrote, and is an error,
-// never read as part of a binding.
+// cloneFolder is `<git common dir>/jackstay`, the folder every worktree of the clone shares.
+func cloneFolder(ctx context.Context, git Git) (string, error) {
+	out, err := git.Run(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", fmt.Errorf("the clone's git folder cannot be read: %w", err)
+	}
+	return filepath.Join(strings.TrimSuffix(string(out), "\n"), flock.RepositoryFolder), nil
+}
+
+// hashOf names a branch or a card in a file name: the first 24 hex digits of its SHA-256.
+func hashOf(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return hex.EncodeToString(sum[:12])
+}
+
+// unwritable is a write to the clone folder that failed: what jackstay needs, and what grants it in
+// the one harness jackstay can set up itself.
+func unwritable(folder string, err error) error {
+	return fmt.Errorf("jackstay must be able to write %s (%w); in Claude Code, `jst setup`, run once outside the sandbox, grants it", folder, err)
+}
+
+// Path is the file that holds branch's binding, there or not.
+func Path(ctx context.Context, git Git, branch string) (string, error) {
+	folder, err := cloneFolder(ctx, git)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(folder, bindingsFolder, hashOf(branch)+".json"), nil
+}
+
+// holdable says whether a binding can hold a card's ID: a `Card:` line joins IDs by commas.
+func holdable(id string) bool {
+	return id != "" && utf8.ValidString(id) && !strings.ContainsFunc(id, func(char rune) bool { return char == ',' || unicode.IsSpace(char) })
+}
+
+// read is the binding in the file at place (nil: no file). A file that is not one jackstay wrote
+// for the branch its name stands for is an error.
+func read(place string) (*Binding, error) {
+	data, err := durable.ReadLimited(place, strictjson.DefaultLimit)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the binding %s cannot be read: %w", place, err)
+	}
+	var found Binding
+	if err := strictjson.Unmarshal(data, &found); err != nil {
+		return nil, fmt.Errorf("the binding %s is not one jackstay wrote: %w", place, err)
+	}
+	if hashOf(found.Branch)+".json" != filepath.Base(place) {
+		return nil, fmt.Errorf("the binding %s names branch %q, whose binding has another file name", place, found.Branch)
+	}
+	if len(found.Cards) == 0 || slices.ContainsFunc(found.Cards, func(id string) bool { return !holdable(id) }) {
+		return nil, fmt.Errorf("the binding %s holds %q, not a list of card IDs", place, found.Cards)
+	}
+	return &found, nil
+}
+
+// Cards are the cards branch is bound to, in the order they were bound (nil: none). It reads the
+// branch's file and does not ask whether the branch exists. A file at the branch's name that does
+// not parse, or names another branch, is an error naming it, never read as no card.
 func Cards(ctx context.Context, git Git, branch string) ([]string, error) {
 	if branch == "" {
 		return nil, nil
 	}
-	out, err := git.Run(ctx, "config", "-z", "--get-all", configKey(branch))
-	var exitErr *gitcli.ExitError
-	if errors.As(err, &exitErr) && exitErr.Code == 1 {
-		return nil, nil // the key is not set
-	}
+	place, err := Path(ctx, git, branch)
 	if err != nil {
 		return nil, fmt.Errorf("the cards of branch %s cannot be read: %w", branch, err)
 	}
-	values := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
-	if len(values) != 1 {
-		return nil, fmt.Errorf("git config %s has %d values, not the one list of cards `jst start --card` writes", configKey(branch), len(values))
+	found, err := read(place)
+	if err != nil {
+		return nil, fmt.Errorf("the cards of branch %s cannot be read: %w (delete that file to unbind the branch)", branch, err)
 	}
-	ids := strings.Split(values[0], separator)
-	for _, id := range ids {
-		if id == "" || strings.ContainsFunc(id, unicode.IsSpace) {
-			return nil, fmt.Errorf("git config %s is %q, not a list of card IDs joined by %q", configKey(branch), values[0], separator)
+	if found == nil {
+		return nil, nil
+	}
+	return found.Cards, nil
+}
+
+// files are the names in the clone's bindings folder (none without the folder).
+func files(ctx context.Context, git Git) (string, map[string]bool, error) {
+	folder, err := cloneFolder(ctx, git)
+	if err != nil {
+		return "", nil, err
+	}
+	folder = filepath.Join(folder, bindingsFolder)
+	entries, err := os.ReadDir(folder)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", nil, fmt.Errorf("the bindings of this clone cannot be listed: %w", err)
+	}
+	names := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		names[entry.Name()] = true
+	}
+	return folder, names, nil
+}
+
+// branches are the clone's local branches, asked of git once.
+func branches(ctx context.Context, git Git) ([]string, error) {
+	out, err := git.Run(ctx, "for-each-ref", "--format=%(refname)", "refs/heads")
+	if err != nil {
+		return nil, fmt.Errorf("the branches of this clone cannot be listed: %w", err)
+	}
+	var found []string
+	for _, ref := range strings.Split(string(out), "\n") {
+		if name, isBranch := strings.CutPrefix(ref, "refs/heads/"); isBranch {
+			found = append(found, name)
 		}
 	}
-	return ids, nil
+	return found, nil
+}
+
+// Bound are the bindings of the branches this clone has, by branch. The binding of a branch that is
+// gone reads as none, and a file at no branch's name (a write cut short, a stray file) is not read.
+func Bound(ctx context.Context, git Git) ([]Binding, error) {
+	folder, names, err := files(ctx, git)
+	if err != nil || len(names) == 0 {
+		return nil, err
+	}
+	local, err := branches(ctx, git)
+	if err != nil {
+		return nil, err
+	}
+	var found []Binding
+	for _, branch := range local {
+		name := hashOf(branch) + ".json"
+		if !names[name] {
+			continue
+		}
+		one, err := read(filepath.Join(folder, name))
+		if err != nil {
+			return nil, fmt.Errorf("the cards of branch %s cannot be read: %w (delete that file to unbind the branch)", branch, err)
+		}
+		if one != nil {
+			found = append(found, *one)
+		}
+	}
+	slices.SortFunc(found, func(one, other Binding) int { return strings.Compare(one.Branch, other.Branch) })
+	return found, nil
+}
+
+// Gone are the branches a binding names that this clone does not have, sorted. A deleted branch
+// keeps its binding, so one made again under its name is bound as before, until an unscoped
+// `jst tidy --fix` sweeps it (RemoveIfGone). Files jackstay did not write are left alone.
+func Gone(ctx context.Context, git Git) ([]string, error) {
+	folder, names, err := files(ctx, git)
+	if err != nil || len(names) == 0 {
+		return nil, err
+	}
+	local, err := branches(ctx, git)
+	if err != nil {
+		return nil, err
+	}
+	for _, branch := range local {
+		delete(names, hashOf(branch)+".json")
+	}
+	var gone []string
+	for name := range names {
+		if strings.HasPrefix(name, ".") || filepath.Ext(name) != ".json" {
+			continue
+		}
+		if one, err := read(filepath.Join(folder, name)); err == nil && one != nil {
+			gone = append(gone, one.Branch)
+		}
+	}
+	slices.Sort(gone)
+	return gone, nil
+}
+
+// RemoveIfGone removes the binding of branch if this clone still has no branch of the name; removed
+// is false when it has one again. The caller holds the name's Lock, which keeps `jst start` out; a
+// branch git makes without that lock between this look and the removal loses the binding.
+func RemoveIfGone(ctx context.Context, git Git, branch string) (removed bool, err error) {
+	_, err = git.Run(ctx, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+	var exitErr *gitcli.ExitError
+	switch {
+	case err == nil:
+		return false, nil
+	case !errors.As(err, &exitErr) || exitErr.Code != 1: // 1: there is no such ref
+		return false, fmt.Errorf("whether branch %s is there cannot be read: %w", branch, err)
+	}
+	return true, Set(ctx, git, branch, nil)
 }
 
 // Lock takes the clone-wide lock of a branch name, waiting until ctx ends: an exclusive flock on
 // `<git common dir>/jackstay/locks/branch-<hash of the name>.lock`, which the kernel gives back
 // when the process ends however it ends. `jst start` holds it while it makes the branch and writes
-// its binding, and `jst tidy --fix` while it deletes the branch and unsets the binding, so neither
-// sees the other half done: a binding is only ever written or unset by the one holding the name.
+// its binding, and `jst tidy --fix` while it deletes the branch and removes the binding, so neither
+// sees the other half done: a binding is only ever written or removed by the one holding the name.
 func Lock(ctx context.Context, git Git, branch string) (*flock.File, error) {
 	held, _, err := LockWaited(ctx, git, branch)
 	return held, err
@@ -115,12 +281,11 @@ var CardLockWaiting = func(id string) {}
 // lock takes `<git common dir>/jackstay/locks/<prefix><hash of name>.lock`, calling waiting before
 // it waits for another holder.
 func lock(ctx context.Context, git Git, what, prefix, name string, waiting func()) (*flock.File, bool, error) {
-	out, err := git.Run(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	folder, err := cloneFolder(ctx, git)
 	if err != nil {
-		return nil, false, fmt.Errorf("the lock of %s: the clone's git folder cannot be read: %w", what, err)
+		return nil, false, fmt.Errorf("the lock of %s: %w", what, err)
 	}
-	sum := sha256.Sum256([]byte(name))
-	place := filepath.Join(strings.TrimSpace(string(out)), "jackstay", "locks", prefix+hex.EncodeToString(sum[:12])+".lock")
+	place := filepath.Join(folder, locksFolder, prefix+hashOf(name)+".lock")
 	held, err := flock.TryFile(place)
 	waited := errors.Is(err, flock.ErrBusy)
 	if waited {
@@ -128,6 +293,9 @@ func lock(ctx context.Context, git Git, what, prefix, name string, waiting func(
 		held, err = flock.WaitFile(ctx, place)
 	}
 	if err != nil {
+		if ctx.Err() == nil {
+			err = unwritable(folder, err)
+		}
 		return nil, waited, fmt.Errorf("the lock of %s (%s) cannot be taken: %w", what, place, err)
 	}
 	return held, waited, nil
@@ -143,24 +311,27 @@ type Holding struct {
 // Held are the cards held in this clone, by card and then worktree: a card is held while a branch
 // whose binding names it is checked out in a worktree `git worktree list` gives (the main checkout
 // included, and one whose folder is gone until `git worktree prune`, as git itself still counts
-// its branch checked out). Nothing is stored: removing the worktree (`jst tidy --fix`) frees the
-// card. Other clones of the repository have their own worktrees and config, and are not seen. A
-// binding that cannot be read is an error, never read as no card.
+// its branch checked out). A worktree whose branch has no commit (deleted under it, or not born yet)
+// holds nothing. The hold is not stored: removing the worktree (`jst tidy --fix`) ends it. Other
+// clones of the repository have their own worktrees and bindings, and are not seen. A binding that
+// cannot be read is an error, never read as no card.
 func Held(ctx context.Context, git Git) ([]Holding, error) {
 	listed, err := git.Run(ctx, "worktree", "list", "--porcelain", "-z")
 	if err != nil {
 		return nil, fmt.Errorf("the worktrees of this clone cannot be listed: %w", err)
 	}
 	var found []Holding
-	worktree := ""
+	worktree, born := "", false
 	for _, field := range strings.Split(string(listed), "\x00") {
 		keyword, value, _ := strings.Cut(field, " ")
 		switch keyword {
 		case "worktree":
-			worktree = value
+			worktree, born = value, false
+		case "HEAD":
+			born = strings.Trim(value, "0") != ""
 		case "branch":
 			branch, isBranch := strings.CutPrefix(value, "refs/heads/")
-			if !isBranch || worktree == "" {
+			if !isBranch || !born {
 				continue
 			}
 			ids, err := Cards(ctx, git, branch)
@@ -178,32 +349,70 @@ func Held(ctx context.Context, git Git) ([]Holding, error) {
 	return found, nil
 }
 
-// Set makes ids (an ID given twice once) the cards branch is bound to, in one git operation
-// (`git config --replace-all` writes the whole list or nothing); none unbinds it. A branch deleted
-// by `git update-ref -d` (as `jst tidy` deletes one) leaves its config behind, so a new branch of
-// the same name would find a binding it never had: tidy unsets it after the ref is gone, and start
-// clears it before it makes a branch of the name, both holding the name's Lock.
+// Set makes ids (an ID given twice once) the cards branch is bound to: its file is written whole or
+// not at all; none removes it, whatever it holds. The caller holds the name's Lock. Deleting a branch
+// leaves its binding, so tidy removes it after the ref it deletes, and start clears it before it
+// makes a branch of the name.
 func Set(ctx context.Context, git Git, branch string, ids []string) error {
+	place, err := Path(ctx, git, branch)
+	if err != nil {
+		return err
+	}
+	folder := filepath.Dir(place)
 	if len(ids) == 0 {
-		_, err := git.Run(ctx, "config", "--unset-all", configKey(branch))
-		var exitErr *gitcli.ExitError
-		if err != nil && (!errors.As(err, &exitErr) || exitErr.Code != 5) { // 5: the key is not set
-			return fmt.Errorf("the cards of branch %s cannot be unset: %w", branch, err)
+		err := os.Remove(place)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
 		}
+		if err != nil {
+			return fmt.Errorf("the binding of branch %s cannot be removed: %w", branch, unwritable(filepath.Dir(folder), err))
+		}
+		_ = durable.SyncFolder(folder) // the file is gone; an unsynced folder matters only if the machine stops now
 		return nil
 	}
-	var unique []string
+	binding := Binding{Branch: branch}
 	for _, id := range ids {
-		if id == "" || strings.Contains(id, separator) || strings.ContainsFunc(id, unicode.IsSpace) {
+		if !holdable(id) {
 			return fmt.Errorf("%q is not a card ID a binding holds", id)
 		}
-		if !slices.Contains(unique, id) {
-			unique = append(unique, id)
+		if !slices.Contains(binding.Cards, id) {
+			binding.Cards = append(binding.Cards, id)
 		}
 	}
-	if _, err := git.Run(ctx, "config", "--replace-all", configKey(branch), strings.Join(unique, separator)); err != nil {
-		return fmt.Errorf("branch %s cannot be bound to %s: %w", branch, strings.Join(unique, ", "), err)
+	data, err := json.Marshal(binding)
+	if err != nil {
+		return err
 	}
+	if err := Ready(ctx, git, branch); err != nil {
+		return err
+	}
+	err = durable.WriteAtomic(place, append(data, '\n'), 0o600, strictjson.DefaultLimit)
+	if err != nil && !errors.Is(err, durable.ErrNotSynced) { // not synced: written all the same
+		return fmt.Errorf("branch %s cannot be bound to %s: %w", branch, strings.Join(binding.Cards, ", "), unwritable(filepath.Dir(folder), err))
+	}
+	return nil
+}
+
+// Ready says whether branch can be bound, before anything is made for it: its name is text a
+// binding can hold, and the bindings folder (made when missing) can be written.
+func Ready(ctx context.Context, git Git, branch string) error {
+	if !utf8.ValidString(branch) {
+		return fmt.Errorf("branch %q cannot be bound to a card: its name is not UTF-8", branch)
+	}
+	place, err := Path(ctx, git, branch)
+	if err != nil {
+		return err
+	}
+	folder := filepath.Dir(place)
+	if err := durable.MakeFolder(folder, 0o700); err != nil {
+		return fmt.Errorf("branch %s cannot be bound: %w", branch, unwritable(filepath.Dir(folder), err))
+	}
+	probe, err := os.CreateTemp(folder, ".ready.*.partial")
+	if err != nil {
+		return fmt.Errorf("branch %s cannot be bound: %w", branch, unwritable(filepath.Dir(folder), err))
+	}
+	_ = probe.Close()
+	_ = os.Remove(probe.Name())
 	return nil
 }
 
