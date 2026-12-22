@@ -1881,8 +1881,8 @@ worktree, separated by tabs. Two binds made before either branch is checked out 
   --json         one JSON object on stdout and no such lines: {"branch", "cards", "held": [{"card",
                  "branch", "worktree"}]}, cards being all the branch is bound to now, and
                  "unreadable": [FILE] beside them when bindings that cannot be read may hide a
-                 holder; at exit 3
-                 {"error": {"code": "held", "message"}, "branch", "held"}; at any other exit
+                 holder; at exit 3 {"error": {"code": "held", "message"}, "branch", "held"}, and
+                 "unreadable" as at 0; at any other exit
                  {"error": {"code", "message"}}, the code failed, invalid, busy or unexpected.
                  Errors and warnings are on stderr too
 

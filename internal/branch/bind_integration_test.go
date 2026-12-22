@@ -449,7 +449,17 @@ func TestABindWhoseHoldersCannotBeRead(t *testing.T) {
 		t.Fatalf("stderr %q", shared.stderr)
 	}
 	command(runBind, "T-1", "--branch", "b").want(t, 0, "card held\tT-1\tfirst\t"+first, "whether another branch holds T-1 could not be read: ", broken)
-	command(runBind, "T-1", "--branch", "b", "--exclusive").want(t, 3)
+	refused := command(runBind, "T-1", "--branch", "b", "--exclusive", "--json")
+	var object struct{ Error struct{ Message string } }
+	_ = json.Unmarshal([]byte(refused.stdout), &object)
+	refused.wantObject(t, 3, map[string]any{"error": map[string]any{"code": "held", "message": object.Error.Message},
+		"branch": "b", "held": []any{heldBy("T-1", "first", first)}, "unreadable": []any{broken}})
+	for _, says := range []string{"jst cards unbind T-1 --branch first", broken, removes} {
+		if !strings.Contains(object.Error.Message, says) {
+			t.Fatalf("the message %q does not say %q", object.Error.Message, says)
+		}
+	}
+	command(runBind, "T-1", "--branch", "b", "--exclusive").want(t, 3, broken)
 
 	command(runBind, "T-2", "--branch", "b", "--exclusive", "--json").wantError(t, 1, "failed", broken)
 	fix.start("s", "--no-fetch", "--card", "T-2", "--exclusive").want(t, 1, broken, removes)
@@ -550,6 +560,34 @@ func TestGitFailingIsNoInvalidRequest(t *testing.T) {
 	t.Chdir(filepath.Join(fix.root, ".git"))
 	command(runBind, "T-1", "--branch", "b", "--json").wantError(t, 2, "invalid", "is not in a checkout")
 	if got := fix.binding("b"); got != "" {
+		t.Fatalf("binding %q", got)
+	}
+}
+
+// An unbind of the whole binding removes a file it could not read only when the file is what is wrong:
+// after another failure of the read (git's, here once, under the lock) the binding is still there.
+func TestAnUnbindThatCannotLookRemovesNothing(t *testing.T) {
+	fix := cardsFixture(t)
+	fix.bind("b", "T-1")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake, once := filepath.Join(fix.base, "fake"), filepath.Join(fix.base, "once")
+	fix.write(fake, "git", "#!/bin/sh\ncase \" $* \" in *--git-common-dir*) if rm '"+once+"' 2>/dev/null; then echo 'fatal: made to fail' >&2; exit 128; fi ;; esac\nexec '"+real+"' \"$@\"\n")
+	if err := os.Chmod(filepath.Join(fake, "git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", fake+string(os.PathListSeparator)+os.Getenv("PATH"))
+	saved := lockName
+	t.Cleanup(func() { lockName = saved })
+	lockName = func(ctx context.Context, git cardbinding.Git, name string) (*flock.File, error) {
+		held, err := saved(ctx, git, name)
+		fix.write(fix.base, "once", "")
+		return held, err
+	}
+	command(runUnbind, "--branch", "b", "--json").wantError(t, 1, "failed", "made to fail")
+	if got := fix.binding("b"); got != "T-1" {
 		t.Fatalf("binding %q", got)
 	}
 }

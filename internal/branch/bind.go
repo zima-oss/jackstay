@@ -65,7 +65,8 @@ type bindResult struct {
 	notes []string
 }
 
-// bindError is the JSON object of a command that did not do it; branch and held go with `held`.
+// bindError is the JSON object of a command that did not do it; the members beside error go with
+// `held`.
 type bindError struct {
 	Error struct {
 		Code    string `json:"code"`
@@ -73,6 +74,8 @@ type bindError struct {
 	} `json:"error"`
 	Branch string                `json:"branch,omitempty"`
 	Held   []cardbinding.Holding `json:"held,omitempty"`
+	// Unreadable as in a bind that was done.
+	Unreadable []string `json:"unreadable,omitempty"`
 }
 
 // bindingCommand is what differs between `jst cards bind` and `jst cards unbind`.
@@ -176,7 +179,7 @@ func (command bindingCommand) run(args []string, stdout, stderr io.Writer) int {
 			var said bindError
 			said.Error.Code, said.Error.Message = errorCodes[code], err.Error()
 			if code == exitHeld {
-				said.Branch, said.Held = result.branch, result.held
+				said.Branch, said.Held, said.Unreadable = result.branch, result.held, result.unreadable
 			}
 			writeObject(stdout, said)
 		} else if code == exitHeld {
@@ -275,13 +278,15 @@ func bind(request bindRequest, workDir string) (bindResult, error) {
 		return result, err
 	}
 	result.held = holders
+	if unread != nil {
+		result.unreadable = unread.Files
+	}
 	if exclusive {
 		if err := refuseHeld(request.ids, holders, unread); err != nil {
 			return result, err
 		}
 	}
 	if unread != nil {
-		result.unreadable = unread.Files
 		result.notes = append(result.notes, unreadHolders(request.ids, unread))
 	}
 	result.cards = unique(append(slices.Clone(before), request.ids...))
@@ -294,7 +299,8 @@ func bind(request bindRequest, workDir string) (bindResult, error) {
 }
 
 // unbind takes the request's cards, or all, out of the binding of its branch, which need not be
-// there any more. Without cards it removes the binding's file whatever it holds.
+// there any more. Without cards it removes the binding's file whatever it holds; when it cannot look
+// for the file, it removes nothing.
 func unbind(request bindRequest, workDir string) (bindResult, error) {
 	here, _, branch, err := bindingOf(request, workDir)
 	if err != nil {
@@ -310,8 +316,9 @@ func unbind(request bindRequest, workDir string) (bindResult, error) {
 	defer cancel()
 	all := len(request.ids) == 0
 	before, err := cardbinding.Cards(ctx, here.git, branch)
+	var unread *cardbinding.UnreadableError
 	switch {
-	case err != nil && !all:
+	case err != nil && !(all && errors.As(err, &unread)):
 		return result, failed("%v", err)
 	case err != nil:
 		result.notes = append(result.notes, fmt.Sprintf("the binding of branch %s could not be read, and is removed", branch))
@@ -477,6 +484,9 @@ func refuseHeld(ids []string, holders []cardbinding.Holding, unread *cardbinding
 		for _, holding := range holders {
 			said = append(said, fmt.Sprintf("card %s is held by branch %s, checked out in %s (`%s` ends that)",
 				holding.Card, holding.Branch, holding.Worktree, cardbinding.UnbindCommand(holding.Branch, holding.Card)))
+		}
+		if unread != nil {
+			said = append(said, unreadHolders(ids, unread))
 		}
 		return &project.Problem{Code: exitHeld, Message: strings.Join(said, "; ")}
 	}

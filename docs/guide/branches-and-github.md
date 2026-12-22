@@ -77,7 +77,7 @@ A script reads both commands with `--json`. `jst cards bind` prints `branch`, `c
 bound to now) and `held` (each `card`, `branch` and `worktree`), and `unreadable`, a list of files,
 only when a binding that cannot be read may hide a holder: `held` is then not known to be complete.
 `jst cards unbind` prints `branch`, `cards` (what is left) and `removed`. An error is `{"error": {"code", "message"}}`, the code one of
-`failed` (exit 1), `invalid` (2), `held` (3, with `branch` and `held` beside `error`), `busy` (4) and
+`failed` (exit 1), `invalid` (2), `held` (3, with `branch`, `held` and any `unreadable` beside `error`), `busy` (4) and
 `unexpected` (5). `busy` is a lock another command held for 30 seconds (five minutes for `jst start`,
 which waits for a start still checking out): nothing was written, and the call can be made again.
 
