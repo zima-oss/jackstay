@@ -1,11 +1,6 @@
 package telemetry
 
-import (
-	"bytes"
-	"os"
-
-	"go.opentelemetry.io/otel/attribute"
-)
+import "bytes"
 
 // callerLimit is the most of a caller's arguments recorded.
 const callerLimit = 1024
@@ -31,11 +26,4 @@ func splitArgs(raw []byte, count int) []string {
 		raw = raw[end+1:]
 	}
 	return found
-}
-
-// NoteCaller puts the parent process's arguments on the command span (section 2: the caller).
-func NoteCaller() {
-	if argv := CallerArgv(os.Getppid()); len(argv) > 0 {
-		Annotate(attribute.StringSlice(AttrCallerArgv, argv))
-	}
 }

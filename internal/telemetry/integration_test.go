@@ -127,18 +127,19 @@ func TestStoppedBySignal(t *testing.T) {
 	}
 }
 
-// The guard given an empty standard input names its caller.
+// The guard given an empty standard input names its caller, which has ended when the span is written.
 func TestGuardNamesItsCaller(t *testing.T) {
-	folder, home, env := project(t)
+	folder, _, env := project(t)
+	home := telemetrytest.Home(t)
+	env = append(env, "JACKSTAY_HOME="+home)
 	command := exec.Command("sh", "-c", binary+" guard </dev/null; echo caller-marker >/dev/null")
 	command.Dir, command.Env = folder, env
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, output)
 	}
-	spans := telemetrytest.Spans(t, home)
-	guardSpans := telemetrytest.Named(spans, "jst guard")
+	guardSpans := telemetrytest.WaitFor(t, home, "jst guard", 1)
 	if len(guardSpans) != 1 || guardSpans[0].Text(telemetry.AttrGuardOutcome) != "failed_open" {
-		t.Fatalf("%+v", spans)
+		t.Fatalf("%+v", guardSpans)
 	}
 	caller := strings.Join(guardSpans[0].Texts(telemetry.AttrCallerArgv), " ")
 	if !strings.Contains(caller, "sh -c") || !strings.Contains(caller, "guard </dev/null") {

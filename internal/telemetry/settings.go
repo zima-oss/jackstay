@@ -23,29 +23,54 @@ const SectionName = "telemetry"
 
 // Settings of a project's journal.
 type Settings struct {
-	name      string
-	folder    string
-	retention journal.Retention
-	commands  mask.Mode
+	name   string
+	folder string
+	Policy
+}
+
+// Policy is what a project's `telemetry` section says of its journal.
+type Policy struct {
+	Retention journal.Retention
+	Commands  mask.Mode
+}
+
+// PolicyAt is the policy of the jackstay.json in root; the defaults without a root, or when the file
+// cannot be read.
+func PolicyAt(root string) Policy {
+	if root == "" {
+		return policyOf(nil)
+	}
+	loaded, _, _ := config.ReadResolved(filepath.Join(root, config.Name))
+	return policyOf(loaded)
+}
+
+// policyOf is the policy a project's configuration says.
+func policyOf(loaded config.Config) Policy {
+	retention, commands := SectionOf(loaded.Section(SectionName))
+	return Policy{Retention: retention, Commands: commands}
 }
 
 // resolveProject finds the project (given, or with discover the jackstay.json around the working
-// folder), its journal folder and its `telemetry` settings; a process with no project writes under
+// folder), its journal folder and its `telemetry` settings, or the policy given in their place; a
+// process with no project writes under
 // `.all` with the defaults. Nothing here fails: a jackstay.json that cannot be read gives the defaults.
-func resolveProject(name, root string, discover bool) Settings {
-	settings := Settings{retention: journal.DefaultRetention, commands: mask.Masked}
+func resolveProject(name, root string, discover bool, given *Policy) Settings {
+	settings := Settings{Policy: policyOf(nil)}
 	if root == "" && name == "" && discover {
 		if folder, err := os.Getwd(); err == nil {
 			root, _ = config.Find(folder)
 		}
 	}
 	var loaded config.Config
-	if root != "" {
+	if root != "" && (name == "" || given == nil) {
 		loaded, _, _ = config.ReadResolved(filepath.Join(root, config.Name))
 		if name == "" {
 			name = config.ProjectName(root, loaded, root)
 		}
-		settings.retention, settings.commands = SectionOf(loaded.Section(SectionName))
+		settings.Policy = policyOf(loaded)
+	}
+	if given != nil {
+		settings.Policy = *given
 	}
 	settings.name = name
 	var err error

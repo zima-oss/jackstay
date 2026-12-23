@@ -18,7 +18,9 @@ import (
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/durable"
 	"github.com/zima-oss/jackstay/internal/homedir"
-	"github.com/zima-oss/jackstay/internal/procs"
+	"github.com/zima-oss/jackstay/internal/telemetry"
+	"github.com/zima-oss/jackstay/internal/telemetry/journal"
+	"github.com/zima-oss/jackstay/internal/telemetry/mask"
 	"github.com/zima-oss/jackstay/internal/trash"
 )
 
@@ -35,13 +37,13 @@ const (
 
 // hookBudgets are the hook's time bounds (sections 3 and 7). They are passed by value to each run,
 // so a test can give real work room on a loaded machine without a shared setting.
-var hookBudgets = budgets{answer: 5 * time.Second, exit: 8 * time.Second, reading: readingDeadline,
+var hookBudgets = budgets{answer: 5 * time.Second, reading: readingDeadline,
 	question: questionBudget, call: callBudget}
 
-// budgets: answer and exit bound the hook, reading the reading of the command, question and call
+// budgets: answer bounds the hook's answer, reading the reading of the command, question and call
 // the questions to git.
 type budgets struct {
-	answer, exit, reading, question, call time.Duration
+	answer, reading, question, call time.Duration
 }
 
 const askTheOwner = "If the owner really wants exactly this, ask them to run it in their own terminal. " +
@@ -50,6 +52,9 @@ const askTheOwner = "If the owner really wants exactly this, ask them to run it 
 func command(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "check" {
 		return check(args[1:], stdout, stderr)
+	}
+	if len(args) == 1 && args[0] == recordWord {
+		return recordCall(stdin)
 	}
 	if len(args) > 0 {
 		fmt.Fprintln(stderr, "usage: jst guard                          the hook: a tool call on standard input\n"+
@@ -66,10 +71,11 @@ type project struct {
 	guard    map[string]any
 	classes  config.PathClasses
 	cards    map[string]any
-	broken   bool     // it declares `cards` and the section cannot be used
-	branches []string // its configured default branches, which a push may not delete
-	problem  string   // why its jackstay.json cannot be used, or ""
-	stamp    string   // the path, size and time of an unusable jackstay.json, "" when it changed while it was read
+	broken   bool             // it declares `cards` and the section cannot be used
+	branches []string         // its configured default branches, which a push may not delete
+	problem  string           // why its jackstay.json cannot be used, or ""
+	policy   telemetry.Policy // how its journal keeps this call
+	stamp    string           // the path, size and time of an unusable jackstay.json, "" when it changed while it was read
 }
 
 // projectOf reads the project around a folder: a broken section the guard does not read takes
@@ -92,6 +98,7 @@ func projectOf(folder string) project {
 		found.stamp = before // the file did not change while it was read: its problem is of this state
 	}
 	found.root = root
+	found.policy = telemetry.PolicyAt(root) // read on its own: a file the guard cannot use may still say it
 	if root != "" {
 		// Outside an adopted project there is no project: the journal goes under `.all`, and no
 		// folder of the jackstay home is made for the directory (#183).
@@ -195,10 +202,12 @@ func (found project) settingsFor(folder string, scratch []string, within budgets
 		Deadline: within.reading, Merged: MergedOnHost}
 }
 
-// HookWithin is Hook with every budget set to within, for tests of other packages that run the hook
-// with real work and must not fail open on a loaded machine; Hook keeps the production budgets.
+// HookWithin is Hook with every budget set to within and the call recorded in this process before it
+// returns, for tests of other packages that run the hook with real work and must not fail open on a
+// loaded machine; Hook keeps the production budgets.
 func HookWithin(within time.Duration, stdin io.Reader, stdout, stderr io.Writer) int {
-	return hookWith(budgets{answer: within, exit: within, reading: within, question: within, call: within}, stdin, stdout, stderr)
+	recordHere(hookWith(budgets{answer: within, reading: within, question: within, call: within}, stdin, stdout, stderr))
+	return 0
 }
 
 // Refusal is the text a refusal gives the agent.
@@ -340,25 +349,24 @@ const failedOpen = "jst guard failed and did NOT check this command (%s). The co
 
 // Hook is the PreToolUse hook: a tool call on standard input, a decision on standard output, exit
 // 0 always. Input it cannot read is refused; evidence it cannot get makes the rule that needed it
-// refuse; only a fault of its own fails open (section 7).
+// refuse; only a fault of its own fails open (section 7). Once the answer is written it hands the
+// call to a recorder and returns.
 func Hook(stdin io.Reader, stdout, stderr io.Writer) int {
-	return hookWith(hookBudgets, stdin, stdout, stderr)
+	handOver(hookWith(hookBudgets, stdin, stdout, stderr))
+	return 0
 }
 
-// hookWith is Hook under the given budgets.
-func hookWith(within budgets, stdin io.Reader, stdout, stderr io.Writer) int {
+// hookWith answers under the given budgets and gives what is to be written after it.
+func hookWith(within budgets, stdin io.Reader, stdout, stderr io.Writer) aftermath {
 	started := time.Now()
-	answerBy, exitBy := within.answer, within.exit
-	done := make(chan func(), 1)
+	done := make(chan aftermath, 1)
 	go func() {
-		var after func()
+		var after aftermath
 		defer func() {
-			if fault := recover(); fault != nil {
-				stack := debug.Stack()
-				after = func() {
-					recordFault(fault, stack)
-				}
-				message := fmt.Sprintf(failedOpen, fmt.Sprint(fault))
+			if problem := recover(); problem != nil {
+				after = aftermath{Fault: &fault{Type: fmt.Sprintf("%T", problem), Message: fmt.Sprint(problem), Stack: string(debug.Stack())},
+					Policy: &telemetry.Policy{Retention: journal.DefaultRetention, Commands: mask.Skeleton}} // which project's is not known
+				message := fmt.Sprintf(failedOpen, fmt.Sprint(problem))
 				reply{message: message}.write(stdout)
 				fmt.Fprintln(stderr, message)
 			}
@@ -366,71 +374,43 @@ func hookWith(within budgets, stdin io.Reader, stdout, stderr io.Writer) int {
 		}()
 		after = decideCall(within, stdin, stdout, stderr)
 	}()
-	var after func()
+	var after aftermath
 	select {
 	case after = <-done:
-	case <-time.After(answerBy):
-		message := fmt.Sprintf(failedOpen, "internal-error: it took longer than "+answerBy.String())
+	case <-time.After(within.answer):
+		message := fmt.Sprintf(failedOpen, "internal-error: it took longer than "+within.answer.String())
 		reply{message: message}.write(stdout)
 		fmt.Fprintln(stderr, message)
-		record(call{fields: map[string]any{}}, "", "", judged{outcome: outcomeFailedOpen, why: "it took longer than " + answerBy.String()})
-		return 0
+		after = aftermath{Judged: judged{Outcome: outcomeFailedOpen, Why: "it took longer than " + within.answer.String()}}
 	}
-	answeredIn := time.Since(started)
-	if after != nil {
-		finished := make(chan struct{})
-		go func() {
-			defer close(finished)
-			defer func() { _ = recover() }() // a log or a mark is never worth failing the hook for
-			recordAnswerTime(answeredIn)
-			after()
-		}()
-		select {
-		case <-finished:
-		case <-time.After(exitBy - time.Since(started)):
-		}
-	}
-	return 0
+	after.AnswerMillis = float64(time.Since(started).Microseconds()) / 1000
+	return after
 }
 
-// decideCall reads the call, writes the answer, and gives what is to be logged after it.
-func decideCall(within budgets, stdin io.Reader, stdout, stderr io.Writer) func() {
+// decideCall reads the call, writes the answer, and gives what is to be written after it.
+func decideCall(within budgets, stdin io.Reader, stdout, stderr io.Writer) aftermath {
 	data, err := io.ReadAll(io.LimitReader(stdin, maxInputBytes+1))
 	given := call{fields: map[string]any{}}
 	if err == nil && len(data) > maxInputBytes {
 		reply{deny: "jst guard: the call is larger than the guard reads, so the command cannot be judged; nothing was run."}.write(stdout)
-		return func() {
-			record(given, "", "", judged{outcome: outcomeRefused, rules: []string{ruleUnreadable}, why: "the call is too large"})
-		}
+		return aftermath{Judged: judged{Outcome: outcomeRefused, Rules: []string{ruleUnreadable}, Why: "the call is too large"}}
 	}
 	if err != nil || json.Unmarshal(data, &given.fields) != nil || given.fields == nil {
 		message := fmt.Sprintf(failedOpen, "standard input is not a JSON object")
 		reply{message: message}.write(stdout)
 		fmt.Fprintln(stderr, message)
-		return func() {
-			record(given, "", "", judged{outcome: outcomeFailedOpen,
-				why: fmt.Sprintf("standard input is not a JSON object (%d bytes)", len(data))})
-		}
+		return aftermath{Judged: judged{Outcome: outcomeFailedOpen,
+			Why: fmt.Sprintf("standard input is not a JSON object (%d bytes)", len(data))}}
 	}
 	folder := given.text("cwd")
 	if folder == "" {
 		folder, _ = os.Getwd()
 	}
 	found := projectOf(folder)
-	var later []func()
-	if given.text("session_id") != "" {
-		later = append(later, func() { markSeen(found.name, found.root) })
-	}
-	run := func() {
-		for _, step := range later {
-			step()
-		}
-	}
+	after := aftermath{Call: given.recorded().fields, Project: found.name, Root: found.root, Policy: &found.policy}
 	if given.fields["tool_name"] != "Bash" {
-		later = append(later, func() {
-			record(given, found.name, found.root, judged{outcome: outcomeIgnoredTool})
-		})
-		return run
+		after.Judged = judged{Outcome: outcomeIgnoredTool}
+		return after
 	}
 	input := given.fields["tool_input"]
 	if text, ok := input.(string); ok {
@@ -448,28 +428,23 @@ func decideCall(within budgets, stdin io.Reader, stdout, stderr io.Writer) func(
 		(hasCommand && !isText)
 	if unreadable {
 		reply{deny: "jst guard: the call's tool_input cannot be read, so the command cannot be judged; nothing was run."}.write(stdout)
-		later = append(later, func() {
-			record(given, found.name, found.root, judged{outcome: outcomeRefused, rules: []string{ruleUnreadable},
-				why: "the call's tool_input cannot be read"})
-		})
-		return run
+		after.Judged = judged{Outcome: outcomeRefused, Rules: []string{ruleUnreadable}, Why: "the call's tool_input cannot be read"}
+		return after
 	}
 	if strings.TrimSpace(commandText) == "" {
-		later = append(later, func() { record(given, found.name, found.root, judged{outcome: outcomeAllowed}) })
-		return run
+		after.Judged = judged{Outcome: outcomeAllowed}
+		return after
 	}
-	later = append(later, func() {
-		procs.NoteSession(given.text("session_id"), procs.Table())
-	})
+	after.NoteSession = true
 	var scratch []string
 	if place := given.text("scratchpad_dir"); place != "" {
 		scratch = []string{place}
 	}
 	settings := found.settingsFor(folder, scratch, within)
 	decision := Decide(commandText, settings)
-	toldMark, toldConfig := "", found.problem != ""
+	newMark, toldConfig := "", found.problem != ""
 	if toldConfig {
-		toldMark, toldConfig = configNews(given.text("session_id"), found, time.Now())
+		newMark, toldConfig = configNews(given.text("session_id"), found, time.Now())
 	}
 	if toldConfig {
 		decision.Warnings = append([]Warning{{ID: "config-unusable", Text: configUnusable}}, decision.Warnings...)
@@ -503,26 +478,23 @@ func decideCall(within budgets, stdin io.Reader, stdout, stderr io.Writer) func(
 	if len(decision.Findings) > 0 {
 		answered.deny = Refusal(decision.Findings)
 	}
-	if answered.write(stdout) && toldMark != "" {
-		later = append(later, func() { markTold(toldMark, time.Now()) })
+	if answered.write(stdout) {
+		after.Told = newMark
 	}
-	later = append(later, func() {
-		others := len(decision.Warnings)
-		if toldConfig {
-			others--
-		}
-		decided := judged{outcome: outcomeAllowed, command: commandText, warnings: warningIDs(decision.Warnings), configError: found.problem,
-			rewritten:  rewritten != "",
-			background: fields["run_in_background"] == true && !throughBg.MatchString(commandText)}
-		switch {
-		case len(decision.Findings) > 0:
-			decided.outcome, decided.rules = outcomeRefused, decision.Rules()
-		case others > 0 || len(decision.Warned) > 0:
-			decided.outcome, decided.rules = outcomeWarned, warnedRules(decision.Warned)
-		}
-		record(given, found.name, found.root, decided)
-	})
-	return run
+	others := len(decision.Warnings)
+	if toldConfig {
+		others--
+	}
+	after.Judged = judged{Outcome: outcomeAllowed, Command: commandText, Warnings: warningIDs(decision.Warnings), ConfigError: found.problem,
+		Rewritten:  rewritten != "",
+		Background: fields["run_in_background"] == true && !throughBg.MatchString(commandText)}
+	switch {
+	case len(decision.Findings) > 0:
+		after.Judged.Outcome, after.Judged.Rules = outcomeRefused, decision.Rules()
+	case others > 0 || len(decision.Warned) > 0:
+		after.Judged.Outcome, after.Judged.Rules = outcomeWarned, warnedRules(decision.Warned)
+	}
+	return after
 }
 
 // check is `jst guard check [--cwd DIR] -- COMMAND`: exit 0 allowed, 2 refused.

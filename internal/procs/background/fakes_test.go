@@ -238,6 +238,7 @@ func testHome(t *testing.T) (string, store) {
 			t.Setenv(name, "")
 		}
 	}
+	t.Setenv("CLAUDE_PID", "") // nor the session these tests may run in
 	home := t.TempDir()
 	t.Setenv("JACKSTAY_HOME", home)
 	noted = nil

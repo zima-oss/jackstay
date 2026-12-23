@@ -7,26 +7,58 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/zima-oss/jackstay/internal/telemetry"
 )
 
-func TestNoteSessionNotesTheNearestSessionProcess(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("JACKSTAY_HOME", home)
+func TestSessionProcessIsTheNearestThatMayBeOne(t *testing.T) {
 	table := map[int]Process{
-		os.Getpid(): {Parent: 300, Start: 3, Name: "jst"},
-		300:         {Parent: 200, Start: 2, Name: "zsh"},
-		200:         {Parent: 1, Start: 1, Name: "claude"},
+		300: {Parent: 200, Start: 2, Name: "zsh"},
+		200: {Parent: 1, Start: 1, Name: "claude"},
+		100: {Parent: 1, Start: 1, Name: "zsh"},
 	}
-	place := NoteSession("s1", table)
-	if place != filepath.Join(home, ".all", "procs", "sessions", "200-1") {
-		t.Fatalf("noted %q", place)
+	for pid, want := range map[int]int{300: 200, 200: 200, 100: 0, 400: 0} {
+		if above, found := SessionProcess(table, pid); above.PID != want || found != (want != 0) {
+			t.Errorf("of %d: %+v %v, not %d", pid, above, found, want)
+		}
 	}
-	text, err := os.ReadFile(place)
-	if err != nil || string(text) != `{"session":"s1","pid":200,"start":1,"name":"claude"}` {
-		t.Fatalf("note %q %v", text, err)
+}
+
+// The session Claude Code named to the command counts before a note that is not written yet; the
+// variable of an MCP server, or of a session further up, does not.
+func TestOwnSessionIsTheOneTheCommandWasGiven(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	table := map[int]Process{
+		500: {Parent: 400, Start: 5, Name: "jst"},
+		400: {Parent: 300, Start: 4, Name: "make"},
+		300: {Parent: 200, Start: 3, Name: "claude"},
+		200: {Parent: 1, Start: 2, Name: "claude"},
 	}
-	if NoteSession("", table) != "" || NoteSession("s1", nil) != "" {
-		t.Fatal("a note without a session or a table")
+	place, err := NotePath(300, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(place), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(place, []byte(`{"session":"before-clear"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, given := range map[string]struct {
+		session, claude, want string
+		pid                   int
+	}{
+		"the command's own":                      {"after-clear", "300", "after-clear", 300},
+		"an MCP server's, with no process":       {"stale", "", "before-clear", 300},
+		"a session around the noted one":         {"outer", "200", "before-clear", 300},
+		"a process this one does not run under":  {"elsewhere", "900", "before-clear", 300},
+		"a process without a session, as before": {"", "300", "before-clear", 300},
+	} {
+		t.Setenv(telemetry.ClaudeSessionVariable, given.session)
+		t.Setenv(claudeProcessVariable, given.claude)
+		if own := OwnSession(table, 500); own.Session != given.want || own.PID != given.pid || own.Start != 3 || own.Name != "claude" || !own.Found {
+			t.Errorf("%s: %+v, not session %q of process %d", name, own, given.want, given.pid)
+		}
 	}
 }
 

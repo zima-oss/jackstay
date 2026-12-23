@@ -17,7 +17,7 @@ import (
 
 // generousBudgets give the hook's real work room on a loaded machine; only a budget's own test
 // shortens one.
-var generousBudgets = budgets{answer: testBudget, exit: testBudget, reading: testBudget, question: testBudget,
+var generousBudgets = budgets{answer: testBudget, reading: testBudget, question: testBudget,
 	call: testBudget}
 
 // runHook runs the hook as the guard command runs it, its span written to home's journal.
@@ -46,9 +46,7 @@ func runHookWithin(t *testing.T, within budgets, home string, payload any, raw s
 	}
 	// Locked: a worker that outlived its answer budget may still write after Hook returned.
 	var stdout, stderr lockedBuffer
-	if code := hookWith(within, strings.NewReader(text), &stdout, &stderr); code != 0 {
-		t.Fatalf("exit %d", code)
-	}
+	recordHere(hookWith(within, strings.NewReader(text), &stdout, &stderr))
 	written, said := stdout.snapshot(), string(stderr.snapshot())
 	if len(written) == 0 {
 		return nil, said
@@ -381,7 +379,7 @@ func TestASessionIsToldAgainUnlessTheAnswerWasWrittenRecently(t *testing.T) {
 	if _, news := configNews("s", found, now); !news {
 		t.Fatal("a session whose answer was never written counts as told")
 	}
-	markTold(mark, now)
+	markTold(found.name, mark, now)
 	if _, news := configNews("s", found, now.Add(toldEvery-time.Second)); news {
 		t.Fatal("a session just told is told again")
 	}

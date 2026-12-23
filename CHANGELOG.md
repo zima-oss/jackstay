@@ -275,6 +275,13 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Fixed
 
+- The guard hook ends as soon as its answer is written; its marks and its journal entry are written by a
+  separate process that Claude Code does not wait for. On a loaded machine that work could stall after
+  the answer, Claude Code gave up on the hook at 10 s, and the command ran unchecked, a refused one
+  too. `jst bg`, `jst procs`, `jst id next` and the chat take the session from the variables Claude Code
+  (2.1.214 or later) gives each command, since the guard's note of it can now come after the command
+  starts. Settings and journal are unchanged; a call whose recorder cannot start or stalls for 30 s is
+  not in the journal (#276).
 - `jst land --confirm` and `jst mcp`'s `land.confirm` are refused in a process started under
   `jst test`, `jst review`, `jst land` or `jst batch`: exit 1, and the error code `inside_run`. The
   merge is a person's, and what those run is none.

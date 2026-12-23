@@ -250,9 +250,15 @@ func TestTheNotesOfGoneProcessesArePruned(t *testing.T) {
 	h := newLookHarness(t, "mine")
 	noteSession(t, h.place, 4242, 1, "gone")
 	noteSession(t, h.place, claudePID, 999, "an earlier process of the id")
+	folder := filepath.Join(h.place.folder, "sessions")
+	for _, name := range []string{"200-1000.lock", "4242-1.lock", ".4242-1.123.partial", "document"} {
+		if err := os.WriteFile(filepath.Join(folder, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	h.look.list(true, true)
-	found, _ := os.ReadDir(filepath.Join(h.place.folder, "sessions"))
-	if len(found) != 1 || found[0].Name() != "200-1000" {
+	found, _ := os.ReadDir(folder)
+	if len(found) != 3 || found[0].Name() != "200-1000" || found[1].Name() != "200-1000.lock" || found[2].Name() != "document" {
 		t.Fatalf("notes %v", found)
 	}
 }
@@ -444,6 +450,19 @@ func TestReviewC4ANameStopsOnlyThisSessionsEntries(t *testing.T) {
 	}
 	if code := h.look.stop([]string{"server"}, true); code != 0 || h.world.has(761) {
 		t.Fatalf("--all: exit %d: %s", code, h.stderr.String())
+	}
+}
+
+// After a /clear the process keeps its note of the session before until the next one is written: a
+// name still means the entries of the session the command was given.
+func TestANameIsOfTheSessionTheCommandWasGiven(t *testing.T) {
+	h := newLookHarness(t, "before-clear")
+	t.Setenv("CLAUDE_PID", strconv.Itoa(claudePID))
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "after-clear")
+	h.supervised(t, 760, 761, "server", "before-clear", 0)
+	h.world.remove(760)
+	if code := h.look.stop([]string{"server"}, false); code != 1 || !h.world.has(761) {
+		t.Fatalf("the earlier session's entry was stopped: exit %d: %s", code, h.stderr.String())
 	}
 }
 

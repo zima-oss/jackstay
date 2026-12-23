@@ -689,10 +689,33 @@ lost session, `lsof` (20 s bound) is asked: a regular file open for writing from
 outside `/tmp`, `/var/folders`, `/var/tmp` and `$TMPDIR`, **holds** the process (`held`, asked again
 at each check). No answer from `lsof`, or `jst procs stop`, stops it all the same.
 
-**Which session.** The guard hook notes, for its nearest ancestor that is not a shell, a wrapper,
-Python or jackstay, the `session_id` it serves (`procs/sessions/<pid>-<start>`). `jst bg` takes the
-nearest ancestor with a note; without one it watches a likely session process (`session unknown`),
-or with none supervises by the deadline only, and says so.
+**Which session.** Claude Code gives each Bash command its session (`CLAUDE_CODE_SESSION_ID`, updated
+on `/clear`) and, from 2.1.214, its own process id (`CLAUDE_PID`). The guard's recorder also notes, for
+the hook's nearest ancestor that is not a shell, a wrapper, Python or jackstay, the `session_id` it
+serves (`procs/sessions/<pid>-<start>`), after the answer ([guard.md](guard.md#7-the-hook)). `jst bg`,
+`jst procs`, `jst id next` and the chat walk up their ancestors to the first that `CLAUDE_PID` names,
+which serves the session of the variable, or that has a note. Without either `jst bg` watches a likely
+session process (`session unknown`), or with none supervises by the deadline only, and says so.
+
+The note says which session the process serves, since when (`at`, when the call that said so began). It
+changes only when the session does, and the latest call wins: a recorder reads, compares and replaces it
+as one step under the note's lock (`<pid>-<start>.lock`, 30 s at most; `internal/procs/sessions`), and
+leaves it when it names the same session or one whose call began later. The usual call finds its session
+noted by a plain read, takes no lock and writes nothing. The exception: a session switched to and back
+again while its recorder is held up can be noted late, until the next call of the session that runs.
+
+The variable counts only with the process: an MCP server keeps the session it was started with, and
+gets no `CLAUDE_PID`, so what `jst mcp` runs goes by the note, as of the session's last judged call.
+
+Written limits, accepted:
+
+- Without `CLAUDE_PID` (Claude Code before 2.1.214, `jst mcp`, another harness) the note decides. A
+  command that is the first after a `/clear` can read the earlier session's before the recorder, a few
+  milliseconds behind on a machine that is not stalled, replaces it. `jst procs stop NAME` can then stop
+  the earlier session's job, and `jst bg` and `jst id next` record the earlier session.
+- An agent of another kind started inside a Claude Code Bash command inherits both variables, and is taken
+  for the outer session until its own first note: the walk meets its process first, but knows it only by
+  that note.
 
 **`jst procs`** lists this session's entries (`--all` every one): `running` or `held` while the
 supervisor lives, `orphaned` when only its group does, else `gone`. It removes gone entries and
@@ -714,7 +737,7 @@ seen: processes not started through `jst bg`, daemons, a subagent ended inside a
 |---|---|
 | `~/.jackstay/.all/procs/<id>.json` | id `<epoch s>-<pid>`; `id`, `name`, `supervisor`, `supervisor_start`, `group`, `started`, `leader_start`, `deadline` (epoch seconds; `null` with `--keep`), `keep`, `session`, `watched{pid, start, name}`, `cwd`, `command`, `status` (`running` or `held`), `held` (the files). Written whole (temporary file, sync, rename), mode 0600 folder 0700. `orphaned` and `gone` are states shown, not written. |
 | `~/.jackstay/.all/procs/<id>.stop` | empty: a request to stop, removed with the entry |
-| `~/.jackstay/.all/procs/sessions/<pid>-<start>` | `session`, `pid`, `start` (whole seconds), `name`; written by the guard hook, removed once the process is gone |
+| `~/.jackstay/.all/procs/sessions/<pid>-<start>` | `session`, `pid`, `start` (whole seconds), `name`, `at` (when the call began, epoch nanoseconds); written by the guard's recorder under `<pid>-<start>.lock` beside it, both removed once the process is gone |
 
 ### 5.2 The process model: signals, deadlines, process groups, the closer
 
@@ -1101,8 +1124,8 @@ half-way (the message names the step; install again finishes it).
 
 ### 7.3 Proving a folder (before any rename that would make it live)
 
-Each probe runs through `supervise.Capture` (30 s, in `/`, a fresh temporary `JACKSTAY_HOME`, other
-`JACKSTAY_*` dropped):
+Each probe runs through `supervise.Capture` (30 s, in `/`, a `JACKSTAY_HOME` no folder can be made in, so
+nothing is left behind, other `JACKSTAY_*` dropped):
 
 - `FOLDER/jst version` and `FOLDER/jackstay version` print `jackstay <VERSION's text>`, exit 0;
 - `FOLDER/jst-guard` given `{"tool_name":"Bash","cwd":"/","session_id":"jackstay-prove","tool_input":{"command":"git reset --hard"}}`

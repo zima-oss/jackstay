@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -39,7 +40,7 @@ func stampOf(folder string) string {
 
 // configNews says whether the session is to be told that the project's jackstay.json cannot be
 // used: unless it was told of this state of the file (its reason, path, size and time) in the last
-// toldEvery. It gives the mark `<jackstay home>/<project>/guard-told/<digest>` to touch once the
+// toldEvery. It gives the name of the mark `<jackstay home>/<project>/guard-told/<digest>` to touch once the
 // answer is written in full. Written limits: two calls at once may both tell, and an answer the
 // session never received (the hook stopped after writing it) is told again toldEvery later. A
 // call without a session, or a file that changed while it was read, is told every time.
@@ -52,16 +53,24 @@ func configNews(session string, found project, now time.Time) (string, bool) {
 	if err != nil {
 		return "", true
 	}
-	mark := filepath.Join(folder, hex.EncodeToString(sum[:16]))
-	if info, err := os.Lstat(mark); err == nil && now.Sub(info.ModTime()) < toldEvery {
+	mark := hex.EncodeToString(sum[:16])
+	if info, err := os.Lstat(filepath.Join(folder, mark)); err == nil && now.Sub(info.ModTime()) < toldEvery {
 		return "", false
 	}
 	return mark, true
 }
 
-// markTold touches the mark of a session just told, and removes marks older than toldKeep.
-func markTold(mark string, now time.Time) {
-	folder := filepath.Dir(mark)
+// toldMark is the name of a mark: half a SHA-256 in hexadecimal.
+var toldMark = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// markTold touches the mark of a project's session just told, and removes marks older than
+// toldKeep. It touches and removes nothing that is not named as a mark.
+func markTold(projectName, name string, now time.Time) {
+	folder, err := homedir.ProjectPath(projectName, "guard-told")
+	if err != nil || !toldMark.MatchString(name) {
+		return
+	}
+	mark := filepath.Join(folder, name)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return
 	}
@@ -76,6 +85,9 @@ func markTold(mark string, now time.Time) {
 		return
 	}
 	for _, entry := range entries {
+		if !toldMark.MatchString(entry.Name()) {
+			continue
+		}
 		if info, err := entry.Info(); err == nil && now.Sub(info.ModTime()) > toldKeep {
 			_ = os.Remove(filepath.Join(folder, entry.Name()))
 		}
