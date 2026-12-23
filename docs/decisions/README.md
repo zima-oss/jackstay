@@ -77,3 +77,4 @@ is added in a pull request.
 | [W-158](W-158-what-0-8-0-adds-for-a-harness.md) | What 0.8.0 adds for a harness that keeps cards: read-only questions, binding of any branch, two keys with a flag per call, the same over MCP; the guard's `git-worktree` hint is dropped |
 | [W-167](W-167-one-order-of-folder-classes.md) | A path's class is the first with an entry that covers it, in the order disposable, keep, salvage; a keep name stands beside disposable ones; the opt-in preset `files/secrets@1` (amends W-144) |
 | [W-168](W-168-sandbox-grants-live-in-the-project.md) | `jst setup` writes the sandbox grants to the project's `.claude/settings.local.json`: this project's and clone's folders only; jackstay no longer writes `~/.claude/settings.json` |
+| [W-172](W-172-the-guard-answers-and-ends.md) | The guard's hook ends as soon as it has answered; a separate process writes its marks and journal entry. A guard that failed or did not answer in time still lets the command run |
