@@ -206,7 +206,7 @@ inner scripts, producers), `gitopts.go` (section 5), `gitjudge.go` and `push.go`
 the Card push rule), `rules.go` (the table; `rm`, `find`, `ln`, zsh), `project.go` (`guard.deny`,
 regenerable names, the fallback scan), `paths.go`, `gitq.go` and `host.go` (section 6),
 `telemetry.go`, and `export.go` (`Words`, for `jst baseline`). Beside it: `internal/cards` (the `Card:` rules, shared
-with `jst lint`), `internal/procs` (the session note, `implementation.md` section 5.1),
+with `jst lint`), `internal/procs/sessions` (the session note, `implementation.md` section 5.1),
 `internal/trash` (section 10).
 
 ## 2. Reading a line: a parser, and refusing what it cannot read
@@ -441,18 +441,24 @@ it) and ends:
   pipe; a longer command is written as the recorder reads it. Starting and sending take at most 2 s
   together, then the hook ends and the call may go unrecorded. A recorder that cannot start costs the
   record, never the answer or the exit status.
-- The recorder writes the marks, then the span, as the hook's: its ids, parent, process ids, start and
-  end (the hand-over). It finds the session's process from the hook's parent, being no descendant of it
+- The recorder writes the span first, as the hook's: its ids, parent, process ids, start and end (the
+  hand-over). Then the marks, and last the session note, which waits for its lock: a mark or a note that
+  is held up does not cost the span. It finds the session's process from the hook's parent, being no descendant of it
   itself. Written limit: a hook command that keeps a shell between Claude Code and the guard
   (`jst-guard; true`) may leave no session note, because that shell can end first; the shipped
   command leaves none.
 - The command runs while the recorder writes, so nothing the command needs or can change is left to it.
   A command takes its session from Claude Code, not from the note
   ([implementation.md](implementation.md#51-background-processes-jst-bg-jst-procs)), and a recorder
-  held up never replaces the note of a later call. The project's name and its `telemetry` section are
+  held up does not replace the note of a later call (the one exception is written there). The project's name and its `telemetry` section are
   read when the call is judged and handed over, so a command that changes or removes `jackstay.json` does
   not change how it is masked. A guard that panicked does not know the project's: its caller's
   arguments are kept as `skeleton`.
+- Written limits, accepted: where Claude Code gives a command no process id (before 2.1.214, and what
+  `jst mcp` runs) the note decides, so a session command run right after a `/clear`, before the recorder
+  has replaced the note, acts for the session before: `jst procs stop NAME` can stop that session's job,
+  and `jst bg` file its job there. An agent of another kind started inside a Claude Code Bash command is
+  taken for the outer session until its own first note.
 - The recorder is given the name of a told mark, never a path, and touches and removes only files
   named as marks in the project's `guard-told`.
 - Only for a call let through unchecked does the hook read its caller's arguments itself, inside the
@@ -461,7 +467,8 @@ it) and ends:
   Recorders that pile up in a stall hold nothing the hook or Claude Code waits for.
 
 A test holds a mark (a FIFO as `guard-seen`) and checks that the hook's process has ended with its
-refusal written while another process waits on the mark.
+refusal written, and the call is recorded, while another process waits on the mark; another holds the
+note's lock and finds the span written.
 
 Refusals and warnings carry stable identifiers beside their prose: the rule ids, and the warnings
 `config-unusable`, `regenerable-ignored`, `project-rule-unreadable`, `guard-exception-not-applied`,
@@ -480,7 +487,7 @@ read them there.
   `hook_test.go` reach every bound of sections 3 and 7; `advice_test.go` walks every row's advice;
   `levels_test.go` the levels of `guard.rules`.
 - `recorder_test.go` and `recorder_integration_test.go` (the built binary, run as Claude Code runs it)
-  cover the hand-over: a held mark, a call of nearly 4 MiB, a recorder that cannot start or does not
+  cover the hand-over: a held mark, a held note, a call of nearly 4 MiB, a recorder that cannot start or does not
   read, the session note, and a panic or a missed deadline recorded from what was handed over.
 - `just guard-latency` measures the hook's wall time, process start to exit, outside the gate, and
   counts the calls recorded; a change that moves it records its numbers.

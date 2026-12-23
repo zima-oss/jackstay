@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -74,6 +75,61 @@ func TestAFailedOpenCallIsHandedOverWhole(t *testing.T) {
 			if len(span.Events) != 1 || span.Events[0].Name != telemetry.EventException ||
 				!strings.Contains(span.Events[0].Text(telemetry.AttrExceptionStack), "panickingReader") {
 				t.Fatalf("no exception with its stack: %+v", span.Events)
+			}
+		})
+	}
+}
+
+// A call is kept as the project's jackstay.json said when it was judged: the command that then runs may
+// change the file, or take it away, before the recorder writes.
+func TestACallIsMaskedAsItsProjectSaidWhenItWasJudged(t *testing.T) {
+	const skeleton = `{"jackstay_schema": 2, "project": "demo", "telemetry": {"commands": "skeleton"}`
+	const badDays = `{"jackstay_schema": 2, "project": "demo", "telemetry": {"commands": "skeleton", "keep_days": -1}}`
+	for name, given := range map[string]struct {
+		before string
+		change func(place string) error
+	}{
+		"changed": {skeleton + `}`, func(place string) error {
+			return os.WriteFile(place, []byte(`{"jackstay_schema": 2, "project": "other"}`), 0o600)
+		}},
+		"deleted":                     {skeleton + `}`, os.Remove},
+		"unusable days beside it":     {badDays, os.Remove},
+		"unusable for the guard, too": {skeleton + `, "guard": 1}`, os.Remove},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := telemetrytest.Begin(t, "guard", nil, nil)
+			folder := filepath.Join(realFolder(t), "demo") // its name, when the file gives none
+			if err := os.Mkdir(folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeConfig(t, folder, given.before)
+			input, err := json.Marshal(bashCall("deploy private-place", folder))
+			if err != nil {
+				t.Fatal(err)
+			}
+			after := hookWith(generousBudgets, bytes.NewReader(input), &lockedBuffer{}, &lockedBuffer{})
+			after.Span = telemetry.HandOver()
+			data, err := json.Marshal(after)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := given.change(filepath.Join(folder, "jackstay.json")); err != nil {
+				t.Fatal(err)
+			}
+
+			telemetry.Reset()
+			telemetry.Begin("guard", []string{recordWord})
+			recordCall(bytes.NewReader(data))
+			spans := telemetrytest.Named(telemetrytest.Spans(t, home), "jst guard")
+			if len(spans) != 1 {
+				t.Fatalf("%d spans for one call", len(spans))
+			}
+			span := spans[0]
+			if text := span.Text(telemetry.AttrGuardCommand); !strings.HasPrefix(text, "deploy") || strings.Contains(text, "private-place") {
+				t.Fatalf("a skeleton project's command is kept as %q", text)
+			}
+			if span.ResourceText(telemetry.AttrProject) != "demo" {
+				t.Fatalf("recorded for %q", span.ResourceText(telemetry.AttrProject))
 			}
 		})
 	}

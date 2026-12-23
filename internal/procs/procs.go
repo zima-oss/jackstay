@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -89,7 +88,9 @@ func NotePath(pid int, start int64) (string, error) {
 	return homedir.SharedPath("procs", "sessions", fmt.Sprintf("%d-%d", pid, start))
 }
 
-type note struct {
+// A SessionNote is what such a note holds: which session a process serves, since when. Package
+// sessions writes it.
+type SessionNote struct {
 	Session string `json:"session"`
 	PID     int    `json:"pid"`
 	Start   int64  `json:"start"`
@@ -98,49 +99,19 @@ type note struct {
 	At int64 `json:"at"`
 }
 
-// NoteSession notes which session the process pid serves, or the nearest above it when it is a shell.
-// The guard gives its hook's parent: the process that writes the note is no descendant of the
-// session's. began is when the call began: a writer held up leaves a later call's note as it is. It
-// returns the note's path, or "" when there is none to write.
-func NoteSession(session string, table map[int]Process, pid int, began time.Time) string {
-	if session == "" || table == nil {
-		return ""
-	}
+// SessionProcess is the process pid, or the nearest above it when it is a shell, a wrapper or
+// jackstay; false when there is none.
+func SessionProcess(table map[int]Process, pid int) (Ancestor, bool) {
 	line := Ancestors(table, pid)
 	if own, ok := table[pid]; ok && pid > 1 {
 		line = append([]Ancestor{{PID: pid, Start: own.Start, Name: own.Name}}, line...)
 	}
 	for _, above := range line {
-		if !IsSessionProcess(above.Name) {
-			continue
+		if IsSessionProcess(above.Name) {
+			return above, true
 		}
-		place, err := NotePath(above.PID, above.Start)
-		if err != nil {
-			return ""
-		}
-		text, err := json.Marshal(note{Session: session, PID: above.PID, Start: above.Start, Name: filepath.Base(above.Name), At: began.UnixNano()})
-		if err != nil {
-			return ""
-		}
-		var old note
-		if data, err := os.ReadFile(place); err == nil && json.Unmarshal(data, &old) == nil && old.At > began.UnixNano() && // #nosec G304 -- jackstay's own note
-			old.At <= time.Now().UnixNano() { // a note from the future is the clock's doing
-			return place
-		}
-		if err := os.MkdirAll(filepath.Dir(place), 0o700); err != nil {
-			return ""
-		}
-		partial := fmt.Sprintf("%s.%d.partial", place, os.Getpid())
-		if err := os.WriteFile(partial, text, 0o600); err != nil {
-			return ""
-		}
-		if err := os.Rename(partial, place); err != nil {
-			_ = os.Remove(partial)
-			return ""
-		}
-		return place
 	}
-	return ""
+	return Ancestor{}, false
 }
 
 // backgroundEvents are the events of a `jst bg` group, recorded as span events of the command that
@@ -238,7 +209,7 @@ func OwnSession(table map[int]Process, pid int) Own {
 		if err != nil {
 			continue
 		}
-		var written note
+		var written SessionNote
 		if json.Unmarshal(data, &written) != nil || written.Session == "" {
 			continue
 		}

@@ -174,7 +174,8 @@ func (place store) entries() []Entry {
 }
 
 // pruneNotes removes the session notes of processes the table no longer shows as noted (another
-// process holds the id, or none does), on every listing.
+// process holds the id, or none does), on every listing, with their locks and the parts of notes
+// whose writer was ended.
 func (place store) pruneNotes(table map[int]procs.Process) {
 	if table == nil {
 		return
@@ -200,7 +201,7 @@ func (place store) pruneNotes(table map[int]procs.Process) {
 	}
 }
 
-var notes = regexp.MustCompile(`^([0-9]+)-([0-9]+)$`)
+var notes = regexp.MustCompile(`^\.?([0-9]+)-([0-9]+)(?:\.lock|\..*\.partial)?$`)
 
 // marshal is JSON without HTML escapes.
 func marshal(value any) ([]byte, error) {

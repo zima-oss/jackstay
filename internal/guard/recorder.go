@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/zima-oss/jackstay/internal/procs"
+	"github.com/zima-oss/jackstay/internal/procs/sessions"
 	"github.com/zima-oss/jackstay/internal/telemetry"
 )
 
@@ -106,7 +108,8 @@ func startRecorder(program string, after aftermath, within time.Duration) error 
 }
 
 // recordCall is the recorder: it writes what a hook left on standard input. What it cannot read
-// whole, or not write within recordBound, is not recorded.
+// whole, or not write within recordBound, is not recorded. The span comes first: a mark or a note
+// that is held up does not cost it.
 func recordCall(stdin io.Reader) int {
 	_ = telemetry.HandOver() // the recorder has no span of its own
 	done := make(chan struct{})
@@ -117,10 +120,10 @@ func recordCall(stdin io.Reader) int {
 		if json.NewDecoder(stdin).Decode(&after) != nil {
 			return
 		}
-		after.mark(after.Span.ParentPID, after.Span.Started)
 		telemetry.Resume(after.Span)
 		after.annotate()
 		telemetry.FinishWithin(0, recordBound)
+		after.mark(after.Span.ParentPID, after.Span.Started)
 	}()
 	select {
 	case <-done:
@@ -132,8 +135,8 @@ func recordCall(stdin io.Reader) int {
 // recordHere writes what a hook left in the hook's own process, on its own span.
 func recordHere(after aftermath) {
 	after.nameCaller(os.Getppid())
-	after.mark(os.Getppid(), time.Now())
 	after.annotate()
+	after.mark(os.Getppid(), time.Now())
 }
 
 // nameCaller reads who ran the hook, when the call was let through unchecked. The hook reads it: its
@@ -144,17 +147,18 @@ func (after *aftermath) nameCaller(parent int) {
 	}
 }
 
-// mark writes the marks and the session's note; parent is the hook's, and began when it started.
+// mark writes the marks, then the session's note, which may wait for another recorder's lock; parent
+// is the hook's, and began when it started.
 func (after aftermath) mark(parent int, began time.Time) {
 	session := call{fields: after.Call}.text("session_id")
 	if session != "" {
 		markSeen(after.Project, after.Root)
 	}
-	if after.NoteSession {
-		procs.NoteSession(session, procs.Table(), parent, began)
-	}
 	if after.Told != "" {
 		markTold(after.Project, after.Told, time.Now())
+	}
+	if after.NoteSession {
+		_ = sessions.Note(context.Background(), session, procs.Table(), parent, began)
 	}
 }
 

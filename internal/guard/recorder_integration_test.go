@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/durable"
 	"github.com/zima-oss/jackstay/internal/procs"
 	"github.com/zima-oss/jackstay/internal/telemetry"
 	"github.com/zima-oss/jackstay/internal/telemetry/telemetrytest"
@@ -103,9 +104,9 @@ func holdMarks(t *testing.T, home, folder string) (release func()) {
 }
 
 // The process Claude Code waits for ends, its refusal written and its output closed, while the work
-// after the answer is still held; that work goes on in another process, which records the call once
-// it can (#276). The mark is a FIFO: whoever reads it waits there for as long as nobody opens the
-// other end, so what is judged is who waits, never how long.
+// after the answer is still held; that work goes on in another process (#276), which has recorded the
+// call before it waits. The mark is a FIFO: whoever reads it waits there for as long as nobody opens
+// the other end, so what is judged is who waits, never how long.
 func TestTheHookEndsWhileItsMarksAreHeld(t *testing.T) {
 	home, folder := telemetrytest.Home(t), realFolder(t)
 	writeConfig(t, folder, `{"jackstay_schema": 1, "project": "demo"}`)
@@ -118,10 +119,6 @@ func TestTheHookEndsWhileItsMarksAreHeld(t *testing.T) {
 	}
 	ended := time.Now()
 	refusedOn(t, stdout)
-	if spans := telemetrytest.Named(telemetrytest.Spans(t, home), "jst guard"); len(spans) != 0 {
-		t.Fatalf("the hook wrote a span itself: %+v", spans)
-	}
-	release()
 
 	span := telemetrytest.WaitFor(t, home, "jst guard", 1)[0]
 	if span.Text(telemetry.AttrGuardOutcome) != outcomeRefused || span.Text(telemetry.AttrGuardTool) != "Bash" ||
@@ -146,47 +143,30 @@ func TestTheHookEndsWhileItsMarksAreHeld(t *testing.T) {
 	if later := telemetrytest.Named(telemetrytest.Spans(t, home), "jst guard"); len(later) != 1 {
 		t.Fatalf("%d spans for one call", len(later))
 	}
+	release()
 }
 
-// A call is kept as the project's jackstay.json said when it was judged: the command that then runs may
-// change the file, or take it away, before the recorder writes.
-func TestACallIsMaskedAsItsProjectSaidWhenItWasJudged(t *testing.T) {
-	const skeleton = `{"jackstay_schema": 2, "project": "demo", "telemetry": {"commands": "skeleton"}`
-	const badDays = `{"jackstay_schema": 2, "project": "demo", "telemetry": {"commands": "skeleton", "keep_days": -1}}`
-	for name, given := range map[string]struct {
-		before string
-		change func(place string) error
-	}{
-		"changed": {skeleton + `}`, func(place string) error {
-			return os.WriteFile(place, []byte(`{"jackstay_schema": 2, "project": "other"}`), 0o600)
-		}},
-		"deleted":                     {skeleton + `}`, os.Remove},
-		"unusable days beside it":     {badDays, os.Remove},
-		"unusable for the guard, too": {skeleton + `, "guard": 1}`, os.Remove},
-	} {
-		t.Run(name, func(t *testing.T) {
-			home, folder := telemetrytest.Home(t), filepath.Join(realFolder(t), "demo") // its name, when the file gives none
-			if err := os.Mkdir(folder, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			writeConfig(t, folder, given.before)
-			release := holdMarks(t, home, folder)
-			command, _, stderr := hookProcess(t, builtGuard, home, bashCall("deploy private-place", folder))
-			if err := command.Run(); err != nil {
-				t.Fatalf("%v %s", err, stderr)
-			}
-			if err := given.change(filepath.Join(folder, "jackstay.json")); err != nil {
-				t.Fatal(err)
-			}
-			release()
-			span := telemetrytest.WaitFor(t, home, "jst guard", 1)[0]
-			if text := span.Text(telemetry.AttrGuardCommand); !strings.HasPrefix(text, "deploy") || strings.Contains(text, "private-place") {
-				t.Fatalf("a skeleton project's command is kept as %q", text)
-			}
-			if span.ResourceText(telemetry.AttrProject) != "demo" {
-				t.Fatalf("recorded for %q", span.ResourceText(telemetry.AttrProject))
-			}
-		})
+// A note's lock that another process holds costs the note, not the span: the recorder has written
+// the call before it waits, and notes the session once it can.
+func TestAHeldNoteLockDoesNotCostTheSpan(t *testing.T) {
+	home := telemetrytest.Home(t)
+	t.Setenv("JACKSTAY_HOME", home)
+	place, err := procs.NotePath(os.Getpid(), procs.Table()[os.Getpid()].Start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := durable.Lock(t.Context(), place)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+	command, _, stderr := hookProcess(t, builtGuard, home, bashCall("git status", realFolder(t)))
+	if err := command.Run(); err != nil {
+		t.Fatalf("%v %s", err, stderr)
+	}
+	telemetrytest.WaitFor(t, home, "jst guard", 1)
+	if text, err := os.ReadFile(place); !os.IsNotExist(err) {
+		t.Fatalf("noted past the lock: %q %v", text, err)
 	}
 }
 
@@ -259,13 +239,18 @@ func TestTheRecorderNotesTheHooksSession(t *testing.T) {
 	if err := command.Run(); err != nil {
 		t.Fatalf("%v %s", err, stderr)
 	}
-	telemetrytest.WaitFor(t, home, "jst guard", 1) // the note is written before the span
 	t.Setenv("JACKSTAY_HOME", home)
 	place, err := procs.NotePath(os.Getpid(), procs.Table()[os.Getpid()].Start)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text, err := os.ReadFile(place); err != nil || !strings.Contains(string(text), `"session":"s"`) {
-		t.Fatalf("note %q %v", text, err)
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(10 * time.Millisecond) {
+		text, err := os.ReadFile(place)
+		if err == nil && strings.Contains(string(text), `"session":"s"`) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("note %q %v", text, err)
+		}
 	}
 }

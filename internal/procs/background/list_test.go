@@ -250,9 +250,15 @@ func TestTheNotesOfGoneProcessesArePruned(t *testing.T) {
 	h := newLookHarness(t, "mine")
 	noteSession(t, h.place, 4242, 1, "gone")
 	noteSession(t, h.place, claudePID, 999, "an earlier process of the id")
+	folder := filepath.Join(h.place.folder, "sessions")
+	for _, name := range []string{"200-1000.lock", "4242-1.lock", ".4242-1.123.partial", "document"} {
+		if err := os.WriteFile(filepath.Join(folder, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	h.look.list(true, true)
-	found, _ := os.ReadDir(filepath.Join(h.place.folder, "sessions"))
-	if len(found) != 1 || found[0].Name() != "200-1000" {
+	found, _ := os.ReadDir(folder)
+	if len(found) != 3 || found[0].Name() != "200-1000" || found[1].Name() != "200-1000.lock" || found[2].Name() != "document" {
 		t.Fatalf("notes %v", found)
 	}
 }
