@@ -1,6 +1,6 @@
 {
   "$schema": "./schemas/jackstay.schema.json",
-  "jackstay_schema": 5,
+  "jackstay_schema": 6,
   "project": "jackstay",
   "extends": [
     "jackstay:os/macos@1",
@@ -12,6 +12,11 @@
     "classes": {
       "dist": "disposable",
       ".build": "disposable"
+    },
+    "sets": {
+      "human": [
+        ".claude/settings.json"
+      ]
     }
   },
   "github": {
@@ -216,11 +221,11 @@
     "method": "squash",
     "checks": [],
     "human_paths": [
-      ".claude/settings.json"
+      "human"
     ]
   },
   "adopt": {
-    "pin": "v0.7.2"
+    "pin": "v0.8.0-rc.1"
   },
   "chat": {
     "enabled": false
