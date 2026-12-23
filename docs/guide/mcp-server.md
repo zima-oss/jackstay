@@ -97,7 +97,7 @@ run that is still going. One server runs at most 8 runs at once.
 
 Give a call that changes something a `request_key`, and when the connection is lost before the answer
 comes, make the same call again with the same key: it runs once. Every operation that is not
-read-only takes the key, those that are safe to repeat too, since a repeat of `cards.unbind` could
+read-only takes the key, those that are safe to repeat too, since a repeat of `cards.unassign` could
 undo what someone did in between.
 
 ```json

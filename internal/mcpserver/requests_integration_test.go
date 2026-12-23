@@ -64,12 +64,12 @@ func TestACallRepeatedWithItsKeyRunsOnce(t *testing.T) {
 	}
 	server.runUntilEnded(id)
 	bind := map[string]any{"cards": []string{"T-2"}, "branch": "two", "request_key": "bind-1"}
-	first, isError := server.call(opCardsBind, bind)
+	first, isError := server.call(opCardsAssign, bind)
 	if isError || first["outcome"] != "bound" {
-		t.Fatalf("cards.bind: %v", first)
+		t.Fatalf("cards.assign: %v", first)
 	}
-	if _, isError := server.call(opCardsUnbind, map[string]any{"branch": "two"}); isError {
-		t.Fatal("cards.unbind")
+	if _, isError := server.call(opCardsUnassign, map[string]any{"branch": "two"}); isError {
+		t.Fatal("cards.unassign")
 	}
 
 	server.end()
@@ -79,11 +79,11 @@ func TestACallRepeatedWithItsKeyRunsOnce(t *testing.T) {
 	if made, _ := run["start"].(map[string]any); isError || run["id"] != id || run["state"] != stateEnded || run["outcome"] != "started" || made["branch"] != "one" {
 		t.Fatalf("the repeat once the run ended: %v", again)
 	}
-	if again, isError := server.call(opCardsBind, bind); isError || !reflect.DeepEqual(again, first) {
-		t.Fatalf("the repeated cards.bind: %v, want %v", again, first)
+	if again, isError := server.call(opCardsAssign, bind); isError || !reflect.DeepEqual(again, first) {
+		t.Fatalf("the repeated cards.assign: %v, want %v", again, first)
 	}
 	if bound := cards.bound("two"); len(bound) != 0 {
-		t.Fatalf("the repeated cards.bind ran: two is bound to %v", bound)
+		t.Fatalf("the repeated cards.assign ran: two is bound to %v", bound)
 	}
 	for name, other := range map[string]struct {
 		operation string
@@ -91,7 +91,7 @@ func TestACallRepeatedWithItsKeyRunsOnce(t *testing.T) {
 	}{
 		"other arguments":   {opBranchStart, map[string]any{"name": "three", "cards": []string{"T-1"}, "request_key": "start-1"}},
 		"another operation": {opBatchNew, map[string]any{"name": "one", "request_key": "start-1"}},
-		"another checkout":  {opCardsBind, map[string]any{"repo": two, "cards": []string{"T-2"}, "branch": "two", "request_key": "bind-1"}},
+		"another checkout":  {opCardsAssign, map[string]any{"repo": two, "cards": []string{"T-2"}, "branch": "two", "request_key": "bind-1"}},
 	} {
 		if code, _ := server.refusal(other.operation, other.arguments); code != codeRequestKeyReused {
 			t.Errorf("the key with %s: %s", name, code)
@@ -145,7 +145,7 @@ func TestARepeatOfACallUnderWayAndOfOneWhoseServerDied(t *testing.T) {
 	cards.branch("two")
 	other := startProcess(t, "--repo", cards.repo.Root)
 	store := runStore{folder: filepath.Join(cards.repo.Home, "fixture", "mcp-runs"), now: time.Now}
-	// started sends server a cards.bind that waits for the lock of the branch's name, held here, and
+	// started sends server a cards.assign that waits for the lock of the branch's name, held here, and
 	// returns once the command runs, with its process id.
 	started := func(server *process, bind map[string]any) (child int, release func()) {
 		t.Helper()
@@ -154,7 +154,7 @@ func TestARepeatOfACallUnderWayAndOfOneWhoseServerDied(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(held.Release)
-		server.send("tools/call", map[string]any{"name": opCardsBind, "arguments": bind})
+		server.send("tools/call", map[string]any{"name": opCardsAssign, "arguments": bind})
 		eventually(t, "the call is claimed and its command runs", func() bool {
 			if _, found, err := store.askedWith(bind["request_key"].(string)); err != nil || !found {
 				return false
@@ -172,7 +172,7 @@ func TestARepeatOfACallUnderWayAndOfOneWhoseServerDied(t *testing.T) {
 	first := startProcess(t, "--repo", cards.repo.Root)
 	bind := map[string]any{"cards": []string{"T-1"}, "branch": "two", "request_key": "k-1"}
 	_, release := started(first, bind)
-	if code, _ := other.refusal(opCardsBind, bind); code != codeRequestInProgress {
+	if code, _ := other.refusal(opCardsAssign, bind); code != codeRequestInProgress {
 		t.Fatalf("a repeat while the first runs: %s", code)
 	}
 	// The project's other keyed calls do not wait for it.
@@ -184,7 +184,7 @@ func TestARepeatOfACallUnderWayAndOfOneWhoseServerDied(t *testing.T) {
 	if answered["outcome"] != "bound" {
 		t.Fatalf("the first call: %v", answered)
 	}
-	if again, isError := other.call(opCardsBind, bind); isError || !reflect.DeepEqual(again, answered) {
+	if again, isError := other.call(opCardsAssign, bind); isError || !reflect.DeepEqual(again, answered) {
 		t.Fatalf("a repeat once it ended: %v, want %v", again, answered)
 	}
 
@@ -195,7 +195,7 @@ func TestARepeatOfACallUnderWayAndOfOneWhoseServerDied(t *testing.T) {
 	}
 	_ = first.command.Wait()
 	for range 2 {
-		if code, message := other.refusal(opCardsBind, bind); code != codeOutcomeUnknown || !strings.Contains(message, "jst cards bind T-2") {
+		if code, message := other.refusal(opCardsAssign, bind); code != codeOutcomeUnknown || !strings.Contains(message, "jst cards assign T-2") {
 			t.Fatalf("a repeat after the server died: %s: %s", code, message)
 		}
 	}
@@ -206,7 +206,7 @@ func TestARepeatOfACallUnderWayAndOfOneWhoseServerDied(t *testing.T) {
 		t.Fatalf("two is bound to %v: a repeat ran", bound)
 	}
 	bind["request_key"] = "k-3"
-	if again, isError := other.call(opCardsBind, bind); isError || again["outcome"] != "bound" {
+	if again, isError := other.call(opCardsAssign, bind); isError || again["outcome"] != "bound" {
 		t.Fatalf("with a new key: %v", again)
 	}
 }
