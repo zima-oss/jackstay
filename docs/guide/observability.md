@@ -123,7 +123,7 @@ the checkout it runs in. Every flag and exit status: `jst owner --help`.
 
 - **`jst log` shows nothing for a session**: the session ran inside a sandbox that cannot write
   the journal's folder, so its spans were lost. `jst doctor` says so (`sandbox-blocks-state`), and
-  `jst setup` adds the folder ([Claude Code](claude-code.md#the-sandbox)).
+  `jst setup`, run in the project, adds the folder ([Claude Code](claude-code.md#the-sandbox)).
 - **Unreadable lines**: `jst log` and `jst stats` count lines they could not decode and say so on
   standard error.
 - **The journal holds command text.** Masked, local and 0600, but check what you paste from it.

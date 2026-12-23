@@ -2,7 +2,6 @@ package doctor
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zima-oss/jackstay/internal/clonestate"
-	"github.com/zima-oss/jackstay/internal/homedir"
 	"github.com/zima-oss/jackstay/internal/layout"
 	"github.com/zima-oss/jackstay/internal/supervise"
 	"github.com/zima-oss/jackstay/internal/telemetry"
@@ -238,160 +235,6 @@ func TestNeverCalled(t *testing.T) {
 	given.ExpectedErr = errors.New("unreadable")
 	if got := kinds(Diagnose(given).Problems); !strings.Contains(got, "expected-unreadable") {
 		t.Fatalf("problems %s", got)
-	}
-}
-
-func TestSandbox(t *testing.T) {
-	home := filepath.Join(t.TempDir(), ".jackstay")
-	os.MkdirAll(home, 0o700)
-	real := realPath(home)
-	parent := filepath.Dir(real)
-	settings := filepath.Join(t.TempDir(), "settings.json")
-	for _, tc := range []struct {
-		name, json string
-		blocks     bool
-	}{
-		{"off", `{"sandbox": {"enabled": false}}`, false},
-		{"no sandbox", `{}`, false},
-		{"on, nothing allowed", `{"sandbox": {"enabled": true}}`, true},
-		{"the folder itself", `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["` + home + `"]}}}`, false},
-		{"its parent with /**", `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["` + parent + `/**"]}}}`, false},
-		{"a star in the middle", `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["` + filepath.Dir(parent) + `/*/.jackstay"]}}}`, false},
-		{"a star that does not match", `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["` + parent + `/x*"]}}}`, true},
-		{"denied wins", `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["` + home + `"], "denyWrite": ["` + parent + `"]}}}`, true},
-		{"denied inside", `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["` + home + `"], "denyWrite": ["` + home + `/.all/**"]}}}`, true},
-		{"denied inside through a star", `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["` + home + `"], "denyWrite": ["` + filepath.Dir(parent) + `/*/.jackstay/.all/**"]}}}`, true},
-		{"denied beside, not inside", `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["` + home + `"], "denyWrite": ["` + filepath.Dir(parent) + `/*/.other/**"]}}}`, false},
-		{"not json", `{`, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			write(t, settings, tc.json)
-			blocked, fix := SandboxBlocks(settings, home, []string{"app"})
-			if got := blocked != ""; got != tc.blocks || (blocked != "") != (fix != "") {
-				t.Fatalf("blocks %v, want %v: %s; fix %q", got, tc.blocks, blocked, fix)
-			}
-		})
-	}
-	// /tmp is /private/tmp on the Mac: a pattern through the link covers the real folder.
-	if linked, err := filepath.EvalSymlinks("/tmp"); err == nil && linked != "/tmp" {
-		folder, _ := os.MkdirTemp("/tmp", "jackstay-doctor.")
-		defer os.RemoveAll(folder)
-		write(t, settings, `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["/tmp/*"]}}}`)
-		if blocked, _ := SandboxBlocks(settings, folder, nil); blocked != "" {
-			t.Fatalf("/tmp/* did not cover %s: %s", folder, blocked)
-		}
-	}
-}
-
-// Whether a project folder is an adopted project's: by its guard-seen mark, then by the known clones
-// when the checkout it names is gone and by the receipts when it is empty (#183, #269).
-func TestSandboxProjectsAreTheAdoptedOnes(t *testing.T) {
-	const noMark = "-"
-	base := realPath(t.TempDir())
-	adopted, plain, gone := filepath.Join(base, "adopted"), filepath.Join(base, "plain"), filepath.Join(base, "gone")
-	write(t, filepath.Join(adopted, "jackstay.json"), "{}")
-	main, stray := commonDir(t, filepath.Join(adopted, ".git")), commonDir(t, filepath.Join(plain, ".git"))
-	// Neither names a main checkout, though a jackstay.json lies beside each.
-	bare, separate := commonDir(t, filepath.Join(adopted, "bare.git")), commonDir(t, filepath.Join(adopted, "gitdir"))
-	for _, tc := range []struct {
-		name, mark string
-		receipts   bool
-		clones     []string
-		want       bool
-	}{
-		{"names-a-project", adopted, false, nil, true},
-		{"names-no-project", plain, true, []string{main}, false},
-		{"empty-with-receipts", "", true, nil, true},
-		{"empty-without-receipts", "", false, []string{main}, false},
-		{"no-mark", noMark, true, []string{main}, false},
-		{"relative", "adopted", true, []string{main}, false},
-		{"gone-with-a-clone", gone, false, []string{stray, main}, true},
-		{"gone-with-a-clone-that-is-no-project", gone, true, []string{stray}, false},
-		{"gone-with-its-clone", gone, true, []string{filepath.Join(gone, ".git")}, false},
-		{"gone-with-a-bare-clone", gone, false, []string{bare, separate}, false},
-		{"gone-without-clones", gone, true, nil, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			home := filepath.Join(base, "homes", tc.name)
-			write(t, filepath.Join(home, "app", "telemetry", "spans.jsonl"), "")
-			if tc.mark != noMark {
-				write(t, filepath.Join(home, "app", "guard-seen"), tc.mark)
-			}
-			if tc.receipts {
-				write(t, filepath.Join(home, "app", "receipts", "key.json"), "{}")
-			}
-			if tc.clones != nil {
-				write(t, clonestate.ListPath(home, "app"), strings.Join(tc.clones, "\n")+"\n")
-			}
-			if projects := SandboxProjects(home, nil); (len(projects) == 1) != tc.want {
-				t.Fatalf("projects %v, want the folder counted: %v", projects, tc.want)
-			}
-		})
-	}
-}
-
-func TestSandboxGrantsAndEvidence(t *testing.T) {
-	home := filepath.Join(realPath(t.TempDir()), ".jackstay")
-	for _, folder := range []string{"app", ".all", ".trash", "node", "cache", "tmp", "gone"} {
-		if err := os.MkdirAll(filepath.Join(home, folder), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// node's guard was heard from a checkout with a jackstay.json; tmp's mark is an older jst's (no
-	// checkout), gone's names a checkout no longer adopted, cache has no mark: none of them is a
-	// project (#183).
-	checkout := t.TempDir()
-	write(t, filepath.Join(checkout, "jackstay.json"), "{}")
-	write(t, filepath.Join(home, "node", "guard-seen"), checkout)
-	write(t, filepath.Join(home, "tmp", "guard-seen"), "")
-	write(t, filepath.Join(home, "gone", "guard-seen"), t.TempDir())
-	// Expected names are stored as marker names already: one with capitals stays as it is.
-	projects := SandboxProjects(home, []string{"service", "app", homedir.MarkerName("My App")})
-	wantProjects := []string{"app", "node", "service", homedir.MarkerName("My App")}
-	sort.Strings(wantProjects)
-	if strings.Join(projects, ",") != strings.Join(wantProjects, ",") {
-		t.Fatalf("projects %v", projects)
-	}
-	grants := SandboxGrants(home, []string{"app"}, CloneScope{})
-	want := []string{".all/telemetry", ".all/procs", ".all/chat", ".all/session-chat", ".all/context-brief", ".all/heavy-suite.lock",
-		".all/heavy-suite.lock.queue", ".all/heavy-suite.lock.holder", ".trash", "app/telemetry", "app/ids", "app/clones"}
-	if len(grants) != len(want) {
-		t.Fatalf("grants %v", grants)
-	}
-	for index, grant := range grants {
-		if grant != filepath.Join(home, want[index]) {
-			t.Fatalf("grant %d is %s, want %s", index, grant, want[index])
-		}
-	}
-	settings := filepath.Join(t.TempDir(), "settings.json")
-	quoted := func(paths []string) string {
-		encoded, _ := json.Marshal(paths)
-		return string(encoded)
-	}
-	write(t, settings, `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": `+quoted(grants)+`}}}`)
-	if blocked, _ := SandboxBlocks(settings, home, []string{"app"}); blocked != "" {
-		t.Fatalf("the grants were not enough: %s", blocked)
-	}
-	if exposed, _, _ := SandboxWritesEvidence(settings, home, []string{"app"}); exposed != "" {
-		t.Fatalf("the grants expose evidence: %s", exposed)
-	}
-	if blocked, _ := SandboxBlocks(settings, home, []string{"app", "service"}); !strings.Contains(blocked, filepath.Join(home, "service", "ids")) {
-		t.Fatalf("a new project's folders were not asked for: %q", blocked)
-	}
-	write(t, settings, `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["`+home+`"]}}}`)
-	exposed, fix, entries := SandboxWritesEvidence(settings, home, []string{"app"})
-	if !strings.Contains(exposed, filepath.Join(home, "app", "receipts")) || !strings.Contains(exposed, filepath.Join(home, ".all", "runs.jsonl")) ||
-		len(entries) != 1 || entries[0] != home || !strings.Contains(fix, "jst setup") {
-		t.Fatalf("the whole home: %q %q %v", exposed, fix, entries)
-	}
-	write(t, settings, `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": `+quoted(append(grants, home+"/app/receipts/*.json"))+`}}}`)
-	if exposed, _, entries := SandboxWritesEvidence(settings, home, []string{"app"}); !strings.Contains(exposed, "app/receipts") ||
-		len(entries) != 1 || entries[0] != home+"/app/receipts/*.json" {
-		t.Fatalf("an entry for files inside the receipts: %q %v", exposed, entries)
-	}
-	write(t, settings, `{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["`+home+`"], "denyWrite": ["`+home+`/app/receipts", "`+home+`/app/reviews", "`+home+`/.all/runs.jsonl", "`+home+`/.all/reviews", "`+home+`/.all/review-pool", "`+home+`/.all/delivery", "`+home+`/.all/expected-projects"]}}}`)
-	if exposed, _, _ := SandboxWritesEvidence(settings, home, []string{"app"}); exposed != "" {
-		t.Fatalf("denied evidence counted as exposed: %s", exposed)
 	}
 }
 

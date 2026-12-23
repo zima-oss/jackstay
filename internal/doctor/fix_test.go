@@ -141,17 +141,3 @@ func TestTheInstallAFixAdvisesKeepsThePrefix(t *testing.T) {
 		}
 	}
 }
-
-// TestASandboxFixNeverRemovesADeny: a denyWrite entry may protect more than jackstay's state, so the
-// fix never tells the owner to take it out.
-func TestASandboxFixNeverRemovesADeny(t *testing.T) {
-	fix := denied("/Users/*/.jackstay/.all/**", "/Users/you/.jackstay", "/Users/you/.claude/settings.json")
-	for _, word := range []string{"take", "remove", "delete"} {
-		if strings.Contains(strings.ToLower(fix), word) {
-			t.Errorf("the fix says %q: %s", word, fix)
-		}
-	}
-	if !strings.Contains(fix, "JACKSTAY_HOME") || !strings.Contains(fix, "still protects") {
-		t.Errorf("the fix names neither the narrowing nor the move: %s", fix)
-	}
-}

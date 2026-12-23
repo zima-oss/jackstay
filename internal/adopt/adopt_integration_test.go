@@ -3,12 +3,15 @@
 package adopt
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/zima-oss/jackstay/internal/sandbox"
 )
 
 // A git work tree with no jackstay.json: the project is the tree's top, and jst adopt starts its jackstay.json.
@@ -153,5 +156,44 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// An apply ends by naming `jst setup` while Claude Code's sandbox is on and may not write what jst needs
+// in the project, and writes no local settings itself.
+func TestAnApplyNamesTheSandboxRepairWhileItIsNeeded(t *testing.T) {
+	root := project(t, map[string]string{"jackstay.json": `{"jackstay_schema": 2, "project": "p"}`})
+	if output, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, output)
+	}
+	account, local := filepath.Join(t.TempDir(), "settings.json"), filepath.Join(root, ".claude", "settings.local.json")
+	saved := sandbox.AccountSettings
+	t.Cleanup(func() { sandbox.AccountSettings = saved })
+	sandbox.AccountSettings = func() string { return account }
+	apply := func() string {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		if code := Run([]string{"--apply", "--autonomy", "prepare", root}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+			t.Fatalf("exit %d: %s%s", code, stdout.String(), stderr.String())
+		}
+		return stdout.String()
+	}
+	if said := apply(); strings.Contains(said, "jst setup") {
+		t.Fatalf("the sandbox is off:\n%s", said)
+	}
+	if err := os.WriteFile(account, []byte(`{"sandbox": {"enabled": true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if said := apply(); !strings.Contains(said, "`jst setup`, run in this project outside the sandbox") || !strings.Contains(said, local) {
+		t.Fatalf("the repair is not named:\n%s", said)
+	}
+	if _, err := os.Lstat(local); err == nil {
+		t.Fatal("adopt wrote the local settings")
+	}
+	if err := os.WriteFile(local, []byte(`{"sandbox": {"filesystem": {"allowWrite": ["`+os.Getenv("JACKSTAY_HOME")+`", "`+root+`/.git/jackstay"]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if said := apply(); strings.Contains(said, "jst setup") {
+		t.Fatalf("the grants are there:\n%s", said)
 	}
 }

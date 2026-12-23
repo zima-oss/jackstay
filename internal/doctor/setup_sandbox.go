@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -8,155 +9,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
-	"github.com/zima-oss/jackstay/internal/adopt/jsondoc"
 	"github.com/zima-oss/jackstay/internal/clonestate"
-	"github.com/zima-oss/jackstay/internal/homedir"
+	"github.com/zima-oss/jackstay/internal/gitcli"
+	"github.com/zima-oss/jackstay/internal/sandbox"
 )
-
-// sandboxChange is what the sandbox repair does to sandbox.filesystem.allowWrite.
-type sandboxChange struct {
-	// Removed are entries that name the jackstay home itself (an earlier setup wrote one): they let
-	// the sandbox write evidence (#59).
-	Removed []string
-	// Added are the grants allowWrite did not cover yet, in SandboxGrants' order.
-	Added []string
-	// Kept are other entries that still let the sandbox write evidence; setup never narrows an
-	// entry it did not write, so the owner does.
-	Kept []string
-}
-
-// errNothingToChange says allowWrite already covers every grant and names no jackstay home.
-var errNothingToChange = errors.New("nothing to change")
-
-// prepareSandbox plans the repair of the account's sandbox settings: it removes allowWrite
-// entries naming the jackstay home itself and adds each grant not yet covered. Every other key and
-// value stays, in its order (the ordered model adopt edits settings with). A deny entry is an
-// owner decision, never something setup removes or overrides. Grants are for projects; an entry
-// that still exposes the evidence of projects or of evidenceProjects is reported as kept. scope
-// chooses the clone folders (CloneGrants).
-func prepareSandbox(settingsPath, stateHome string, projects, evidenceProjects []string, scope CloneScope) ([]byte, []byte, os.FileMode, sandboxChange, error) {
-	var change sandboxChange
-	grants := SandboxGrants(stateHome, projects, scope)
-	original, mode, err := readProfile(settingsPath)
-	if err != nil {
-		return nil, nil, 0, change, err
-	}
-	if len(original) == 0 {
-		return nil, nil, 0, change, fmt.Errorf("settings file is absent or empty")
-	}
-	parsed, err := jsondoc.Parse(original)
-	settings, isObject := parsed.(*jsondoc.Object)
-	if err != nil || !isObject {
-		return nil, nil, 0, change, fmt.Errorf("settings is not a single JSON object with unique keys")
-	}
-	sandbox := settings.Object("sandbox")
-	if sandbox == nil {
-		return nil, nil, 0, change, fmt.Errorf("sandbox is not a JSON object")
-	}
-	if enabled, _ := sandbox.Get("enabled"); enabled != true {
-		return nil, nil, 0, change, fmt.Errorf("sandbox is not explicitly enabled")
-	}
-	filesystem := sandbox.Object("filesystem")
-	if raw, exists := sandbox.Get("filesystem"); exists && filesystem == nil {
-		return nil, nil, 0, change, fmt.Errorf("sandbox.filesystem is not a JSON object (%v)", raw)
-	}
-	if filesystem == nil {
-		filesystem = jsondoc.NewObject()
-	}
-	denied, err := textList(filesystem, "denyWrite")
-	if err != nil {
-		return nil, nil, 0, change, err
-	}
-	for _, grant := range grants {
-		real := realPath(grant)
-		if entry := covering(denied, real); entry != "" {
-			return nil, nil, 0, change, fmt.Errorf("denyWrite entry %q covers %s; review that entry yourself", entry, grant)
-		}
-		if entry := inside(denied, real); entry != "" {
-			return nil, nil, 0, change, fmt.Errorf("denyWrite entry %q is inside %s; review that entry yourself", entry, grant)
-		}
-	}
-	allowed, err := textList(filesystem, "allowWrite")
-	if err != nil {
-		return nil, nil, 0, change, err
-	}
-	home := realPath(stateHome)
-	kept := []any{}
-	for _, raw := range allowed {
-		entry := raw.(string)
-		if namesFolder(entry, home) {
-			change.Removed = append(change.Removed, entry)
-			continue
-		}
-		kept = append(kept, entry)
-	}
-	for _, grant := range grants {
-		if covering(kept, realPath(grant)) == "" {
-			entry := accountRelative(grant)
-			change.Added = append(change.Added, entry)
-			kept = append(kept, entry)
-		}
-	}
-	for _, evidence := range sandboxEvidence(stateHome, append(slices.Clone(projects), evidenceProjects...)) {
-		if entry := exposing(kept, realPath(evidence)); entry != "" && covering(denied, realPath(evidence)) == "" {
-			change.Kept = appendOnce(change.Kept, entry)
-		}
-	}
-	if len(change.Removed) == 0 && len(change.Added) == 0 {
-		return original, original, mode, change, errNothingToChange
-	}
-	filesystem.Set("allowWrite", kept)
-	sandbox.Set("filesystem", filesystem)
-	return original, jsondoc.Format(settings), mode, change, nil
-}
-
-// textList is the list of strings at key (none when it is absent).
-func textList(object *jsondoc.Object, key string) ([]any, error) {
-	raw, exists := object.Get(key)
-	if !exists {
-		return nil, nil
-	}
-	list, isList := raw.([]any)
-	if !isList {
-		return nil, fmt.Errorf("sandbox.filesystem.%s is not a list", key)
-	}
-	for _, entry := range list {
-		if _, isText := entry.(string); !isText {
-			return nil, fmt.Errorf("sandbox.filesystem.%s has a non-string entry", key)
-		}
-	}
-	return list, nil
-}
-
-// namesFolder says the entry is the folder itself, or the folder with `/**`.
-func namesFolder(entry, folder string) bool {
-	trimmed := strings.TrimSuffix(strings.TrimSuffix(homedir.Expand(entry), "/**"), "/")
-	return filepath.IsAbs(trimmed) && !strings.ContainsAny(trimmed, "*?[") && realPath(trimmed) == folder
-}
-
-// accountRelative writes a path under the account's home as `~/…`, as people write these
-// entries; Claude Code expands it the same way doctor does (homedir.Expand).
-func accountRelative(path string) string {
-	account := homedir.AccountHome()
-	if rest, found := strings.CutPrefix(path, account+string(filepath.Separator)); found && account != "" {
-		return "~/" + rest
-	}
-	return path
-}
-
-func appendOnce(list []string, item string) []string {
-	for _, present := range list {
-		if present == item {
-			return list
-		}
-	}
-	return append(list, item)
-}
 
 // sandboxDiff shows only the changed allowWrite entries, so unrelated settings and possible
 // private values are not copied into terminal logs or the JSON plan.
-func sandboxDiff(path string, change sandboxChange) string {
+func sandboxDiff(path string, change sandbox.Change) string {
 	var diff strings.Builder
 	fmt.Fprintf(&diff, "  --- %s\n  +++ %s\n  @@ sandbox.filesystem.allowWrite @@\n", path, path)
 	for _, entry := range change.Removed {
@@ -166,6 +28,113 @@ func sandboxDiff(path string, change sandboxChange) string {
 		fmt.Fprintf(&diff, "  +%s\n", strconv.Quote(entry))
 	}
 	return diff.String()
+}
+
+// gitTimeout bounds each question setup asks git.
+const gitTimeout = 10 * time.Second
+
+// excludeLine is the line of the clone's info/exclude that hides the local settings from git.
+const excludeLine = "/" + sandbox.LocalSettings
+
+// planExclude is the change of the clone's info/exclude that keeps the checkout clean once setup has
+// written the project's local settings: nil when git ignores that file already. A file git tracks is
+// refused: a commit would publish one machine's paths.
+func planExclude(clone clonestate.Clone) (*fileEdit, error) {
+	tracked, err := askGit(clone, "ls-files", "--", sandbox.LocalSettings)
+	if err != nil {
+		return nil, err
+	}
+	if tracked != "" {
+		return nil, fmt.Errorf("git tracks %s, and the entries are paths of this machine that a commit would publish: "+
+			"stop tracking it first (`git rm --cached %s`, and commit)", sandbox.LocalSettings, sandbox.LocalSettings)
+	}
+	if ignored, err := gitIgnores(clone); ignored || err != nil {
+		return nil, err
+	}
+	edit := fileEdit{path: filepath.Join(clone.Common, "info", "exclude")}
+	if edit.original, edit.mode, err = readProfile(edit.path); err != nil {
+		return nil, err
+	}
+	text := string(edit.original)
+	if slices.Contains(strings.Split(text, "\n"), excludeLine) {
+		return nil, stillListed(clone)
+	}
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	edit.replacement = []byte(text + excludeLine + "\n")
+	return &edit, nil
+}
+
+// askGit is what git says in the clone's main checkout.
+func askGit(clone clonestate.Clone, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
+	defer cancel()
+	out, err := gitcli.Git{Dir: clone.Main()}.Run(ctx, args...)
+	return string(out), err
+}
+
+// gitIgnores says git ignores the local settings.
+func gitIgnores(clone clonestate.Clone) (bool, error) {
+	_, err := askGit(clone, "check-ignore", "-q", "--", sandbox.LocalSettings)
+	var exit *gitcli.ExitError
+	if errors.As(err, &exit) && exit.Code == 1 {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// stillListed is the refusal when the line in info/exclude does not make git ignore the local
+// settings: it names the rule that wins over it.
+func stillListed(clone clonestate.Clone) error {
+	said, _ := askGit(clone, "check-ignore", "-v", "--", sandbox.LocalSettings)
+	rule, _, _ := strings.Cut(strings.TrimSpace(said), "\t")
+	if rule == "" {
+		rule = "a rule git does not name"
+	}
+	return fmt.Errorf("git would still list %s, whose entries are paths of this machine: the ignore rule %s wins over %s in the clone's "+
+		"info/exclude; change that rule so that git ignores the file", sandbox.LocalSettings, rule, excludeLine)
+}
+
+// applySandbox hides the local settings from git where nothing does yet and asks git whether it
+// worked, makes the grants, adds the clone to the project's known ones, and writes the settings
+// last. When it fails, the line added to info/exclude is taken back. The new settings are staged, and
+// the old ones kept, in the clone's .git/info, never beside the file, where git would list them.
+func applySandbox(item SetupItem) (backup string, err error) {
+	info := filepath.Join(item.clone.Common, "info")
+	if err := os.MkdirAll(info, 0o750); err != nil {
+		return "", err
+	}
+	if item.exclude != nil {
+		if _, err := replaceFile(*item.exclude, "", info); err != nil {
+			return "", err
+		}
+		defer func() {
+			if err == nil {
+				return
+			}
+			back := *item.exclude
+			back.original, back.replacement = back.replacement, back.original
+			if _, undoErr := replaceFile(back, "", info); undoErr != nil {
+				err = fmt.Errorf("%w; and %s could not be taken back out of %s: %w", err, excludeLine, back.path, undoErr)
+			}
+		}()
+	}
+	if ignored, err := gitIgnores(item.clone); err != nil {
+		return "", err
+	} else if !ignored {
+		return "", stillListed(item.clone)
+	}
+	if err := makeGrants(item.grants); err != nil {
+		return "", err
+	}
+	if _, err := clonestate.Remember(item.stateHome, item.clone.Marker, item.clone.Common); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(item.Path), 0o750); err != nil {
+		return "", err
+	}
+	return replaceFile(item.edit, info, info)
 }
 
 // makeGrants makes each grant before the settings name it (a folder, or the lock and its holder

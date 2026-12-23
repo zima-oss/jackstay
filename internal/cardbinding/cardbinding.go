@@ -66,7 +66,7 @@ func hashOf(name string) string {
 // unwritable is a write to the clone folder that failed: what jackstay needs, and what grants it in
 // the one harness jackstay can set up itself.
 func unwritable(folder string, err error) error {
-	return fmt.Errorf("jackstay must be able to write %s (%w); in Claude Code, `jst setup`, run once outside the sandbox, grants it", folder, err)
+	return fmt.Errorf("jackstay must be able to write %s (%w); in Claude Code, `jst setup`, run in this project outside the sandbox, grants it", folder, err)
 }
 
 // plainWord is a word a shell reads back as it is.

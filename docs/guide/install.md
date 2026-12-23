@@ -95,7 +95,7 @@ The install changes nothing outside its prefix. These steps are yours:
 | Step | Where | Needed for |
 |---|---|---|
 | Put `~/.local/bin` on `PATH` | your shell's profile; the script prints the line | running `jst` |
-| `jst setup`: let Claude Code's sandbox write the folders jst needs in `~/.jackstay` | `~/.claude/settings.json` ([Claude Code](claude-code.md#the-sandbox)) | the journal, locks, chat and jobs in sandboxed sessions |
+| `jst setup`, once in each clone: let Claude Code's sandbox write the folders jst needs | the clone's `.claude/settings.local.json` ([Claude Code](claude-code.md#the-sandbox)) | the journal, locks, chat and jobs in sandboxed sessions |
 | `jst adopt --apply`, then commit what it wrote | each project ([Adopting a project](adopt.md)) | the guard hook and the `AGENTS.md` block |
 | Accept Claude Code's trust dialog | the first session in each project | Claude Code loading the hook |
 | Optional: install Codex or Claude Code and sign in | your terminal | review rounds ([Reviews](review.md)) |
@@ -107,19 +107,21 @@ The install changes nothing outside its prefix. These steps are yours:
 
 `jst setup --plan` turns `jst doctor` findings into a setup list. `--json` gives the same list as
 data. Setup can put the installed prefix's `bin` first on `PATH` in zsh, bash, sh, dash or ksh's
-profile. When Claude Code's sandbox is enabled, it can let the sandbox write the folders of the
-jackstay home jst writes from it (logs, locks, chat, jobs, the brief, ids, the trash), each in
-`sandbox.filesystem.allowWrite`, and replace an entry naming the whole home, so evidence (receipts,
-review rounds, the run log) stays read-only there. No deny rule may cover a folder it
-adds. The plan shows the entries removed and added; the settings file keeps its order and gets a
-backup beside it.
+profile. Run in an adopted project where Claude Code's sandbox is on, it can let the sandbox write
+the folders jst writes from it (logs, locks, chat, jobs, the brief, the trash, this project's ids,
+this clone's `.git/jackstay`), each in `sandbox.filesystem.allowWrite` of the main checkout's
+`.claude/settings.local.json`, and replace an entry there naming the whole home, so evidence
+(receipts, review rounds, the run log) stays read-only there. No deny rule may cover a folder it
+adds. The plan shows the entries removed and added, and the line for `.git/info/exclude` when git
+does not ignore the file yet; the settings file keeps its order. Outside a project the sandbox repair
+says to run it in one.
 Other findings carry doctor's manual fix. Fish and other shells need their own configuration,
 so setup only reports their PATH repair.
 
 ```sh
 jst setup --plan --json
 jst setup --yes --select path
-jst setup --yes --select sandbox
+jst setup --yes --select sandbox   # in the project
 ```
 
 The first command reads files only. The other commands apply **only** the selected repair.
@@ -130,10 +132,11 @@ reviewer runs (once per machine), then shows each change and asks before making 
 setup and leaves the install as it is. Without a terminal it says that setup did not start and that
 `jst setup` runs it once `jst` is on your PATH. A release without `jst setup` is told apart, with
 `jst doctor` named instead. Before changing an existing shell profile or Claude Code settings,
-setup shows the change, saves the original content in a unique `*.jackstay-backup-*` file beside
-it and shows that path. It refuses a symlink, an
-unusual file, a profile with a different jackstay PATH entry, malformed settings, or a sandbox
-deny rule that needs an owner's decision. A second run does not append the same entry again.
+setup shows the change, saves the original content in a unique `*.jackstay-backup-*` file (beside
+the profile; in the clone's `.git/info` for the settings) and shows that path. It refuses a symlink,
+an unusual file, a profile with a different jackstay PATH entry, malformed settings, settings git
+tracks, or a sandbox deny rule that needs an owner's decision. A second run does not append the same
+entry again.
 Open a new shell or Claude Code session after a change, then run `jst doctor` again.
 
 Before the repairs, setup on a terminal asks, once per machine, who merges a project's changes and

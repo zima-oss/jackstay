@@ -30,6 +30,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/install"
 	"github.com/zima-oss/jackstay/internal/layout"
 	"github.com/zima-oss/jackstay/internal/prove"
+	"github.com/zima-oss/jackstay/internal/sandbox"
 	"github.com/zima-oss/jackstay/internal/supervise"
 	"github.com/zima-oss/jackstay/internal/telemetry"
 	"github.com/zima-oss/jackstay/internal/telemetry/journal"
@@ -63,6 +64,12 @@ type Report struct {
 	Facts    map[string]any `json:"facts"`
 	Problems []Finding      `json:"problems"`
 	Notes    []Finding      `json:"notes"`
+
+	// sandbox is what the sandbox checks judged, for the jackstay home and the clone here, which
+	// `jst setup` plans its repair from.
+	sandbox sandbox.Scope
+	home    string
+	clone   clonestate.Clone
 }
 
 // problem adds a problem: what is wrong, and its fix. Every call names a fix
@@ -85,8 +92,9 @@ type Inputs struct {
 	Now       time.Time
 	// Version is the running binary's identity.
 	Version string
-	// Home is jackstay's home.
-	Home string
+	// Home is jackstay's home, or HomeErr why there is none (JACKSTAY_HOME is not absolute).
+	Home    string
+	HomeErr error
 	// Settings is Claude Code's settings file of the account.
 	Settings string
 	// GuardSpans are the guard's command spans of the window, every project's, from the journal.
@@ -117,9 +125,10 @@ type Inputs struct {
 	Adoption func() (inProject bool, problems, notes []string)
 	// CacheTest is the cache root's `test/` folder, evidence the sandbox may only read ("" skips the check).
 	CacheTest string
-	// CurrentClone is the clone `jst setup` runs in (clonestate.Find), granted with the known ones;
-	// the zero Clone for none (doctor itself judges only the known clones).
-	CurrentClone clonestate.Clone
+	// CurrentClone is the clone around the current folder (sandbox.FindClone), whose project the sandbox
+	// checks judge; the zero Clone for none, or when CurrentCloneErr says why it cannot be told.
+	CurrentClone    clonestate.Clone
+	CurrentCloneErr error
 	// Land is the project around the current folder when it has a `land` section or a scope whose
 	// `ci` names a system (false: none); nil skips the land checks. Its Connect is the only network question doctor asks.
 	Land func() (LandProject, bool)
@@ -194,7 +203,7 @@ func RealInputs(prefix string) Inputs {
 	now := time.Now()
 	inputs := Inputs{Prefix: prefix, Now: now, Version: cli.Identity(), GuardSpans: guardSpans(now),
 		CheckPath: true,
-		Settings:  SettingsPath(),
+		Settings:  sandbox.AccountSettings(),
 		Run: func(argv []string, input []byte) (supervise.Captured, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), prove.Timeout)
 			defer cancel()
@@ -213,9 +222,12 @@ func RealInputs(prefix string) Inputs {
 			return adopt.Check(here)
 		},
 		Land: realLandProject}
-	inputs.Home, _ = homedir.Home()
+	inputs.Home, inputs.HomeErr = homedir.Home()
 	if root, err := homedir.CacheRoot(); err == nil {
 		inputs.CacheTest = filepath.Join(root, "test")
+	}
+	if here, err := os.Getwd(); err == nil {
+		inputs.CurrentClone, inputs.CurrentCloneErr = sandbox.FindClone(here)
 	}
 	inputs.ActiveJst, _ = exec.LookPath("jst")
 	inputs.Mac = runtime.GOOS == "darwin"
@@ -245,32 +257,47 @@ func Diagnose(inputs Inputs) Report {
 	checkLayout(&report, inputs)
 	checkLogs(&report, inputs)
 	checkMarks(&report, inputs)
-	projects := SandboxProjects(inputs.Home, inputs.Expected)
-	report.Facts["sandbox_projects"] = projects
-	if blocked, fix := SandboxBlocks(inputs.Settings, inputs.Home, projects); blocked != "" {
-		report.problem("sandbox-blocks-state", blocked, fix)
-	}
-	var cache []string
-	if inputs.CacheTest != "" {
-		cache = append(cache, inputs.CacheTest)
-	}
-	evidence := EvidenceProjects(inputs.Home, inputs.Expected)
-	report.Facts["evidence_projects"] = evidence
-	report.Facts["cache_test"] = inputs.CacheTest
-	if inputs.CurrentClone.Common != "" {
-		report.Facts["current_clone"] = inputs.CurrentClone
-	}
-	scope := cloneScope(inputs.Home, projects, evidence, inputs.CacheTest, inputs.CurrentClone)
-	if blocked, fix := CloneStateBlocks(inputs.Settings, inputs.Home, projects, scope); blocked != "" {
-		report.problem("sandbox-blocks-clone-state", blocked, fix)
-	}
-	if exposed, fix, _ := SandboxWritesEvidence(inputs.Settings, inputs.Home, evidence, cache...); exposed != "" {
-		report.problem("sandbox-writes-evidence", exposed, fix)
-	}
+	checkSandbox(&report, inputs)
 	checkLock(&report, inputs)
 	checkAdoption(&report, inputs)
 	checkLand(&report, inputs)
 	return report
+}
+
+// checkSandbox reports what Claude Code's sandbox keeps jst from writing in the project here, any
+// project's evidence it may write, and what an earlier setup left in the account's file.
+func checkSandbox(report *Report, inputs Inputs) {
+	if inputs.HomeErr != nil {
+		report.note("sandbox-unchecked", "what Claude Code's sandbox may write is not checked: %v", inputs.HomeErr)
+		return
+	}
+	scope := sandbox.NewScope(inputs.Settings, inputs.Home, inputs.CurrentClone, inputs.Expected, inputs.CacheTest)
+	report.sandbox, report.home, report.clone = scope, inputs.Home, inputs.CurrentClone
+	if inputs.CurrentCloneErr != nil {
+		report.note("clone-unknown", "this checkout's clone cannot be found (%v): what the sandbox may write for this project is not checked", inputs.CurrentCloneErr)
+	}
+	if scope.InProject() {
+		report.Facts["sandbox_settings"] = scope.Local
+	} else if inputs.CurrentClone.Common != "" && scope.Enabled() {
+		report.note("sandbox-no-main-checkout", "Claude Code's sandbox is on and this project's git folder %s is no main checkout's .git (a bare "+
+			"repository, a git folder kept apart, a submodule): jackstay has no %s to write its grants to, so jst may not keep its "+
+			"state in a sandboxed session here. Run those jst commands outside the sandbox.", inputs.CurrentClone.Common, sandbox.LocalSettings)
+	}
+	if blocked, fix := scope.BlocksState(); blocked != "" {
+		report.problem("sandbox-blocks-state", blocked, fix)
+	}
+	if blocked, fix := scope.BlocksCloneState(); blocked != "" {
+		report.problem("sandbox-blocks-clone-state", blocked, fix)
+	}
+	if exposed, fix := scope.WritesEvidence(); exposed != "" {
+		report.problem("sandbox-writes-evidence", exposed, fix)
+	}
+	if left := scope.AccountLeftovers(); len(left) > 0 {
+		report.note("sandbox-account-entries", "sandbox.filesystem.allowWrite of %s has %d entries an earlier `jst setup` added (%s, for one): "+
+			"every project's sessions may write those folders. Once `jst setup` has run in each project, remove them yourself: "+
+			"those under %s and those ending in .git/%s (docs/guide/upgrading.md#sandbox-grants-move-to-the-project).",
+			inputs.Settings, len(left), left[0], inputs.Home, clonestate.FolderName)
+	}
 }
 
 // checkAdoption reports a project that is not up to date with jst: its conflicts, pending changes,
@@ -560,13 +587,13 @@ func checkLock(report *Report, inputs Inputs) {
 	lock := filepath.Join(inputs.LockFolder, flock.FileName)
 	if !canWriteLock(lock) && !canWriteLockFolder(inputs.LockFolder) {
 		report.problem("lock-unwritable", fmt.Sprintf("%s is not writable here: no heavy run can start.", lock),
-			fmt.Sprintf("let this account write %s; inside Claude Code's sandbox, `jst setup` adds the lock and its queue to "+
-				"sandbox.filesystem.allowWrite in %s", inputs.LockFolder, inputs.Settings))
+			fmt.Sprintf("let this account write %s; inside Claude Code's sandbox, `jst setup`, run in the project outside the sandbox, "+
+				"adds the lock and its queue to sandbox.filesystem.allowWrite in its %s", inputs.LockFolder, sandbox.LocalSettings))
 	}
 }
 
 // canWriteLock says the lock file and its queue folder exist and may be written: what a sandbox
-// that grants only them (SandboxGrants) allows, while their folder stays read-only.
+// that grants only them (sandbox.Scope.Grants) allows, while their folder stays read-only.
 func canWriteLock(lock string) bool {
 	info, err := os.Stat(lock)
 	if err != nil || !info.Mode().IsRegular() || unix.Access(lock, unix.W_OK) != nil {

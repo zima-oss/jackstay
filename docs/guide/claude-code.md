@@ -80,12 +80,27 @@ things in `~/.jackstay`. Some it writes while an agent's command runs in the san
 evidence it later trusts (receipts, review rounds, the run log), which the sandbox may
 only read, so an agent cannot record a pass it did not run. `jst test` and `jst review` record
 that evidence, so they run outside the sandbox: inside it, `jst test` runs nothing and says so.
-`jst setup` adds the rest to `sandbox.filesystem.allowWrite` in `~/.claude/settings.json`, one
-set per project it knows: an expected project (`jst doctor --expect`), or one whose guard was
-called in a checkout that still has a `jackstay.json`. When that checkout is gone (a removed
-worktree), a known clone whose main checkout has a `jackstay.json` counts; a project whose guard
-was last called by a jackstay before 0.7.0 counts when it has receipts. A directory that is no
-project gets no folder and no grant; its journal goes under `.all`.
+`jst setup --yes --select sandbox`, run in a project, lets the sandbox write the rest: it adds the
+folders below to `sandbox.filesystem.allowWrite` in `.claude/settings.local.json` of the clone's main
+checkout.
+
+- **Run it once in each clone**, outside the sandbox, from any folder or linked worktree of it.
+  Claude Code applies that file in the main checkout, its subdirectories and its linked worktrees.
+- **Why the local file.** The entries are paths of one machine, and they widen what a sandboxed
+  command may write outside the repository, which each person decides: so not the committed
+  `.claude/settings.json`. `jst setup` refuses a local file git tracks, and adds the file to
+  `.git/info/exclude` when git does not ignore it yet; where a rule in a `.gitignore` wins over that
+  line, it names the rule and writes nothing.
+- **Why not `~/.claude/settings.json`.** An entry there opens one project's folders to the sessions
+  of every other. jackstay never writes that file, and does not count an entry there as this
+  project's. Nor does it count one in the committed `.claude/settings.json`, which does not reach a
+  session opened in a subdirectory.
+- **A session reaches its own project only.** A sandboxed `jst` command on another project (`cd
+  ../other && jst id next T`) cannot write that project's folders. Open the session there, or run the
+  command outside the sandbox.
+- **Whether the sandbox is on** is read as Claude Code does: the local file decides, then the
+  project's `.claude/settings.json`, then `~/.claude/settings.json`; the lists of all three are
+  merged. `jst setup` never turns it on or off.
 
 | Path under `~/.jackstay` | Why jst writes it from a sandboxed command |
 |---|---|
@@ -95,31 +110,34 @@ project gets no folder and no grant; its journal goes under `.all`.
 | `.all/chat`, `.all/session-chat` | chat commands |
 | `.all/context-brief` | `jst brief save` |
 | `<project>/ids` | `jst id next` |
-| `<project>/clones` | `jst start` adds its clone to the project's known clones |
+| `<project>/clones` | `jst start` adds its clone to the project's known clones, by which `jst tidy --projects` knows the project is used |
 | `.trash` | `jst discard` |
 
-Each known clone of a project also has a **clone folder**, `.git/jackstay` in its main checkout
+Each clone of a project also has a **clone folder**, `.git/jackstay` in its main checkout
 (`git rev-parse --git-common-dir` and `/jackstay`): what every worktree of that clone shares and
 what goes with the clone, never evidence: the locks of branch names and cards that `jst start`
-takes, and the cards each branch is bound to. A session started in a linked worktree may write only that worktree, so `jst setup` adds
-each known clone's folder to `allowWrite` too, and the folder of the clone it runs in. A clone
-becomes known when `jst start` or `jst adopt --apply` runs in it, or when `jst setup` applies the
-sandbox repair there (a plan, or another repair, writes nothing); a clone that is gone is left out.
-When `jst start` adds a clone whose folder the sandbox may not write yet, it names the folder and
-says that `jst setup`, run once outside the sandbox, grants it. While the folder cannot be written,
-`jst start` makes no branch (exit 1).
+takes, and the cards each branch is bound to. A session started in a linked worktree may write only
+that worktree, so `jst setup` adds this clone's folder too. When `jst start` first runs in a clone
+whose folder the sandbox may not write yet, it names the folder and the `jst setup` that grants it.
+While the folder cannot be written, `jst start` makes no branch (exit 1).
 
-`jst doctor` reports `sandbox-blocks-state` when one of them is not writable (a new project, say:
-run `jst setup` again), `sandbox-blocks-clone-state` when a known clone's folder is not, and `sandbox-writes-evidence` when an entry lets the sandbox write evidence,
-such as the whole `~/.jackstay` an earlier setup added; `jst setup` replaces that entry, keeping a
-backup of the settings. What else runs outside the sandbox:
+In a project whose sandbox is on, `jst doctor` reports `sandbox-blocks-state` when the local
+file does not let it write one of the folders above, and `sandbox-blocks-clone-state` when it does not
+for this clone's folder; outside a project it says nothing of either. A checkout nested in a project,
+with no `jackstay.json` of its own, is outside it. A clone with no main checkout (a bare repository's
+worktree, a submodule) has no local file to write, which `jst doctor` notes. It reports
+`sandbox-writes-evidence` when an entry of any of the three files lets the sandbox write evidence,
+such as the whole `~/.jackstay`: `jst setup` replaces that entry in the local file, and you change it
+in the others. Entries an earlier `jst setup` left in `~/.claude/settings.json` are a note
+([how to remove them](upgrading.md#sandbox-grants-move-to-the-project)). What else runs outside the
+sandbox:
 
 | Command | Inside the sandbox |
 |---|---|
 | `jst tidy --fix` | keeps every worktree: the sandbox hides other processes, so it cannot prove a worktree unused |
 | `jst tidy --projects --fix` | exit 2: `~/.jackstay` is read-only there |
 | `jst procs stop`, a stop of something the sandbox did not start | refused by the system; jackstay names what to run outside |
-| `jst lock` | exit 2 when the lock is not writable: run `jst setup` |
+| `jst lock` | exit 2 when the lock is not writable: run `jst setup` in the project |
 | `jst test`, any form that runs something | runs nothing: it records evidence the sandbox may only read |
 | `jst review` | refused, exit 6, when the reviewer cannot save its login or state (`~/.codex` for Codex, its state file for Claude Code); its rounds are evidence too |
 
@@ -146,9 +164,9 @@ in `review.use`. Rounds, verdicts and the `review` section: [Reviews](review.md)
 |---|---|
 | A hook error on every Bash call, and commands run unchecked | `jst-guard` is not at the path the settings name (127). Install, or fix the path. |
 | `jst doctor`: `guard-never-called` / `expected-never-called` | No session has called the hook: the project's settings are not loaded (trust dialog), or the path is wrong. |
-| `jst doctor`: `sandbox-blocks-state` | jst cannot keep its logs, locks, chat or jobs in sandboxed sessions; run `jst setup`, which adds only the folders listed above. |
-| `jst doctor`: `sandbox-blocks-clone-state` | `jst start` in a sandboxed session cannot take the locks or write the card bindings kept in a known clone's `.git/jackstay`; run `jst setup` once outside the sandbox. |
-| `jst doctor`: `sandbox-writes-evidence` | the sandbox may write evidence (receipts, review rounds, the run log); run `jst setup` to replace a whole-home entry, or narrow a broader one yourself. |
+| `jst doctor`: `sandbox-blocks-state` | jst cannot keep its logs, locks, chat or jobs in this project's sandboxed sessions; run `jst setup` in the project, outside the sandbox: it adds only the folders listed above. |
+| `jst doctor`: `sandbox-blocks-clone-state` | `jst start` in a sandboxed session cannot take the locks or write the card bindings kept in this clone's `.git/jackstay`; run `jst setup` in the clone, outside the sandbox. |
+| `jst doctor`: `sandbox-writes-evidence` | the sandbox may write evidence (receipts, review rounds, the run log); the fix names each entry and its file: `jst setup` replaces a whole-home entry in the project's local file, and you change the others. |
 | `jst test`: `Run it outside the sandbox.` | the run records evidence the sandbox may only read; run that command outside it. |
 | The guard says `config-unusable` | `jackstay.json` cannot be used (broken, or newer than the installed jst reads); the built-in rules still apply. Run `jst check`. The guard says it about every 10 minutes in a session (two calls at once may both say it). |
 

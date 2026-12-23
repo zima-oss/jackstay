@@ -19,10 +19,8 @@ script prints the line to add; add it, open a new terminal, then check the machi
 jst doctor
 ```
 
-Each problem it reports is followed by a `fix:` line. If you use Claude Code with its sandbox on,
-run `jst setup`: it lets the sandbox write the folders jst needs there and keeps evidence such as
-receipts read-only to it, so `jst test` and `jst review` run outside the sandbox
-([Claude Code](claude-code.md#the-sandbox)). To read the script first, or to install another way:
+Each problem it reports is followed by a `fix:` line. To read the script first, or to install another
+way:
 [Install](install.md).
 
 ## 2. Adopt a project
@@ -38,7 +36,11 @@ git commit -m "Adopt jackstay"
 ```
 
 You now have a `jackstay.json`, a block in `AGENTS.md` that tells agents which `jst` commands to
-use, and the guard hook in `.claude/settings.json`. Profiles, conflicts and later updates:
+use, and the guard hook in `.claude/settings.json`. If you use Claude Code with its sandbox on, also
+run `jst setup` here, once in each clone: it lets the sandbox write the folders jst needs, in your own
+`.claude/settings.local.json`, and keeps evidence such as receipts read-only to it, so `jst test` and
+`jst review` run outside the sandbox ([Claude Code](claude-code.md#the-sandbox)). Profiles, conflicts and
+later updates:
 [Adopting a project](adopt.md).
 
 ## 3. Run your tests through jackstay
