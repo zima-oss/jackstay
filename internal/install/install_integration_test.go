@@ -609,16 +609,28 @@ func TestAFailedSigningAgainLeavesTheLiveBinary(t *testing.T) {
 	}
 }
 
+// damageLive puts a damaged file in the live binary's place and gives it. A new file, not a write to
+// the old one: the proof's guard may have its recorder still running that, and Linux refuses to write
+// to a running program.
+func damageLive(t *testing.T, prefix string) (string, os.FileInfo) {
+	t.Helper()
+	binary, _ := liveBinary(t, prefix)
+	if err := os.Remove(binary); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binary, []byte("damaged"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return liveBinary(t, prefix)
+}
+
 func TestSameVersionRepairsADamagedLiveBinaryWithoutSigning(t *testing.T) {
 	prefix := t.TempDir()
 	first, _, stderr := options(prefix, binaries["1111111"])
 	if code := Install(first); code != 0 {
 		t.Fatalf("first install exited %d: %s", code, stderr)
 	}
-	binary, before := liveBinary(t, prefix)
-	if err := os.WriteFile(binary, []byte("damaged"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	_, before := damageLive(t, prefix)
 	again, stdout, stderr := options(prefix, binaries["1111111"])
 	if code := Install(again); code != 0 || !strings.Contains(stdout.String(), "repaired") {
 		t.Fatalf("repair exited %d: %s %s", code, stdout, stderr)
@@ -729,10 +741,7 @@ func TestALiveSignatureThatDoesNotVerifyIsSignedAgain(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
 	signingHome(t, owner)
-	binary, before := liveBinary(t, prefix)
-	if err := os.WriteFile(binary, []byte("damaged"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	binary, before := damageLive(t, prefix)
 	again, stdout, stderr := options(prefix, binaries["1111111"])
 	var calls [][]string
 	signing := copyAdHocUntilSigned(fakeCodesign("", signedDisplay, &calls), &calls)
