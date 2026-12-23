@@ -250,7 +250,7 @@ func TestBoundAndGone(t *testing.T) {
 	run("branch", "team/b")
 	expect("made again after the removal", nil, nil)
 	write(t, place, `{"branch":"feat"`)
-	if found, err := Bound(ctx, git); err == nil || !strings.Contains(err.Error(), place) || !strings.Contains(err.Error(), "`jst cards unbind --branch feat`") {
+	if found, err := Bound(ctx, git); err == nil || !strings.Contains(err.Error(), place) || !strings.Contains(err.Error(), "`jst cards unassign --branch feat`") {
 		t.Fatalf("a broken file of an existing branch: %v %v", found, err)
 	}
 }

@@ -125,7 +125,7 @@
           "type": "string"
         },
         "exclusive": {
-          "description": "Says whether a card held by a branch checked out in the clone is refused to another branch (exit 3) by `jst cards bind` and `jst start --card` (schema 6; default false: they bind it and name the holder). `--exclusive` or `--shared` of the call goes first. Read from the committed file on `cards.branch`.",
+          "description": "Says whether a card held by a branch checked out in the clone is refused to another branch (exit 3) by `jst cards assign` and `jst start --card` (schema 6; default false: they bind it and name the holder). `--exclusive` or `--shared` of the call goes first. Read from the committed file on `cards.branch`.",
           "type": "boolean"
         },
         "exempt_branches": {

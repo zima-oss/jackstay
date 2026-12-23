@@ -161,7 +161,7 @@ to paste (`card-line-incomplete`, [implementation.md](implementation.md) section
 base has landed it since that commit left it. `--closes` writes the `--card` cards `ID (closes)`, `--closes ID` (repeatable) only that
 one; each card's file in the merge must then say `done` or `verified` (`card-closes-open`).
 Without `--card`, the cards the branch is bound to (written by
-`jst start --card` or `jst cards bind`, [implementation.md](implementation.md) section 8.5) stand in for it: their line
+`jst start --card` or `jst cards assign`, [implementation.md](implementation.md) section 8.5) stand in for it: their line
 is read first in the union of the commits' lines, so a card or a `(closes)` a commit gives is kept
 (on an open change, the union replaces its Card line), and with `--body-file` it is added as
 `--card`'s is. Without `--closes`, an open change or a `--body-file` keeps its description, so a

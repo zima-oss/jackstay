@@ -151,7 +151,7 @@ jst cards next --stage R2
 jst stage show R2
 ```
 
-- `jst cards show ID` is one card: its fields, the branches bound to it (`jst start --card`, `jst cards bind`),
+- `jst cards show ID` is one card: its fields, the branches bound to it (`jst start --card`, `jst cards assign`),
   those that hold it (checked out in a worktree of this clone), the batches that take it in, and each
   change that landed for it.
 - `jst cards next` lists the ready cards: their state is `ready`, no landing closed them, they have no `blocked_on`, and

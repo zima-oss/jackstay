@@ -42,7 +42,7 @@ moved", never re-checked, and the refusal names what it looked for.
                    with the lines to paste (card-line-incomplete), unless the base has landed it
                    since that commit left it (a lower stacked branch, squash-merged)
                    Without --card, the cards the branch is bound to (jst start --card, jst cards
-                   bind) stand in for it, unless cards.binding_defaults is false: they join the
+                   assign) stand in for it, unless cards.binding_defaults is false: they join the
                    commits' lines in a new change request's description; an open one, or a
                    --body-file, is left as it is unless --closes is given. The base must have a
                    cards section; where its cards.unit is commit, none is taken

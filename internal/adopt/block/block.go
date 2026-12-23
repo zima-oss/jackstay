@@ -102,7 +102,7 @@ var items = []item{
 			"  event; `jst review check BASE..REV --task NAME` says if it is clear.\n" +
 			"  Before calling a finding a blocker, check its rating: an unusual one blocks only with an ordinary-work path.")},
 	{id: "mcp", commands: []string{"mcp"}, wanted: always, text: mcpText},
-	{id: "cards", commands: []string{"lint pr", "lint range", "cards", "start", "cards held", "cards bind", "cards unbind", "cards show", "cards next", "stage show"}, wanted: hasSection("cards"), text: cardsText},
+	{id: "cards", commands: []string{"lint pr", "lint range", "cards", "start", "cards held", "cards assign", "cards unassign", "cards show", "cards next", "stage show"}, wanted: hasSection("cards"), text: cardsText},
 	{id: "cards-from-review", commands: []string{"cards new"}, wanted: func(config map[string]any) bool {
 		series, _ := section(config, "cards")["series"].(string)
 		template, _ := section(config, "cards")["template"].(string)
@@ -390,7 +390,7 @@ func cardsText(config map[string]any) string {
 		"; `jst cards ID` shows what landed per card.\n" +
 		"  A new card keeps `\"commits\": []`: its commits are the `Card:` lines, never written into the card.\n" +
 		"- **A branch's cards**: `jst start NAME --card ID` binds a new branch to cards,\n" +
-		"  `jst cards bind ID --branch NAME` an existing one, and `jst cards unbind` takes cards off it;\n  "
+		"  `jst cards assign ID --branch NAME` an existing one; `jst cards unassign` takes cards off it;\n  "
 	if section(config, "land") != nil {
 		text += "`jst land` names bound cards in the `Card:` line (off: `cards.binding_defaults`\n  or `--no-binding-defaults`); "
 	}

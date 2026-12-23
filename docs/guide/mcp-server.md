@@ -28,7 +28,7 @@ inside it is refused with `not_a_checkout`, and nothing runs.
 | Status | `status.repository` (`jst status`), `status.doctor` (`jst doctor`) |
 | Branches | `branch.start` (`jst start NAME --card ID`) |
 | Batches | `batch.new`, `batch.add`, `batch.show`, `batch.blame` (`jst batch`) |
-| Cards | `cards.new_from_review` (`jst cards new --from-review`), `cards.held`, `cards.bind`, `cards.unbind`, `cards.show`, `cards.next` (`jst cards`) |
+| Cards | `cards.new_from_review` (`jst cards new --from-review`), `cards.held`, `cards.assign`, `cards.unassign`, `cards.show`, `cards.next` (`jst cards`) |
 | Stages | `stage.show` (`jst stage show`) |
 | Tests | `test.list`, `test.last`, `test.run` (a scope, `changed` or `uncovered`) |
 | Checks | `checks.status`, `checks.wait` |
@@ -99,11 +99,11 @@ or where the project sets `cards.exclusive`, it is refused instead: exit 3 (`hel
 (`busy`) is a lock another command held for five minutes; nothing was made.
 `cards.held` lists the held cards (`card`, `branch`, `worktree`).
 
-`cards.bind` binds a branch that is already there, one a harness made with `git worktree add`, say:
+`cards.assign` binds a branch that is already there, one a harness made with `git worktree add`, say:
 `branch` names it (default: the one checked out in `repo`). It judges a held card as `branch.start`
 does and answers in the call: `report` gives `branch`, `cards` (all it is bound to now) and `held`, and
 on exit 3 `error`, `branch` and `held`. `unreadable` beside `held` names binding files that may hide a
-holder. `cards.unbind` takes out the
+holder. `cards.unassign` takes out the
 `cards` given, or all without them, and works after the branch is deleted.
 
 `cards.show`, `cards.next` and `stage.show` give in `report` what `jst cards show`, `jst cards next` and

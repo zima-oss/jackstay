@@ -1,6 +1,6 @@
 // Package branch is `jst sync` (this branch brought up to date with the default branch, merge only),
 // `jst start` (a new branch and worktree on the default branch as fetched), `jst cards held`
-// (the cards bound to a branch checked out in this clone), `jst cards bind` and `jst cards unbind`:
+// (the cards bound to a branch checked out in this clone), `jst cards assign` and `jst cards unassign`:
 // docs/design/implementation.md section 8.5; and `jst batch` (slices gathered on one branch, one
 // commit each: section 8.7, batch.go). Exit 0 done or nothing to do; 1 a
 // conflict (the files named, the merge left to resolve or abort), branches moved apart, git
@@ -34,8 +34,8 @@ func init() {
 		cli.Command{Name: "sync", Summary: "bring this branch up to date with the default branch", Usage: syncHelp, Run: runSync},
 		cli.Command{Name: "start", Summary: "a new branch and its worktree on the default branch as fetched", Usage: startHelp, Run: runStart},
 		cli.Command{Name: "cards held", Summary: "the cards a branch checked out in this clone is bound to", Usage: heldHelp, Run: runHeld},
-		cli.Command{Name: "cards bind", Summary: "bind a branch to the cards it is work for", Usage: bindHelp, Run: runBind},
-		cli.Command{Name: "cards unbind", Summary: "take cards, or all, out of a branch's binding", Usage: unbindHelp, Run: runUnbind},
+		cli.Command{Name: "cards assign", Summary: "bind a branch to the cards it is work for", Usage: assignHelp, Run: runAssign},
+		cli.Command{Name: "cards unassign", Summary: "take cards, or all, out of a branch's binding", Usage: unassignHelp, Run: runUnassign},
 		cli.Command{Name: "batch new", Summary: "a batch: a branch that gathers slices as one commit each", Usage: batchNewHelp, Run: runBatchNew},
 		cli.Command{Name: "batch add", Summary: "add a slice to this batch as one commit, or its new commits again", Usage: batchAddHelp, Run: runBatchAdd},
 		cli.Command{Name: "batch show", Summary: "a batch's members, cards, commits and pull request", Usage: batchShowHelp, Run: runBatchShow},

@@ -1,5 +1,5 @@
 // Package cardbinding is a branch's binding to the cards it is work for, which `jst start NAME
-// --card ID` and `jst cards bind` write (docs/design/implementation.md, section 8.5): one file per
+// --card ID` and `jst cards assign` write (docs/design/implementation.md, section 8.5): one file per
 // bound branch in the clone folder, `<git common dir>/jackstay/bindings/<hash of the branch's name>.json`, holding
 // `{"branch": NAME, "cards": [ID, ...]}`. It lives there and nowhere else, never in git's
 // configuration, which a harness's sandbox often may not write. It is written and removed only by
@@ -72,10 +72,10 @@ func unwritable(folder string, err error) error {
 // plainWord is a word a shell reads back as it is.
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
 
-// UnbindCommand is the command that removes ids (none: the whole binding, whatever its file holds)
+// UnassignCommand is the command that removes ids (none: the whole binding, whatever its file holds)
 // from branch's binding, for a message: a name a shell would read otherwise is quoted.
-func UnbindCommand(branch string, ids ...string) string {
-	words := "jst cards unbind"
+func UnassignCommand(branch string, ids ...string) string {
+	words := "jst cards unassign"
 	for _, word := range append(slices.Clone(ids), "--branch", branch) {
 		if !plainWord.MatchString(word) {
 			word = "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
@@ -199,7 +199,7 @@ func Cards(ctx context.Context, git Git, branch string) ([]string, error) {
 	}
 	found, err := read(place, spelling)
 	if err != nil {
-		return nil, fmt.Errorf("the cards of branch %s cannot be read: %w (`%s` removes it)", branch, err, UnbindCommand(branch))
+		return nil, fmt.Errorf("the cards of branch %s cannot be read: %w (`%s` removes it)", branch, err, UnassignCommand(branch))
 	}
 	if found == nil {
 		return nil, nil
@@ -263,7 +263,7 @@ func Bound(ctx context.Context, git Git) ([]Binding, error) {
 		}
 		one, err := read(filepath.Join(folder, name), spelling)
 		if err != nil {
-			return nil, fmt.Errorf("the cards of branch %s cannot be read: %w (`%s` removes it)", branch, err, UnbindCommand(branch))
+			return nil, fmt.Errorf("the cards of branch %s cannot be read: %w (`%s` removes it)", branch, err, UnassignCommand(branch))
 		}
 		if one != nil {
 			found = append(found, Binding{Branch: branch, Cards: one.Cards})
@@ -320,7 +320,7 @@ func Listed(ctx context.Context, git Git, branch string) (string, error) {
 // Lock takes the clone-wide lock of a branch name, waiting until ctx ends: an exclusive flock on
 // `<git common dir>/jackstay/locks/branch-<hash of the name's Key>.lock`, which the kernel gives back
 // when the process ends however it ends. The error is ErrBusy when ctx ended first. `jst start` holds
-// it while it makes the branch and writes its binding, `jst cards bind` and `jst cards unbind` while
+// it while it makes the branch and writes its binding, `jst cards assign` and `jst cards unassign` while
 // they change the binding, and `jst tidy --fix` while it deletes the branch and removes the binding,
 // so none sees another half done: a binding is only ever written or removed by the one holding the
 // name.
@@ -346,7 +346,7 @@ var LockWaiting = func(branch string) {}
 // release; when one cannot be taken, those taken are given back. `jst start --card` holds them,
 // after the name's Lock, from its look at the held cards (Held) to its worktree on the new branch,
 // so of two starts of one card under different names, the later sees the earlier as a holder; an
-// exclusive `jst cards bind` holds them from that look to its write. Every holder of more than one
+// exclusive `jst cards assign` holds them from that look to its write. Every holder of more than one
 // of these locks takes the name's first and the cards' in sorted order: none waits for a lock while
 // holding one that a waiter for its own holds.
 func LockCards(ctx context.Context, git Git, ids []string) ([]*flock.File, error) {

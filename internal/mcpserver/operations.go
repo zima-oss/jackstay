@@ -38,8 +38,8 @@ const (
 	opBranchStart      = "branch.start"
 	opCardsFromReview  = "cards.new_from_review"
 	opCardsHeld        = "cards.held"
-	opCardsBind        = "cards.bind"
-	opCardsUnbind      = "cards.unbind"
+	opCardsAssign      = "cards.assign"
+	opCardsUnassign    = "cards.unassign"
 	opCardsShow        = "cards.show"
 	opCardsNext        = "cards.next"
 	opStageShow        = "stage.show"
@@ -453,7 +453,7 @@ var operations = []operation{
 			return result, text, nil
 		}},
 	{name: opCardsHeld, title: "Held cards",
-		description: "`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start and cards.bind of a held card bind it and name the holder, or refuse it when exclusive); held lists them as card, branch and worktree. Reads local git state only.",
+		description: "`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start and cards.assign of a held card bind it and name the holder, or refuse it when exclusive); held lists them as card, branch and worktree. Reads local git state only.",
 		properties:  map[string]field{"repo": repoField},
 		output: withOutput(map[string]any{"held": map[string]any{"type": "array", "description": "the held cards (empty: none), once listed",
 			"items": holdingSchema}}),
@@ -473,8 +473,8 @@ var operations = []operation{
 			}
 			return listed, text, nil
 		}},
-	{name: opCardsBind, title: "Bind a branch to cards",
-		description: "`jst cards bind ID... --json`: add cards to those a branch of this clone is bound to; land.plan, land.run and batch.add take the bound cards. Exit 0 (`bound`, bound already too): report gives `branch`, `cards` (all it is bound to now) and `held`, the other branches that hold a card asked for. With exclusive, or where the project sets `cards.exclusive` and shared is not given, a held card is refused: exit 3 (`held`), nothing is written, and report gives `error`, `branch` and `held`. `unreadable`, beside held, lists binding files that could not be read and may hide a holder. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: no such branch, a detached HEAD without branch, `cards.branch` or `release.base`, a card with no file, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only; nothing is fetched.",
+	{name: opCardsAssign, title: "Assign cards to a branch",
+		description: "`jst cards assign ID... --json`: bind a branch of this clone to cards, beside those it is bound to already; land.plan, land.run and batch.add take the bound cards. Exit 0 (`bound`, bound already too): report gives `branch`, `cards` (all it is bound to now) and `held`, the other branches that hold a card asked for. With exclusive, or where the project sets `cards.exclusive` and shared is not given, a held card is refused: exit 3 (`held`), nothing is written, and report gives `error`, `branch` and `held`. `unreadable`, beside held, lists binding files that could not be read and may hide a holder. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: no such branch, a detached HEAD without branch, `cards.branch` or `release.base`, a card with no file, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only; nothing is fetched.",
 		properties: map[string]field{"repo": repoField, "cards": arrayField("the cards the branch is work for", cardIDField, 1, 16),
 			"branch": bindingBranch, "exclusive": exclusiveField, "shared": sharedField},
 		required: []string{"cards"}, output: withReport([]string{"failed", "invalid", "held", "busy", "unexpected"}, map[string]any{
@@ -484,25 +484,25 @@ var operations = []operation{
 				"description": "binding files that could not be read and may hide a holder"}}),
 		idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			words, problem := bindWords("bind", input)
+			words, problem := assignWords("assign", input)
 			if problem != nil {
 				return nil, "", problem
 			}
-			return server.run(input, opCardsBind, words, true)
+			return server.run(input, opCardsAssign, words, true)
 		}},
-	{name: opCardsUnbind, title: "Unbind a branch",
-		description: "`jst cards unbind [ID...] --json`: take cards, or without cards all, out of a branch's binding; the branch may be deleted already. Exit 0 (`unbound`, a card it was not bound to included): report gives `branch`, `cards` (those it is still bound to) and `removed`. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: a detached HEAD without branch, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only.",
+	{name: opCardsUnassign, title: "Unassign a branch's cards",
+		description: "`jst cards unassign [ID...] --json`: take cards, or without cards all, out of a branch's binding; the branch may be deleted already. Exit 0 (`unbound`, a card it was not bound to included): report gives `branch`, `cards` (those it is still bound to) and `removed`. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: a detached HEAD without branch, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only.",
 		properties: map[string]field{"repo": repoField, "cards": arrayField("the cards to take out (default: all)", cardIDField, 1, 16),
 			"branch": bindingBranch},
 		output: withReport([]string{"failed", "invalid", "busy", "unexpected"}, map[string]any{"branch": map[string]any{"type": "string", "description": "the branch"},
 			"cards": cardListSchema("those the branch is still bound to"), "removed": cardListSchema("those taken out")}),
 		destructive: true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			words, problem := bindWords("unbind", input)
+			words, problem := assignWords("unassign", input)
 			if problem != nil {
 				return nil, "", problem
 			}
-			return server.run(input, opCardsUnbind, words, true)
+			return server.run(input, opCardsUnassign, words, true)
 		}},
 	{name: opCardsShow, title: "A card",
 		description: "`jst cards show ID --json`: report gives one card: `state`, `stage`, `depends_on`, `blocked_on`, `bound_branches`, `held_by`, `batches`, `landings` (a list, each with `closes`), `front_matter`, and `source`: `cards.branch` as last fetched, or `branch B` for a card whose file is only on a branch bound to it. `depends_on_unreadable`, items of `depends_on` that are no text, is there only when there are any. Exit 2 (`invalid`): no such card, a project with no `cards` section, or a shallow clone. Local git only; the host is not asked.",
@@ -1029,7 +1029,7 @@ func bindingWords(input arguments) []string {
 	return []string{"--no-binding-defaults"}
 }
 
-// heldWords is the flag of `jst start` and `jst cards bind` for a held card.
+// heldWords is the flag of `jst start` and `jst cards assign` for a held card.
 func heldWords(input arguments) ([]string, *opError) {
 	switch {
 	case input.Exclusive && input.Shared:
@@ -1042,8 +1042,8 @@ func heldWords(input arguments) ([]string, *opError) {
 	return nil, nil
 }
 
-// bindWords are the words of `jst cards VERB`, bind or unbind, for input.
-func bindWords(verb string, input arguments) ([]string, *opError) {
+// assignWords are the words of `jst cards VERB`, assign or unassign, for input.
+func assignWords(verb string, input arguments) ([]string, *opError) {
 	words := append([]string{"cards", verb}, input.Cards...)
 	if input.Branch != "" {
 		words = append(words, "--branch", input.Branch)

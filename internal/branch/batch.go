@@ -326,7 +326,7 @@ func (here repo) takeBound(ctx context.Context, request addRequest, checkout con
 	bound, unread := cardbinding.Cards(ctx, here.git, slice)
 	unbound := unread == nil && len(bound) == 0
 	if request.closes && unbound {
-		return boundToSlice{}, refused("--closes finishes the cards %s is bound to (`jst start --card`, `jst cards bind`), and it is bound to none", slice)
+		return boundToSlice{}, refused("--closes finishes the cards %s is bound to (`jst start --card`, `jst cards assign`), and it is bound to none", slice)
 	}
 	policy, err := landed.ReadPolicy(here.git, checkout)
 	if err != nil {

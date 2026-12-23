@@ -678,7 +678,7 @@ Run in the batch's checkout, clean, with nothing under way. The first add of SLI
 one commit (git merge --squash, never a rebase) whose message is --subject (or, for a slice of one
 commit, that commit's subject), one
 Card line naming every card the slice's commits name and the cards SLICE is bound to (jst start
---card, jst cards bind; not when cards.binding_defaults is false), the slice's revert lines, and
+--card, jst cards assign; not when cards.binding_defaults is false), the slice's revert lines, and
 "Batch-member: SLICE@TIP". Adding SLICE again, after review fixes, applies only what it gained since
 the tip the batch holds (git merge-tree --merge-base, git 2.40 or later), as one commit
 "Batch: update SLICE" with the new commits' Card lines and the new Batch-member line; when the slice
@@ -891,7 +891,7 @@ moved", never re-checked, and the refusal names what it looked for.
                    with the lines to paste (card-line-incomplete), unless the base has landed it
                    since that commit left it (a lower stacked branch, squash-merged)
                    Without --card, the cards the branch is bound to (jst start --card, jst cards
-                   bind) stand in for it, unless cards.binding_defaults is false: they join the
+                   assign) stand in for it, unless cards.binding_defaults is false: they join the
                    commits' lines in a new change request's description; an open one, or a
                    --body-file, is left as it is unless --closes is given. The base must have a
                    cards section; where its cards.unit is commit, none is taken
@@ -1669,12 +1669,12 @@ example: jst help test last
 | [`jst release publish`](#jst-release-publish) | the release workflow's step: make, tag and publish a landed release |
 | [`jst release yank`](#jst-release-yank) | mark a release yanked, as an entry for a pull request |
 | [`jst cards`](#jst-cards) | what landed per card, read from history |
-| [`jst cards bind`](#jst-cards-bind) | bind a branch to the cards it is work for |
+| [`jst cards assign`](#jst-cards-assign) | bind a branch to the cards it is work for |
 | [`jst cards held`](#jst-cards-held) | the cards a branch checked out in this clone is bound to |
 | [`jst cards new`](#jst-cards-new) | a card made from a review's finding |
 | [`jst cards next`](#jst-cards-next) | the ready cards whose dependencies are closed, with who holds each |
 | [`jst cards show`](#jst-cards-show) | one card: its fields, bound branches, holders, batches and landings |
-| [`jst cards unbind`](#jst-cards-unbind) | take cards, or all, out of a branch's binding |
+| [`jst cards unassign`](#jst-cards-unassign) | take cards, or all, out of a branch's binding |
 | [`jst stage show`](#jst-stage-show) | a stage's cards: state, wave, holders, batches and landings, with next and blocked |
 | [`jst lint pr`](#jst-lint-pr) | a pull request's Card lines, its changelog entry and the tree's rules |
 | [`jst lint range`](#jst-lint-range) | every commit in A..B has valid Card lines |
@@ -1891,19 +1891,20 @@ shape.
 example: jst cards W-012 W-013
 ```
 
-### jst cards bind
+### jst cards assign
 
 Bind a branch to the cards it is work for.
 
 ```text
-usage: jst cards bind ID... [--branch NAME] [--exclusive | --shared] [--json]
+usage: jst cards assign ID... [--branch NAME] [--exclusive | --shared] [--json]
 
-Add the cards to those the branch is bound to; jst land names bound cards in the Card: line. Each
-card needs a file in cards.dir, at the branch's tip or on cards.branch as last fetched (nothing is
-fetched); cards.dir, cards.id and cards.exclusive are those of the committed jackstay.json on
-cards.branch. A card another branch holds (bound to it and checked out in a worktree of this clone:
-jst cards held) is bound too, and stdout has a line "card held", the card, the branch and its
-worktree, separated by tabs. Two binds made before either branch is checked out do not see each other.
+Bind the branch to the cards, beside those it is bound to already; jst land names bound cards in the
+Card: line. Each card needs a file in cards.dir, at the branch's tip or on cards.branch as last
+fetched (nothing is fetched); cards.dir, cards.id and cards.exclusive are those of the committed
+jackstay.json on cards.branch. A card another branch holds (bound to it and checked out in a
+worktree of this clone: jst cards held) is bound too, and stdout has a line "card held", the card,
+the branch and its worktree, separated by tabs. Two assigns made before either branch is checked out
+do not see each other.
   --branch NAME  the branch (default: the checked-out one; a detached HEAD needs it)
   --exclusive    refuse a card another branch holds (exit 3, those lines on stdout, nothing written),
                  whatever cards.exclusive says
@@ -1922,7 +1923,7 @@ release.base, a card with no card file, a project with no cards section); 3 a ca
 binding is exclusive; 4 another command held the lock of the branch or of a card for 30 seconds;
 5 git answered in an unexpected shape. Except at 0, nothing was written.
 
-example: jst cards bind T-140 --branch fix-parser
+example: jst cards assign T-140 --branch fix-parser
 ```
 
 ### jst cards held
@@ -1933,11 +1934,11 @@ The cards a branch checked out in this clone is bound to.
 usage: jst cards held [--json]
 
 The cards held in this clone, one line each: card, branch, worktree. A card is held while a branch
-bound to it (jst start --card, jst cards bind) is checked out in a worktree of this clone, the main
-checkout included. jst start --card and jst cards bind of a held card bind it and name the branch
-and the worktree holding it; with --exclusive or cards.exclusive they refuse it (exit 3). Nothing is
-stored: once the worktree is gone, or has another branch checked out, that branch no longer holds the
-card. Other clones of the repository are not seen.
+bound to it (jst start --card, jst cards assign) is checked out in a worktree of this clone, the
+main checkout included. jst start --card and jst cards assign of a held card bind it and name the
+branch and the worktree holding it; with --exclusive or cards.exclusive they refuse it (exit 3).
+Nothing is stored: once the worktree is gone, or has another branch checked out, that branch no
+longer holds the card. Other clones of the repository are not seen.
   --json   as JSON: a list of {"card", "branch", "worktree"}
 
 exit: 0 listed (none too); 2 the request, git, or a binding that cannot be read, its file named.
@@ -2025,14 +2026,14 @@ output of an unexpected shape.
 example: jst cards show T-140
 ```
 
-### jst cards unbind
+### jst cards unassign
 
 Take cards, or all, out of a branch's binding.
 
 ```text
-usage: jst cards unbind [ID...] [--branch NAME] [--json]
+usage: jst cards unassign [ID...] [--branch NAME] [--json]
 
-Take the cards out of the branch's binding; with no ID, remove the binding, one that cannot be read
+Unbind the branch from the cards; with no ID, remove its whole binding, one that cannot be read
 included. A card the branch is not bound to is said, no failure.
   --branch NAME  the branch, there or deleted (default: the checked-out one; a detached HEAD needs it)
   --json         one JSON object on stdout: {"branch", "cards", "removed"}, cards being those the
@@ -2044,7 +2045,7 @@ and the binding cannot be read; 2 the request (a detached HEAD without --branch,
 cards section); 4 another command held the lock of the branch for 30 seconds; 5 git answered in an
 unexpected shape.
 
-example: jst cards unbind T-140 --branch fix-parser
+example: jst cards unassign T-140 --branch fix-parser
 ```
 
 ### jst stage show

@@ -1474,7 +1474,7 @@ func TestABoundCardTheBaseCannotReadIsRefused(t *testing.T) {
 	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
 	out := land.expect(2, "invalid", "--title", "a feature", "--closes", "T-171a")
 	contains(t, out, "branch feat is bound to T-171a, which is no card ID by the base's `cards.id` (APP-[0-9]+)")
-	contains(t, out, "`jst cards bind ID --branch feat`, `jst cards unbind T-171a --branch feat`")
+	contains(t, out, "`jst cards assign ID --branch feat`, `jst cards unassign T-171a --branch feat`")
 	land.expect(2, "invalid", "--title", "a feature")
 	if land.remoteBranch("feat") != "" || len(land.host.opens) != 0 {
 		t.Fatal("pushed or opened with a binding the base cannot read")

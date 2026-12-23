@@ -28,8 +28,8 @@ of a branch or a card was not free in time.
 | `branch.start` | a run id | no | no | no | yes |
 | `cards.new_from_review` | in the call | no | no | no | no |
 | `cards.held` | in the call | yes | no | yes | no |
-| `cards.bind` | in the call | no | no | yes | no |
-| `cards.unbind` | in the call | no | yes | yes | no |
+| `cards.assign` | in the call | no | no | yes | no |
+| `cards.unassign` | in the call | no | yes | yes | no |
 | `cards.show` | in the call | yes | no | yes | no |
 | `cards.next` | in the call | yes | no | yes | no |
 | `stage.show` | in the call | yes | no | yes | no |
@@ -181,7 +181,7 @@ Result: [a command's result](#a-commands-result), with the new card's `id` and `
 
 ## cards.held
 
-`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start and cards.bind of a held card bind it and name the holder, or refuse it when exclusive); held lists them as card, branch and worktree. Reads local git state only.
+`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start and cards.assign of a held card bind it and name the holder, or refuse it when exclusive); held lists them as card, branch and worktree. Reads local git state only.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
@@ -189,9 +189,9 @@ Result: [a command's result](#a-commands-result), with the new card's `id` and `
 
 Result: [a command's result](#a-commands-result), with `held`, the held cards (`card`, `branch`, `worktree`; empty: none), once listed.
 
-## cards.bind
+## cards.assign
 
-`jst cards bind ID... --json`: add cards to those a branch of this clone is bound to; land.plan, land.run and batch.add take the bound cards. Exit 0 (`bound`, bound already too): report gives `branch`, `cards` (all it is bound to now) and `held`, the other branches that hold a card asked for. With exclusive, or where the project sets `cards.exclusive` and shared is not given, a held card is refused: exit 3 (`held`), nothing is written, and report gives `error`, `branch` and `held`. `unreadable`, beside held, lists binding files that could not be read and may hide a holder. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: no such branch, a detached HEAD without branch, `cards.branch` or `release.base`, a card with no file, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only; nothing is fetched.
+`jst cards assign ID... --json`: bind a branch of this clone to cards, beside those it is bound to already; land.plan, land.run and batch.add take the bound cards. Exit 0 (`bound`, bound already too): report gives `branch`, `cards` (all it is bound to now) and `held`, the other branches that hold a card asked for. With exclusive, or where the project sets `cards.exclusive` and shared is not given, a held card is refused: exit 3 (`held`), nothing is written, and report gives `error`, `branch` and `held`. `unreadable`, beside held, lists binding files that could not be read and may hide a holder. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: no such branch, a detached HEAD without branch, `cards.branch` or `release.base`, a card with no file, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only; nothing is fetched.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
@@ -211,9 +211,9 @@ Result: [a command's result](#a-commands-result), whose `report` has:
 | `held` | the other branches that hold a card asked for (empty: none) |
 | `unreadable` | binding files that could not be read and may hide a holder |
 
-## cards.unbind
+## cards.unassign
 
-`jst cards unbind [ID...] --json`: take cards, or without cards all, out of a branch's binding; the branch may be deleted already. Exit 0 (`unbound`, a card it was not bound to included): report gives `branch`, `cards` (those it is still bound to) and `removed`. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: a detached HEAD without branch, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only.
+`jst cards unassign [ID...] --json`: take cards, or without cards all, out of a branch's binding; the branch may be deleted already. Exit 0 (`unbound`, a card it was not bound to included): report gives `branch`, `cards` (those it is still bound to) and `removed`. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: a detached HEAD without branch, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|

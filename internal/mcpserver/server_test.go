@@ -55,8 +55,8 @@ func TestTheConfirmOperationIsMarkedAMergeAndTheReadersReadOnly(t *testing.T) {
 		opBranchStart:      {false, false, false, true},
 		opCardsFromReview:  {false, false, false, false},
 		opCardsHeld:        {true, false, true, false},
-		opCardsBind:        {false, false, true, false},
-		opCardsUnbind:      {false, true, true, false}, // it removes a binding
+		opCardsAssign:      {false, false, true, false},
+		opCardsUnassign:    {false, true, true, false}, // it removes a binding
 		opCardsShow:        {true, false, true, false},
 		opCardsNext:        {true, false, true, false},
 		opStageShow:        {true, false, true, false},
@@ -416,8 +416,8 @@ func TestNullArgumentsAreRefused(t *testing.T) {
 // The error codes a report's schema lists are those its command's exit statuses have.
 func TestAReportsErrorCodesAreItsCommands(t *testing.T) {
 	for name, want := range map[string][]string{
-		opCardsBind:   {"failed", "invalid", "held", "busy", "unexpected"},
-		opCardsUnbind: {"failed", "invalid", "busy", "unexpected"},
+		opCardsAssign:   {"failed", "invalid", "held", "busy", "unexpected"},
+		opCardsUnassign: {"failed", "invalid", "busy", "unexpected"},
 	} {
 		operation, _ := operationNamed(name)
 		failure, _ := members(operation.output["report"])["error"].(map[string]any)
@@ -431,27 +431,27 @@ func TestAReportsErrorCodesAreItsCommands(t *testing.T) {
 	}
 }
 
-func TestBindWordsAreJstCardsFlags(t *testing.T) {
+func TestAssignWordsAreJstCardsFlags(t *testing.T) {
 	for _, row := range []struct {
 		verb  string
 		input arguments
 		want  []string
 	}{
-		{"bind", arguments{Cards: []string{"T-1", "T-2"}}, []string{"cards", "bind", "T-1", "T-2", "--json"}},
-		{"bind", arguments{Cards: []string{"T-1"}, Branch: "b", Exclusive: true}, []string{"cards", "bind", "T-1", "--branch", "b", "--exclusive", "--json"}},
-		{"bind", arguments{Cards: []string{"T-1"}, Shared: true}, []string{"cards", "bind", "T-1", "--shared", "--json"}},
-		{"unbind", arguments{Branch: "b"}, []string{"cards", "unbind", "--branch", "b", "--json"}},
+		{"assign", arguments{Cards: []string{"T-1", "T-2"}}, []string{"cards", "assign", "T-1", "T-2", "--json"}},
+		{"assign", arguments{Cards: []string{"T-1"}, Branch: "b", Exclusive: true}, []string{"cards", "assign", "T-1", "--branch", "b", "--exclusive", "--json"}},
+		{"assign", arguments{Cards: []string{"T-1"}, Shared: true}, []string{"cards", "assign", "T-1", "--shared", "--json"}},
+		{"unassign", arguments{Branch: "b"}, []string{"cards", "unassign", "--branch", "b", "--json"}},
 	} {
-		if words, problem := bindWords(row.verb, row.input); problem != nil || !slices.Equal(words, row.want) {
+		if words, problem := assignWords(row.verb, row.input); problem != nil || !slices.Equal(words, row.want) {
 			t.Errorf("%+v: words %q (%v), want %q", row.input, words, problem, row.want)
 		}
 	}
-	if _, problem := bindWords("bind", arguments{Cards: []string{"T-1"}, Exclusive: true, Shared: true}); problem == nil || problem.Code != codeInvalidArgument {
+	if _, problem := assignWords("assign", arguments{Cards: []string{"T-1"}, Exclusive: true, Shared: true}); problem == nil || problem.Code != codeInvalidArgument {
 		t.Errorf("exclusive with shared: %v", problem)
 	}
-	// An empty value is no way to say "the default": of unbind it would mean every card.
+	// An empty value is no way to say "the default": of unassign it would mean every card.
 	for _, row := range [][2]string{
-		{opCardsUnbind, `{"cards":[]}`}, {opCardsUnbind, `{"branch":""}`}, {opCardsBind, `{}`}, {opCardsBind, `{"cards":["T-1"],"branch":"--json"}`},
+		{opCardsUnassign, `{"cards":[]}`}, {opCardsUnassign, `{"branch":""}`}, {opCardsAssign, `{}`}, {opCardsAssign, `{"cards":["T-1"],"branch":"--json"}`},
 		{opCardsShow, `{}`}, {opCardsShow, `{"card":"--json"}`}, {opCardsNext, `{"stage":""}`}, {opStageShow, `{"stage":"-x"}`}, {opStageShow, `{"stage":"a\nb"}`},
 	} {
 		operation, _ := operationNamed(row[0])
@@ -460,8 +460,8 @@ func TestBindWordsAreJstCardsFlags(t *testing.T) {
 		}
 	}
 	// A harness names its branches as it likes.
-	bind, _ := operationNamed(opCardsBind)
-	if input, problem := readArguments(bind, json.RawMessage(`{"cards":["T-1"],"branch":"agent/fix-#12+é"}`)); problem != nil || input.Branch != "agent/fix-#12+é" {
+	assign, _ := operationNamed(opCardsAssign)
+	if input, problem := readArguments(assign, json.RawMessage(`{"cards":["T-1"],"branch":"agent/fix-#12+é"}`)); problem != nil || input.Branch != "agent/fix-#12+é" {
 		t.Errorf("a branch of another shape: %q (%v)", input.Branch, problem)
 	}
 }

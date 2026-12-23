@@ -17,7 +17,7 @@ These belong to 0.8.0. Each arrives with a change of its own; the changelog says
   file of it, and names that branch in `source`. None reads a checkout's files or changes anything
   in the repository. A stage summary in `jst status` never changes its exit
   status.
-- **Binding**: `jst cards bind` and `jst cards unbind` for a branch the harness made. The default
+- **Binding**: `jst cards assign` and `jst cards unassign` for a branch the harness made. The default
   branch cannot be bound. Bindings live in the clone's jackstay folder instead of git config, so a
   sandboxed session can write them, and outlive a branch that is deleted and made again until an
   unscoped `jst tidy --fix`.

@@ -1256,7 +1256,7 @@ and what to change. Exit 0 nothing
 finished is left; 1 something finished stays or a removal failed; 2 a wrong request. Not seen:
 stashes, other hosts, a process holding a file from elsewhere.
 
-### 8.5 `jst sync`, `jst start` and `jst cards bind`
+### 8.5 `jst sync`, `jst start` and `jst cards assign`
 
 ([W-007](../decisions/W-007-tools-from-the-usage-study.md)).
 **`jst sync` merges only** ([W-019](../decisions/W-019-repeated-findings-mean-redesign.md)):
@@ -1299,18 +1299,18 @@ branch and of the remote come from the checkout's file, whose `cards` and `githu
 both be usable (else exit 2): a mistake in `github` never means another remote's copy. Nothing is fetched for it: `jst start` reads
 after its own fetch. A card's file is looked for at the commit the branch starts from, then on that
 branch (`Policy.CardFiles`). The branches the policy lets no card be bound to are `cards.branch` and
-`release.base` (exit 2). `jst start --card`, `jst cards bind` and `jst cards unbind` read the policy
+`release.base` (exit 2). `jst start --card`, `jst cards assign` and `jst cards unassign` read the policy
 as last fetched (a start after its own fetch) and refuse (exit 2) a project with no `cards` section
 there. `jst land` reads it after its fetch of the base, whose remote it asks first when the base is
 `cards.branch` (`ReadPolicyFetched`), and `jst batch add` as last fetched.
 
-**`jst cards bind ID...`** binds a branch that is there (`--branch`, else the checked-out one; a
+**`jst cards assign ID...`** binds a branch that is there (`--branch`, else the checked-out one; a
 detached HEAD without it is exit 2) to more cards, the union written whole and nothing written when
 it has them all. It judges the cards as a start does, at the branch's tip, read under the name's lock:
 what held the name before may have made the branch again elsewhere. Git failing to answer is exit 1,
 in the policy and the card files too; exit 2 is what the caller can correct. With `--json`,
 `unreadable` lists the binding files that may hide a holder, so `held` never passes for complete.
-**`jst cards unbind`** takes the given cards, or all, out of the binding. The
+**`jst cards unassign`** takes the given cards, or all, out of the binding. The
 branch need not exist, and without IDs the file goes whatever it holds, so the errors about a file
 that cannot be read name this command. With `--json` each prints one object, errors
 included (`{"error": {"code", "message"}}`), and says errors and notes on stderr too. Neither writes
@@ -1330,7 +1330,7 @@ lists (`cardbinding.Listed`), when there is one. `jst start` checks the new bran
 `<git common dir>/jackstay/locks/branch-<hash of the name>.lock` (`cardbinding.Lock`, the shared
 `internal/flock` file lock), which the kernel gives back when the process ends, however it ends.
 Only its holder makes or deletes the branch of that name, or writes or removes its binding, so
-none of `jst start`, `jst cards bind`, `jst cards unbind` and `jst tidy --fix` sees another half done.
+none of `jst start`, `jst cards assign`, `jst cards unassign` and `jst tidy --fix` sees another half done.
 `jst start`:
 
 1. takes the lock (waiting for a tidy or another start that holds it), then, with `--card`, each
@@ -1358,17 +1358,17 @@ out). Nothing is stored and nothing expires: the lease is derived each time from
 the worktree list (`cardbinding.Held`), so removing the worktree (`jst tidy --fix`) ends that hold,
 and a bound branch with no worktree holds nothing. Other clones have their own bindings and worktrees
 and are not seen: two clones can each start one card. `jst cards held [--json]` lists what is held.
-`cards.exclusive` (off by default) makes a held card a refusal: `jst start --card` and `jst cards bind`
+`cards.exclusive` (off by default) makes a held card a refusal: `jst start --card` and `jst cards assign`
 exit 3, print a `card held` line per holder (card, branch, worktree, tab-separated) and write
-nothing, and stderr names the `jst cards unbind` that ends each hold. `--exclusive` or `--shared` of
+nothing, and stderr names the `jst cards unassign` that ends each hold. `--exclusive` or `--shared` of
 the call goes before the key. When a checked-out branch's binding cannot be read, an exclusive
-command exits 1 and names the file. Only checked-out branches count, so two binds made before either
-branch is checked out both pass. A shared bind takes no card lock, so an exclusive one at the same
+command exits 1 and names the file. Only checked-out branches count, so two assigns made before either
+branch is checked out both pass. A shared assign takes no card lock, so an exclusive one at the same
 moment may miss it.
 A card has a clone-wide lock beside the names' (`card-<hash of the ID>.lock`,
 `cardbinding.LockCards`): `jst start --card` takes its cards' after the name's, in sorted order,
 and holds them from its look at the held cards to its worktree, so of two starts of one card under
-two names the second waits, then names the first as a holder. An exclusive `jst cards bind` holds them
+two names the second waits, then names the first as a holder. An exclusive `jst cards assign` holds them
 from that look to its write. Whatever takes more than one of
 these locks takes the name's first and the cards' in sorted order, so none waits while holding a
 lock its waiter holds; `jst tidy --fix` takes no card lock (removing a worktree only ends a hold).
@@ -1409,16 +1409,16 @@ cards for it unless a flag or `cards.binding_defaults` says no ([land.md](land.m
 
 **A branch that goes without jst.** Its binding stays: a branch deleted and made again under the name
 (a harness restoring a worktree) is bound as before, and `git branch -m` leaves the binding on the
-old name (`jst cards bind --branch NEW` binds the new one). `jst start` removes it when it takes the
-name, `jst cards unbind --branch NAME` when asked, and `jst tidy --fix` with neither `--branch`
+old name (`jst cards assign --branch NEW` binds the new one). `jst start` removes it when it takes the
+name, `jst cards unassign --branch NAME` when asked, and `jst tidy --fix` with neither `--branch`
 nor `--worktree` sweeps the bindings of all gone branches (a plain `jst tidy` notes them), looking for
 each branch again under its name's lock just before the removal. A known limit: a branch git makes
 between that look and the removal, without jst's lock, loses its binding.
 
 Exit for `jst sync` and `jst start`: 0 done or nothing to do; 1 a conflict or git refused; 2 the
-request; for a start also 3 a held card refused, 4 a lock not free in time. `jst cards bind` and
-`jst cards unbind`: 0 done; 1 git refused, or the clone folder or a binding cannot be used; 2 the
-request; 3 held (bind); 4 busy; 5 git answered in an unexpected shape.
+request; for a start also 3 a held card refused, 4 a lock not free in time. `jst cards assign` and
+`jst cards unassign`: 0 done; 1 git refused, or the clone folder or a binding cannot be used; 2 the
+request; 3 held (assign); 4 busy; 5 git answered in an unexpected shape.
 
 ### 8.6 `jst owner`
 
