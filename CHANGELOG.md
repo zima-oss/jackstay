@@ -196,6 +196,10 @@ What changed in each jackstay release, newest first. The form follows
   repeat while the first call is under way (`request_in_progress`); after a server that died before it
   recorded the end, the repeat says the outcome is unknown (a `lost` run, `outcome_unknown`). A key is
   remembered as long as a run: the newest 50 of the project, for 7 days.
+- The preset `jackstay:files/secrets@1`, for a project to list in `extends`: `.env`, `.env.*`, `*.p8`,
+  `*.p12`, `*.pfx`, `*.pem`, `*.key`, `*.mobileprovision` and `*.provisionprofile` are `keep`, so
+  `jst tidy` keeps a landed worktree that holds one, except inside a disposable folder. Nothing lists
+  it by itself, and an unclassified ignored file is salvaged as before (#272).
 
 ### Changed
 
@@ -241,6 +245,16 @@ What changed in each jackstay release, newest first. The form follows
   adds. Any other git on PATH is used as before.
 - Every release and candidate on GitHub has a description: its page in `docs/releases`, this
   changelog's section and links to what changed.
+- `paths.classes` has one rule: a path's class is the first with an entry that covers it, in the order
+  `disposable`, `keep`, `salvage`. How specific an entry is no longer counts. So a `keep` or `salvage`
+  name stands beside disposable names (`"*.p8": "keep"` with `jackstay:os/macos@1`), and a kept name
+  is kept in a salvage folder too. `jst check` refuses only a `keep` or `salvage` entry that a
+  disposable one covers as written (`web/node_modules` beside `node_modules`). **Paths can change
+  class in a file of schema 5 or 6**: a disposable name inside a kept or salvage folder
+  (`vault/node_modules` under `"vault/**": "keep"`) is now disposable, as is what a disposable glob
+  covers beside a wildcard one (`web/cache` and `web/*/secret`), and a kept path in a more specific
+  salvage folder is now kept: see [upgrading](docs/guide/upgrading.md#upgrading-to-080). Files at
+  schema 4 and below keep every class (#272).
 
 ### Removed
 

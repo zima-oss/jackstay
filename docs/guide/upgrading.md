@@ -84,6 +84,23 @@ forced remove of a worktree with changes, stays.) A file at schema 4 or 5 that s
 `guard.rules.git-worktree` still loads, and the entry has no effect; schema 6 refuses it, and the
 move to 6 drops it with a note. In a file you move by hand, delete the entry.
 
+**Folder classes have one rule.** At schema 5 and 6 a path's class is the first with an entry that
+covers it, in the order `disposable`, `keep`, `salvage`; before, the more specific entry won, then the
+safer class. **A disposable entry always wins, so do not write one that can cover what you keep.**
+Look at your `keep` and `salvage` entries for these changes:
+
+- A disposable name inside a kept or salvage folder is now disposable: `vault/node_modules` under
+  `"vault/**": "keep"`, `dist/.DS_Store` under `"dist/**": "keep"`. `jst tidy` deletes it with a landed
+  worktree. If something there must stay, take the name out of the disposable ones and write the
+  folders that can go (`"web/node_modules": "disposable"`).
+- Where a disposable glob and a `keep` or `salvage` one overlap through wildcards, the overlap is now
+  disposable: `web/cache/secret` under `"web/cache": "disposable"` and `"web/*/secret": "keep"`. Write
+  the folders of `web/cache` that can go instead.
+- A kept path in a more specific salvage folder is now kept: `.omc/plans/x.p8` under
+  `".omc/plans": "salvage"` and `"*.p8": "keep"`.
+
+Files at schema 4 and below keep every class; the move to 5 or 6 brings the rule.
+
 **Card bindings and Claude Code's sandbox.** `jst start` keeps its locks, and the cards a branch is
 bound to (`--card`), in the clone's `.git/jackstay`, and makes no branch while it cannot write there.
 In a sandboxed Claude Code session, `jst setup`, run once outside the sandbox, grants the folder.

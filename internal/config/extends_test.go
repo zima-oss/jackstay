@@ -340,16 +340,24 @@ func TestGlobCanMatchSecret(t *testing.T) {
 
 func TestPathClasses(t *testing.T) {
 	classes := PathClasses{Classes: map[string]string{
-		".omc/state": PathDisposable, "node_modules": PathDisposable, ".omc/**": PathSalvage,
-		"web/node_modules": PathKeep, "dist": PathDisposable, "**/dist": PathSalvage,
+		".omc/state": PathDisposable, "node_modules": PathDisposable, ".omc/**": PathSalvage, "build": PathDisposable,
+		"web/cache": PathDisposable, "web/*/secret": PathKeep, "*.p8": PathKeep, "vault": PathKeep, "vault/notes": PathSalvage,
 	}}
 	for relative, want := range map[string][2]string{
-		".omc/state/x":           {PathDisposable, ".omc/state"},
-		".omc/plans/p.md":        {PathSalvage, ".omc/**"},
-		"app/node_modules/x":     {PathDisposable, "node_modules"},
-		"web/node_modules/react": {PathKeep, "web/node_modules"},
-		"lib/dist/x.js":          {PathSalvage, "**/dist"},
-		"README.md":              {"", ""},
+		".omc/state/x":         {PathDisposable, ".omc/state"},
+		".omc/plans/p.md":      {PathSalvage, ".omc/**"},
+		"app/node_modules/x":   {PathDisposable, "node_modules"},
+		".omc/node_modules/x":  {PathDisposable, "node_modules"}, // disposable first, in a salvage folder too
+		".omc/plans/x.p8":      {PathKeep, "*.p8"},               // then keep, however specific the salvage entry
+		"build/x.p8":           {PathDisposable, "build"},
+		"a/build/b/x.p8":       {PathDisposable, "build"},
+		"x.p8":                 {PathKeep, "*.p8"},
+		"a/b/x.p8":             {PathKeep, "*.p8"},
+		"web/cache/secret":     {PathDisposable, "web/cache"},
+		"web/other/secret":     {PathKeep, "web/*/secret"},
+		"vault/notes/x":        {PathKeep, "vault"},
+		"vault/node_modules/x": {PathDisposable, "node_modules"},
+		"README.md":            {"", ""},
 	} {
 		class, entry := classes.Class(relative)
 		if class != want[0] || entry != want[1] {
@@ -384,7 +392,7 @@ func TestPathClasses(t *testing.T) {
 func TestPresetsAreValid(t *testing.T) {
 	names := PresetNames()
 	for _, want := range []string{"agents/claude@1", "agents/codex@1", "agents/cursor@1", "agents/omc@1", "agents/omx@1",
-		"build/jvm@1", "build/node@1", "build/python@1", "build/rust@1", "build/swift@1", "legacy@1", "os/macos@1"} {
+		"build/jvm@1", "build/node@1", "build/python@1", "build/rust@1", "build/swift@1", "files/secrets@1", "legacy@1", "os/macos@1"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("no preset %s among %v", want, names)
 		}
@@ -420,33 +428,143 @@ func TestPresetsAreValid(t *testing.T) {
 	}
 }
 
-// A keep or salvage entry that can match a path at or below a disposable one is refused, judged on
-// what the patterns can match; the reverse nesting is fine, and so is every preset, alone with
-// jackstay:legacy@1 and all together.
+// The classes a file of schema 4 or below gives are what they were under the rule before 0.8.0 (the
+// entry with more parts, `**` counting for none, then the safer class), for every path.
+func TestLegacyClassesAreUnchanged(t *testing.T) {
+	before := func(classes PathClasses, relative string) string {
+		found, most := "", -1
+		safety := map[string]int{PathDisposable: 1, PathSalvage: 2}
+		for entry, class := range classes.Classes {
+			parts := 0
+			for _, part := range strings.Split(entry, "/") {
+				if part != "**" {
+					parts++
+				}
+			}
+			if matchPathUnchecked(entry, relative) && (parts > most || parts == most && safety[class] > safety[found]) {
+				found, most = class, parts
+			}
+		}
+		return found
+	}
+	names := []string{".claude", ".cc-writes", ".omc", ".omx", ".codex", "state", "logs", "plans", "node_modules", ".DS_Store", "a.egg-info", "own-x", "x"}
+	for _, regenerable := range []string{"", ".omc", ".claude", "plans", "state", "own-*"} {
+		classes := Config{"jackstay_schema": json.Number("4"), "guard": map[string]any{"regenerable": []any{regenerable}}}.PathClasses()
+		walkPaths(names, 4, func(relative string) {
+			if got, _ := classes.Class(relative); got != before(classes, relative) {
+				t.Errorf("regenerable %q: %s is %q, was %q", regenerable, relative, got, before(classes, relative))
+			}
+		})
+	}
+}
+
+// walkPaths calls visit with every path of up to depth parts made of names.
+func walkPaths(names []string, depth int, visit func(relative string)) {
+	for _, name := range names {
+		visit(name)
+		if depth > 1 {
+			walkPaths(names, depth-1, func(below string) { visit(name + "/" + below) })
+		}
+	}
+}
+
+// The shapes of files that adopters have: accepted, with the preset for secret files too.
+func TestAdoptersFilesAreAccepted(t *testing.T) {
+	for _, each := range []struct{ extends, classes string }{
+		{`"jackstay:build/swift@1","jackstay:os/macos@1","jackstay:agents/claude@1","jackstay:agents/omc@1","jackstay:agents/omx@1"`,
+			`"dist/**":"keep",".worktrees/**":"keep",".idea/**":"salvage","xcuserdata":"disposable","node_modules":"disposable","tmp":"disposable"`},
+		{`"jackstay:build/node@1","jackstay:os/macos@1","jackstay:agents/claude@1","jackstay:agents/omc@1"`,
+			`"lib":"disposable","dist":"disposable","tmp":"disposable","coverage":"disposable",".worktrees/**":"keep",".claude/worktrees/**":"keep"`},
+	} {
+		for _, extends := range []string{each.extends, each.extends + `,"jackstay:files/secrets@1"`} {
+			for _, schema := range []string{"5", "6"} {
+				merged, _, err := ResolveData([]byte(`{"jackstay_schema":`+schema+`,"extends":[`+extends+`],"paths":{"classes":{`+each.classes+`}}}`), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if found := SectionProblems(merged).Of("paths"); len(found) > 0 {
+					t.Errorf("schema %s, extends [%s]: %v", schema, extends, found)
+				}
+			}
+		}
+	}
+}
+
+// What `jst check` says of keep names beside disposable ones (issue #272).
+func TestKeepNamesBesideDisposableNames(t *testing.T) {
+	for _, each := range []struct {
+		extends, classes string
+		says             string // "" when accepted
+	}{
+		{`"jackstay:os/macos@1"`, `"*.p8":"keep"`, ""},
+		{`"jackstay:os/macos@1"`, `".env":"keep"`, ""},
+		{`"jackstay:os/macos@1"`, `"dist":"keep"`, ""},
+		{``, `"build":"disposable","*.p8":"keep"`, ""},
+		{``, `"*.p8":"keep"`, ""},
+		{`"jackstay:os/macos@1"`, `"**/*.p8":"keep"`, "write \"*.p8\": a name without `/` matches at any depth"},
+		{`"jackstay:build/node@1"`, `"node_modules":"keep"`, ""},
+		{`"jackstay:build/node@1","jackstay:os/macos@1"`, `"node_modules":"keep"`, ""},
+		{`"jackstay:build/python@1"`, `"venv":"keep"`, ""},
+		{`"jackstay:os/macos@1"`, `"**/secrets/*.p8":"keep"`, ""},
+		{``, `"[!.]*.p8":"disposable","key.p8":"keep"`, "the disposable entry \"[!.]*.p8\" covers it"},
+		{`"jackstay:build/node@1"`, `"web/node_modules":"keep"`, "\"web/node_modules\" (\"keep\") never applies: the disposable entry \"node_modules\" covers it"},
+	} {
+		merged, _, err := ResolveData([]byte(`{"jackstay_schema":6,"extends":[`+each.extends+`],"paths":{"classes":{`+each.classes+`}}}`), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := SectionProblems(merged).Of("paths")
+		if each.says == "" && len(found) > 0 || each.says != "" && (len(found) != 1 || !strings.Contains(found[0], each.says)) {
+			t.Errorf("extends [%s], classes {%s}: %q, want %q", each.extends, each.classes, found, each.says)
+		}
+	}
+}
+
+// The preset for secret files stands beside every other shipped preset.
+func TestSecretsPresetStandsBesideEveryOther(t *testing.T) {
+	for _, name := range PresetNames() {
+		extended := `"jackstay:files/secrets@1","jackstay:` + name + `"`
+		merged, _, err := ResolveData([]byte(`{"jackstay_schema":5,"extends":[`+extended+`]}`), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found := SectionProblems(merged).Of("paths"); len(found) > 0 {
+			t.Errorf("beside %s: %v", name, found)
+		}
+		classes := merged.PathClasses()
+		for _, file := range []string{".env", "web/.env.local", "a/b/key.p8", "cert.p12", "cert.pfx", "tls.pem", "tls.key", "app.mobileprovision", "app.provisionprofile"} {
+			if class, _ := classes.Class(file); class != PathKeep {
+				t.Errorf("beside %s, %s is %q", name, file, class)
+			}
+		}
+	}
+}
+
+// A keep or salvage entry that a disposable one covers as written never applies, and is refused. What
+// two globs could both match is not judged; the reverse nesting is fine, and so is every preset,
+// alone with jackstay:legacy@1 and all together.
 func TestNestedClassesAreRefused(t *testing.T) {
 	for _, pair := range []struct {
 		disposable, other string
 		refused           bool
 	}{
 		{"dist", "dist/keep-me", true},
-		{"dist", "*/notes", true},
-		{"dist", "**/notes", true},
-		{"dist", "d?st/notes", true},
-		{"dist", "notes", true}, // a name can be below any disposable name
-		{"node_modules", "**/node_modules/x", true},
+		{"dist", "**/dist", true},
+		{"dist", "a/dist/notes", true},
 		{"node_modules", "web/node_modules", true},
 		{"[!.]*.egg-info", "pkg.egg-info", true},
-		{"[!.]*.egg-info", "lib/*/notes", true},
 		{"[!.]*.egg-info", "lib/pkg.egg-info/notes", true},
-		{"out/**", "out/keep", true},
+		{"[!.]*.p8", "key.p8", true},
 		{"web/cache", "web/cache/x", true},
-		{".omc/state", ".omc/**", false},
-		{"[!.]*.egg-info", ".claude/**", false},
-		{"[!.]*.egg-info", ".omc/plans", false},
-		{"dist", "web/notes", false},
-		{"dist", "distribution/notes", false},
-		{"web/cache", "web/other", false},
+		{"**/cache", "cache", true},
+		{"dist", "notes", false},
+		{"dist", "*/notes", false},
+		{"dist", "**/notes", false},
+		{"[!.]*.p8", "key*", false},
+		{"web/cache", "web/*/secret", false},
 		{"web/cache", "cache", false},
+		{".omc/state", ".omc/**", false},
+		{"dist", "distribution/notes", false},
 	} {
 		for _, class := range []string{PathKeep, PathSalvage} {
 			classes := map[string]any{pair.disposable: PathDisposable, pair.other: class}
@@ -459,7 +577,7 @@ func TestNestedClassesAreRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if found := SectionProblems(parsed).Of("paths"); len(found) != 1 || !strings.Contains(found[0], "at or below the disposable entry") {
+	if found := SectionProblems(parsed).Of("paths"); len(found) != 1 || !strings.Contains(found[0], "never applies") {
 		t.Errorf("jst check on a keep entry inside a disposable one: %v", found)
 	}
 	classesOf := func(names ...string) map[string]any {
@@ -485,24 +603,42 @@ func TestNestedClassesAreRefused(t *testing.T) {
 	}
 }
 
-// Uniform says whether an entry of another class could apply inside a folder.
+// Uniform is never true of a folder with a path below it of another class, held against every path
+// of a small tree; a disposable folder is always uniform.
 func TestUniform(t *testing.T) {
-	classes := PathClasses{Classes: map[string]string{
-		"dist": PathDisposable, "dist/keep-me": PathKeep, ".claude/**": PathSalvage, ".claude/.cc-writes": PathDisposable,
-		"out": PathDisposable, "**/secret": PathKeep,
-	}}
-	for folder, want := range map[string]bool{
-		"dist": false, "web/dist": false, // `**/secret` could be inside either
-		".claude/.cc-writes": false, ".claude": false,
+	names := []string{"dist", "web", "x.p8", "vault", ".omc", "state", "a"}
+	for _, classes := range []PathClasses{
+		{Classes: map[string]string{"dist": PathDisposable, "*.p8": PathKeep, "vault": PathSalvage}},
+		{Classes: map[string]string{"web/dist": PathDisposable, "vault/**": PathKeep, ".omc/**": PathSalvage, ".omc/state": PathDisposable}},
+		{Classes: map[string]string{"**/state": PathDisposable, "web/*/a": PathKeep, "a/**/dist": PathSalvage}},
+		{Classes: map[string]string{"web": PathSalvage, "web/a": PathKeep, "web/a/dist": PathDisposable}},
+		{Classes: map[string]string{".omc": PathDisposable, "dist": PathDisposable, ".omc/**": PathSalvage, ".omc/state": PathDisposable}, Legacy: true},
 	} {
-		if got := classes.Uniform(folder); got != want {
-			t.Errorf("Uniform(%q) = %v, want %v", folder, got, want)
+		uniform := 0
+		walkPaths(names, 2, func(folder string) {
+			own, _ := classes.Class(folder)
+			got := classes.Uniform(folder)
+			if own == PathDisposable && !got {
+				t.Errorf("%v: %s is disposable and not uniform", classes, folder)
+			}
+			if !got {
+				return
+			}
+			uniform++
+			walkPaths(names, 3, func(below string) {
+				if class, _ := classes.Class(folder + "/" + below); class != own {
+					t.Errorf("%v: %s is uniform and %q, but %s below it is %q", classes, folder, own, below, class)
+				}
+			})
+		})
+		if uniform == 0 {
+			t.Errorf("%v: no folder is uniform", classes)
 		}
 	}
-	delete(classes.Classes, "**/secret")
-	for folder, want := range map[string]bool{"dist": false, "web/dist": true, ".claude/.cc-writes": true, ".claude": false, "out": true} {
+	classes := PathClasses{Classes: map[string]string{"dist": PathDisposable, ".claude/**": PathSalvage, ".claude/.cc-writes": PathDisposable}}
+	for folder, want := range map[string]bool{"web/dist": true, ".claude/.cc-writes": true, ".claude": false, "web": false} {
 		if got := classes.Uniform(folder); got != want {
-			t.Errorf("without **/secret, Uniform(%q) = %v, want %v", folder, got, want)
+			t.Errorf("Uniform(%q) = %v, want %v", folder, got, want)
 		}
 	}
 }

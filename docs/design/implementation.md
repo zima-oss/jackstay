@@ -209,12 +209,13 @@ preset never changes once released: a change ships as `@N+1`. Presets hold only 
 
 **Folder classes (`paths.classes`, schema 5).** An object from path entry to class, so that
 presets merge entry by entry: `disposable` is deleted without a word; `salvage` is moved to the
-trash before a worktree is removed; `keep` keeps the worktree and names the entry. Where several
-entries cover a path, the one with more parts (`**` counting for none) wins, then the safer class
-(keep, salvage, disposable). An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's
+trash before a worktree is removed; `keep` keeps the worktree and names the entry. A path's
+class is the first with an entry that covers it, in the order disposable, keep, salvage; in a file of
+schema 4 or below a disposable name comes last, so that every path keeps the class it had there. An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's
 root (`*`, `?` within a part, `**` for whole parts) and covers what is below what it matches
 (`config.MatchPath`; `config.PathClasses.Class`). The check refuses a malformed glob, one that
-would cover nearly everything, and a disposable one that can match an `.env` file at any depth. A file of schema 4 or below
+would cover nearly everything, a disposable one that can match an `.env` file at any depth, and a
+keep or salvage entry whose text a disposable one covers, since it never applies. A file of schema 4 or below
 has the classes of `jackstay:legacy@1`, the lists held in code before schema 5 (the guard's
 regenerable names, the test cache's regenerable and agent folders, tidy's runtime names and
 paths), plus its `guard.regenerable`. No consumer holds a list of its own: the guard (guard.md
