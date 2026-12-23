@@ -1187,8 +1187,9 @@ is on, `sandbox-no-main-checkout`), the two `blocks` checks are silent and `jst 
 
 Setup writes the local file only: it removes `allowWrite` entries there naming the home itself, makes
 each grant before naming it, adds `/.claude/settings.local.json` to the clone's `info/exclude` first
-when git does not ignore the file, and asks git again: while a rule of a `.gitignore` still wins, it
-names the rule (`git check-ignore -v`), takes its line back and writes nothing. It writes the settings
+when git does not ignore the file, and asks git right before writing: while a rule of a `.gitignore`
+still wins, it names the rule (`git check-ignore -v`) and writes no settings. The line stays whatever
+happens next, since another setup may rely on it by then. It writes the settings
 through the ordered model adopt uses. The backup is kept, and the new content staged, in the clone's
 `.git/info`, where git does not list them; on another file system than the settings, it refuses. It
 refuses a file git tracks, a symbolic link, malformed settings and one that changed since the plan. It never writes the account's

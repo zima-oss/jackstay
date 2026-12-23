@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -391,7 +392,6 @@ func TestTheNewSettingsAreStagedWhereGitDoesNotLook(t *testing.T) {
 		t.Fatalf("exit %d, staged %v: %s", code, staged, stderr)
 	}
 	again := newSetupPlace(t)
-	before := readFile(t, again.exclude)
 	rename = func(from, to string) error {
 		if to == again.local {
 			return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EXDEV}
@@ -402,13 +402,13 @@ func TestTheNewSettingsAreStagedWhereGitDoesNotLook(t *testing.T) {
 	if code != 1 || !strings.Contains(stderr, "another file system") || !strings.Contains(stderr, again.local) {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
-	if _, err := os.Lstat(again.local); err == nil || readFile(t, again.exclude) != before {
-		t.Fatal("a refused repair changed a file")
+	if _, err := os.Lstat(again.local); err == nil {
+		t.Fatal("a refused repair wrote the settings")
 	}
 }
 
-// A rule that wins over info/exclude leaves the file in git's sight: setup names it, takes its line
-// back and writes no settings, also when the line was there before.
+// A rule that wins over info/exclude leaves the file in git's sight: setup names it and
+// writes no settings, also when its line was there before. The line stays.
 func TestTheSandboxRepairRefusesAFileGitWouldStillList(t *testing.T) {
 	for _, exclude := range []string{"own\n", "own\n/.claude/settings.local.json\n"} {
 		place := newSetupPlace(t)
@@ -418,9 +418,52 @@ func TestTheSandboxRepairRefusesAFileGitWouldStillList(t *testing.T) {
 		if code != 1 || !strings.Contains(stderr, ".gitignore:2:!.claude/*.json") {
 			t.Errorf("%q: exit %d: %s", exclude, code, stderr)
 		}
-		if _, err := os.Lstat(place.local); err == nil || readFile(t, place.exclude) != exclude {
-			t.Errorf("%q: a refused repair changed a file: exclude %q", exclude, readFile(t, place.exclude))
+		if _, err := os.Lstat(place.local); err == nil || readFile(t, place.exclude) != "own\n/.claude/settings.local.json\n" {
+			t.Errorf("%q: settings written, or exclude %q", exclude, readFile(t, place.exclude))
 		}
+	}
+}
+
+// Two setups at once: the first adds the exclude line, the second relies on it and writes the
+// settings, and the first then fails. The line stays, or git would list the second's settings.
+func TestAFailedSandboxRepairLeavesTheExcludeLine(t *testing.T) {
+	place := newSetupPlace(t)
+	saved := rename
+	t.Cleanup(func() { rename = saved })
+	rename = func(from, to string) error {
+		err := saved(from, to)
+		if to == place.exclude {
+			rename = saved
+			if code, _, stderr := place.apply(place.Root); code != 0 {
+				t.Errorf("the second setup: exit %d: %s", code, stderr)
+			}
+		}
+		return err
+	}
+	if code, _, stderr := place.apply(place.Root); code != 1 || !strings.Contains(stderr, "file changed while planning") {
+		t.Fatalf("the first setup: exit %d: %s", code, stderr)
+	}
+	if status := place.Git("status", "--porcelain"); status != "" || readFile(t, place.local) == "" {
+		t.Fatalf("git lists %s", status)
+	}
+}
+
+// A plan made while git ignored the file has no exclude edit: the apply asks git all the same.
+func TestTheSandboxRepairAsksGitWhenItWrites(t *testing.T) {
+	place := newSetupPlace(t)
+	write(t, place.exclude, "/.claude/settings.local.json\n")
+	t.Chdir(place.Root)
+	items := planSetup(Diagnose(RealInputs(place.Home)), place.Home, "/bin/zsh").Items
+	index := slices.IndexFunc(items, func(item SetupItem) bool { return item.edit.path == place.local })
+	if index < 0 || items[index].exclude != nil {
+		t.Fatalf("items %+v", items)
+	}
+	write(t, place.exclude, "")
+	if _, err := applySandbox(items[index]); err == nil || !strings.Contains(err.Error(), "git would still list") {
+		t.Fatalf("apply: %v", err)
+	}
+	if _, err := os.Lstat(place.local); err == nil {
+		t.Fatal("the settings were written")
 	}
 }
 

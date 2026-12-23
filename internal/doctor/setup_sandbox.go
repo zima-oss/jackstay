@@ -90,49 +90,39 @@ func stillListed(clone clonestate.Clone) error {
 	said, _ := askGit(clone, "check-ignore", "-v", "--", sandbox.LocalSettings)
 	rule, _, _ := strings.Cut(strings.TrimSpace(said), "\t")
 	if rule == "" {
-		rule = "a rule git does not name"
+		return fmt.Errorf("git would still list %s: no ignore rule names it any more; run setup again", sandbox.LocalSettings)
 	}
 	return fmt.Errorf("git would still list %s, whose entries are paths of this machine: the ignore rule %s wins over %s in the clone's "+
 		"info/exclude; change that rule so that git ignores the file", sandbox.LocalSettings, rule, excludeLine)
 }
 
-// applySandbox hides the local settings from git where nothing does yet and asks git whether it
-// worked, makes the grants, adds the clone to the project's known ones, and writes the settings
-// last. When it fails, the line added to info/exclude is taken back. The new settings are staged, and
-// the old ones kept, in the clone's .git/info, never beside the file, where git would list them.
+// applySandbox makes the grants, adds the clone to the project's known ones, hides the local settings
+// from git where nothing does yet, and writes them last, once git says that it ignores them. A line
+// added to info/exclude stays whatever happens next: another setup may rely on it by then. The new
+// settings are staged, and the old ones kept, in the clone's .git/info, never beside the file, where
+// git would list them.
 func applySandbox(item SetupItem) (backup string, err error) {
-	info := filepath.Join(item.clone.Common, "info")
-	if err := os.MkdirAll(info, 0o750); err != nil {
-		return "", err
-	}
-	if item.exclude != nil {
-		if _, err := replaceFile(*item.exclude, "", info); err != nil {
-			return "", err
-		}
-		defer func() {
-			if err == nil {
-				return
-			}
-			back := *item.exclude
-			back.original, back.replacement = back.replacement, back.original
-			if _, undoErr := replaceFile(back, "", info); undoErr != nil {
-				err = fmt.Errorf("%w; and %s could not be taken back out of %s: %w", err, excludeLine, back.path, undoErr)
-			}
-		}()
-	}
-	if ignored, err := gitIgnores(item.clone); err != nil {
-		return "", err
-	} else if !ignored {
-		return "", stillListed(item.clone)
-	}
 	if err := makeGrants(item.grants); err != nil {
 		return "", err
 	}
 	if _, err := clonestate.Remember(item.stateHome, item.clone.Marker, item.clone.Common); err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(item.Path), 0o750); err != nil {
+	info := filepath.Join(item.clone.Common, "info")
+	for _, folder := range []string{info, filepath.Dir(item.Path)} {
+		if err := os.MkdirAll(folder, 0o750); err != nil {
+			return "", err
+		}
+	}
+	if item.exclude != nil {
+		if _, err := replaceFile(*item.exclude, "", info); err != nil {
+			return "", err
+		}
+	}
+	if ignored, err := gitIgnores(item.clone); err != nil {
 		return "", err
+	} else if !ignored {
+		return "", stillListed(item.clone)
 	}
 	return replaceFile(item.edit, info, info)
 }

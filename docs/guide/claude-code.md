@@ -90,7 +90,7 @@ checkout.
   command may write outside the repository, which each person decides: so not the committed
   `.claude/settings.json`. `jst setup` refuses a local file git tracks, and adds the file to
   `.git/info/exclude` when git does not ignore it yet; where a rule in a `.gitignore` wins over that
-  line, it names the rule and writes nothing.
+  line, it names the rule and writes no settings.
 - **Why not `~/.claude/settings.json`.** An entry there opens one project's folders to the sessions
   of every other. jackstay never writes that file, and does not count an entry there as this
   project's. Nor does it count one in the committed `.claude/settings.json`, which does not reach a
