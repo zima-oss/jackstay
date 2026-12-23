@@ -63,6 +63,10 @@ agents about the new tools, and a workflow is written when its section appears. 
 `--apply` with nothing new leaves the files unchanged. If an apply stops partway, rerun it with the
 same options: it checks the previous attempt against the files on disk and applies the rest.
 
+When Claude Code's sandbox is on and may not yet write what jst needs in this project, `--apply` ends
+by naming `jst setup`, which grants it in your own `.claude/settings.local.json`
+([the sandbox](claude-code.md#the-sandbox)); adopt never writes that file.
+
 Every flag and exit status: `jst adopt --help`.
 
 ## The AGENTS block

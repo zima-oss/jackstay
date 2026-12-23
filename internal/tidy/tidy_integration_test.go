@@ -1280,7 +1280,7 @@ func TestTidySalvagesIntoTheTrashAndRemovesTheWorktree(t *testing.T) {
 		salvage = append(salvage, one.Path+" "+one.Class)
 	}
 	slices.Sort(salvage)
-	if !slices.Equal(salvage, []string{".env unclassified", ".omc/plans/next.md salvage"}) {
+	if !slices.Equal(salvage, []string{".env unclassified", ".omc/plans salvage"}) {
 		t.Errorf("salvage %v", salvage)
 	}
 	if !slices.Contains(got.Disposable, "Pkg/.build") || !slices.Contains(got.Disposable, ".omc/state") {
@@ -1344,6 +1344,44 @@ func TestAKeepClassKeepsTheWorktree(t *testing.T) {
 	got := treeVerdicts(fix.plain(scope{}))["wt-vault"]
 	if got.Remove || !strings.Contains(details(got.Keep), `.omc/vault is keep (paths.classes.".omc/vault" from base.json)`) {
 		t.Errorf("wt-vault: %s", details(got.Keep))
+	}
+}
+
+// A keep name beside disposable ones holds at any depth, in a salvage folder too, but not inside a
+// disposable folder: that is removed with the worktree, whatever is in it (issue #272).
+func TestAKeepNameKeepsTheWorktreeButInADisposableFolder(t *testing.T) {
+	fix := newFixture(t)
+	home := t.TempDir()
+	t.Setenv("JACKSTAY_HOME", home)
+	write(t, filepath.Join(fix.root, "jackstay.json"),
+		`{"jackstay_schema": 5, "extends": ["jackstay:build/swift@1", "jackstay:os/macos@1"], "paths": {"classes": {"*.p8": "keep", ".omc/a": "salvage"}}}`)
+	kept, built := fix.add("kept", nil), fix.add("built", nil)
+	write(t, filepath.Join(kept, ".omc", "a", "b", "signing.p8"), "k\n")
+	write(t, filepath.Join(built, ".build", "out", "signing.p8"), "k\n")
+	found := fix.plain(scope{})
+	got := treeVerdicts(found)
+	if got["wt-kept"].Remove || !strings.Contains(details(got["wt-kept"].Keep), `.omc/a/b/signing.p8 is keep (paths.classes."*.p8" from jackstay.json)`) {
+		t.Errorf("wt-kept: %s", details(got["wt-kept"].Keep))
+	}
+	if !got["wt-built"].Remove {
+		t.Errorf("wt-built: %s", details(got["wt-built"].Keep))
+	}
+	if failures, done := fix.fix(found); failures != 0 {
+		t.Errorf("failures %d: %+v", failures, done)
+	}
+	if _, err := os.Stat(filepath.Join(kept, ".omc", "a", "b", "signing.p8")); err != nil {
+		t.Errorf("the kept key: %v", err)
+	}
+	if _, err := os.Stat(built); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("wt-built is still there: %v", err)
+	}
+	if err := filepath.WalkDir(home, func(place string, _ os.DirEntry, err error) error {
+		if filepath.Base(place) == "signing.p8" {
+			t.Errorf("a copy of a key at %s", place)
+		}
+		return err
+	}); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -1502,7 +1540,7 @@ func TestReviewA9AgentsPlansAndHandoffsAreSalvaged(t *testing.T) {
 	}
 	write(t, filepath.Join(place, ".omc", "plans", "next.md"), "the plan\n")
 	got := treeVerdicts(fix.plain(scope{}))["wt-planned"]
-	if !got.Remove || len(got.Salvage) != 1 || got.Salvage[0].Path != ".omc/plans/next.md" {
+	if !got.Remove || len(got.Salvage) != 1 || got.Salvage[0].Path != ".omc/plans" {
 		t.Errorf("wt-planned: %+v", got)
 	}
 }

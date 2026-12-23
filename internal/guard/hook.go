@@ -258,7 +258,7 @@ func (given call) text(key string) string {
 
 // markSeen marks `<jackstay home>/<project>/guard-seen` for an adopted project: by its time `jst doctor`
 // tells a quiet guard from one that is off; its text is the checkout the guard was called in, by
-// which `jst doctor` and `jst setup` know the folder is an adopted project's (#183).
+// which `jst tidy --projects` knows whether the project is used here (#183).
 func markSeen(projectName, root string) {
 	if projectName == "" || root == "" {
 		return

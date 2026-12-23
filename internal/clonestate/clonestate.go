@@ -8,7 +8,7 @@
 // common dir per line. `jst start`, `jst setup` run inside a checkout and `jst adopt` add the
 // clone they run in; a line is only ever appended (in one write, so a sandbox granted the file
 // alone can add to it), and a line that no longer names a git common dir is left out when read.
-// `jst setup` grants Claude Code's sandbox each known clone's `C`.
+// `jst tidy --projects` keeps the folder of a project with a known clone.
 package clonestate
 
 import (
@@ -130,6 +130,14 @@ func Remember(home, marker, common string) (added bool, err error) {
 type Clone struct {
 	Marker string `json:"project"`
 	Common string `json:"common_dir"`
+}
+
+// Main is the clone's main checkout; "" when it has none (a bare repository, a git dir kept apart).
+func (clone Clone) Main() string {
+	if filepath.Base(clone.Common) != ".git" {
+		return ""
+	}
+	return filepath.Dir(clone.Common)
 }
 
 // Find is the clone around dir, writing nothing; the zero Clone when dir is not inside a project

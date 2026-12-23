@@ -32,10 +32,10 @@ What changed in each jackstay release, newest first. The form follows
   clone, for what belongs to the clone (the locks of branch names and cards, and the card bindings of
   branches). `jst start`,
   `jst adopt --apply` and an applied `jst setup` sandbox repair add the clone they run in to the
-  project's known clones (`~/.jackstay/<project>/clones`); `jst setup` lets Claude Code's sandbox write each known clone's
-  folder and the list, `jst doctor` reports `sandbox-blocks-clone-state` while it may not, and
-  `jst start` says what the folder needs, and that `jst setup` grants it in Claude Code, when it adds
-  a clone whose folder is not granted yet.
+  project's known clones (`~/.jackstay/<project>/clones`); `jst setup`, run in a clone, lets Claude Code's
+  sandbox write its folder and the list, `jst doctor` there reports `sandbox-blocks-clone-state` while
+  it may not, and `jst start` says that `jst setup` grants the folder when it adds a clone whose folder
+  is not granted yet.
 - A `Card:` item can say the change finishes the card: `Card: T-140 (closes)`. `jst land`,
   `jst lint pr` and, for `cards.unit` `commit`, `jst lint range` refuse it while the card's file in
   the tree judged does not say `done` or `verified` (`card-closes-open`); `jst land --closes` writes
@@ -196,9 +196,23 @@ What changed in each jackstay release, newest first. The form follows
   repeat while the first call is under way (`request_in_progress`); after a server that died before it
   recorded the end, the repeat says the outcome is unknown (a `lost` run, `outcome_unknown`). A key is
   remembered as long as a run: the newest 50 of the project, for 7 days.
+- The preset `jackstay:files/secrets@1`, for a project to list in `extends`: `.env`, `.env.*`, `*.p8`,
+  `*.p12`, `*.pfx`, `*.pem`, `*.key`, `*.mobileprovision` and `*.provisionprofile` are `keep`, so
+  `jst tidy` keeps a landed worktree that holds one, except inside a disposable folder. Nothing lists
+  it by itself, and an unclassified ignored file is salvaged as before (#272).
 
 ### Changed
 
+- `jst setup` writes what Claude Code's sandbox may write for jst into the project, not into
+  `~/.claude/settings.json`, which jackstay no longer writes: run it once in each clone, and it changes
+  `.claude/settings.local.json` of the main checkout, for this project's folders and this clone's
+  `.git/jackstay` alone. So a session may no longer write the ids, journal and card bindings of
+  every other project. It adds the file to `.git/info/exclude` when git does not ignore it, and
+  refuses one git tracks. `jst doctor` reads the project's settings files as well as the account's, so it
+  sees a sandbox turned on, or off, for one project; it judges only the project it runs in, counts
+  only the local file's entries, and notes those an earlier setup left there.
+  `jst adopt --apply` names `jst setup` while the sandbox may not write what the project needs. After an
+  upgrade, see [the guide](docs/guide/upgrading.md#sandbox-grants-move-to-the-project) (#273).
 - The block `jst adopt` writes into `AGENTS.md` lists what the branch, batch and card commands do,
   with no order of work, and says a harness may make its own worktrees (W-157, W-158). Run
   `jst adopt --apply` to bring a project's block up to date. The cards item names the check that
@@ -241,6 +255,16 @@ What changed in each jackstay release, newest first. The form follows
   adds. Any other git on PATH is used as before.
 - Every release and candidate on GitHub has a description: its page in `docs/releases`, this
   changelog's section and links to what changed.
+- `paths.classes` has one rule: a path's class is the first with an entry that covers it, in the order
+  `disposable`, `keep`, `salvage`. How specific an entry is no longer counts. So a `keep` or `salvage`
+  name stands beside disposable names (`"*.p8": "keep"` with `jackstay:os/macos@1`), and a kept name
+  is kept in a salvage folder too. `jst check` refuses only a `keep` or `salvage` entry that a
+  disposable one covers as written (`web/node_modules` beside `node_modules`). **Paths can change
+  class in a file of schema 5 or 6**: a disposable name inside a kept or salvage folder
+  (`vault/node_modules` under `"vault/**": "keep"`) is now disposable, as is what a disposable glob
+  covers beside a wildcard one (`web/cache` and `web/*/secret`), and a kept path in a more specific
+  salvage folder is now kept: see [upgrading](docs/guide/upgrading.md#upgrading-to-080). Files at
+  schema 4 and below keep every class (#272).
 
 ### Removed
 
@@ -254,11 +278,6 @@ What changed in each jackstay release, newest first. The form follows
 - `jst land --confirm` and `jst mcp`'s `land.confirm` are refused in a process started under
   `jst test`, `jst review`, `jst land` or `jst batch`: exit 1, and the error code `inside_run`. The
   merge is a person's, and what those run is none.
-- One `jst setup` lets the sandbox write the folders of a project whose guard was last called by a
-  jackstay before 0.7.0, or in a worktree removed since. Setup passed over both without a word, and
-  `jst doctor` asked for another `jst setup` after the next guard call there. The first now counts
-  when it has receipts, the second when a known clone's main checkout has a `jackstay.json`;
-  folders of directories that are no project still get no grant (#269).
 - `jst test -- COMMAND` and `jst out` outside any project keep their output in
   `~/.jackstay/.all/outputs`, and a clean copy of a commit with no `jackstay.json` goes to
   `.all/clean-copies`: no folder is made for the directory's name (#183).

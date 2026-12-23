@@ -128,7 +128,8 @@ The guard's regenerable names are the names your project's `paths.classes` call 
 `jackstay:build/python@1`. A path with such a name in it may be deleted with `rm -r` (inside
 the checkout, a name strictly below its root: a checkout kept under a folder called `build` is not
 deletable for that, nor is that folder), and
-`find . -name <name> -exec rm -rf {} +` (or `-delete`) goes when every `-name` is one. Entries with
+`find . -name <name> -exec rm -rf {} +` (or `-delete`) goes when every `-name` is one. A disposable
+folder goes with all it holds, a file of a `keep` name too. Entries with
 `/` (`web/cache`, `.omc/state`) are not read by the guard: only `jst tidy` and the test cache read
 them.
 

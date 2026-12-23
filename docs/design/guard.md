@@ -119,7 +119,8 @@ again", not "ask the owner".
 - **Regenerable names**: the names (entries without `/`) the project's `paths.classes` call
   `disposable`, its `extends` applied (`config.ClassesAt`). Inside the checkout a name counts only
   strictly below its root, and a path at or above the root never counts by name; entries with `/` are read only by
-  `jst tidy` and the test cache, never by the guard. A file of schema 4 or below, and a repository
+  `jst tidy` and the test cache, never by the guard. In schema 5 and later no other class outranks a
+  disposable name (`implementation.md` section 3.2), so the names are all the guard needs. A file of schema 4 or below, and a repository
   without a `jackstay.json`, has `jackstay:legacy@1`'s (`.build`, `DerivedData`, `node_modules`,
   `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`, `venv`, `htmlcov`,
   `[!.]*.egg-info`, `target`, `.gradle`, `.cc-writes`, `.DS_Store`) and the project's

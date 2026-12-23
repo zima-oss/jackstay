@@ -241,8 +241,8 @@ func TestIgnoredFilesGoByTheirClass(t *testing.T) {
 	how := classing{classes: loaded.PathClasses(), origin: func(entry string) string { return loaded.ClassOrigin(entry, origins) }}
 	found := how.sort(root, []string{".build/", "web/", ".omc/", ".env", "vault/", ".DS_Store"})
 	slices.Sort(found.disposable)
-	// A keep name could match inside any folder, so each is looked into.
-	if !slices.Equal(found.disposable, []string{".build/debug/a.o", ".omc/state/s.json", "web/node_modules/x/index.js"}) {
+	// A keep name could match inside any folder but a disposable one, which is taken whole.
+	if !slices.Equal(found.disposable, []string{".build", ".omc/state", "web/node_modules"}) {
 		t.Errorf("disposable %v", found.disposable)
 	}
 	var salvage []string
@@ -269,7 +269,7 @@ func TestIgnoredFilesGoByTheirClass(t *testing.T) {
 	}
 }
 
-// Without a keep or salvage name, a disposable folder is taken whole.
+// A disposable folder is taken whole.
 func TestADisposableFolderIsTakenWhole(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "web", "node_modules", "x"), 0o750); err != nil {

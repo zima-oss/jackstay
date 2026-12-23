@@ -128,25 +128,31 @@ wrote globs in the last three; `jst adopt --apply --pin` moves them into sets
 never changes once released: a change ships as the next number (`@2`), so `extends` means the same
 after an upgrade. Presets hold only `paths.classes`.
 
-| Preset | `disposable` | `salvage` |
-|---|---|---|
-| `build/swift@1` | `.build`, `DerivedData` | |
-| `build/node@1` | `node_modules` | |
-| `build/python@1` | `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`, `venv`, `htmlcov`, `[!.]*.egg-info` | |
-| `build/jvm@1` | `.gradle`, `target` | |
-| `build/rust@1` | `target` | |
-| `os/macos@1` | `.DS_Store` | |
-| `agents/claude@1` | `.cc-writes` | `.claude/settings.local.json` |
-| `agents/omc@1` | `.omc/state`, `.omc/logs`, `.omc/sessions` | `.omc/plans`, `.omc/handoffs`, `.omc/research`, `.omc/artifacts`, `.omc/ultragoal`, `.omc/notepad.md`, `.omc/project-memory.json` |
-| `agents/omx@1` | `.omx/state`, `.omx/logs`, `.omx/sessions` | `.omx/plans`, `.omx/handoffs` |
-| `agents/codex@1` | | `.codex/**` |
-| `agents/cursor@1` | | `.cursor/**` |
-| `legacy@1` | all of the build, OS and runtime entries above, `.claude/.cc-writes` too | `.claude/**`, `.omc/**`, `.omx/**`, `.codex/**`, `.cursor/**` |
+| Preset | `disposable` | `salvage` | `keep` |
+|---|---|---|---|
+| `build/swift@1` | `.build`, `DerivedData` | | |
+| `build/node@1` | `node_modules` | | |
+| `build/python@1` | `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.venv`, `venv`, `htmlcov`, `[!.]*.egg-info` | | |
+| `build/jvm@1` | `.gradle`, `target` | | |
+| `build/rust@1` | `target` | | |
+| `os/macos@1` | `.DS_Store` | | |
+| `files/secrets@1` | | | `.env`, `.env.*`, `*.p8`, `*.p12`, `*.pfx`, `*.pem`, `*.key`, `*.mobileprovision`, `*.provisionprofile` |
+| `agents/claude@1` | `.cc-writes` | `.claude/settings.local.json` | |
+| `agents/omc@1` | `.omc/state`, `.omc/logs`, `.omc/sessions` | `.omc/plans`, `.omc/handoffs`, `.omc/research`, `.omc/artifacts`, `.omc/ultragoal`, `.omc/notepad.md`, `.omc/project-memory.json` | |
+| `agents/omx@1` | `.omx/state`, `.omx/logs`, `.omx/sessions` | `.omx/plans`, `.omx/handoffs` | |
+| `agents/codex@1` | | `.codex/**` | |
+| `agents/cursor@1` | | `.cursor/**` | |
+| `legacy@1` | all of the build, OS and runtime entries above, `.claude/.cc-writes` too | `.claude/**`, `.omc/**`, `.omx/**`, `.codex/**`, `.cursor/**` | |
 
 `.claude/worktrees` is in no preset: it holds worktrees.
 
+`files/secrets@1` is for a project whose secret files must be neither deleted nor copied into the
+trash: `jst tidy` then keeps a landed worktree that holds one outside a disposable folder, and names
+the file. Nothing lists it for you; without it an ignored `.env` or key is unclassified, and salvaged.
+
 `legacy@1` is what jackstay held in code before schema 5, and what a file of schema 4 or below
-still gets, with its `guard.regenerable` names added as disposable. Its disposable entries are the
+still gets, with its `guard.regenerable` names added as disposable; there a disposable name comes after
+salvage, as it always did. Its disposable entries are the
 union of three lists: the guard's built-in regenerable names (`.build` to `*.egg-info`, written `[!.]*.egg-info`, since `*.egg-info` would match `.env.egg-info`), the test
 cache's regenerable folders (adding `target` and `.gradle`), and tidy's runtime state
 (`.cc-writes`, `.DS_Store`, and `state`, `logs` and `sessions` under `.omc` and `.omx`). Its
@@ -172,12 +178,14 @@ An entry is either:
 - a glob with `/`, anchored at the project's root: `*` and `?` stay within one part, `**` stands
   for zero or more whole parts (`web/**/dist`). It covers what it matches and everything below.
 
-Where several entries cover one path, the most specific wins: the one with more parts, a `**`
-counting for none (`.omc/state` beats `.omc/**`; a name is one part). Between entries as specific,
-the safer class wins: `keep`, then `salvage`, then `disposable`.
+**The first class with an entry that covers the path is its class, asked in this order: `disposable`,
+`keep`, `salvage`.** So a disposable folder is disposable with all it holds: with
+`"build": "disposable"` and `"*.p8": "keep"`, a key at `build/x.p8` is deleted with the folder.
+Everywhere else `*.p8` is kept, in a salvage folder too. And `.omc/state` can be disposable inside a
+salvage `.omc/**`.
 
 `jst check` refuses a malformed glob, a leading or trailing `/`, and one that would cover nearly
-everything (`*`, `?*`, `**/*`). A `disposable` entry must not match an `.env` file at any depth:
+everything (`*`, `?*`, `**/*`, and `**/*.p8`: write `*.p8`, a name matches at any depth). A `disposable` entry must not match an `.env` file at any depth:
 its last part, as a glob, must match no name of the family `.env` and `.env.<anything>` (the check
 is exact, not a sample of names). So not `.env*`, `web/.env.preview`, `.e*`, `*.local`, `**/.env*`,
 `*.egg-info` (it matches `.env.egg-info`: write `[!.]*.egg-info`), nor a glob ending in `**` or `*`
@@ -185,20 +193,10 @@ is exact, not a sample of names). So not `.env*`, `web/.env.preview`, `.e*`, `*.
 matches nothing is fine: build outputs are often absent. Schema 5 no longer reads
 `guard.regenerable`: give those names `"disposable"` in `paths.classes`.
 
-`jst check` also refuses a `keep` or `salvage` entry that can match a path at or below a
-`disposable` one, so a disposable path is disposable throughout. It judges what the patterns can
-match, not their text. Beside a disposable name (no `/`), which can stand at any depth:
-
-- a protected name is always refused (`notes` could be inside any `node_modules`);
-- a protected glob with `/` is refused when a part before its last is `**`, or a part can match the
-  name (`node_modules` refuses `**/node_modules/x`, `web/node_modules` and `*/notes`; for a name
-  that is a glob, such as `[!.]*.egg-info`, any wildcard part can match it). A last `**` is passed
-  over: `.claude/**` is fine.
-
-A disposable glob with `/` covers an entry whose leading parts it matches (`out/**` covers
-`out/keep`). The reverse is fine: a disposable entry inside a salvage or keep one (`.omc/state`
-inside `.omc/**`). To keep one folder of a build output, name the disposable folders beside it
-instead.
+A disposable entry always wins, so do not write one that can cover what you keep. `jst check` refuses
+a `keep` or `salvage` entry that a disposable one covers as written, since it never applies
+(`web/node_modules` beside `node_modules`, `dist/keep-me` beside `dist`); it does not work out what two
+globs could both match. To keep one folder of a build output, name the disposable folders beside it.
 
 Who reads the classes: the guard reads only the disposable names, the entries without `/`, and
 lets `rm -r` delete a path with such a name in it ([guard](guard.md#disposable-classes)); `jst tidy` removes a landed worktree's disposable files with

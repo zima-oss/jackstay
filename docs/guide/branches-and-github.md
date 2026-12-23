@@ -232,7 +232,7 @@ kept.
 - A worktree is removed only with nothing modified, staged or untracked, not locked, and no
   process working in it. Its ignored files go by their class in `paths.classes` (the main
   checkout's `jackstay.json`; see [configuration](configuration.md)):
-  - `disposable` files are removed with the worktree;
+  - `disposable` files are removed with the worktree, and so is all a disposable folder holds;
   - `salvage` files, and ignored files no entry classes, are moved first into one `jst trash` entry
     for the worktree, a folder of the worktree's name holding them with their layout. The entry is
     kept for `trash.keep_days` whatever `trash.keep` says; `jst trash restore ENTRY` puts them back

@@ -19,9 +19,9 @@ const (
 	PathKeep = "keep"
 )
 
-// pathClassRank orders the classes from the least safe to the safest: a tie between entries goes
-// to the safer class.
-var pathClassRank = map[string]int{PathDisposable: 1, PathSalvage: 2, PathKeep: 3}
+// pathClassRank is the order in which the classes are asked for a path: the first with an entry that
+// covers it is the path's (Class).
+var pathClassRank = map[string]int{PathDisposable: 1, PathKeep: 2, PathSalvage: 3}
 
 // SalvageLimitMB is the default of `paths.salvage_limit_mb`, and its bounds.
 const (
@@ -92,41 +92,32 @@ func ClassesAt(folder string) (PathClasses, Config, Origins, error) {
 	return loaded.PathClasses(), loaded, origins, nil
 }
 
-// Class is the class of a path written from the project's root with `/`, and the entry that gave
-// it: ("", "") when no entry covers the path. When several entries cover it, the most specific
-// wins: the one with more parts, a `**` part counting for none (`.omc/state` beats `.omc/**`; a
-// name is one part). Between entries as specific, the safer class wins (keep, then salvage, then
-// disposable), then the entry that sorts first.
+// Class is the class of a path written from the project's root with `/`, and the entry that gave it
+// (the first that sorts): the first class with an entry that covers the path, asked in the order
+// disposable, keep, salvage. ("", "") when no entry covers it.
 func (classes PathClasses) Class(relative string) (string, string) {
-	entries := make([]string, 0, len(classes.Classes))
-	for entry := range classes.Classes {
-		entries = append(entries, entry)
-	}
-	slices.Sort(entries)
-	bestClass, bestEntry, bestParts := "", "", -1
 	relative = strings.Trim(relative, "/")
-	for _, entry := range entries {
+	best := ""
+	for entry := range classes.Classes {
 		// PathClasses left out the entries that cannot be used: no need to judge each again.
 		if relative == "" || !matchPathUnchecked(entry, relative) {
 			continue
 		}
-		class, parts := classes.Classes[entry], entryParts(entry)
-		if parts > bestParts || parts == bestParts && pathClassRank[class] > pathClassRank[bestClass] {
-			bestClass, bestEntry, bestParts = class, entry, parts
+		if best == "" || classes.rank(entry) < classes.rank(best) || classes.rank(entry) == classes.rank(best) && entry < best {
+			best = entry
 		}
 	}
-	return bestClass, bestEntry
+	return classes.Classes[best], best
 }
 
-// entryParts is how specific an entry is: its parts other than `**`.
-func entryParts(entry string) int {
-	count := 0
-	for _, part := range strings.Split(entry, "/") {
-		if part != "**" {
-			count++
-		}
+// rank is an entry's place in the order (pathClassRank). In a file of schema 4 or below a disposable
+// name comes last, as it always has there: `node_modules` or a `guard.regenerable` name does not make
+// what is in an agent's salvage folder disposable.
+func (classes PathClasses) rank(entry string) int {
+	if classes.Legacy && classes.Classes[entry] == PathDisposable && !strings.Contains(entry, "/") {
+		return len(pathClassRank) + 1
 	}
-	return count
+	return pathClassRank[classes.Classes[entry]]
 }
 
 // MatchPath says whether a `paths.classes` entry covers a path written from the project's root with
@@ -204,7 +195,11 @@ func PathEntryProblem(entry string) string {
 			return ""
 		}
 	}
-	return "would cover nearly everything: name at least one folder without a wildcard"
+	problem := "would cover nearly everything: name at least one folder without a wildcard"
+	if name := strings.TrimPrefix(text, "**/"); !strings.Contains(name, "/") && namePatternProblem(name) == "" {
+		problem += fmt.Sprintf(", or write %q: a name without `/` matches at any depth", name)
+	}
+	return problem
 }
 
 // CoversSecret says whether an entry could match an `.env` file itself, at any depth: whether its
@@ -456,10 +451,9 @@ func RegenerableProblem(name string) string {
 	return PathClassProblem(name, PathDisposable)
 }
 
-// nestedClassProblems refuse a `keep` or `salvage` entry that could match a path at or below a
-// `disposable` one, so that a disposable path's subtree is disposable throughout. The judgement is
-// on what the patterns can match, not on their text (coversEntry). The reverse, a disposable entry
-// inside a salvage or keep one (`.omc/state` in `.omc/**`), is fine.
+// nestedClassProblems refuse a `keep` or `salvage` entry that a `disposable` one covers as written
+// (`web/node_modules` beside `node_modules`): disposable comes first (Class), so it never applies.
+// Only the entry's text is judged, not what two globs could both match.
 func nestedClassProblems(classes map[string]any) []string {
 	var found []string
 	for _, inner := range sortedKeys(classes) {
@@ -470,8 +464,8 @@ func nestedClassProblems(classes map[string]any) []string {
 			if class, _ := classes[outer].(string); class != PathDisposable || outer == inner || PathEntryProblem(outer) != "" {
 				continue
 			}
-			if coversEntry(outer, inner) {
-				found = append(found, fmt.Sprintf("`paths.classes` entry %q (%q) can match a path at or below the disposable entry %q: a disposable path is disposable throughout; drop one of them, or name the disposable folders beside it",
+			if matchPathUnchecked(outer, inner) {
+				found = append(found, fmt.Sprintf("`paths.classes` entry %q (%q) never applies: the disposable entry %q covers it, and a disposable entry always wins; drop one of them, or write a disposable entry that does not cover what you keep",
 					inner, classes[inner], outer))
 				break
 			}
@@ -503,9 +497,9 @@ func PresetBeside(name string, own map[string]string) (clashes []string, rest ma
 			}
 			switch {
 			case otherClass == PathDisposable && class != PathDisposable:
-				clash = clash || coversEntry(other, entry)
+				clash = clash || matchPathUnchecked(other, entry)
 			case otherClass != PathDisposable && class == PathDisposable:
-				clash = clash || coversEntry(entry, other)
+				clash = clash || matchPathUnchecked(entry, other)
 			case otherClass == PathDisposable && !strings.ContainsAny(entry, "*?["):
 				covered = covered || matchPathUnchecked(other, entry)
 			}
@@ -520,57 +514,17 @@ func PresetBeside(name string, own map[string]string) (clashes []string, rest ma
 	return clashes, rest, nil
 }
 
-// coversEntry says whether a protected entry (keep or salvage) can match a path at or below a
-// disposable entry. A disposable name (no `/`) can hold anything: a protected name always can be
-// below it, and an anchored one can when a part before its last is `**`, or any part (a last `**`
-// aside) can match the name. A disposable glob with `/` covers an entry whose leading parts it
-// matches.
-func coversEntry(outer, inner string) bool {
-	if strings.Contains(outer, "/") {
-		return matchPathUnchecked(outer, inner)
-	}
-	if !strings.Contains(inner, "/") {
-		return true
-	}
-	parts := strings.Split(inner, "/")
-	for index, part := range parts {
-		last := index == len(parts)-1
-		if part == "**" {
-			if !last {
-				return true
-			}
-			continue
-		}
-		if partCanMatch(part, outer) {
-			return true
-		}
-	}
-	return false
-}
-
-// partCanMatch says whether a part of a pattern can match some name a name pattern matches: a
-// wildcard part may, when the name is a glob; otherwise each is matched against the other.
-func partCanMatch(part, name string) bool {
-	if strings.ContainsAny(name, "*?[") {
-		return strings.ContainsAny(part, "*?[") || matchPart(name, part)
-	}
-	return matchPart(part, name)
-}
-
 // Uniform says whether everything below a folder (written from the project's root with `/`) has the
-// folder's own class: no entry of another class could cover a path inside it more specifically. A
+// folder's own class: no entry that comes before that class (rank) could cover a path inside it. A
 // caller that walks a folder's files needs to look inside only a folder that is not uniform.
 func (classes PathClasses) Uniform(folder string) bool {
 	folder = strings.Trim(folder, "/")
-	own, _ := classes.Class(folder)
-	parts := strings.Split(folder, "/")
-	for entry, class := range classes.Classes {
-		// An entry that covers the folder itself lost to the folder's own there, and covers what
-		// is below no more specifically: it loses there too.
-		if class == own || matchPathUnchecked(entry, folder) {
-			continue
+	_, own := classes.Class(folder)
+	for entry := range classes.Classes {
+		if own != "" && classes.rank(entry) >= classes.rank(own) {
+			continue // it loses to the folder's own entry, which covers all that is below
 		}
-		if !strings.Contains(entry, "/") || extendsBelow(strings.Split(entry, "/"), parts) {
+		if !strings.Contains(entry, "/") || extendsBelow(strings.Split(entry, "/"), strings.Split(folder, "/")) {
 			return false
 		}
 	}

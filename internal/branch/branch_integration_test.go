@@ -18,6 +18,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/flock"
 	"github.com/zima-oss/jackstay/internal/homedir"
+	"github.com/zima-oss/jackstay/internal/sandbox"
 	_ "github.com/zima-oss/jackstay/internal/tidy" // jst tidy, which waits for a start's lock of a name
 	"github.com/zima-oss/jackstay/internal/tidy/tidytest"
 )
@@ -44,9 +45,9 @@ func clearEnv(t *testing.T, home string) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	// `jst start` adds the clone to the known clones of the jackstay home: the test's own.
 	t.Setenv("JACKSTAY_HOME", filepath.Join(home, ".jackstay"))
-	saved := accountSettings
-	t.Cleanup(func() { accountSettings = saved })
-	accountSettings = func() string { return filepath.Join(home, ".claude", "settings.json") }
+	saved := sandbox.AccountSettings
+	t.Cleanup(func() { sandbox.AccountSettings = saved })
+	sandbox.AccountSettings = func() string { return filepath.Join(home, ".claude", "settings.json") }
 	config := "[user]\n\tname = t\n\temail = t@example.invalid\n[init]\n\tdefaultBranch = main\n" +
 		"[commit]\n\tgpgsign = false\n[advice]\n\tdetachedHead = false\n"
 	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(config), 0o600); err != nil {
@@ -641,7 +642,7 @@ func TestStartRemembersTheClone(t *testing.T) {
 	fix.write(home, ".claude/settings.json", `{"sandbox": {"enabled": true}}`)
 	common := filepath.Join(fix.root, ".git")
 	got := fix.start("one", "--no-fetch")
-	got.want(t, 0, "jackstay must be able to write "+clonestate.Folder(common), "in Claude Code, `jst setup`, run once outside the sandbox, grants it")
+	got.want(t, 0, "jackstay must be able to write "+clonestate.Folder(common), "`jst setup`, run in this project outside the sandbox, adds what is missing to sandbox.filesystem.allowWrite in "+filepath.Join(fix.root, ".claude", "settings.local.json"))
 	if data, err := os.ReadFile(list); err != nil || string(data) != common+"\n" {
 		t.Fatalf("known clones %q %v", data, err)
 	}
@@ -1083,7 +1084,7 @@ func TestAStartGoesOnWhenTheHoldersCannotBeRead(t *testing.T) {
 // --card, saying which folder it needs; a known-clones list it cannot write stops nothing, and is
 // named. `jst setup` is named only as what grants them in Claude Code.
 func TestAStartThatCannotWriteItsFolders(t *testing.T) {
-	const inClaudeCode = "in Claude Code, `jst setup`, run once outside the sandbox, "
+	const inClaudeCode = "in Claude Code, `jst setup`, run in this project outside the sandbox, "
 	fix := cardsFixture(t)
 	folder := clonestate.Folder(filepath.Join(fix.root, ".git"))
 	bindings := filepath.Join(folder, "bindings")

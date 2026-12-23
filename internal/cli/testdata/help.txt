@@ -1437,10 +1437,15 @@ jst setup: plan and apply selected machine setup repairs
 usage: jst setup [--plan] [--json] [--chat] [--prefix DIR] | jst setup --yes --select path|sandbox [--prefix DIR] | jst setup --autonomy MODE | jst setup --reviewer WHO
 
 Plan repairs from doctor findings. Available repairs add the installed bin folder to a supported
-POSIX shell profile, and let Claude Code's enabled sandbox write only the folders of the jackstay
-home jst writes from it (the journal, the lock, chat, jobs, the brief, ids, the trash), replacing
-an entry that names the whole home. Evidence (receipts, review rounds, the run log)
-stays read-only to the sandbox; jst test and jst review run outside it.
+POSIX shell profile, and let Claude Code's sandbox, where it is on, write only the folders jst
+writes from it: of the jackstay home the journal, the lock, chat, jobs, the brief, the trash and
+this project's ids and known clones, and this clone's .git/jackstay. Evidence (receipts, review
+rounds, the run log) stays read-only to the sandbox; jst test and jst review run outside it.
+
+The sandbox repair is per project: run it once in each clone, from any folder or worktree of it.
+It writes .claude/settings.local.json of the clone's main checkout, replacing an entry there that
+names the whole home, and adds that file to .git/info/exclude when git does not ignore it. It
+refuses a file git tracks. It never writes ~/.claude/settings.json and never turns the sandbox on.
   --plan          print the plan without changing files (also the nonterminal default)
   --json          print the plan as JSON; implies --plan
   --prefix DIR    inspect an install under DIR (default: this binary's own prefix)
@@ -1456,8 +1461,8 @@ required checks pass, or a person) and which reviewer runs jst review (Codex rec
 
 Mail steps report detected engines and their current integration limits. They are guidance only;
 setup does not install an unverified bridge or claim active-turn delivery. Without options, a
-terminal offers apply, show and skip. An existing profile is copied to a
-unique backup beside it before replacement; the settings file keeps its keys in order. A profile
+terminal offers apply, show and skip. An existing profile is copied to a unique backup beside it
+before replacement, an existing settings file to one in .git/info; it keeps its keys in order. A profile
 or settings file that is a symbolic link is named and left for the owner, as are unsupported
 shells and conflicting profiles. Open a new shell after applying a PATH repair.
 

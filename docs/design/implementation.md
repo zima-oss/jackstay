@@ -66,6 +66,7 @@ the installed folder (section 7.1).
 | `supervise`, `proctree`, `procs`, `wait`, `flock`, `lock` | starting and stopping processes; `jst bg`, `jst procs`, `jst wait`; the machine-wide lock, `jst lock` | section 5 |
 | `install`, `layout`, `prove`, `doctor`, `version` | `jst install`, `jst uninstall`, the prefix's layout, the probes, `jst doctor`; the version constant and build commit | section 7 |
 | `land`, `hosting` | `jst land`; the host interface it asks | [land.md](land.md) |
+| `sandbox` | what Claude Code's sandbox may write for jst: the grants, the evidence, the three settings files read as one, the change `jst setup` makes (read by `doctor`, `adopt` and `branch`) | sections 3.1, 7.7 |
 | `status` | `jst status`: the one read-only overview, reading other packages through their public read functions | [W-090](../decisions/W-090-the-shape-of-0-6-0.md#overview) |
 | `sessionchat`, `chatevent` | `jst chat`, `jst hook claude`; jackstay's own events published into the chat | [chat.md](chat.md) |
 | `contextbrief` | `jst brief` | [context-brief.md](context-brief.md) |
@@ -161,9 +162,10 @@ every other character is `%XX` of its UTF-8 bytes; an empty name is `unknown`.
 
 A log line is one JSON object appended in one write, so processes never mix lines; a log that
 cannot be written never fails its tool, except `jst test`, which checks its evidence first.
-`jst setup` lets Claude Code's sandbox write only what jst writes from a sandboxed command
-(`doctor.SandboxGrants`: the journals, the heavy-suite lock with its queue and holder note,
-`procs`, `chat`, `session-chat`, `context-brief`, each project's `ids`, the trash). Evidence (receipts and
+`jst setup`, run in a project, lets Claude Code's sandbox write only what jst writes there from a
+sandboxed command (`sandbox.Scope.Grants`: the journals, the heavy-suite lock with its queue and
+holder note, `procs`, `chat`, `session-chat`, `context-brief`, the project's `ids` and `clones`, the
+trash, the clone folder), in the main checkout's `.claude/settings.local.json`. Evidence (receipts and
 failure notes, review rounds, the run log, the delivery record, the expected
 projects) stays read-only there, so a sandboxed agent cannot forge a pass (#59): `jst test` and
 `jst review` run outside it. Before running, `jst test` appends-opens the run log, makes and removes
@@ -209,12 +211,13 @@ preset never changes once released: a change ships as `@N+1`. Presets hold only 
 
 **Folder classes (`paths.classes`, schema 5).** An object from path entry to class, so that
 presets merge entry by entry: `disposable` is deleted without a word; `salvage` is moved to the
-trash before a worktree is removed; `keep` keeps the worktree and names the entry. Where several
-entries cover a path, the one with more parts (`**` counting for none) wins, then the safer class
-(keep, salvage, disposable). An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's
+trash before a worktree is removed; `keep` keeps the worktree and names the entry. A path's
+class is the first with an entry that covers it, in the order disposable, keep, salvage; in a file of
+schema 4 or below a disposable name comes last, so that every path keeps the class it had there. An entry without `/` is a name matched at any depth; one with `/` is a glob from the project's
 root (`*`, `?` within a part, `**` for whole parts) and covers what is below what it matches
 (`config.MatchPath`; `config.PathClasses.Class`). The check refuses a malformed glob, one that
-would cover nearly everything, and a disposable one that can match an `.env` file at any depth. A file of schema 4 or below
+would cover nearly everything, a disposable one that can match an `.env` file at any depth, and a
+keep or salvage entry whose text a disposable one covers, since it never applies. A file of schema 4 or below
 has the classes of `jackstay:legacy@1`, the lists held in code before schema 5 (the guard's
 regenerable names, the test cache's regenerable and agent folders, tidy's runtime names and
 paths), plus its `guard.regenerable`. No consumer holds a list of its own: the guard (guard.md
@@ -1147,9 +1150,9 @@ The prefix is `--prefix`, else the running binary's install, else `~/.local`. Ev
 function of `doctor.Inputs`, so tests use fixtures and a fixed clock. A finding has a **kind**;
 problems make exit 1 and each names its **fix** ([W-078](../decisions/W-078-setup-after-install.md);
 `TestEveryProblemNamesItsFix`): a broken install's is the one-liner with `JACKSTAY_PREFIX='P'`
-(never an uninstall); `sandbox-blocks-state`'s `jst setup`, a narrower `denyWrite` or another
-`JACKSTAY_HOME`, never removing a deny; `sandbox-writes-evidence`'s `jst setup` for an entry naming
-the home itself, else narrowing the entry by hand.
+(never an uninstall); `sandbox-blocks-state`'s `jst setup` in the project, a narrower `denyWrite` or another
+`JACKSTAY_HOME`, never removing a deny; `sandbox-writes-evidence`'s `jst setup` for an entry of the
+project's local settings naming the home itself, else changing the entry by hand in the file it names.
 
 | check | finding |
 |-------|---------|
@@ -1162,18 +1165,35 @@ the home itself, else narrowing the entry by hand.
 | on macOS: the signing setting, the identity, the live signature (section 7.4) | `codesign-setting-unreadable`, `codesign-identity-invalid`, `codesign-uninspected`, `binary-not-signed` |
 | the guard's spans of the last 7 days in every project's journal | `failed-open`, `config-error` per project; ignored tools as a fact |
 | each project's `guard-seen` mark and the expected list | note `guard-quiet` (quiet over 3 days); `expected-never-called`; `guard-never-called` (no mark, nothing expected); `expected-unreadable` |
-| `~/.claude/settings.json`'s sandbox enabled and a grant (for each adopted project's folder, and each expected project; adopted: `guard-seen` names a checkout with a jackstay.json, or one that is gone while a known clone's main checkout has a jackstay.json, or is empty, as before 0.7.0, beside a `receipts` folder) not writable by it | `sandbox-blocks-state` |
-| the sandbox enabled and the clone folder (`<git common dir>/jackstay`) of a known clone of such a project (`<project>/clones`, internal/clonestate) not writable by it | `sandbox-blocks-clone-state` |
-| an `allowWrite` entry covering or reaching into an evidence path no `denyWrite` covers | `sandbox-writes-evidence` |
+| in a project whose sandbox is on: a grant under the jackstay home not given by the project's local settings, or denied by any file | `sandbox-blocks-state` |
+| the same for the clone folder (`<git common dir>/jackstay`) of the clone here | `sandbox-blocks-clone-state` |
+| an `allowWrite` entry of any file covering or reaching into any project's evidence path no `denyWrite` covers | `sandbox-writes-evidence` |
+| `allowWrite` entries of the account's file strictly under the jackstay home, or a `.git/jackstay` | note `sandbox-account-entries` |
 | the lock and its queue, or else the lock's folder, can be written | `lock-unwritable` |
 | the project around the working folder is adopted (`adopt.Check`, [adopt.md](adopt.md) section 10) | `adoption` |
 
 `--json` prints `{"facts": {…}, "problems": [{"kind", "text", "fix"}], "notes": [{"kind", "text"}]}`;
-as text each problem is followed by `  fix: …`. The sandbox check reads only the account's
-`~/.claude/settings.json`; a pattern's part before its first `*?[` is resolved as a real path and
-the rest matched per element (`**` any number); a `denyWrite` covering a grant wins. Setup removes
-only `allowWrite` entries naming the home itself, makes each grant before naming it, and writes
-the settings through the ordered model adopt uses, with a backup beside them.
+as text each problem is followed by `  fix: …`. The sandbox checks read three files as Claude
+Code merges them (`internal/sandbox`): the account's `~/.claude/settings.json`, and
+`.claude/settings.json` and `.claude/settings.local.json` of the main checkout of the clone around the
+working folder. The last that gives `enabled` a boolean decides, and the lists add up; a file that
+cannot be read says nothing. A grant counts only in the local file, since an account entry opens the
+folder to every project's sessions and a committed one does not reach a session opened in a
+subdirectory; a deny counts in any. A pattern's part before its first
+`*?[` is resolved as a real path and the rest matched per element (`**` any number); a `denyWrite`
+covering a grant wins. A `jackstay.json` above the checkout's top is another project's
+(`sandbox.FindClone`). Outside a project, and in a clone with no main checkout (a note while the sandbox
+is on, `sandbox-no-main-checkout`), the two `blocks` checks are silent and `jst setup` says to run it in a project (selected: exit 1).
+
+Setup writes the local file only: it removes `allowWrite` entries there naming the home itself, makes
+each grant before naming it, adds `/.claude/settings.local.json` to the clone's `info/exclude` first
+when git does not ignore the file, and asks git right before writing: while a rule of a `.gitignore`
+still wins, it names the rule (`git check-ignore -v`) and writes no settings. The line stays whatever
+happens next, since another setup may rely on it by then. It writes the settings
+through the ordered model adopt uses. The backup is kept, and the new content staged, in the clone's
+`.git/info`, where git does not list them; on another file system than the settings, it refuses. It
+refuses a file git tracks, a symbolic link, malformed settings and one that changed since the plan. It never writes the account's
+file.
 
 **`--expect NAME` / `--forget NAME`** change `~/.jackstay/.all/expected-projects` (sorted marker
 names) under `flock` on `expected-projects.lock` (up to 30 s), written atomically; `--forget` also

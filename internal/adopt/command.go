@@ -14,6 +14,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/config"
+	"github.com/zima-oss/jackstay/internal/sandbox"
 	"github.com/zima-oss/jackstay/internal/version"
 )
 
@@ -133,9 +134,14 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 2
 		}
 		writeApplied(stdout, plan)
-		// The adopted clone is known from now on, so `jst setup` grants the sandbox its clone folder.
+		// The adopted clone is known from now on, so `jst tidy --projects` keeps the project's folder.
 		if _, _, err := clonestate.RememberHere(plan.Root); err != nil {
 			fmt.Fprintf(stderr, "jst adopt: this clone could not be added to the known clones: %v\n", err)
+		}
+		if scope, err := sandbox.Here(plan.Root); err == nil {
+			if fix := scope.Fix(); fix != "" {
+				fmt.Fprintf(stdout, "jst adopt: Claude Code's sandbox is on here and may not write what jst needs: %s\n", fix)
+			}
 		}
 		return 0
 	}

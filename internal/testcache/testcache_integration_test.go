@@ -163,6 +163,8 @@ func TestClean(t *testing.T) {
 	legacy := config.Config{"jackstay_schema": json.Number("4")}
 	ownClasses := config.Config{"jackstay_schema": json.Number("5"), "paths": map[string]any{"classes": map[string]any{
 		"dist": "disposable", ".claude/**": "salvage", ".claude/secret": "keep", "vendor/cache": "keep"}}}
+	keepName := config.Config{"jackstay_schema": json.Number("5"), "paths": map[string]any{"classes": map[string]any{
+		"dist": "disposable", ".claude": "salvage", "*.p8": "keep"}}}
 	cases := []struct {
 		name    string
 		classes config.Config
@@ -199,6 +201,14 @@ func TestClean(t *testing.T) {
 			exclude(t, repo, "vendor/")
 			repo.Write(map[string]string{"vendor/cache/x": "x"})
 		}, "vendor/"},
+		{"a keep name inside a disposable folder is allowed", keepName, func(repo *testrepo.Repo) {
+			exclude(t, repo, "dist/")
+			repo.Write(map[string]string{"dist/key.p8": "x"})
+		}, ""},
+		{"and elsewhere is not", keepName, func(repo *testrepo.Repo) {
+			exclude(t, repo, ".claude/")
+			repo.Write(map[string]string{".claude/a": "x", ".claude/b/key.p8": "x"})
+		}, ".claude/b/key.p8 is hidden"},
 		{"nor an unclassified path", ownClasses, func(repo *testrepo.Repo) {
 			exclude(t, repo, ".build/")
 			repo.Write(map[string]string{".build/out": "x"})

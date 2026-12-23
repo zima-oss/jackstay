@@ -17,7 +17,8 @@ jst doctor
 
 `jst setup --plan` shows what setup would change, and `jst setup` applies it at a terminal. It asks,
 once per machine, who merges a change and who reviews; adopt offers those answers
-first. It also narrows what Claude Code's sandbox may write: the folders `jst` writes from inside
+first. Run in a project, it also narrows what Claude Code's sandbox may write there: the folders `jst`
+writes from inside
 it, and no longer receipts, gate marks or review rounds, so run `jst test` and `jst review` outside
 the sandbox ([Claude Code](claude-code.md)). `jst doctor` names anything left to fix.
 
@@ -84,9 +85,46 @@ forced remove of a worktree with changes, stays.) A file at schema 4 or 5 that s
 `guard.rules.git-worktree` still loads, and the entry has no effect; schema 6 refuses it, and the
 move to 6 drops it with a note. In a file you move by hand, delete the entry.
 
+**Folder classes have one rule.** At schema 5 and 6 a path's class is the first with an entry that
+covers it, in the order `disposable`, `keep`, `salvage`; before, the more specific entry won, then the
+safer class. **A disposable entry always wins, so do not write one that can cover what you keep.**
+Look at your `keep` and `salvage` entries for these changes:
+
+- A disposable name inside a kept or salvage folder is now disposable: `vault/node_modules` under
+  `"vault/**": "keep"`, `dist/.DS_Store` under `"dist/**": "keep"`. `jst tidy` deletes it with a landed
+  worktree. If something there must stay, take the name out of the disposable ones and write the
+  folders that can go (`"web/node_modules": "disposable"`).
+- Where a disposable glob and a `keep` or `salvage` one overlap through wildcards, the overlap is now
+  disposable: `web/cache/secret` under `"web/cache": "disposable"` and `"web/*/secret": "keep"`. Write
+  the folders of `web/cache` that can go instead.
+- A kept path in a more specific salvage folder is now kept: `.omc/plans/x.p8` under
+  `".omc/plans": "salvage"` and `"*.p8": "keep"`.
+
+Files at schema 4 and below keep every class; the move to 5 or 6 brings the rule.
+
 **Card bindings and Claude Code's sandbox.** `jst start` keeps its locks, and the cards a branch is
 bound to (`--card`), in the clone's `.git/jackstay`, and makes no branch while it cannot write there.
-In a sandboxed Claude Code session, `jst setup`, run once outside the sandbox, grants the folder.
+In a sandboxed Claude Code session, `jst setup`, run in the clone outside the sandbox, grants the folder.
+
+### Sandbox grants move to the project
+
+`jst setup` no longer writes `~/.claude/settings.json`. What Claude Code's sandbox may write for jst
+is in each clone's own `.claude/settings.local.json`, for that project and clone alone
+([why](claude-code.md#the-sandbox)).
+
+1. In each clone you open sandboxed sessions in, outside the sandbox: `jst setup --plan`, then
+   `jst setup --yes --select sandbox`. `jst doctor` there reports `sandbox-blocks-state` until you
+   have, also while the old entries still work.
+2. Then clean the account's file by hand; no jst command does. In `~/.claude/settings.json`, under
+   `sandbox.filesystem.allowWrite`, remove the entries under `~/.jackstay/` and those ending in
+   `.git/jackstay`, and keep the rest. While they stay, every project's sessions may write those folders,
+   and `jst doctor` notes it. An entry for `~/.jackstay` itself lets the sandbox write evidence:
+   remove it too.
+3. Open a new Claude Code session.
+
+A sandboxed session can then no longer run `jst` commands that write for another project: open the
+session in that project, or run the command outside the sandbox.
+
 
 **New exits of `jst start`.** Exit 4 is a lock of the branch name, or of a card, that another command
 held for five minutes; exit 3 a held card, only with `--exclusive` or `cards.exclusive`. Nothing was

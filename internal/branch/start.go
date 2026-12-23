@@ -14,7 +14,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/cardbinding"
 	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/config"
-	"github.com/zima-oss/jackstay/internal/doctor"
+	"github.com/zima-oss/jackstay/internal/sandbox"
 )
 
 const startUsage = "usage: jst start NAME [--card ID]... [--exclusive | --shared] [--from REF] [--path DIR] [--no-fetch]"
@@ -309,20 +309,23 @@ var checkedOut = func(string) {}
 // short is a commit's first ten characters.
 func short(commit string) string { return commit[:min(10, len(commit))] }
 
-// accountSettings is the Claude Code settings whose sandbox is read (tests give their own).
-var accountSettings = doctor.SettingsPath
-
 // rememberClone adds the clone whose main checkout is main to its project's known clones, and says
 // so when the list cannot be written, or when Claude Code's sandbox, by its settings, may not write
-// a clone folder added now. A worktree is made either way: the list only serves that sandbox's grant.
+// a clone folder added now. A worktree is made either way: the list only tells `jst tidy --projects`
+// that the project is used here.
 func rememberClone(main string, stdout io.Writer) {
 	common, added, err := clonestate.RememberHere(main)
+	fix := ""
+	if err == nil && added {
+		if scope, err := sandbox.Here(main); err == nil {
+			_, fix = scope.BlocksCloneState()
+		}
+	}
 	switch {
 	case err != nil:
-		fmt.Fprintf(stdout, "this clone could not be added to the known clones: %v; in Claude Code, `jst setup`, run once "+
-			"outside the sandbox, adds it\n", err)
-	case added && !doctor.CloneStateGranted(accountSettings(), common):
-		fmt.Fprintf(stdout, "jackstay must be able to write %s, and Claude Code's sandbox may not yet: in Claude Code, `jst setup`, "+
-			"run once outside the sandbox, grants it\n", clonestate.Folder(common))
+		fmt.Fprintf(stdout, "this clone could not be added to the known clones: %v; in Claude Code, `jst setup`, run in this "+
+			"project outside the sandbox, adds it\n", err)
+	case fix != "":
+		fmt.Fprintf(stdout, "jackstay must be able to write %s, and Claude Code's sandbox may not yet: %s\n", clonestate.Folder(common), fix)
 	}
 }

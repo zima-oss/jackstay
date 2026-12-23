@@ -11,14 +11,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/zima-oss/jackstay/internal/adopt"
 	"github.com/zima-oss/jackstay/internal/choices"
 	"github.com/zima-oss/jackstay/internal/clonestate"
+	"github.com/zima-oss/jackstay/internal/sandbox"
 )
 
 const setupUsage = "usage: jst setup [--plan] [--json] [--chat] [--prefix DIR] | jst setup --yes --select path|sandbox [--prefix DIR] | jst setup --autonomy MODE | jst setup --reviewer WHO"
@@ -26,10 +25,15 @@ const setupUsage = "usage: jst setup [--plan] [--json] [--chat] [--prefix DIR] |
 const setupHelp = setupUsage + `
 
 Plan repairs from doctor findings. Available repairs add the installed bin folder to a supported
-POSIX shell profile, and let Claude Code's enabled sandbox write only the folders of the jackstay
-home jst writes from it (the journal, the lock, chat, jobs, the brief, ids, the trash), replacing
-an entry that names the whole home. Evidence (receipts, review rounds, the run log)
-stays read-only to the sandbox; jst test and jst review run outside it.
+POSIX shell profile, and let Claude Code's sandbox, where it is on, write only the folders jst
+writes from it: of the jackstay home the journal, the lock, chat, jobs, the brief, the trash and
+this project's ids and known clones, and this clone's .git/jackstay. Evidence (receipts, review
+rounds, the run log) stays read-only to the sandbox; jst test and jst review run outside it.
+
+The sandbox repair is per project: run it once in each clone, from any folder or worktree of it.
+It writes .claude/settings.local.json of the clone's main checkout, replacing an entry there that
+names the whole home, and adds that file to .git/info/exclude when git does not ignore it. It
+refuses a file git tracks. It never writes ~/.claude/settings.json and never turns the sandbox on.
   --plan          print the plan without changing files (also the nonterminal default)
   --json          print the plan as JSON; implies --plan
   --prefix DIR    inspect an install under DIR (default: this binary's own prefix)
@@ -45,8 +49,8 @@ required checks pass, or a person) and which reviewer runs jst review (Codex rec
 
 Mail steps report detected engines and their current integration limits. They are guidance only;
 setup does not install an unverified bridge or claim active-turn delivery. Without options, a
-terminal offers apply, show and skip. An existing profile is copied to a
-unique backup beside it before replacement; the settings file keeps its keys in order. A profile
+terminal offers apply, show and skip. An existing profile is copied to a unique backup beside it
+before replacement, an existing settings file to one in .git/info; it keeps its keys in order. A profile
 or settings file that is a symbolic link is named and left for the owner, as are unsupported
 shells and conflicting profiles. Open a new shell after applying a PATH repair.
 
@@ -57,22 +61,31 @@ example: jst setup --plan --json
 
 // SetupItem is a doctor finding and the action, if jackstay can safely apply one.
 type SetupItem struct {
-	ID          string `json:"id"`
-	Status      string `json:"status"`
-	Text        string `json:"text"`
-	Fix         string `json:"fix"`
-	Path        string `json:"path,omitempty"`
-	Add         string `json:"add,omitempty"`
-	Diff        string `json:"diff,omitempty"`
-	original    []byte
-	replacement []byte
-	mode        os.FileMode
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	Text   string `json:"text"`
+	Fix    string `json:"fix"`
+	Path   string `json:"path,omitempty"`
+	Add    string `json:"add,omitempty"`
+	Diff   string `json:"diff,omitempty"`
+	// edit is a sandbox repair's change of the settings, and exclude its change of the clone's
+	// info/exclude (nil for none).
+	edit    fileEdit
+	exclude *fileEdit
 	// grants are the paths a sandbox repair makes before it writes the settings.
 	grants []string
-	// clone is the clone setup runs in, added to the known clones of stateHome once the sandbox
-	// repair that grants its folder is applied; the zero Clone for none.
+	// clone is the clone setup runs in, added to the known clones of stateHome when the sandbox
+	// repair is applied.
 	stateHome string
 	clone     clonestate.Clone
+}
+
+// fileEdit is the planned change of one file: its content and mode when planned (none when it is
+// absent), and its content after.
+type fileEdit struct {
+	path                  string
+	original, replacement []byte
+	mode                  os.FileMode
 }
 
 // SetupPlan retains doctor's manual findings; setup never guesses repairs for them.
@@ -182,54 +195,62 @@ func planSetup(report Report, home, shell string) SetupPlan {
 	return plan
 }
 
-// planSandbox is the one sandbox repair for doctor's sandbox findings: allowWrite gets the
-// grants (SandboxGrants) and loses entries naming the whole jackstay home.
+// planSandbox is the one sandbox repair for doctor's sandbox findings: the project's local settings
+// get the grants (sandbox.Scope.Grants) and lose entries naming the whole jackstay home.
 func planSandbox(report Report, finding Finding) SetupItem {
-	item := SetupItem{ID: "sandbox", Status: "manual", Text: finding.Text, Fix: finding.Fix}
-	item.Path, _ = report.Facts["settings"].(string)
-	stateHome, _ := report.Facts["home"].(string)
-	projects, _ := report.Facts["sandbox_projects"].([]string)
-	evidence, _ := report.Facts["evidence_projects"].([]string)
-	if item.Path == "" || stateHome == "" {
+	scope := report.sandbox
+	item := SetupItem{ID: "sandbox", Status: "manual", Text: finding.Text, Fix: finding.Fix, Path: scope.Local}
+	if !scope.InProject() {
 		return item
 	}
-	cacheTest, _ := report.Facts["cache_test"].(string)
-	current, _ := report.Facts["current_clone"].(clonestate.Clone)
-	scope := cloneScope(stateHome, projects, evidence, cacheTest, current)
-	grants := SandboxGrants(stateHome, projects, scope)
-	original, replacement, mode, change, err := prepareSandbox(item.Path, stateHome, projects, evidence, scope)
-	switch {
-	case errors.Is(err, errNothingToChange):
-		item.Fix = finding.Fix
-	case err != nil:
+	refused := func(err error) SetupItem {
 		item.Fix = finding.Fix + "; setup cannot apply it: " + err.Error()
 		return item
-	default:
-		item.Status = "ready"
-		item.Text = "let Claude Code's sandbox write only the jackstay folders jst writes from it (the journal, the lock, chat, " +
-			"jobs, the brief, ids, the known clones, the trash, each known clone's folder); receipts, review rounds and the run log stay read-only there, so " +
-			"`jst test` and `jst review`, which record them, run outside the sandbox"
-		item.Fix = "change sandbox.filesystem.allowWrite in " + item.Path
-		item.Add = strings.Join(change.Added, "\n")
-		item.Diff = sandboxDiff(item.Path, change)
-		item.original, item.replacement, item.mode, item.grants = original, replacement, mode, grants
-		if slices.Contains(grants, clonestate.Folder(current.Common)) {
-			item.stateHome, item.clone = stateHome, current
-		}
+	}
+	folder := filepath.Dir(item.Path)
+	if info, err := os.Lstat(folder); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return refused(fmt.Errorf("%s is a symbolic link: setup does not write through a link", folder))
+	}
+	original, mode, err := readProfile(item.Path)
+	if err != nil {
+		return refused(err)
+	}
+	replacement, change, err := scope.Prepare(original)
+	if errors.Is(err, sandbox.ErrNothingToChange) {
+		return item
+	}
+	if err != nil {
+		return refused(err)
+	}
+	exclude, err := planExclude(report.clone)
+	if err != nil {
+		return refused(err)
+	}
+	item.Status = "ready"
+	item.Text = "let Claude Code's sandbox, in this project's sessions, write only the jackstay folders jst writes from it (the journal, " +
+		"the lock, chat, jobs, the brief, the trash, this project's ids and known clones, this clone's folder); receipts, review " +
+		"rounds and the run log stay read-only there, so `jst test` and `jst review`, which record them, run outside the sandbox"
+	item.Fix = "change sandbox.filesystem.allowWrite in " + item.Path
+	item.Add = strings.Join(change.Added, "\n")
+	item.Diff = sandboxDiff(item.Path, change)
+	if exclude != nil {
+		item.Fix += "; add " + excludeLine + " to " + exclude.path + ", since git does not ignore that file yet"
+		item.Diff += fmt.Sprintf("  --- %s\n  +++ %s\n  +%s\n", exclude.path, exclude.path, excludeLine)
 	}
 	if len(change.Kept) > 0 {
-		quoted := make([]string, len(change.Kept))
-		for index, entry := range change.Kept {
-			quoted[index] = strconv.Quote(entry)
-		}
-		note := "still lets the sandbox write evidence: narrow " + strings.Join(quoted, ", ") + " in " + item.Path + " yourself"
-		if item.Status == "ready" {
-			item.Fix += "; " + note
-		} else {
-			item.Fix = note
-		}
+		item.Fix += "; still lets the sandbox write evidence: narrow " + strings.Join(change.Kept, ", ") + " yourself"
 	}
+	item.edit = fileEdit{item.Path, original, replacement, mode}
+	item.exclude, item.grants, item.stateHome, item.clone = exclude, scope.Grants(), report.home, report.clone
 	return item
+}
+
+// sandboxElsewhere is the item of a setup run outside a project whose sandbox can be repaired: the
+// grants are written per project, so there is none to write here.
+func sandboxElsewhere() SetupItem {
+	return SetupItem{ID: "sandbox", Status: "manual",
+		Text: "what Claude Code's sandbox may write for jst is kept in each project's " + sandbox.LocalSettings + ", and this folder is in no such project",
+		Fix:  "run `jst setup` in an adopted project (a jackstay.json, in a git repository with a main checkout)"}
 }
 
 // RunSetup is jst setup. Mutations require an interactive choice or --yes with a selected ID.
@@ -317,15 +338,18 @@ func RunSetup(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	inputs := RealInputs(prefix)
-	// Run inside a checkout, the sandbox repair grants its clone folder too, and only applying that
-	// repair makes the folder and adds the clone to the known ones: a plan writes nothing.
-	if here, err := os.Getwd(); err == nil {
-		if inputs.CurrentClone, err = clonestate.Find(here); err != nil {
-			fmt.Fprintf(stderr, "jst setup: this checkout's clone cannot be found: %v\n", err)
-		}
+	if inputs.CurrentCloneErr != nil {
+		fmt.Fprintf(stderr, "jst setup: this checkout's clone cannot be found: %v\n", inputs.CurrentCloneErr)
 	}
+	report := Diagnose(inputs)
 	// Settings lives under ~/.claude; the profile belongs directly under account home.
-	plan := planSetup(Diagnose(inputs), filepath.Dir(filepath.Dir(inputs.Settings)), os.Getenv("SHELL"))
+	plan := planSetup(report, filepath.Dir(filepath.Dir(inputs.Settings)), os.Getenv("SHELL"))
+	if inputs.HomeErr != nil {
+		plan.Items = append([]SetupItem{{ID: "sandbox", Status: "manual", Text: inputs.HomeErr.Error(),
+			Fix: "set JACKSTAY_HOME to an absolute folder, or unset it"}}, plan.Items...)
+	} else if !report.sandbox.InProject() && (selected["sandbox"] || report.sandbox.Enabled()) {
+		plan.Items = append([]SetupItem{sandboxElsewhere()}, plan.Items...)
+	}
 	plan.Items = append(plan.Items, autonomyItem(adopt.MachineAutonomy()), reviewerItem(choices.MachineAnswers()))
 	if chat {
 		plan.Items = append(plan.Items, chatEngineSetupItems(exec.LookPath)...)
@@ -493,14 +517,7 @@ func executeSetup(plan SetupPlan, yes bool, selected map[string]bool, stdin io.R
 			var backup string
 			var err error
 			if item.ID == "sandbox" {
-				// The clone is known before the settings name its folder: an apply cut short leaves a
-				// known clone whose grant doctor reports and setup offers again.
-				if err = makeGrants(item.grants); err == nil && item.clone.Common != "" {
-					_, err = clonestate.Remember(item.stateHome, item.clone.Marker, item.clone.Common)
-				}
-				if err == nil {
-					backup, err = replaceWithBackup(item.Path, item.original, item.replacement, item.mode)
-				}
+				backup, err = applySandbox(item)
 			} else {
 				backup, err = applyProfile(item.Path, item.Add)
 			}
@@ -509,7 +526,10 @@ func executeSetup(plan SetupPlan, yes bool, selected map[string]bool, stdin io.R
 				return 1
 			}
 			if backup != "" {
-				fmt.Fprintf(stdout, "jst setup: saved previous profile at %s\n", backup)
+				fmt.Fprintf(stdout, "jst setup: saved the previous %s at %s\n", filepath.Base(item.Path), backup)
+			}
+			if item.exclude != nil {
+				fmt.Fprintf(stdout, "jst setup: added %s to %s\n", excludeLine, item.exclude.path)
 			}
 			fmt.Fprintf(stdout, "jst setup: updated %s; open a new shell or Claude Code session\n", item.Path)
 		}
@@ -619,19 +639,25 @@ func applyProfile(path, line string) (string, error) {
 		previous = append(previous, '\n')
 	}
 	updated := append(append([]byte(nil), previous...), []byte("# jackstay setup: PATH\n"+line+"\n")...)
-	return replaceWithBackup(path, original, updated, mode)
+	return replaceFile(fileEdit{path, original, updated, mode}, filepath.Dir(path), filepath.Dir(path))
 }
 
-// replaceWithBackup swaps one regular user file only if it still matches the planned bytes.
-func replaceWithBackup(path string, original, updated []byte, mode os.FileMode) (string, error) {
+// rename puts a staged file in its place (a test stands in for it).
+var rename = os.Rename
+
+// replaceFile swaps one regular user file only if it still matches the planned bytes, after copying an
+// existing one into the folder backups ("" for no copy). The new content is staged in the folder
+// stage, which must be on the file's own file system.
+func replaceFile(edit fileEdit, backups, stage string) (string, error) {
+	path, original, updated, mode := edit.path, edit.original, edit.replacement, edit.mode
 	current, currentMode, err := readProfile(path)
 	if err != nil || !bytes.Equal(current, original) || currentMode != mode {
 		return "", fmt.Errorf("file changed while planning; inspect it and run setup again")
 	}
 	backup := ""
 	_, existsErr := os.Lstat(path)
-	if existsErr == nil {
-		file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".jackstay-backup-")
+	if existsErr == nil && backups != "" {
+		file, err := os.CreateTemp(backups, filepath.Base(path)+".jackstay-backup-")
 		if err != nil {
 			return "", err
 		}
@@ -646,7 +672,7 @@ func replaceWithBackup(path string, original, updated []byte, mode os.FileMode) 
 			return backup, err
 		}
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".jackstay-new-")
+	file, err := os.CreateTemp(stage, filepath.Base(path)+".jackstay-new-")
 	if err != nil {
 		return backup, err
 	}
@@ -667,7 +693,9 @@ func replaceWithBackup(path string, original, updated []byte, mode os.FileMode) 
 	if err != nil || !bytes.Equal(current, original) || currentMode != mode {
 		return backup, fmt.Errorf("profile changed while planning; inspect it and run setup again")
 	}
-	if err := os.Rename(file.Name(), path); err != nil {
+	if err := rename(file.Name(), path); errors.Is(err, syscall.EXDEV) {
+		return backup, fmt.Errorf("%s is on another file system than %s, where setup stages its new content: make the change yourself", path, stage)
+	} else if err != nil {
 		return backup, err
 	}
 	return backup, nil

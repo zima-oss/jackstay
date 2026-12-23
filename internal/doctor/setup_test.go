@@ -3,19 +3,15 @@ package doctor
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/zima-oss/jackstay/internal/adopt"
 	"github.com/zima-oss/jackstay/internal/choices"
-	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/config"
-	"github.com/zima-oss/jackstay/internal/guard"
 )
 
 func TestPathFindingAndPlan(t *testing.T) {
@@ -88,148 +84,6 @@ func TestMacBashSetupUsesActiveLoginProfile(t *testing.T) {
 				t.Fatalf("selected %s, want %s", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestSandboxRepairReplacesTheWholeHomeKeepingOrderAndBackup(t *testing.T) {
-	home := realPath(t.TempDir())
-	settings := filepath.Join(home, ".claude", "settings.json")
-	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	stateHome := filepath.Join(home, ".jackstay")
-	original := []byte(`{
-  "permissions": {"allow": ["Bash(ls:*)"]},
-  "sandbox": {
-    "enabled": true,
-    "filesystem": {"denyWrite": ["/unrelated"], "allowWrite": ["/other", "` + stateHome + `/**", "` + stateHome + `/.all/procs"]},
-    "other": 17
-  },
-  "custom": {"long": 12345678901234567890}
-}
-`)
-	if err := os.WriteFile(settings, original, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	report := Report{Facts: map[string]any{"settings": settings, "home": stateHome, "sandbox_projects": []string{"app"}},
-		Problems: []Finding{{Kind: "sandbox-blocks-state", Text: "blocked", Fix: "add allowWrite"},
-			{Kind: "sandbox-writes-evidence", Text: "exposed", Fix: "narrow"}}}
-	plan := planSetup(report, home, "/bin/zsh")
-	if len(plan.Items) != 1 {
-		t.Fatalf("one sandbox item expected: %+v", plan.Items)
-	}
-	item := plan.Items[0]
-	if item.Status != "ready" || !strings.Contains(item.Diff, "-\""+stateHome+"/**\"") ||
-		!strings.Contains(item.Diff, "+\""+filepath.Join(stateHome, "app", "ids")+"\"") ||
-		strings.Contains(item.Diff, "+\""+filepath.Join(stateHome, ".all", "procs")+"\"") || strings.Contains(item.Diff, "Bash(ls:*)") {
-		t.Fatalf("sandbox plan: %+v\n%s", item, item.Diff)
-	}
-	var output, diagnostics bytes.Buffer
-	if status := executeSetup(plan, true, map[string]bool{"sandbox": true}, strings.NewReader(""), &output, &diagnostics); status != 0 {
-		t.Fatalf("sandbox apply: %d, %s", status, diagnostics.String())
-	}
-	backup := strings.TrimSpace(strings.TrimPrefix(strings.Split(output.String(), "\n")[0], "jst setup: saved previous profile at "))
-	stored, err := os.ReadFile(backup)
-	if err != nil || !bytes.Equal(stored, original) {
-		t.Fatalf("sandbox backup: %q, %v", stored, err)
-	}
-	updated, err := os.ReadFile(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(updated)
-	order := []string{`"permissions"`, `"sandbox"`, `"enabled"`, `"filesystem"`, `"denyWrite"`, `"allowWrite"`, `"/other"`,
-		`"other": 17`, `"custom"`, `12345678901234567890`}
-	last := -1
-	for _, piece := range order {
-		at := strings.Index(text, piece)
-		if at <= last {
-			t.Fatalf("%s out of order in:\n%s", piece, text)
-		}
-		last = at
-	}
-	if strings.Contains(text, stateHome+"/**") || !strings.Contains(text, filepath.Join(stateHome, ".all", "heavy-suite.lock")) {
-		t.Fatalf("allowWrite not narrowed: %s", text)
-	}
-	for _, grant := range SandboxGrants(stateHome, []string{"app"}, CloneScope{}) {
-		if _, err := os.Stat(grant); err != nil {
-			t.Fatalf("grant not made: %v", err)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(stateHome, "app", "receipts")); err == nil {
-		t.Fatal("setup made an evidence folder")
-	}
-	report.Facts["settings"] = settings
-	if again := planSetup(report, home, "/bin/zsh"); again.Items[0].Status == "ready" {
-		t.Fatalf("a second plan changes again: %+v", again.Items[0])
-	}
-}
-
-func TestSandboxRepairLeavesAnOwnersBroadEntryAndSaysSo(t *testing.T) {
-	home := realPath(t.TempDir())
-	settings := filepath.Join(home, "settings.json")
-	stateHome := filepath.Join(home, ".jackstay")
-	if err := os.WriteFile(settings, []byte(`{"sandbox":{"enabled":true,"filesystem":{"allowWrite":["`+home+`/**"]}}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	report := Report{Facts: map[string]any{"settings": settings, "home": stateHome},
-		Problems: []Finding{{Kind: "sandbox-writes-evidence", Text: "exposed", Fix: "narrow"}}}
-	item := planSetup(report, home, "/bin/zsh").Items[0]
-	if item.Status != "manual" || !strings.Contains(item.Fix, "narrow \""+home+"/**\"") {
-		t.Fatalf("broad entry: %+v", item)
-	}
-}
-
-func TestSandboxRepairRefusesUnsafeInputAndConcurrentEdit(t *testing.T) {
-	home := t.TempDir()
-	settings := filepath.Join(home, "settings.json")
-	stateHome := filepath.Join(home, ".jackstay")
-	for name, content := range map[string]string{
-		"malformed":        `{`,
-		"duplicate keys":   `{"sandbox":{"enabled":false,"enabled":true}}`,
-		"deny":             `{"sandbox":{"enabled":true,"filesystem":{"denyWrite":["` + stateHome + `"]}}}`,
-		"deny inside":      `{"sandbox":{"enabled":true,"filesystem":{"denyWrite":["` + stateHome + `/.all/procs/sessions"]}}}`,
-		"wrong allow type": `{"sandbox":{"enabled":true,"filesystem":{"allowWrite":"bad"}}}`,
-		"not enabled":      `{"sandbox":{"enabled":"yes"}}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			if err := os.WriteFile(settings, []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if _, _, _, _, err := prepareSandbox(settings, stateHome, nil, nil, CloneScope{}); err == nil {
-				t.Fatal("unsafe settings accepted")
-			}
-		})
-	}
-	if err := os.Remove(settings); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(home, "elsewhere"), settings); err != nil {
-		t.Fatal(err)
-	}
-	_, _, _, _, err := prepareSandbox(settings, stateHome, nil, nil, CloneScope{})
-	if err == nil || !strings.Contains(err.Error(), settings+" is a symbolic link (to "+filepath.Join(home, "elsewhere")+")") {
-		t.Fatalf("symlink settings: %v", err)
-	}
-	if err := os.Remove(settings); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(settings, []byte(`{"sandbox":{"enabled":true}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	original, replacement, mode, _, err := prepareSandbox(settings, stateHome, nil, nil, CloneScope{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(settings, []byte(`{"sandbox":{"enabled":true},"user":1}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := replaceWithBackup(settings, original, replacement, mode); err == nil {
-		t.Fatal("concurrent edit overwritten")
-	}
-	content, err := os.ReadFile(settings)
-	if err != nil || !bytes.Contains(content, []byte(`"user":1`)) {
-		t.Fatalf("concurrent edit lost: %s, %v", content, err)
 	}
 }
 
@@ -467,46 +321,5 @@ func TestSetupKeepsThisMachinesReviewerBesideTheAutonomy(t *testing.T) {
 		if status := RunSetup(args, nil, &output, &diagnostics); status != 2 {
 			t.Errorf("%v: exit %d", args, status)
 		}
-	}
-}
-
-// One setup covers a project marked by a jackstay before 0.7.0 and one marked in a worktree removed
-// since: the guard's next call there, which writes the mark anew, brings no new sandbox problem (#269).
-func TestOneSandboxRepairOutlastsTheGuardsNextMark(t *testing.T) {
-	given := inputs(t, goPrefix(t, "0.5.0 (abc)"))
-	base := realPath(t.TempDir())
-	given.Settings = filepath.Join(base, "settings.json")
-	write(t, given.Settings, `{"sandbox": {"enabled": true}}`)
-	t.Setenv("JACKSTAY_HOME", given.Home)
-	checkouts := map[string]string{}
-	for _, name := range []string{"older", "moved"} {
-		checkouts[name] = filepath.Join(base, name)
-		write(t, filepath.Join(checkouts[name], "jackstay.json"), `{"jackstay_schema": 1, "project": "`+name+`"}`)
-	}
-	write(t, filepath.Join(given.Home, "older", "guard-seen"), "")
-	write(t, filepath.Join(given.Home, "older", "receipts", "key.json"), "{}")
-	write(t, filepath.Join(given.Home, "moved", "guard-seen"), filepath.Join(checkouts["moved"], "worktrees", "removed"))
-	write(t, clonestate.ListPath(given.Home, "moved"), commonDir(t, filepath.Join(checkouts["moved"], ".git"))+"\n")
-	var stdout, stderr bytes.Buffer
-	plan := planSetup(Diagnose(given), base, "/bin/zsh")
-	if code := executeSetup(plan, true, map[string]bool{"sandbox": true}, strings.NewReader(""), &stdout, &stderr); code != 0 {
-		t.Fatalf("setup: exit %d: %s", code, stderr.String())
-	}
-	if found := kinds(Diagnose(given).Problems); strings.Contains(found, "sandbox") {
-		t.Fatalf("problems after setup: %s", found)
-	}
-	for name, checkout := range checkouts {
-		call, err := json.Marshal(map[string]any{"session_id": "s", "cwd": checkout, "tool_name": "Bash",
-			"tool_input": map[string]any{"command": "git status"}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		guard.HookWithin(2*time.Minute, bytes.NewReader(call), &stdout, &stderr) // decisions, not speed
-		if mark, err := os.ReadFile(filepath.Join(given.Home, name, "guard-seen")); err != nil || string(mark) != checkout {
-			t.Fatalf("the guard's mark of %s: %q %v", name, mark, err)
-		}
-	}
-	if report := Diagnose(given); strings.Contains(kinds(report.Problems), "sandbox") {
-		t.Fatalf("problems after the guard's next call: %+v", report.Problems)
 	}
 }
