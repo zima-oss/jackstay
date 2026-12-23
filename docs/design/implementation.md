@@ -36,6 +36,7 @@ is history.
 go.mod             module github.com/zima-oss/jackstay (go 1.27.0; the toolchain line pins go1.27.5)
 cmd/jst/main.go    the binary `jst`; imports every command's package, which registers itself
 cmd/jst-licences   a release helper: goreleaser runs it with `go run` (section 6); not installed
+cmd/jst-release-notes  a release helper: release.yml runs it with `go run` (section 6); not installed
 cmd/jst-sitelinks  a docs helper: `just docs` runs it with `go run` on the built site (section 6); not installed
 internal/<package> one package per command or concern (below)
 bin/jst            runs the checkout's own build (.build/jst); projects use the installed copy
@@ -74,7 +75,7 @@ the installed folder (section 7.1).
 | `gitcli` | the one adapter that runs git: a deadline, a stated environment, typed errors | section 5.2 |
 | `telemetry`, `logs`, `stats` | the journal, `jst log`, `jst stats` | [observability.md](observability.md) |
 | `cli` | the command table, `jst help`, `--help`, `jst version` | section 2 |
-| `licences`, `sitelinks`, `installscript`, `docs`, `testrepo` | release licence files; the site's link check; tests of `install.sh` and of the documents; test repositories | sections 6, 10 |
+| `licences`, `releasenotes`, `sitelinks`, `installscript`, `docs`, `testrepo` | release licence files; a release's description on GitHub; the site's link check; tests of `install.sh` and of the documents; test repositories | sections 6, 10 |
 
 - **Every command** is a package under `internal/` that registers itself in the table (section 2);
   `cmd/jst/main.go` imports it for that alone. A new `jackstay.json` key goes into
@@ -875,21 +876,23 @@ Mac on the tagged commit ([W-083](../decisions/W-083-no-macos-job-in-ci.md)). In
    token (`actions: read`). None stops the release; the error names
    `gh workflow run gate.yml --ref TAG`, after which the release is rerun. The same test does not
    run twice on one commit.
-3. GoReleaser builds, signs and notarises with that tag (`GORELEASER_CURRENT_TAG`,
+3. Compose the release's description ("The description" below), before anything is built: a missing
+   or empty page, or a missing changelog section, stops the release and is named.
+4. GoReleaser builds, signs and notarises with that tag (`GORELEASER_CURRENT_TAG`,
    `--skip=publish,announce`).
-4. `actions/attest` signs build provenance for each archive, bound to the repository, workflow and
+5. `actions/attest` signs build provenance for each archive, bound to the repository, workflow and
    commit; a failure stops the release.
-5. Publish by release id: the tag must still name the commit built, and no published release of it
+6. Publish by release id: the tag must still name the commit built, and no published release of it
    may exist (a confirmed 404; W-020: never redone). A draft of the tag an earlier failed run left
    is deleted (its id is logged); it holds nothing the run does not rebuild. Create a draft with
    the request `.github/scripts/release-request.sh` prints for the tag (a candidate's makes a
    prerelease, below), upload
    the four archives and `checksums.txt`, check the draft holds exactly them by GitHub's sha256
    digests, check again that nothing was published meanwhile, publish the draft, and check the tag's
-   release is that id and is a prerelease exactly when the tag is a candidate's. A run that failed while publishing may have published, so its assets are
+   release is that id, is a prerelease exactly when the tag is a candidate's and has a description. A run that failed while publishing may have published, so its assets are
    checked against `checksums.txt` before anything is repeated.
 
-6. Publish the site: a last job, `pages`, calls `pages.yml` once the release is published, so the
+7. Publish the site: a last job, `pages`, calls `pages.yml` once the release is published, so the
    documentation site is published only with a release and always matches the latest one (below).
    It is skipped for a candidate's prerelease.
    It is a call, not a `release` event, because a release made with the repository's token starts
@@ -897,10 +900,29 @@ Mac on the tagged commit ([W-083](../decisions/W-083-no-macos-job-in-ci.md)). In
 
 Nothing is published from a maintainer's machine; `just release-snapshot` builds locally only.
 
+**The description** of a release or candidate on GitHub starts with a page a maintainer writes by
+hand, `docs/releases/vX.Y.Z[-rc.N].md`, in the pull request that sets `Version`; the tests of
+`internal/docs` (`x-repo`) refuse a version without one. The page has no title (GitHub shows the
+tag). It opens with a lead of one or two sentences saying what the version is, then has those of
+these headings that apply, in this order: `Since rc.N` (a candidate from rc.2 on: what changed since
+the one before), `Highlights` (three to seven), `Fixed`, `Security`, `Before you upgrade`, `Known
+problems`. It says what a user gains or must do; the detail stays in `CHANGELOG.md`.
+
+`cmd/jst-release-notes` (`internal/releasenotes`) adds the version's section of `CHANGELOG.md` folded
+under "All changes" (`## X.Y.Z — DATE`; `## Unreleased` for a candidate), then links to the install
+guide at the tag and to the comparison with the version published before: a candidate's with the
+candidate before it, else the last release; a release's with the release before it. Relative links
+lead to the files at the tag, and wrapped lines are joined, since GitHub shows each line end of a
+description as a break. A description over GitHub's 125,000 characters links to the changelog
+instead. See one before the tag with
+`git tag --list 'v*' | go run ./cmd/jst-release-notes vX.Y.Z`. The site does not carry these pages:
+they are read on the releases page.
+
 **Release candidates** ([W-152](../decisions/W-152-one-release-with-candidates.md)). Before a
 release, jackstay may publish candidates `vX.Y.Z-rc.N` through the same workflow; every tag, a
 candidate's too, is pushed on the owner's word. A pull request sets `Version = "X.Y.Z-rc.N"` (and
-regenerates `schemas/jackstay.schema.json`, whose `$id` names the tag) and lands; the annotated tag
+regenerates `schemas/jackstay.schema.json`, whose `$id` names the tag), brings the page of its
+description and lands; the annotated tag
 `vX.Y.Z-rc.N` on that commit runs `release.yml`, which checks the gate passed on it, builds, signs,
 notarises and attests as for a release, and publishes a GitHub prerelease with
 `make_latest: false`: `releases/latest`, and so `install.sh` without `JACKSTAY_VERSION`, stays on

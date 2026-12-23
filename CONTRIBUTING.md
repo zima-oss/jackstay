@@ -74,4 +74,5 @@ English, one meaning in one place, and command examples that run. The documents'
 ## Releases
 
 Maintainers release. Each release is one version and one annotated tag `vX.Y.Z`; a tag is never
-moved.
+moved. The pull request that sets the version brings its page in `docs/releases/`, the start of the
+release's description on GitHub.

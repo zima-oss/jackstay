@@ -226,6 +226,8 @@ What changed in each jackstay release, newest first. The form follows
   lookup at each start: `jst test list` takes about half the time. Hooks and helpers that
   jackstay's git runs no longer get the `SDKROOT`, `CPATH`, `LIBRARY_PATH` and `MANPATH` the stub
   adds. Any other git on PATH is used as before.
+- Every release and candidate on GitHub has a description: its page in `docs/releases`, this
+  changelog's section and links to what changed.
 
 ### Removed
 
