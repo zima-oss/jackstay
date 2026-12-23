@@ -29,7 +29,7 @@ module, no collector, no network; the resource is built by hand, without `resour
 
 One **trace** per tree of jackstay processes: a jackstay process with no inherited `TRACEPARENT` starts a new
 trace; one that inherits it continues it (section 5). Spans, all written by the process that owns
-them:
+them, except the guard hook's, which its recorder writes (section 8):
 
 | span | name | kind | when | parent |
 |---|---|---|---|---|
@@ -282,14 +282,23 @@ text is written in both modes, so equal commands stay equal.
 
 ## 8. The guard: what it writes and what it may cost
 
-The guard writes **every** call after its answer, bounded by `exitBy`: an allowed call as its span
+The guard records **every** call after its answer, from a process of its own that nobody waits for
+([guard.md](guard.md#7-the-hook)): the hook hands its command span over (`telemetry.HandOver`) and the
+recorder makes it its own (`telemetry.Resume`), with the hook's ids, parent, `process.pid`,
+`process.parent_pid`, start and end. The recorder has no span. An allowed call is written as its span
 and decision event (about 0.6 KiB), a refusal, warning, failure or crash in full, a non-Bash call
 as `ignored_tool` with no command.
 
 **Budget: +1 ms on the median** of the hook's wall time, process start to exit. `just
 guard-latency` runs the built binary 500 times each on an allowed and a refused call, telemetry off
-and on, interleaved, with a fresh `JACKSTAY_HOME`, and reports median and p95. The span is the
-guard's only record.
+and on, interleaved, with a fresh `JACKSTAY_HOME`, and reports median, p95 and p99, and how many of
+the calls were recorded; `JACKSTAY_LATENCY_BASELINE` names an earlier binary to run beside. The span
+is the guard's only record.
+
+Starting the recorder costs the hook about what writing the marks and the span did. Measured on a loaded
+10-core Mac (1-minute load 33–47), 300 runs each, the refused call: median 20.1 ms with the work in the
+hook and 20.0 ms with a recorder, p99 60.4 ms and 40.0 ms; the allowed call: 19.8 ms and 20.4 ms, p99
+56.4 ms and 43.8 ms. All 1,200 calls were recorded.
 
 ## 9. jackstay's stores stay the source of truth
 
@@ -312,8 +321,8 @@ A project without the section, and `.all`, get the defaults.
 **Upkeep** runs in the process that creates a day file, after its write, under a non-blocking
 `telemetry/.upkeep.lock` (held: skip). It gzips each plain file older than `compress_after_days`
 (`.gz.partial`, fsync, rename, then remove the plain file only once the `.gz` decodes whole),
-deletes files older than `keep_days`, and stops after 2 s of work. The guard runs it only inside
-its `exitBy` bound. Size, *inferred*: a few MB a day before gzip.
+deletes files older than `keep_days`, and stops after 2 s of work. For the guard it runs in the
+recorder. Size, *inferred*: a few MB a day before gzip.
 
 ## 11. The questions the system must answer (acceptance tests)
 
@@ -367,7 +376,7 @@ Flags: `jst log --help`, `jst stats --help`; use: the [observability guide](../g
 | `internal/review` | the attempt spans; the agent span it owns around each Codex run, annotated from the attempt's `events.jsonl` and the run's outcome before it ends |
 | `internal/receipts` (`RunLog.Write`) | each run-log line also becomes a span start/end or a verdict event — the seam for `jst test` and the gate, so `internal/testing` knows nothing of telemetry |
 | `internal/procs`, `internal/procs/background` | `jst bg` events, unregistered processes |
-| `internal/guard` (hook) | the decision span and the tool-call annotation; stack on a recovered panic |
+| `internal/guard` (hook, recorder) | the decision span and the tool-call annotation; stack on a recovered panic |
 
 `proto/otlp` and `protobuf` are test-only dependencies.
 

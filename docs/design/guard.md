@@ -423,10 +423,36 @@ uses it). Every outcome, in order:
 The answer is written **once**, before any log or mark, so a failed write changes nothing.
 **The whole hook is bounded**: standard input up to 4 MiB (more is `unreadable-call`),
 `jackstay.json` up to 1 MiB (more is unusable), the reading and git as in sections 3 and 6, and
-one 5 s deadline to the answer (past it: fail open, `internal-error`). The span and marks then run
-under the rest of an 8 s total, at which the process exits, abandoning a stalled write. The
-settings give the hook 10 s. A test stalls each bound (a sleeping git, a FIFO as `jackstay.json`, a
-blocking log folder) and checks the answer comes in time.
+one 5 s deadline to the answer (past it: fail open, `internal-error`). The settings give the hook
+10 s. A test stalls each bound (a sleeping git, a FIFO as `jackstay.json`) and checks the answer
+comes in time.
+
+**The hook ends once it has answered; a recorder writes the rest.** Claude Code waits for the hook's
+process to end, and past the 10 s it drops an answer already written and runs the command
+unchecked. No deadline inside a process covers that: on a loaded machine a system call can hold a
+process that has already decided to exit. So the hook writes no mark, no session note and no span,
+and does not read the process table. It starts its own binary as `jst guard record` (no help names
+it) and ends:
+
+- The recorder has a session of its own and none of the hook's streams: Claude Code also waits for
+  whoever holds the hook's standard output.
+- The hook sends the judged call through a pipe on the recorder's standard input: the fields the span
+  carries, the judgement, the times, a fault and its stack, never the whole input. A usual call fits the
+  pipe; a longer command is written as the recorder reads it. Starting and sending take at most 2 s
+  together, then the hook ends and the call may go unrecorded. A recorder that cannot start costs the
+  record, never the answer or the exit status.
+- The recorder writes the marks, then the span, as the hook's: its ids, parent, process ids, start and
+  end (the hand-over). It finds the session's process from the hook's parent, being no descendant of it
+  itself. Written limit: a hook command that keeps a shell between Claude Code and the guard
+  (`jst-guard; true`) may leave no session note, because that shell can end first; the shipped
+  command leaves none.
+- Only for a call let through unchecked does the hook read its caller's arguments itself, inside the
+  2 s: the caller may end with it, and there is no refusal to lose.
+- The recorder lives 30 s at most and tries nothing twice; what it could not write by then is lost.
+  Recorders that pile up in a stall hold nothing the hook or Claude Code waits for.
+
+A test holds a mark (a FIFO as `guard-seen`) and checks that the hook's process has ended with its
+refusal written while another process waits on the mark.
 
 Refusals and warnings carry stable identifiers beside their prose: the rule ids, and the warnings
 `config-unusable`, `regenerable-ignored`, `project-rule-unreadable`, `guard-exception-not-applied`,
@@ -444,8 +470,11 @@ read them there.
 - `fixtures_test.go` runs the git rows against real repositories; `bounds_test.go` and
   `hook_test.go` reach every bound of sections 3 and 7; `advice_test.go` walks every row's advice;
   `levels_test.go` the levels of `guard.rules`.
-- `just guard-latency` measures the hook's wall time (about a millisecond a call) outside the gate;
-  a change that moves it records its numbers.
+- `recorder_test.go` and `recorder_integration_test.go` (the built binary, run as Claude Code runs it)
+  cover the hand-over: a held mark, a call of nearly 4 MiB, a recorder that cannot start or does not
+  read, the session note, and a panic or a missed deadline recorded from what was handed over.
+- `just guard-latency` measures the hook's wall time, process start to exit, outside the gate, and
+  counts the calls recorded; a change that moves it records its numbers.
 
 ## 10. `jst trash`: the recorded way to delete (W-042, W-107)
 

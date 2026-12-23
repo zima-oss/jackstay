@@ -94,13 +94,18 @@ type note struct {
 	Name    string `json:"name"`
 }
 
-// NoteSession notes which session the nearest ancestor that is not a shell serves. It returns the
-// note's path, or "" when there is none to write; it never fails the hook.
-func NoteSession(session string, table map[int]Process) string {
+// NoteSession notes which session the process pid serves, or the nearest above it when it is a shell.
+// The guard gives its hook's parent: the process that writes the note is no descendant of the
+// session's. It returns the note's path, or "" when there is none to write.
+func NoteSession(session string, table map[int]Process, pid int) string {
 	if session == "" || table == nil {
 		return ""
 	}
-	for _, above := range Ancestors(table, os.Getpid()) {
+	line := Ancestors(table, pid)
+	if own, ok := table[pid]; ok && pid > 1 {
+		line = append([]Ancestor{{PID: pid, Start: own.Start, Name: own.Name}}, line...)
+	}
+	for _, above := range line {
 		if !IsSessionProcess(above.Name) {
 			continue
 		}

@@ -2,7 +2,8 @@
 // (docs/design/implementation.md section 7.3): `jst version` and `jackstay version` name the folder's
 // version, and `jst-guard` refuses `git reset --hard`.
 // Every probe runs through supervise.Capture (a process group of its own, stopped whole at the
-// deadline) with JACKSTAY_HOME a fresh temporary folder, so a probe never writes the account's state.
+// deadline) with a JACKSTAY_HOME that can hold nothing, so a probe never writes the account's state, and
+// leaves none behind: the guard's record is written by a process that outlives the probe.
 package prove
 
 import (
@@ -21,18 +22,16 @@ import (
 // Timeout is each probe's deadline.
 const Timeout = 30 * time.Second
 
+// nowhere is a jackstay home no folder can be made in.
+const nowhere = os.DevNull + "/jackstay"
+
 // GuardCall is the tool call every probe of a guard is given.
 const GuardCall = `{"tool_name":"Bash","cwd":"/","session_id":"jackstay-prove","tool_input":{"command":"git reset --hard"}}`
 
 // Folder proves the version folder at path: its `jst version` and `jst version` print
 // `jackstay <versionText>`, and its `jst-guard` refuses `git reset --hard`.
 func Folder(ctx context.Context, path, versionText string) error {
-	home, err := os.MkdirTemp("", "jackstay-prove.")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(home) }()
-	env := environment(os.Environ(), home)
+	env := environment(os.Environ(), nowhere)
 	for _, name := range []string{"jst", "jackstay"} {
 		said, err := probe(ctx, []string{filepath.Join(path, name), "version"}, env, nil)
 		if err != nil {
@@ -46,15 +45,10 @@ func Folder(ctx context.Context, path, versionText string) error {
 }
 
 // Guard proves that the guard at path refuses `git reset --hard`. A nil env is jackstay's own with
-// JACKSTAY_HOME a fresh temporary folder.
+// JACKSTAY_HOME nowhere.
 func Guard(ctx context.Context, path string, env []string) error {
 	if env == nil {
-		home, err := os.MkdirTemp("", "jackstay-prove.")
-		if err != nil {
-			return err
-		}
-		defer func() { _ = os.RemoveAll(home) }()
-		env = environment(os.Environ(), home)
+		env = environment(os.Environ(), nowhere)
 	}
 	answer, err := probe(ctx, []string{path}, env, []byte(GuardCall))
 	if err != nil {

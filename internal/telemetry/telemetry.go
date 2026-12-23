@@ -75,11 +75,15 @@ type process struct {
 	command   string
 	args      []string
 	started   time.Time
-	parent    trace.SpanContext
-	badParent string
-	ids       *idSource
-	session   string
-	pending   []attribute.KeyValue
+	pid       int
+	parentPID int
+	// the TRACEPARENT and TRACESTATE it was started with, and what they say
+	givenParent, givenState string
+	parent                  trace.SpanContext
+	badParent               string
+	ids                     *idSource
+	session                 string
+	pending                 []attribute.KeyValue
 	// set by the command before the span is made
 	project     string
 	projectRoot string
@@ -115,26 +119,33 @@ func Begin(command string, args []string) {
 	state.begun = true
 	state.command, state.args = command, append([]string(nil), args...)
 	state.started = state.clock()
+	state.pid, state.parentPID = os.Getpid(), os.Getppid()
 	if os.Getenv(SwitchVariable) == "off" {
 		state.off = true
 		return
 	}
 	state.session = os.Getenv(ClaudeSessionVariable)
-	carrier := propagation.MapCarrier{}
-	if given := os.Getenv(TraceparentVariable); given != "" {
-		carrier[strings.ToLower(TraceparentVariable)] = given
-		if state := os.Getenv(TracestateVariable); state != "" {
-			carrier[strings.ToLower(TracestateVariable)] = state
-		}
-		parent := trace.SpanContextFromContext(propagation.TraceContext{}.Extract(context.Background(), carrier))
-		if parent.IsValid() {
-			state.parent = parent
-		} else {
-			state.badParent = given
-		}
-	}
+	state.givenParent, state.givenState = os.Getenv(TraceparentVariable), os.Getenv(TracestateVariable)
+	state.readParent()
 	state.ids = newIDSource(state.parent)
 	_ = os.Setenv(TraceparentVariable, traceparent(state.ids.firstTrace, state.ids.firstSpan))
+}
+
+// readParent reads the trace context the process was given. The lock is held.
+func (state *process) readParent() {
+	state.parent, state.badParent = spanContextOf(state.givenParent, state.givenState), ""
+	if !state.parent.IsValid() {
+		state.badParent = state.givenParent
+	}
+}
+
+// spanContextOf is the context a W3C traceparent and tracestate name, not valid when they name none.
+func spanContextOf(header, tracestate string) trace.SpanContext {
+	carrier := propagation.MapCarrier{strings.ToLower(TraceparentVariable): header}
+	if tracestate != "" {
+		carrier[strings.ToLower(TracestateVariable)] = tracestate
+	}
+	return trace.SpanContextFromContext(propagation.TraceContext{}.Extract(context.Background(), carrier))
 }
 
 func (state *process) clock() time.Time {
@@ -225,8 +236,8 @@ func (state *process) materialize() bool {
 		attribute.String(AttrServiceName, "jackstay"),
 		attribute.String(AttrServiceVersion, version.Version),
 		attribute.String(AttrBuildCommit, version.BuildCommit()),
-		attribute.Int(AttrProcessPID, os.Getpid()),
-		attribute.Int(AttrProcessParentPID, os.Getppid()),
+		attribute.Int(AttrProcessPID, state.pid),
+		attribute.Int(AttrProcessParentPID, state.parentPID),
 	}
 	if state.project != "" {
 		attributes = append(attributes, attribute.String(AttrProject, state.project))
@@ -429,11 +440,14 @@ func NoteGit(took time.Duration) {
 // Finish ends every open span, innermost first, and the command span with the exit status; it is
 // idempotent. cli.Main calls it when the command returns; supervise.EndBy before it re-raises a
 // signal (FinishBySignal).
-func Finish(exitCode int) { current.finish(exitCode, "", "") }
+func Finish(exitCode int) { current.finish(exitCode, "", "", finishBound()) }
+
+// FinishWithin is Finish that waits up to bound for the write, for a process nobody waits for.
+func FinishWithin(exitCode int, bound time.Duration) { current.finish(exitCode, "", "", bound) }
 
 // FinishBySignal ends the process's spans as stopped by a signal, before jackstay dies by it.
 func FinishBySignal(sig syscall.Signal) {
-	current.finish(128+int(sig), "signal_"+signalName(sig), "stopped")
+	current.finish(128+int(sig), "signal_"+signalName(sig), "stopped", finishBound())
 }
 
 // Panicked records a panic and its stack on the command span and finishes it (cli.Main panics
@@ -448,10 +462,10 @@ func Panicked(fault any, stack []byte) {
 			attribute.String(AttrExceptionStack, string(stack))))
 	}
 	state.lock.Unlock()
-	state.finish(2, "panic", "crashed")
+	state.finish(2, "panic", "crashed", finishBound())
 }
 
-func (state *process) finish(exitCode int, errorType, outcome string) {
+func (state *process) finish(exitCode int, errorType, outcome string, bound time.Duration) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -496,7 +510,7 @@ func (state *process) finish(exitCode int, errorType, outcome string) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(finishBound()):
+	case <-time.After(bound):
 	}
 }
 
@@ -512,7 +526,7 @@ func Note(name string, attributes ...attribute.KeyValue) {
 	if len(state.open) > 0 {
 		target = state.open[len(state.open)-1].inner
 	}
-	target.AddEvent(name, trace.WithAttributes(attributes...))
+	target.AddEvent(name, trace.WithTimestamp(state.clock()), trace.WithAttributes(attributes...))
 }
 
 // Fail marks the command span an error of class errorType whatever its exit status (the guard

@@ -1101,8 +1101,8 @@ half-way (the message names the step; install again finishes it).
 
 ### 7.3 Proving a folder (before any rename that would make it live)
 
-Each probe runs through `supervise.Capture` (30 s, in `/`, a fresh temporary `JACKSTAY_HOME`, other
-`JACKSTAY_*` dropped):
+Each probe runs through `supervise.Capture` (30 s, in `/`, a `JACKSTAY_HOME` no folder can be made in, so
+nothing is left behind, other `JACKSTAY_*` dropped):
 
 - `FOLDER/jst version` and `FOLDER/jackstay version` print `jackstay <VERSION's text>`, exit 0;
 - `FOLDER/jst-guard` given `{"tool_name":"Bash","cwd":"/","session_id":"jackstay-prove","tool_input":{"command":"git reset --hard"}}`

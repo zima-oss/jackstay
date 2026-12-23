@@ -12,12 +12,11 @@ import (
 func TestNoteSessionNotesTheNearestSessionProcess(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("JACKSTAY_HOME", home)
-	table := map[int]Process{
-		os.Getpid(): {Parent: 300, Start: 3, Name: "jst"},
-		300:         {Parent: 200, Start: 2, Name: "zsh"},
-		200:         {Parent: 1, Start: 1, Name: "claude"},
+	table := map[int]Process{ // the writer of the note is in none of these lines
+		300: {Parent: 200, Start: 2, Name: "zsh"},
+		200: {Parent: 1, Start: 1, Name: "claude"},
 	}
-	place := NoteSession("s1", table)
+	place := NoteSession("s1", table, 300)
 	if place != filepath.Join(home, ".all", "procs", "sessions", "200-1") {
 		t.Fatalf("noted %q", place)
 	}
@@ -25,8 +24,11 @@ func TestNoteSessionNotesTheNearestSessionProcess(t *testing.T) {
 	if err != nil || string(text) != `{"session":"s1","pid":200,"start":1,"name":"claude"}` {
 		t.Fatalf("note %q %v", text, err)
 	}
-	if NoteSession("", table) != "" || NoteSession("s1", nil) != "" {
-		t.Fatal("a note without a session or a table")
+	if NoteSession("s1", table, 200) != place {
+		t.Fatal("the session's own process, given itself, is not noted")
+	}
+	if NoteSession("", table, 300) != "" || NoteSession("s1", nil, 300) != "" || NoteSession("s1", table, 400) != "" {
+		t.Fatal("a note without a session, a table or the process")
 	}
 }
 

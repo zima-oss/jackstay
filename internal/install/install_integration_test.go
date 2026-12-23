@@ -79,8 +79,7 @@ func launchersRun(t *testing.T, prefix string) string {
 			t.Fatalf("%s says %q, lib/jackstay names %q", name, text, state.Live.Version)
 		}
 	}
-	home := t.TempDir()
-	if err := prove.Guard(context.Background(), filepath.Join(layout.Bin(prefix), layout.Guard), append(os.Environ(), "JACKSTAY_HOME="+home)); err != nil {
+	if err := prove.Guard(context.Background(), filepath.Join(layout.Bin(prefix), layout.Guard), nil); err != nil {
 		t.Fatal(err)
 	}
 	return state.Live.Version
