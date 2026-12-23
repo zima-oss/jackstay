@@ -15,6 +15,7 @@ var errorMeanings = map[string]string{
 	codeRunNotFound:      "no run of that id in the project's runs (removed past the newest 50 or 7 days, or never made)",
 	codeBusy:             "a run of the same kind runs in this worktree (the same scope, task, change, branch to start or batch to add to; any landing), or the server runs 8. Not the outcome `busy`, which is a command's exit 4: it ran, and a lock it needs was not free in time",
 	codeTimeout:          "an operation that answers in the call did not end within 50 seconds; its command was stopped",
+	codeInsideRun:        "`land.confirm` was called on a server started under `jst test`, `jst review`, `jst land` or `jst batch`, or where that cannot be told; nothing was merged",
 	codeFailed:           "the command could not start, or the run store cannot be written or read",
 }
 

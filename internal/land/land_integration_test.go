@@ -60,7 +60,9 @@ type landRepo struct {
 	clock  *fakeClock
 	// terminal is what Deps.Terminal answers; stdin is what the person types.
 	terminal bool
-	stdin    string
+	// insideRun is what Deps.InsideRun answers.
+	insideRun error
+	stdin     string
 	// approval and approvedHead are the number and head a person approved in an MCP client.
 	approval, approvedHead string
 	// records are the run log jst land reads for a `jst test changed` pass.
@@ -130,7 +132,7 @@ func (land *landRepo) run(args ...string) (int, string, string) {
 			return land.host, "", nil
 		},
 		Clock:    land.clock,
-		Terminal: func() bool { return land.terminal },
+		Terminal: func() bool { return land.terminal }, InsideRun: func() error { return land.insideRun },
 		Approval: land.approval, ApprovedHead: land.approvedHead,
 		Records: func() []receipts.Record { return land.records }})
 	return code, stdout.String(), stderr.String()
@@ -366,6 +368,20 @@ func TestConfirmWithoutATerminalIsInvalid(t *testing.T) {
 	land.expect(2, "invalid", "--confirm", "--title", "a feature")
 	if len(land.host.calls) != 0 {
 		t.Fatalf("the host was asked: %v", land.host.calls)
+	}
+}
+
+func TestConfirmInsideARunIsRefusedBeforeTheHostIsAsked(t *testing.T) {
+	for _, approved := range []bool{false, true} {
+		land := openedAndPushed(t)
+		land.terminal, land.stdin, land.insideRun = true, "7\n", errors.New("under a run")
+		if approved {
+			land.approval, land.approvedHead = "7", land.Git("rev-parse", "feat")
+		}
+		contains(t, land.expect(1, "refused", "--confirm"), "under a run")
+		if len(land.host.calls) != 0 {
+			t.Fatalf("the host was asked: %v", land.host.calls)
+		}
 	}
 }
 

@@ -79,6 +79,8 @@ type Server struct {
 	executable string
 	// confirm runs `jst land --confirm` with a person's approval (land.RunApproved; tests replace it).
 	confirm func(args []string, dir string, number int, head string, stdout, stderr io.Writer) int
+	// insideRun refuses that merge to a server started from inside a run (land.InsideRun).
+	insideRun func() error
 	// bound is syncBound unless a test gave its own.
 	bound time.Duration
 	// holder is the command a launched run lives in (`jst mcp hold`), and holdWait how long it may
@@ -134,7 +136,7 @@ func Run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 
 // NewServer is a server that runs executable, with no default checkout.
 func NewServer(executable string) *Server {
-	return &Server{executable: executable, confirm: land.RunApproved, bound: syncBound, now: time.Now,
+	return &Server{executable: executable, confirm: land.RunApproved, insideRun: land.InsideRun, bound: syncBound, now: time.Now,
 		holder: []string{executable, "mcp", "hold"}, holdWait: holdWait}
 }
 
@@ -166,11 +168,12 @@ const (
 	codeRunNotFound      = "run_not_found"
 	codeBusy             = "busy"
 	codeTimeout          = "timeout"
+	codeInsideRun        = "inside_run"
 	codeFailed           = "failed"
 )
 
 var errorCodes = []string{codeInvalidArgument, codeUnknownOperation, codeNotACheckout, codeUnknownScope, codeRunNotFound,
-	codeBusy, codeTimeout, codeFailed}
+	codeBusy, codeTimeout, codeInsideRun, codeFailed}
 
 func refuse(code, format string, values ...any) *opError {
 	return &opError{Code: code, Message: fmt.Sprintf(format, values...)}
@@ -579,6 +582,9 @@ func (server *Server) answerRun(store runStore, record runRecord) (any, string, 
 // approved, as a run read like any other. It holds the landing's lock in this worktree itself, as
 // a land.run's holder does, until the merge ends; it lives as long as the server.
 func (server *Server) startConfirm(place checkout, number int, head string, args []string) (any, string, *opError) {
+	if err := server.insideRun(); err != nil {
+		return nil, "", refuse(codeInsideRun, "%v", err)
+	}
 	store, problem := server.store(place)
 	if problem != nil {
 		return nil, "", problem

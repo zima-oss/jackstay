@@ -185,6 +185,12 @@ the refusal names (jackstay has fetched it), then call `land.confirm` again with
 and head. When this checkout has commits after the approved head, they are not pushed: land them
 with `land.run`, and ask the person to approve the new head.
 
+A server started under `jst test`, `jst review`, `jst land` or `jst batch` refuses `land.confirm`
+with `inside_run`, and `jst land --confirm` is refused there too (exit 1): what runs there is no
+person. This is no security boundary: a process that detached from its run is not recognised, and code
+that has your host login can merge without jackstay. A review by a person that the host requires, or
+tests run without the login, closes that.
+
 ## Limits
 
 | What | Limit |

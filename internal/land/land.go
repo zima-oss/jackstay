@@ -92,6 +92,8 @@ type Deps struct {
 	Clock   Clock
 	// Terminal says whether standard input is a terminal a person types at.
 	Terminal func() bool
+	// InsideRun refuses a person's merge asked from inside a run (inside_run.go).
+	InsideRun func() error
 	// Approval is the change's number a person approved in an MCP client (`jst mcp`'s land.confirm),
 	// and ApprovedHead the head commit they were shown: the merge takes its own path (approved.go),
 	// which changes nothing before the merge. "" asks at the terminal.
@@ -120,7 +122,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		Git:      func(dir string) Git { return gitcli.Git{Dir: dir} },
 		Connect:  connectGitHub,
 		Clock:    realClock{},
-		Terminal: stdinIsTerminal})
+		Terminal: stdinIsTerminal, InsideRun: InsideRun})
 }
 
 // RunApproved is `jst land --confirm` with args, run in dir, where a person approved merging change
@@ -131,7 +133,7 @@ func RunApproved(args []string, dir string, number int, head string, stdout, std
 		Git:      func(dir string) Git { return gitcli.Git{Dir: dir} },
 		Connect:  connectGitHub,
 		Clock:    realClock{},
-		Terminal: func() bool { return false },
+		Terminal: func() bool { return false }, InsideRun: InsideRun,
 		Approval: strconv.Itoa(number), ApprovedHead: head})
 }
 
@@ -326,6 +328,11 @@ func run(args []string, deps Deps) (int, error) {
 	approved := deps.Approval != ""
 	if approved && (!chosen.confirm || chosen.plan || !fullCommit.MatchString(deps.ApprovedHead)) {
 		return 0, failf(exitInvalid, "a person's approval in an MCP client is a --confirm naming the head they saw, as a full commit id")
+	}
+	if chosen.confirm {
+		if err := deps.InsideRun(); err != nil {
+			return 0, failf(exitRefused, "%v", err)
+		}
 	}
 	if chosen.confirm && !approved && (deps.Terminal == nil || !deps.Terminal()) {
 		return 0, failf(exitInvalid, "--confirm is a person's answer at a terminal, and standard input is not one")

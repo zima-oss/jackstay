@@ -230,6 +230,19 @@ refused (no push, no branch update, no description rewritten), the policy and th
 are judged at that head, and the merge names it as the expected head. It is offered to every client, and the client decides
 who may call it.
 
+Both are refused, before the host is asked anything, in a process started under `jst test`,
+`jst review`, `jst land` or `jst batch`: those run the project's own code or a reviewer, and neither
+is a person. `jst` looks at its ancestors when the merge is asked for: their ids and starts in the
+kernel's process table, and their command lines, which a child cannot change. The variable a run
+sets (`JACKSTAY_RUN_ID`) is enough to refuse too. When this cannot be read the merge is refused, and the
+host's page is left to the person. `land.confirm` answers with the code `inside_run`, `--confirm`
+with exit 1. A server or a terminal under `jst bg` is not refused.
+
+This is no security boundary. A process that detached and lost its ancestry is not recognised, nor
+is a git hook of a merge `land.confirm` itself makes, which runs under `jst mcp`; and code outside the agent sandbox that has the user's host login can merge through the host's API
+without jackstay. What closes that is a rule on the host (a required review by a person), or running
+the tests without the login.
+
 Three things keep that true for an agent:
 - **`jst lint pr`** judges a pull request by the base's file and checks that a changed
   `jackstay.json` is usable. Adopt writes the workflow that runs it for every project with a `land`

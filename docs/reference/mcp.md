@@ -367,7 +367,7 @@ Result: `run`, [a run](#a-run).
 
 ## land.confirm
 
-MERGES THE CHANGE REQUEST ON THE HOST. This is `jst land --confirm`: the merge a person makes for a change that stopped ready for a person (land.human_paths, land.autonomy). Call it only after a person approved merging this change at this head: show them the change number and the head commit that land.run's hand-over (`head SHA`) or land.status (`head    SHA`) reported. The client's approval stands for the number typed at a terminal. jackstay refuses unless the change is open at exactly that head and this branch is at it (it never pushes), judges the policy and checks again, merges at that head and deletes the remote branch. Answers with a run id at once; runs.status gives the `jst land: STATE` line. It runs inside this server: closing the connection stops it.
+MERGES THE CHANGE REQUEST ON THE HOST. This is `jst land --confirm`: the merge a person makes for a change that stopped ready for a person (land.human_paths, land.autonomy). Call it only after a person approved merging this change at this head: show them the change number and the head commit that land.run's hand-over (`head SHA`) or land.status (`head    SHA`) reported. The client's approval stands for the number typed at a terminal. jackstay refuses a server started under a test, a review, a landing or a batch (inside_run), and unless the change is open at exactly that head and this branch is at it (it never pushes), judges the policy and checks again, merges at that head and deletes the remote branch. Answers with a run id at once; runs.status gives the `jst land: STATE` line. It runs inside this server: closing the connection stops it.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
@@ -446,4 +446,5 @@ newest 50 of a project, for 7 days; a running one is never removed.
 | `run_not_found` | no run of that id in the project's runs (removed past the newest 50 or 7 days, or never made) |
 | `busy` | a run of the same kind runs in this worktree (the same scope, task, change, branch to start or batch to add to; any landing), or the server runs 8. Not the outcome `busy`, which is a command's exit 4: it ran, and a lock it needs was not free in time |
 | `timeout` | an operation that answers in the call did not end within 50 seconds; its command was stopped |
+| `inside_run` | `land.confirm` was called on a server started under `jst test`, `jst review`, `jst land` or `jst batch`, or where that cannot be told; nothing was merged |
 | `failed` | the command could not start, or the run store cannot be written or read |

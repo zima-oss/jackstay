@@ -236,6 +236,9 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Fixed
 
+- `jst land --confirm` and `jst mcp`'s `land.confirm` are refused in a process started under
+  `jst test`, `jst review`, `jst land` or `jst batch`: exit 1, and the error code `inside_run`. The
+  merge is a person's, and what those run is none.
 - `card-line-incomplete` does not ask for a card, a `(closes)` or a `Batch-member:` line that the base
   has landed since the commit that gives it left the base: after a lower stacked branch is
   squash-merged, the upper description names only its own. It demanded the lower branch's lines, which

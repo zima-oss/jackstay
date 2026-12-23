@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -197,6 +198,7 @@ func newHarness(t *testing.T) *harness {
 	t.Setenv("MCP_TEST_HOLDER", "1")
 	t.Setenv("MCP_TEST_FAKE_JST", executable)
 	server.holder = []string{self}
+	server.insideRun = func() error { return nil }
 	confirmed := make(chan string, 1)
 	server.confirm = func(args []string, dir string, number int, head string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "plan: merge")
@@ -308,6 +310,18 @@ func TestRefusalsCarryTheirCodes(t *testing.T) {
 		if code := harness.client.errorCode(each.name, each.arguments); code != each.code {
 			t.Errorf("%s %v: %s, want %s", each.name, each.arguments, code, each.code)
 		}
+	}
+}
+
+func TestConfirmInsideARunIsRefusedAndRecordsNoRun(t *testing.T) {
+	harness := newHarness(t)
+	harness.server.insideRun = func() error { return errors.New("under a run") }
+	if code := harness.client.errorCode(opLandConfirm, map[string]any{"change": 7, "head": strings.Repeat("ab", 20)}); code != codeInsideRun {
+		t.Fatalf("refused with %s", code)
+	}
+	runs, _ := harness.client.call(opRunsList, map[string]any{})
+	if list := runs["runs"].([]any); len(list) != 0 || len(harness.confirmed) != 0 {
+		t.Fatalf("a run was made: %v", list)
 	}
 }
 
