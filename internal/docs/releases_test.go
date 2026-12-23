@@ -1,6 +1,7 @@
 package docs
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -59,27 +60,52 @@ func TestEveryReleasePageComposes(t *testing.T) {
 		}
 		// Empty for a release before 0.6.0, and for a candidate once its release has the section.
 		section, _ := releasenotes.Section(string(changelog), tag)
-		body, err := releasenotes.Body(tag, string(page), section, tags)
-		if err != nil {
+		if _, err := releasenotes.Body(tag, string(page), section, tags); err != nil {
 			t.Error(err)
+		}
+		for _, problem := range pageProblems(string(page)) {
+			t.Errorf("%s: %s (docs/design/implementation.md section 6)", releasenotes.PagePath(tag), problem)
+		}
+	}
+}
+
+// pageProblems are what a release page, as written, has against its form: a lead first, then only
+// the headings of releaseHeadings, in their order.
+func pageProblems(page string) []string {
+	var problems []string
+	lead, _, _ := strings.Cut(strings.TrimSpace(page), "\n")
+	if lead == "" || strings.HasPrefix(lead, "#") || listItem.MatchString(lead) {
+		problems = append(problems, fmt.Sprintf("it starts with %q, not with a lead", lead))
+	}
+	at := 0
+	for line := range strings.Lines(page) {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "# ") && !strings.HasPrefix(line, "##") {
 			continue
 		}
-		lead, _, _ := strings.Cut(string(page), "\n")
-		if !strings.HasPrefix(body, lead+"\n") || strings.HasPrefix(lead, "#") {
-			t.Errorf("%s does not start with a lead: %q", releasenotes.PagePath(tag), lead)
+		next := slices.IndexFunc(releaseHeadings[at:], func(heading *regexp.Regexp) bool { return heading.MatchString(line) })
+		if next < 0 {
+			problems = append(problems, fmt.Sprintf("%q is not a heading of a release page, or is out of order", line))
+			continue
 		}
-		at := 0
-		for line := range strings.Lines(string(page)) {
-			line = strings.TrimSpace(line)
-			if !strings.HasPrefix(line, "#") {
-				continue
-			}
-			next := slices.IndexFunc(releaseHeadings[at:], func(heading *regexp.Regexp) bool { return heading.MatchString(line) })
-			if next < 0 {
-				t.Errorf("%s: %q is not a heading of a release page, or is out of order (docs/design/implementation.md section 6)", releasenotes.PagePath(tag), line)
-				continue
-			}
-			at += next + 1
+		at += next + 1
+	}
+	return problems
+}
+
+func TestPageProblems(t *testing.T) {
+	for page, want := range map[string]int{
+		"A lead.\n\n## Highlights\n\n- One.\n\n## Known problems\n\n- Two.\n": 0,
+		"A lead wrapped\nover two lines.\n\n## Fixed\n\n- One.\n":             0,
+		"A lead with [a link](../guide/install.md).\n":                        0,
+		"## Since rc.1\n\n- One.\n":                                           1,
+		"- One.\n":                                                            1,
+		"# v0.9.0\n\nA lead.\n":                                               2,
+		"A lead.\n\n## Fixed\n\n## Highlights\n":                              1,
+		"A lead.\n\n## Something else\n\n## Fixed\n":                          1,
+	} {
+		if got := pageProblems(page); len(got) != want {
+			t.Errorf("%q: %d problems %q, want %d", page, len(got), got, want)
 		}
 	}
 }

@@ -225,6 +225,9 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jst-release-notes:", err)
 		return 1
 	}
-	fmt.Fprint(stdout, body)
+	if _, err := io.WriteString(stdout, body); err != nil {
+		fmt.Fprintln(stderr, "jst-release-notes:", err)
+		return 1
+	}
 	return 0
 }

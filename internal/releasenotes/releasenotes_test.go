@@ -1,6 +1,7 @@
 package releasenotes
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,5 +214,18 @@ func TestTheCommandPrintsTheDescriptionOrWhyThereIsNone(t *testing.T) {
 	}
 	if code := Main(nil, strings.NewReader(""), &stdout, &stderr); code != 2 {
 		t.Errorf("without a tag: exit %d", code)
+	}
+}
+
+// fullDisk is an output that takes nothing.
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, errors.New("no space left") }
+
+func TestADescriptionNotWrittenIsAnError(t *testing.T) {
+	t.Chdir(checkout(t, map[string]string{"v0.9.0": "A small release."}))
+	var stderr strings.Builder
+	if code := Main([]string{"v0.9.0"}, strings.NewReader(""), fullDisk{}, &stderr); code != 1 || !strings.Contains(stderr.String(), "no space left") {
+		t.Errorf("exit %d, errors %q", code, stderr.String())
 	}
 }
