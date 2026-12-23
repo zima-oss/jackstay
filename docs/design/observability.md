@@ -285,7 +285,8 @@ text is written in both modes, so equal commands stay equal.
 The guard records **every** call after its answer, from a process of its own that nobody waits for
 ([guard.md](guard.md#7-the-hook)): the hook hands its command span over (`telemetry.HandOver`) and the
 recorder makes it its own (`telemetry.Resume`), with the hook's ids, parent, `process.pid`,
-`process.parent_pid`, start and end. The recorder has no span. An allowed call is written as its span
+`process.parent_pid`, start and end, and the policy (section 10) the project's `jackstay.json` gave when
+the call was judged. The recorder has no span. An allowed call is written as its span
 and decision event (about 0.6 KiB), a refusal, warning, failure or crash in full, a non-Bash call
 as `ignored_tool` with no command.
 

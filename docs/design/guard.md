@@ -446,6 +446,15 @@ it) and ends:
   itself. Written limit: a hook command that keeps a shell between Claude Code and the guard
   (`jst-guard; true`) may leave no session note, because that shell can end first; the shipped
   command leaves none.
+- The command runs while the recorder writes, so nothing the command needs or can change is left to it.
+  A command takes its session from Claude Code, not from the note
+  ([implementation.md](implementation.md#51-background-processes-jst-bg-jst-procs)), and a recorder
+  held up never replaces the note of a later call. The project's name and its `telemetry` section are
+  read when the call is judged and handed over, so a command that changes or removes `jackstay.json` does
+  not change how it is masked. A guard that panicked does not know the project's: its caller's
+  arguments are kept as `skeleton`.
+- The recorder is given the name of a told mark, never a path, and touches and removes only files
+  named as marks in the project's `guard-told`.
 - Only for a call let through unchecked does the hook read its caller's arguments itself, inside the
   2 s: the caller may end with it, and there is no refusal to lose.
 - The recorder lives 30 s at most and tries nothing twice; what it could not write by then is lost.

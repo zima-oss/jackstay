@@ -40,9 +40,12 @@ type aftermath struct {
 	// Call holds the fields of the call its span carries.
 	Call          map[string]any
 	Project, Root string
+	// Policy is how the project's journal keeps the call, as its jackstay.json said when the call was
+	// judged: the command may change the file before the recorder writes. nil: a call of no project.
+	Policy *telemetry.Policy
 	// NoteSession says the call was judged as a session's command.
 	NoteSession bool
-	// Told is the mark of a session told of an unusable jackstay.json, or "".
+	// Told is the name of the mark of a session told of an unusable jackstay.json, or "".
 	Told   string
 	Judged judged
 	// Fault is the panic the guard answered for, in place of a judgement.
@@ -114,7 +117,7 @@ func recordCall(stdin io.Reader) int {
 		if json.NewDecoder(stdin).Decode(&after) != nil {
 			return
 		}
-		after.mark(after.Span.ParentPID)
+		after.mark(after.Span.ParentPID, after.Span.Started)
 		telemetry.Resume(after.Span)
 		after.annotate()
 		telemetry.FinishWithin(0, recordBound)
@@ -129,7 +132,7 @@ func recordCall(stdin io.Reader) int {
 // recordHere writes what a hook left in the hook's own process, on its own span.
 func recordHere(after aftermath) {
 	after.nameCaller(os.Getppid())
-	after.mark(os.Getppid())
+	after.mark(os.Getppid(), time.Now())
 	after.annotate()
 }
 
@@ -141,22 +144,25 @@ func (after *aftermath) nameCaller(parent int) {
 	}
 }
 
-// mark writes the marks and the session's note; parent is the hook's.
-func (after aftermath) mark(parent int) {
+// mark writes the marks and the session's note; parent is the hook's, and began when it started.
+func (after aftermath) mark(parent int, began time.Time) {
 	session := call{fields: after.Call}.text("session_id")
 	if session != "" {
 		markSeen(after.Project, after.Root)
 	}
 	if after.NoteSession {
-		procs.NoteSession(session, procs.Table(), parent)
+		procs.NoteSession(session, procs.Table(), parent, began)
 	}
 	if after.Told != "" {
-		markTold(after.Told, time.Now())
+		markTold(after.Project, after.Told, time.Now())
 	}
 }
 
 // annotate puts the call on the command span.
 func (after aftermath) annotate() {
+	if after.Policy != nil {
+		telemetry.SetPolicy(*after.Policy)
+	}
 	telemetry.Annotate(attribute.Float64(telemetry.AttrGuardMillis, after.AnswerMillis))
 	if len(after.Caller) > 0 {
 		telemetry.Annotate(attribute.StringSlice(telemetry.AttrCallerArgv, after.Caller))

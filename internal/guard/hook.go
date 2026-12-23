@@ -18,6 +18,9 @@ import (
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/durable"
 	"github.com/zima-oss/jackstay/internal/homedir"
+	"github.com/zima-oss/jackstay/internal/telemetry"
+	"github.com/zima-oss/jackstay/internal/telemetry/journal"
+	"github.com/zima-oss/jackstay/internal/telemetry/mask"
 	"github.com/zima-oss/jackstay/internal/trash"
 )
 
@@ -68,10 +71,11 @@ type project struct {
 	guard    map[string]any
 	classes  config.PathClasses
 	cards    map[string]any
-	broken   bool     // it declares `cards` and the section cannot be used
-	branches []string // its configured default branches, which a push may not delete
-	problem  string   // why its jackstay.json cannot be used, or ""
-	stamp    string   // the path, size and time of an unusable jackstay.json, "" when it changed while it was read
+	broken   bool             // it declares `cards` and the section cannot be used
+	branches []string         // its configured default branches, which a push may not delete
+	problem  string           // why its jackstay.json cannot be used, or ""
+	policy   telemetry.Policy // how its journal keeps this call
+	stamp    string           // the path, size and time of an unusable jackstay.json, "" when it changed while it was read
 }
 
 // projectOf reads the project around a folder: a broken section the guard does not read takes
@@ -94,6 +98,7 @@ func projectOf(folder string) project {
 		found.stamp = before // the file did not change while it was read: its problem is of this state
 	}
 	found.root = root
+	found.policy = telemetry.PolicyAt(root) // read on its own: a file the guard cannot use may still say it
 	if root != "" {
 		// Outside an adopted project there is no project: the journal goes under `.all`, and no
 		// folder of the jackstay home is made for the directory (#183).
@@ -359,7 +364,8 @@ func hookWith(within budgets, stdin io.Reader, stdout, stderr io.Writer) afterma
 		var after aftermath
 		defer func() {
 			if problem := recover(); problem != nil {
-				after = aftermath{Fault: &fault{Type: fmt.Sprintf("%T", problem), Message: fmt.Sprint(problem), Stack: string(debug.Stack())}}
+				after = aftermath{Fault: &fault{Type: fmt.Sprintf("%T", problem), Message: fmt.Sprint(problem), Stack: string(debug.Stack())},
+					Policy: &telemetry.Policy{Retention: journal.DefaultRetention, Commands: mask.Skeleton}} // which project's is not known
 				message := fmt.Sprintf(failedOpen, fmt.Sprint(problem))
 				reply{message: message}.write(stdout)
 				fmt.Fprintln(stderr, message)
@@ -401,7 +407,7 @@ func decideCall(within budgets, stdin io.Reader, stdout, stderr io.Writer) after
 		folder, _ = os.Getwd()
 	}
 	found := projectOf(folder)
-	after := aftermath{Call: given.recorded().fields, Project: found.name, Root: found.root}
+	after := aftermath{Call: given.recorded().fields, Project: found.name, Root: found.root, Policy: &found.policy}
 	if given.fields["tool_name"] != "Bash" {
 		after.Judged = judged{Outcome: outcomeIgnoredTool}
 		return after
@@ -436,9 +442,9 @@ func decideCall(within budgets, stdin io.Reader, stdout, stderr io.Writer) after
 	}
 	settings := found.settingsFor(folder, scratch, within)
 	decision := Decide(commandText, settings)
-	toldMark, toldConfig := "", found.problem != ""
+	newMark, toldConfig := "", found.problem != ""
 	if toldConfig {
-		toldMark, toldConfig = configNews(given.text("session_id"), found, time.Now())
+		newMark, toldConfig = configNews(given.text("session_id"), found, time.Now())
 	}
 	if toldConfig {
 		decision.Warnings = append([]Warning{{ID: "config-unusable", Text: configUnusable}}, decision.Warnings...)
@@ -473,7 +479,7 @@ func decideCall(within budgets, stdin io.Reader, stdout, stderr io.Writer) after
 		answered.deny = Refusal(decision.Findings)
 	}
 	if answered.write(stdout) {
-		after.Told = toldMark
+		after.Told = newMark
 	}
 	others := len(decision.Warnings)
 	if toldConfig {

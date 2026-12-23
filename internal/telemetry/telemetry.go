@@ -88,6 +88,7 @@ type process struct {
 	project     string
 	projectRoot string
 	projectSet  bool
+	policy      *Policy
 	folder      string
 	// made by materialize
 	provider *sdktrace.TracerProvider
@@ -171,6 +172,15 @@ func SetProject(name, root string) {
 	}
 }
 
+// SetPolicy gives the policy the process's spans are written under, before the first span is made, in
+// place of what jackstay.json says by then.
+func SetPolicy(given Policy) {
+	state := current
+	state.lock.Lock()
+	defer state.lock.Unlock()
+	state.policy = &given
+}
+
 // SetSession names the Claude session the process runs for (the guard's, from its input).
 func SetSession(sessionID string) {
 	state := current
@@ -221,15 +231,15 @@ func (state *process) materialize() bool {
 	if state.provider != nil {
 		return true
 	}
-	settings := resolveProject(state.project, state.projectRoot, !state.projectSet)
+	settings := resolveProject(state.project, state.projectRoot, !state.projectSet, state.policy)
 	state.project, state.folder = settings.name, settings.folder
-	modeOfCommands := settings.commands
+	modeOfCommands := settings.Commands
 	state.exporter = &journal.Exporter{
 		Folder:     settings.folder,
 		Reduce:     reducer(modeOfCommands),
 		ReduceText: mask.Text,
 		Upkeep: func(folder string) {
-			journal.Upkeep(folder, settings.retention, time.Now())
+			journal.Upkeep(folder, settings.Retention, time.Now())
 		},
 	}
 	attributes := []attribute.KeyValue{

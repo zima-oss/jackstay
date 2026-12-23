@@ -27,6 +27,7 @@ func jackstay(t *testing.T, args ...string) (string, string, int) {
 }
 
 func TestNextSeesEverything(t *testing.T) {
+	t.Setenv("CLAUDE_PID", "") // no session, whoever runs the tests
 	repo := testrepo.New(t, map[string]string{"jackstay.json": config, "docs/tasks/APP-003-a.md": "", "docs/ledger.md": "| CHK-041 | x |\n"})
 	if out, errs, code := jackstay(t, "id", "peek", "APP"); code != 2 || out != "" || !strings.Contains(errs, "usage") {
 		t.Fatalf("an unknown verb: %q %q %d", out, errs, code)

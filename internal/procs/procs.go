@@ -1,7 +1,7 @@
 // Package procs keeps the note of which Claude Code session a process serves (docs/design/implementation.md
 // section 5.1): the guard hook, which runs before every Bash call, notes for its nearest ancestor that
-// is not a shell which session that process serves; `jst bg` walks up its own ancestors to the
-// nearest noted one. And the log of background calls not started through `jst bg`.
+// is not a shell which session that process serves; a command takes its session from Claude Code's own
+// variables, else walks up its ancestors to the nearest noted one. And the log of background calls not started through `jst bg`.
 package procs
 
 import (
@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -92,12 +94,15 @@ type note struct {
 	PID     int    `json:"pid"`
 	Start   int64  `json:"start"`
 	Name    string `json:"name"`
+	// At is when the call that gave the session began, in nanoseconds since the epoch.
+	At int64 `json:"at"`
 }
 
 // NoteSession notes which session the process pid serves, or the nearest above it when it is a shell.
 // The guard gives its hook's parent: the process that writes the note is no descendant of the
-// session's. It returns the note's path, or "" when there is none to write.
-func NoteSession(session string, table map[int]Process, pid int) string {
+// session's. began is when the call began: a writer held up leaves a later call's note as it is. It
+// returns the note's path, or "" when there is none to write.
+func NoteSession(session string, table map[int]Process, pid int, began time.Time) string {
 	if session == "" || table == nil {
 		return ""
 	}
@@ -113,11 +118,13 @@ func NoteSession(session string, table map[int]Process, pid int) string {
 		if err != nil {
 			return ""
 		}
-		text, err := json.Marshal(note{Session: session, PID: above.PID, Start: above.Start, Name: filepath.Base(above.Name)})
+		text, err := json.Marshal(note{Session: session, PID: above.PID, Start: above.Start, Name: filepath.Base(above.Name), At: began.UnixNano()})
 		if err != nil {
 			return ""
 		}
-		if old, err := os.ReadFile(place); err == nil && string(old) == string(text) {
+		var old note
+		if data, err := os.ReadFile(place); err == nil && json.Unmarshal(data, &old) == nil && old.At > began.UnixNano() && // #nosec G304 -- jackstay's own note
+			old.At <= time.Now().UnixNano() { // a note from the future is the clock's doing
 			return place
 		}
 		if err := os.MkdirAll(filepath.Dir(place), 0o700); err != nil {
@@ -185,8 +192,24 @@ func Note(event string, fields map[string]any) {
 	telemetry.Note(name, attributes...)
 }
 
-// Own is the session a process runs under, as its ancestors' notes say: the nearest ancestor with
-// a note names it; without one, Session is "" and the process is the nearest that may be a
+// claudeProcessVariable is the process id Claude Code gives the commands and hooks it starts, its
+// own (2.1.214 and later). A stdio MCP server gets none.
+const claudeProcessVariable = "CLAUDE_PID"
+
+// givenSession is the session Claude Code named to the command this process runs in, and the
+// Claude Code process that did. Both are the call's own, current from its start; the note is written
+// after the guard's hook has ended and can still name the session before a /clear. Without the
+// process there is no session: an MCP server keeps the session variable it was started with.
+func givenSession() (session string, claude int) {
+	claude, err := strconv.Atoi(os.Getenv(claudeProcessVariable))
+	if err != nil {
+		return "", 0
+	}
+	return os.Getenv(telemetry.ClaudeSessionVariable), claude
+}
+
+// Own is the session a process runs under: the nearest ancestor that is the Claude Code process
+// which named the session to this command, or that has a note, names it; without one, Session is "" and the process is the nearest that may be a
 // session's own. Found is false when the table cannot be read or no ancestor may be a session's.
 type Own struct {
 	Session string
@@ -196,13 +219,17 @@ type Own struct {
 	Found   bool
 }
 
-// OwnSession is the session process pid runs under (table nil: none can be told).
+// OwnSession is the session process pid, this one, runs under (table nil: none can be told).
 func OwnSession(table map[int]Process, pid int) Own {
 	if table == nil {
 		return Own{}
 	}
 	line := Ancestors(table, pid)
+	given, claude := givenSession()
 	for _, above := range line {
+		if given != "" && above.PID == claude {
+			return Own{Session: given, PID: above.PID, Start: above.Start, Name: filepath.Base(above.Name), Found: true}
+		}
 		place, err := NotePath(above.PID, above.Start)
 		if err != nil {
 			return Own{}

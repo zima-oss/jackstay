@@ -447,6 +447,19 @@ func TestReviewC4ANameStopsOnlyThisSessionsEntries(t *testing.T) {
 	}
 }
 
+// After a /clear the process keeps its note of the session before until the next one is written: a
+// name still means the entries of the session the command was given.
+func TestANameIsOfTheSessionTheCommandWasGiven(t *testing.T) {
+	h := newLookHarness(t, "before-clear")
+	t.Setenv("CLAUDE_PID", strconv.Itoa(claudePID))
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "after-clear")
+	h.supervised(t, 760, 761, "server", "before-clear", 0)
+	h.world.remove(760)
+	if code := h.look.stop([]string{"server"}, false); code != 1 || !h.world.has(761) {
+		t.Fatalf("the earlier session's entry was stopped: exit %d: %s", code, h.stderr.String())
+	}
+}
+
 func TestANameStopsThisSessionsEntry(t *testing.T) {
 	h := newLookHarness(t, "this-session")
 	h.supervised(t, 770, 771, "server", "this-session", 0)

@@ -379,7 +379,7 @@ func TestASessionIsToldAgainUnlessTheAnswerWasWrittenRecently(t *testing.T) {
 	if _, news := configNews("s", found, now); !news {
 		t.Fatal("a session whose answer was never written counts as told")
 	}
-	markTold(mark, now)
+	markTold(found.name, mark, now)
 	if _, news := configNews("s", found, now.Add(toldEvery-time.Second)); news {
 		t.Fatal("a session just told is told again")
 	}

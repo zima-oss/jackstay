@@ -107,3 +107,45 @@ func TestAPartOfACallIsNotRecorded(t *testing.T) {
 		t.Fatalf("recorded %+v", spans)
 	}
 }
+
+// The recorder takes a mark's name, never a path: whatever it is given, it touches and removes
+// nothing but marks of the project's guard-told folder.
+func TestTheRecorderRemovesOnlyMarks(t *testing.T) {
+	home := telemetrytest.Begin(t, "guard", []string{recordWord}, nil)
+	long := time.Now().Add(-2 * toldKeep)
+	old := func(parts ...string) string {
+		t.Helper()
+		place := filepath.Join(append([]string{home}, parts...)...)
+		if err := os.MkdirAll(filepath.Dir(place), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(place, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(place, long, long); err != nil {
+			t.Fatal(err)
+		}
+		return place
+	}
+	elsewhere := old("elsewhere", "document")
+	stranger := old("demo", "guard-told", "document")
+	expired := old("demo", "guard-told", strings.Repeat("a", 32))
+	fresh := strings.Repeat("b", 32)
+	for _, told := range []string{filepath.Join(home, "elsewhere", fresh), "../../elsewhere/" + fresh, fresh} {
+		data, err := json.Marshal(aftermath{Project: "demo", Told: told})
+		if err != nil {
+			t.Fatal(err)
+		}
+		recordCall(strings.NewReader(string(data)))
+	}
+	for _, kept := range []string{elsewhere, stranger, filepath.Join(home, "demo", "guard-told", fresh)} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("not there: %v", err)
+		}
+	}
+	for _, gone := range []string{expired, filepath.Join(home, "elsewhere", fresh)} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Errorf("%s is there: %v", gone, err)
+		}
+	}
+}

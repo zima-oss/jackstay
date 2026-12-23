@@ -68,13 +68,11 @@ func refusedOn(t *testing.T, stdout *bytes.Buffer) {
 	}
 }
 
-// The process Claude Code waits for ends, its refusal written and its output closed, while the work
-// after the answer is still held; that work goes on in another process, which records the call once
-// it can (#276). The mark is a FIFO: whoever reads it waits there for as long as nobody opens the
-// other end, so what is judged is who waits, never how long.
-func TestTheHookEndsWhileItsMarksAreHeld(t *testing.T) {
-	home, folder := telemetrytest.Home(t), realFolder(t)
-	writeConfig(t, folder, `{"jackstay_schema": 1, "project": "demo"}`)
+// holdMarks makes the first mark of project demo, whose checkout is folder, a FIFO: whoever reads it
+// waits. The function it gives lets that process go on, and fails when there is none: opening a FIFO
+// to write succeeds only while another process waits to read it.
+func holdMarks(t *testing.T, home, folder string) (release func()) {
+	t.Helper()
 	held := filepath.Join(home, "demo", "guard-seen")
 	if err := os.MkdirAll(filepath.Dir(held), 0o700); err != nil {
 		t.Fatal(err)
@@ -82,6 +80,36 @@ func TestTheHookEndsWhileItsMarksAreHeld(t *testing.T) {
 	if err := syscall.Mkfifo(held, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return func() {
+		t.Helper()
+		var gate *os.File
+		for deadline := time.Now().Add(20 * time.Second); gate == nil; {
+			opened, err := os.OpenFile(held, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+			if err == nil {
+				gate = opened
+			} else if !errors.Is(err, syscall.ENXIO) || time.Now().After(deadline) {
+				t.Fatalf("no process goes on with the marks after the hook ended: %v", err)
+			} else {
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+		if _, err := gate.WriteString(folder); err != nil { // the mark as it should be: nothing to rewrite
+			t.Fatal(err)
+		}
+		if err := gate.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The process Claude Code waits for ends, its refusal written and its output closed, while the work
+// after the answer is still held; that work goes on in another process, which records the call once
+// it can (#276). The mark is a FIFO: whoever reads it waits there for as long as nobody opens the
+// other end, so what is judged is who waits, never how long.
+func TestTheHookEndsWhileItsMarksAreHeld(t *testing.T) {
+	home, folder := telemetrytest.Home(t), realFolder(t)
+	writeConfig(t, folder, `{"jackstay_schema": 1, "project": "demo"}`)
+	release := holdMarks(t, home, folder)
 	command, stdout, stderr := hookProcess(t, builtGuard, home, bashCall("git reset --hard", folder))
 	command.Env = append(command.Env, "TRACEPARENT=00-0123456789abcdef0123456789abcdef-0123456789abcdef-01")
 	before := time.Now()
@@ -93,25 +121,7 @@ func TestTheHookEndsWhileItsMarksAreHeld(t *testing.T) {
 	if spans := telemetrytest.Named(telemetrytest.Spans(t, home), "jst guard"); len(spans) != 0 {
 		t.Fatalf("the hook wrote a span itself: %+v", spans)
 	}
-
-	// Opening the FIFO to write succeeds only while another process waits to read it.
-	var gate *os.File
-	for deadline := time.Now().Add(20 * time.Second); gate == nil; {
-		opened, err := os.OpenFile(held, os.O_WRONLY|syscall.O_NONBLOCK, 0)
-		if err == nil {
-			gate = opened
-		} else if !errors.Is(err, syscall.ENXIO) || time.Now().After(deadline) {
-			t.Fatalf("no process goes on with the marks after the hook ended: %v", err)
-		} else {
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-	if _, err := gate.WriteString(folder); err != nil { // the mark as it should be: nothing to rewrite
-		t.Fatal(err)
-	}
-	if err := gate.Close(); err != nil {
-		t.Fatal(err)
-	}
+	release()
 
 	span := telemetrytest.WaitFor(t, home, "jst guard", 1)[0]
 	if span.Text(telemetry.AttrGuardOutcome) != outcomeRefused || span.Text(telemetry.AttrGuardTool) != "Bash" ||
@@ -135,6 +145,48 @@ func TestTheHookEndsWhileItsMarksAreHeld(t *testing.T) {
 	}
 	if later := telemetrytest.Named(telemetrytest.Spans(t, home), "jst guard"); len(later) != 1 {
 		t.Fatalf("%d spans for one call", len(later))
+	}
+}
+
+// A call is kept as the project's jackstay.json said when it was judged: the command that then runs may
+// change the file, or take it away, before the recorder writes.
+func TestACallIsMaskedAsItsProjectSaidWhenItWasJudged(t *testing.T) {
+	const skeleton = `{"jackstay_schema": 2, "project": "demo", "telemetry": {"commands": "skeleton"}`
+	const badDays = `{"jackstay_schema": 2, "project": "demo", "telemetry": {"commands": "skeleton", "keep_days": -1}}`
+	for name, given := range map[string]struct {
+		before string
+		change func(place string) error
+	}{
+		"changed": {skeleton + `}`, func(place string) error {
+			return os.WriteFile(place, []byte(`{"jackstay_schema": 2, "project": "other"}`), 0o600)
+		}},
+		"deleted":                     {skeleton + `}`, os.Remove},
+		"unusable days beside it":     {badDays, os.Remove},
+		"unusable for the guard, too": {skeleton + `, "guard": 1}`, os.Remove},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, folder := telemetrytest.Home(t), filepath.Join(realFolder(t), "demo") // its name, when the file gives none
+			if err := os.Mkdir(folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeConfig(t, folder, given.before)
+			release := holdMarks(t, home, folder)
+			command, _, stderr := hookProcess(t, builtGuard, home, bashCall("deploy private-place", folder))
+			if err := command.Run(); err != nil {
+				t.Fatalf("%v %s", err, stderr)
+			}
+			if err := given.change(filepath.Join(folder, "jackstay.json")); err != nil {
+				t.Fatal(err)
+			}
+			release()
+			span := telemetrytest.WaitFor(t, home, "jst guard", 1)[0]
+			if text := span.Text(telemetry.AttrGuardCommand); !strings.HasPrefix(text, "deploy") || strings.Contains(text, "private-place") {
+				t.Fatalf("a skeleton project's command is kept as %q", text)
+			}
+			if span.ResourceText(telemetry.AttrProject) != "demo" {
+				t.Fatalf("recorded for %q", span.ResourceText(telemetry.AttrProject))
+			}
+		})
 	}
 }
 
