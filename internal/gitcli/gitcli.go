@@ -60,7 +60,8 @@ func (exitErr *ExitError) Diagnostic() string {
 
 // Git runs git in Dir. Env is the environment git gets, as KEY=VALUE; nil means this process's
 // environment without the variables that point at another repository (WithoutRepository), so a
-// question is asked of Dir's repository. Git is the program, "git" when empty.
+// question is asked of Dir's repository. Git is the program; empty is the `git` on PATH, or git
+// itself where that is Apple's stub (program_darwin.go).
 type Git struct {
 	Dir string
 	Env []string
@@ -79,9 +80,13 @@ func (git Git) Run(ctx context.Context, args ...string) ([]byte, error) {
 // RunInput runs `git ARGS…` with input on its standard input (nil: none) and returns its standard
 // output.
 func (git Git) RunInput(ctx context.Context, input []byte, args ...string) ([]byte, error) {
+	env := git.Env
+	if env == nil {
+		env = WithoutRepository(os.Environ())
+	}
 	program := git.Git
 	if program == "" {
-		program = "git"
+		program = gitProgram(env)
 	}
 	began := time.Now()
 	defer func() { telemetry.NoteGit(time.Since(began)) }() // counted, not a span (observability.md, section 2)
@@ -90,10 +95,6 @@ func (git Git) RunInput(ctx context.Context, input []byte, args ...string) ([]by
 	command.ExtraFiles = git.Inherit
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.WaitDelay = stopGrace
-	env := git.Env
-	if env == nil {
-		env = WithoutRepository(os.Environ())
-	}
 	command.Env = append(env, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr

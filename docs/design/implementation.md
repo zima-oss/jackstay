@@ -88,9 +88,19 @@ the installed folder (section 7.1).
   ([W-040](../decisions/W-040-python-frozen-tests-by-change-readable-names.md)): no single-letter or
   cryptic identifier outside tests; golangci-lint's `varnamelen` enforces it.
 - Only `internal/supervise` and `internal/gitcli` start, wait for or signal a process.
+- **git itself, not Apple's stub.** On a Mac `/usr/bin/git` is xcrun, which looks the real git up at
+  every start. Where `git` on PATH is that stub, `gitcli` starts `usr/bin/git` of the active
+  developer folder: `DEVELOPER_DIR` when set (a folder or an `Xcode.app`), else what
+  `/var/select/developer_dir` or `/var/db/xcode_select_link` names, else Xcode's folder in
+  `/Applications`, else `/Library/Developer/CommandLineTools`. Any other git on PATH is run as it
+  is, and so is the stub when no git is found there. It is the same git with the same configuration;
+  its hooks and helpers only miss what xcrun sets for compilers and man (`SDKROOT`, `CPATH`,
+  `LIBRARY_PATH`, `MANPATH`), as with any git that is not Apple's. Apple's compilers in `/usr/bin`
+  are stubs too and set them again.
 - `CGO_ENABLED=0`: one static file per platform. macOS and Linux are supported
-  ([W-069](../decisions/W-069-jackstay-supports-linux.md)); `*_darwin.go` files in `procs`,
-  `receipts`, `supervise`, `telemetry` and `testing` have Linux variants beside them.
+  ([W-069](../decisions/W-069-jackstay-supports-linux.md)); `*_darwin.go` files in
+  `gitcli`, `procs`, `receipts`, `supervise`, `telemetry` and `testing` have Linux variants beside
+  them.
 
 ## 2. The command table
 

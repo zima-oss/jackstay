@@ -221,6 +221,11 @@ What changed in each jackstay release, newest first. The form follows
 - `jst test` keeps the outputs of the newest 30 runs that ended; an output whose run has no end (one
   still going, or one that died) no longer counts toward the 30, so it no longer pushes an ended
   run's output out. It is still removed once it has had no end for a week.
+- On a Mac where `git` on PATH is Apple's stub (`/usr/bin/git`), jackstay starts the git of the
+  active developer folder (`DEVELOPER_DIR`, else the one `xcode-select` chose) without the stub's
+  lookup at each start: `jst test list` takes about half the time. Hooks and helpers that
+  jackstay's git runs no longer get the `SDKROOT`, `CPATH`, `LIBRARY_PATH` and `MANPATH` the stub
+  adds. Any other git on PATH is used as before.
 
 ### Removed
 

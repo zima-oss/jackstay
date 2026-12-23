@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -371,11 +370,10 @@ func projectRoot(dir string) (string, error) {
 	if root, _ := config.Find(absolute); root != "" {
 		return root, nil
 	}
-	output, err := exec.Command("git", "-C", absolute, "rev-parse", "--show-toplevel").Output() // #nosec G204 -- git with a folder the user names
+	top, err := gitcli.Git{Dir: absolute, Env: os.Environ()}.Line(context.Background(), "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", &UsageError{fmt.Sprintf("%s is in no project: no %s at or above it and no git work tree", absolute, config.Name)}
 	}
-	top := strings.TrimSpace(string(output))
 	if real, err := filepath.EvalSymlinks(top); err == nil {
 		top = real
 	}

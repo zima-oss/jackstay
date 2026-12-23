@@ -13,13 +13,13 @@ package owner
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -28,6 +28,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/zima-oss/jackstay/internal/cli"
+	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/homedir"
 )
 
@@ -91,8 +92,8 @@ var (
 	}
 	// projectRoot is the checkout around the working folder, or the working folder outside git.
 	projectRoot = func() string {
-		output, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
-		if top := strings.TrimSpace(string(output)); err == nil && top != "" {
+		top, err := gitcli.Git{Env: os.Environ()}.Line(context.Background(), "rev-parse", "--show-toplevel")
+		if err == nil && top != "" {
 			return top
 		}
 		working, _ := os.Getwd()
