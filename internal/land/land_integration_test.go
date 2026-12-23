@@ -60,7 +60,9 @@ type landRepo struct {
 	clock  *fakeClock
 	// terminal is what Deps.Terminal answers; stdin is what the person types.
 	terminal bool
-	stdin    string
+	// insideRun is what Deps.InsideRun answers.
+	insideRun error
+	stdin     string
 	// approval and approvedHead are the number and head a person approved in an MCP client.
 	approval, approvedHead string
 	// records are the run log jst land reads for a `jst test changed` pass.
@@ -130,7 +132,7 @@ func (land *landRepo) run(args ...string) (int, string, string) {
 			return land.host, "", nil
 		},
 		Clock:    land.clock,
-		Terminal: func() bool { return land.terminal },
+		Terminal: func() bool { return land.terminal }, InsideRun: func() error { return land.insideRun },
 		Approval: land.approval, ApprovedHead: land.approvedHead,
 		Records: func() []receipts.Record { return land.records }})
 	return code, stdout.String(), stderr.String()
@@ -366,6 +368,20 @@ func TestConfirmWithoutATerminalIsInvalid(t *testing.T) {
 	land.expect(2, "invalid", "--confirm", "--title", "a feature")
 	if len(land.host.calls) != 0 {
 		t.Fatalf("the host was asked: %v", land.host.calls)
+	}
+}
+
+func TestConfirmInsideARunIsRefusedBeforeTheHostIsAsked(t *testing.T) {
+	for _, approved := range []bool{false, true} {
+		land := openedAndPushed(t)
+		land.terminal, land.stdin, land.insideRun = true, "7\n", errors.New("under a run")
+		if approved {
+			land.approval, land.approvedHead = "7", land.Git("rev-parse", "feat")
+		}
+		contains(t, land.expect(1, "refused", "--confirm"), "under a run")
+		if len(land.host.calls) != 0 {
+			t.Fatalf("the host was asked: %v", land.host.calls)
+		}
 	}
 }
 
@@ -1474,7 +1490,7 @@ func TestABoundCardTheBaseCannotReadIsRefused(t *testing.T) {
 	land.host.template.HeadSHA = land.Git("rev-parse", "feat")
 	out := land.expect(2, "invalid", "--title", "a feature", "--closes", "T-171a")
 	contains(t, out, "branch feat is bound to T-171a, which is no card ID by the base's `cards.id` (APP-[0-9]+)")
-	contains(t, out, "`jst cards bind ID --branch feat`, `jst cards unbind T-171a --branch feat`")
+	contains(t, out, "`jst cards assign ID --branch feat`, `jst cards unassign T-171a --branch feat`")
 	land.expect(2, "invalid", "--title", "a feature")
 	if land.remoteBranch("feat") != "" || len(land.host.opens) != 0 {
 		t.Fatal("pushed or opened with a binding the base cannot read")

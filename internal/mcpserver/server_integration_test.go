@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -66,7 +67,7 @@ esac
 // client drives one in-process connection of the server.
 type client struct {
 	t       *testing.T
-	input   *io.PipeWriter
+	input   io.WriteCloser
 	answers *bufio.Scanner
 	next    int
 	ended   chan int
@@ -93,6 +94,13 @@ func connect(t *testing.T, server *Server) *client {
 
 func (connection *client) request(method string, params any) map[string]any {
 	connection.t.Helper()
+	connection.send(method, params)
+	return connection.receive(method)
+}
+
+// send asks without waiting for the answer, which receive reads.
+func (connection *client) send(method string, params any) {
+	connection.t.Helper()
 	connection.next++
 	data, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": connection.next, "method": method, "params": params})
 	if err != nil {
@@ -101,6 +109,10 @@ func (connection *client) request(method string, params any) map[string]any {
 	if _, err := connection.input.Write(append(data, '\n')); err != nil {
 		connection.t.Fatal(err)
 	}
+}
+
+func (connection *client) receive(method string) map[string]any {
+	connection.t.Helper()
 	if !connection.answers.Scan() {
 		connection.t.Fatalf("%s: no answer", method)
 	}
@@ -197,6 +209,7 @@ func newHarness(t *testing.T) *harness {
 	t.Setenv("MCP_TEST_HOLDER", "1")
 	t.Setenv("MCP_TEST_FAKE_JST", executable)
 	server.holder = []string{self}
+	server.insideRun = func() error { return nil }
 	confirmed := make(chan string, 1)
 	server.confirm = func(args []string, dir string, number int, head string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "plan: merge")
@@ -308,6 +321,18 @@ func TestRefusalsCarryTheirCodes(t *testing.T) {
 		if code := harness.client.errorCode(each.name, each.arguments); code != each.code {
 			t.Errorf("%s %v: %s, want %s", each.name, each.arguments, code, each.code)
 		}
+	}
+}
+
+func TestConfirmInsideARunIsRefusedAndRecordsNoRun(t *testing.T) {
+	harness := newHarness(t)
+	harness.server.insideRun = func() error { return errors.New("under a run") }
+	if code := harness.client.errorCode(opLandConfirm, map[string]any{"change": 7, "head": strings.Repeat("ab", 20)}); code != codeInsideRun {
+		t.Fatalf("refused with %s", code)
+	}
+	runs, _ := harness.client.call(opRunsList, map[string]any{})
+	if list := runs["runs"].([]any); len(list) != 0 || len(harness.confirmed) != 0 {
+		t.Fatalf("a run was made: %v", list)
 	}
 }
 

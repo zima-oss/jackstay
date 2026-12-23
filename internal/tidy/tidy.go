@@ -5,6 +5,7 @@
 // first, and removes only what it has shown loses nothing.
 //
 //	jst tidy [--fix] [--branch NAME]... [--worktree PATH]... [--no-fetch] [--no-github] [--json] [DIR]
+//	jst tidy --projects [--fix] [--json]
 //
 // Reporting is the default; --fix removes. Exit 0: nothing finished is left; 1: something
 // finished is listed and not removed, or a removal failed or was called off; 2: the request was
@@ -27,10 +28,11 @@ import (
 )
 
 func init() {
-	cli.Register(cli.Command{Name: "tidy", Summary: "report, or remove, the branches and worktrees whose work is done", Usage: help, Run: run})
+	cli.Register(cli.Command{Name: "tidy", Summary: "report, or remove, the branches and worktrees whose work is done, or unused project folders", Usage: help, Run: run})
 }
 
 const usage = `usage: jst tidy [--fix] [--branch NAME]... [--worktree PATH]... [--no-fetch] [--no-github] [--json] [DIR]
+       jst tidy --projects [--fix] [--json]
 
   --fix          remove what is finished (default: only report); without --branch and --worktree
                  also the card bindings of branches this clone no longer has
@@ -38,14 +40,17 @@ const usage = `usage: jst tidy [--fix] [--branch NAME]... [--worktree PATH]... [
   --worktree P   only this worktree (and its branch); may repeat
   --no-fetch     do not fetch the remote first
   --no-github    do not ask GitHub about pull requests
+  --projects     instead, the project folders of the jackstay home that no checkout uses: what each
+                 holds and why it goes or stays; --fix deletes them (logged: ` + "`jst trash list`" + `), never
+                 one with receipts, reviews or number counters
   --json         the report as JSON
 `
 
 // request is the command line read.
 type request struct {
-	fix, noFetch, noGitHub, json bool
-	branches, worktrees          []string
-	dir                          string
+	fix, noFetch, noGitHub, projects, json bool
+	branches, worktrees                    []string
+	dir                                    string
 }
 
 // errHelp is -h or --help.
@@ -54,7 +59,8 @@ var errHelp = errors.New("help")
 func parse(args []string) (request, error) {
 	wanted := request{dir: "."}
 	var positional []string
-	switches := map[string]*bool{"--fix": &wanted.fix, "--no-fetch": &wanted.noFetch, "--no-github": &wanted.noGitHub, "--json": &wanted.json}
+	switches := map[string]*bool{"--fix": &wanted.fix, "--no-fetch": &wanted.noFetch, "--no-github": &wanted.noGitHub, "--projects": &wanted.projects,
+		"--json": &wanted.json}
 	lists := map[string]*[]string{"--branch": &wanted.branches, "--worktree": &wanted.worktrees}
 	for index := 0; index < len(args); index++ {
 		word := args[index]
@@ -87,6 +93,9 @@ func parse(args []string) (request, error) {
 			return request{}, fmt.Errorf("%s needs a value", name)
 		}
 	}
+	if wanted.projects && (wanted.noFetch || wanted.noGitHub || len(wanted.branches)+len(wanted.worktrees)+len(positional) > 0) {
+		return request{}, errors.New("--projects looks at the jackstay home: it takes --fix and --json only")
+	}
 	switch len(positional) {
 	case 0:
 	case 1:
@@ -114,6 +123,9 @@ func run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	}
 	tidy := &tidier{connect: connectGitHub, processes: realProcesses, workDir: realPath(workDir), pid: os.Getpid(),
 		noGitHub: wanted.noGitHub}
+	if wanted.projects {
+		return tidy.projects(context.Background(), wanted, stdout, stderr)
+	}
 	return tidy.main(context.Background(), wanted, stdout, stderr)
 }
 
@@ -290,6 +302,12 @@ func actionLine(done action) string {
 		return "removed the card binding of branch " + done.Target + ": " + done.Detail
 	case didFailUnbind:
 		return "could not remove the card binding of " + done.Target + ": " + done.Detail
+	case didDeleteProject:
+		return "deleted project folder " + done.Target + ": " + done.Detail
+	case didKeepProject:
+		return "kept project folder " + done.Target + ": " + done.Detail
+	case didFailProject:
+		return "could not delete project folder " + done.Target + ": " + done.Detail
 	default:
 		return done.Detail + ": " + done.Target
 	}

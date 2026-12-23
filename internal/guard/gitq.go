@@ -170,7 +170,7 @@ const (
 
 // Git answers the questions by running git, each with its timeout.
 type Git struct {
-	program string
+	program string // empty: gitcli's choice
 	spent   time.Duration
 	limit   time.Duration
 	each    time.Duration
@@ -188,7 +188,7 @@ func NewGit(cards func(folder string, push CardPush, ask func(args ...string) (s
 func NewGitWithBudget(cards func(folder string, push CardPush, ask func(args ...string) (string, bool)) ([]string, bool),
 	each, limit time.Duration,
 ) *Git {
-	return &Git{program: "git", limit: limit, each: each, cards: cards}
+	return &Git{limit: limit, each: each, cards: cards}
 }
 
 // run asks git one question in a folder; false when git fails, times out, or the call's budget is spent.

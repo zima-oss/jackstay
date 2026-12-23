@@ -9,7 +9,11 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
-- A branch holds a card while it is bound to it (`jst start --card`, `jst cards bind`) and checked
+- `jst tidy --projects` lists the project folders of `~/.jackstay` with what each holds, and `--fix`
+  deletes (logged, `jst trash list`) those with only journals, outputs and the like that no checkout uses:
+  no checkout or clone the folder names is there and nothing in it changed for 30 days. A folder with
+  receipts, reviews or number counters is never deleted, only named (#183).
+- A branch holds a card while it is bound to it (`jst start --card`, `jst cards assign`) and checked
   out in a worktree of the clone. `jst cards held` (`--json`) lists the holders, and `jst start --card`
   of a held card makes and binds the new branch and prints a line for each holder: `card held`, the
   card, the branch and its worktree, separated by tabs. Nothing is stored: once a branch's worktree
@@ -58,7 +62,7 @@ What changed in each jackstay release, newest first. The form follows
   start commit or on `cards.branch` is refused; `cards.dir` and `cards.id` are read from the
   committed `jackstay.json` on `cards.branch`. A clone folder that cannot be written stops the start
   (exit 1) before it makes a branch. When a binding of another branch cannot be read, the start goes
-  on and names the file and the `jst cards unbind` that removes it, and an exclusive one is refused
+  on and names the file and the `jst cards unassign` that removes it, and an exclusive one is refused
   (exit 1); `jst cards held` fails on it. `jst start`
   now makes the branch first and its worktree last, holding a lock of the name that `jst tidy --fix`
   holds while it deletes a branch, so neither undoes the other's binding; a second `jst tidy --fix`
@@ -69,13 +73,13 @@ What changed in each jackstay release, newest first. The form follows
   `jst tidy --fix` removes the binding with the branch. A branch deleted without it and made again
   keeps its binding until a `jst tidy --fix` without `--branch` and `--worktree`, which also removes
   the bindings of branches the clone no longer has (a plain `jst tidy` notes them).
-- `jst cards bind ID... [--branch NAME]` binds a branch that is there to cards, beside those it is
-  bound to, and `jst cards unbind [ID...] [--branch NAME]` takes cards, or all, off a branch, one
+- `jst cards assign ID... [--branch NAME]` binds a branch that is there to cards, beside those it is
+  bound to, and `jst cards unassign [ID...] [--branch NAME]` takes cards, or all, off a branch, one
   that is deleted too. `--json` gives one object, an error as `{"error": {"code", "message"}}`. Both
   wait at most 30 seconds for their locks (exit 4). `cards.branch` and `release.base` are bound to no
   card, by `jst start --card` too (W-158).
-- `cards.exclusive` (schema 6, default false) has `jst cards bind` and `jst start --card` refuse a card
-  another branch holds: exit 3, the holders on stdout, the `jst cards unbind` that ends each hold on
+- `cards.exclusive` (schema 6, default false) has `jst cards assign` and `jst start --card` refuse a
+  card another branch holds: exit 3, the holders on stdout, the `jst cards unassign` that ends each hold on
   stderr, nothing made or written. `--exclusive` and `--shared` say it for one call and go before the
   key, which is read from the committed `jackstay.json` on `cards.branch` (W-158).
 - `jst start` and `jst batch new` end with exit 4, having made nothing, when another command holds the
@@ -149,7 +153,7 @@ What changed in each jackstay release, newest first. The form follows
 - `jst mcp`, a stdio MCP server that gives an agent jackstay's commands as operations with typed
   inputs and structured results: `status.repository`, `status.doctor`, `test.list`, `test.last`,
   `test.run`, `checks.status`, `checks.wait`, `review.run`, `review.check`, `branch.start`,
-  `cards.new_from_review`, `cards.held`, `cards.bind`, `cards.unbind`, `cards.show`, `cards.next`,
+  `cards.new_from_review`, `cards.held`, `cards.assign`, `cards.unassign`, `cards.show`, `cards.next`,
   `stage.show`, `batch.new`, `batch.add`, `batch.show`, `batch.blame`,
   `land.status`, `land.plan`, `land.run`, `land.confirm`, `runs.status` and `runs.list`. Each runs the `jst`
   command in the checkout, and `outcome` has a word for each exit status the command can end with:
@@ -158,7 +162,7 @@ What changed in each jackstay release, newest first. The form follows
   `jst start NAME --card ID` and answers with the branch, its worktree and the cards bound;
   a held card is bound too, and `start.held` names its holder; with `exclusive`, or where the project
   sets `cards.exclusive` and `shared` is not given, it is refused (`held`), `start.held` naming the
-  holder there too; `cards.bind` and `cards.unbind` bind any branch of the clone, and `cards.show`,
+  holder there too; `cards.assign` and `cards.unassign` bind any branch of the clone, and `cards.show`,
   `cards.next` and `stage.show` answer with what the commands print with `--json` (W-158);
   `cards.held` lists the held cards (`card`, `branch`, `worktree`); `batch.new` is a run like
   `branch.start`; `batch.add` is a run too, one per batch at a time, and `runs.status` of an ended
@@ -183,6 +187,15 @@ What changed in each jackstay release, newest first. The form follows
   that needs that approval (W-153). `jst land`'s hand-over to a person and `jst land status` now
   print the change's head. `jst land --confirm` in a
   terminal is unchanged. `jst chat serve` now shares its MCP transport with it.
+- `jst mcp` starts and serves while `jackstay.json` cannot be used. Each call reads the file as it is
+  then: one that needs the settings is refused with `invalid_settings` and the problems `jst check`
+  names, the others work, and once the file is repaired the next call works without a restart.
+- `jst mcp`: every operation that is not read-only takes a `request_key`, so a call whose answer was
+  lost with the connection can be made again and runs once. The repeat gives the run the first call
+  started, or its answer. The same key with other arguments is refused (`request_key_reused`), as is a
+  repeat while the first call is under way (`request_in_progress`); after a server that died before it
+  recorded the end, the repeat says the outcome is unknown (a `lost` run, `outcome_unknown`). A key is
+  remembered as long as a run: the newest 50 of the project, for 7 days.
 
 ### Changed
 
@@ -221,6 +234,13 @@ What changed in each jackstay release, newest first. The form follows
 - `jst test` keeps the outputs of the newest 30 runs that ended; an output whose run has no end (one
   still going, or one that died) no longer counts toward the 30, so it no longer pushes an ended
   run's output out. It is still removed once it has had no end for a week.
+- On a Mac where `git` on PATH is Apple's stub (`/usr/bin/git`), jackstay starts the git of the
+  active developer folder (`DEVELOPER_DIR`, else the one `xcode-select` chose) without the stub's
+  lookup at each start: `jst test list` takes about half the time. Hooks and helpers that
+  jackstay's git runs no longer get the `SDKROOT`, `CPATH`, `LIBRARY_PATH` and `MANPATH` the stub
+  adds. Any other git on PATH is used as before.
+- Every release and candidate on GitHub has a description: its page in `docs/releases`, this
+  changelog's section and links to what changed.
 
 ### Removed
 
@@ -231,6 +251,17 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Fixed
 
+- `jst land --confirm` and `jst mcp`'s `land.confirm` are refused in a process started under
+  `jst test`, `jst review`, `jst land` or `jst batch`: exit 1, and the error code `inside_run`. The
+  merge is a person's, and what those run is none.
+- One `jst setup` lets the sandbox write the folders of a project whose guard was last called by a
+  jackstay before 0.7.0, or in a worktree removed since. Setup passed over both without a word, and
+  `jst doctor` asked for another `jst setup` after the next guard call there. The first now counts
+  when it has receipts, the second when a known clone's main checkout has a `jackstay.json`;
+  folders of directories that are no project still get no grant (#269).
+- `jst test -- COMMAND` and `jst out` outside any project keep their output in
+  `~/.jackstay/.all/outputs`, and a clean copy of a commit with no `jackstay.json` goes to
+  `.all/clean-copies`: no folder is made for the directory's name (#183).
 - `card-line-incomplete` does not ask for a card, a `(closes)` or a `Batch-member:` line that the base
   has landed since the commit that gives it left the base: after a lower stacked branch is
   squash-merged, the upper description names only its own. It demanded the lower branch's lines, which

@@ -82,8 +82,10 @@ only read, so an agent cannot record a pass it did not run. `jst test` and `jst 
 that evidence, so they run outside the sandbox: inside it, `jst test` runs nothing and says so.
 `jst setup` adds the rest to `sandbox.filesystem.allowWrite` in `~/.claude/settings.json`, one
 set per project it knows: an expected project (`jst doctor --expect`), or one whose guard was
-called in a checkout that still has a `jackstay.json`. A directory that is no project gets no
-folder and no grant; its journal goes under `.all`.
+called in a checkout that still has a `jackstay.json`. When that checkout is gone (a removed
+worktree), a known clone whose main checkout has a `jackstay.json` counts; a project whose guard
+was last called by a jackstay before 0.7.0 counts when it has receipts. A directory that is no
+project gets no folder and no grant; its journal goes under `.all`.
 
 | Path under `~/.jackstay` | Why jst writes it from a sandboxed command |
 |---|---|
@@ -115,6 +117,7 @@ backup of the settings. What else runs outside the sandbox:
 | Command | Inside the sandbox |
 |---|---|
 | `jst tidy --fix` | keeps every worktree: the sandbox hides other processes, so it cannot prove a worktree unused |
+| `jst tidy --projects --fix` | exit 2: `~/.jackstay` is read-only there |
 | `jst procs stop`, a stop of something the sandbox did not start | refused by the system; jackstay names what to run outside |
 | `jst lock` | exit 2 when the lock is not writable: run `jst setup` |
 | `jst test`, any form that runs something | runs nothing: it records evidence the sandbox may only read |

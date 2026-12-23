@@ -6,8 +6,9 @@ name: release
 # macOS signing and notarisation secrets (MACOS_SIGN_P12, MACOS_SIGN_PASSWORD, MACOS_NOTARY_KEY,
 # MACOS_NOTARY_KEY_ID, MACOS_NOTARY_ISSUER_ID) and requires the owner's approval. It checks the tag,
 # checks that gate.yml already passed on the tagged commit on main (the same test does not run twice
-# on one commit), lets GoReleaser build without publishing, then creates the release itself as a
-# draft and fills, checks and publishes that one release by its id. A last job then calls pages.yml,
+# on one commit), composes the release's description from its page in docs/releases and CHANGELOG.md
+# (a release without one stops there), lets GoReleaser build without publishing, then creates the
+# release itself as a draft and fills, checks and publishes that one release by its id. A last job then calls pages.yml,
 # which builds and publishes the documentation site from the tag: the site is published only with a
 # release (a release made with the repository's token starts no other workflow's `release` event,
 # so the call is made here). A release candidate's tag, vX.Y.Z-rc.N (W-152), is published the same
@@ -100,6 +101,15 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: The release's description, from its page in docs/releases and CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft | not) | .tag_name' > "$RUNNER_TEMP/published-tags"
+          go run ./cmd/jst-release-notes "$TAG" < "$RUNNER_TEMP/published-tags" > "$RUNNER_TEMP/release-notes.md" \
+            || { echo "::error::$TAG has no description to publish; the line above says why"; exit 1; }
+          cat "$RUNNER_TEMP/release-notes.md"
       - name: GoReleaser builds, signs and notarises; it publishes nothing
         env:
           MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
@@ -137,7 +147,7 @@ jobs:
           [ "$remote" = "$(git rev-parse HEAD)" ] || fail "$TAG on GitHub names $remote, not the commit built"
           # The request that creates the draft: a release candidate's makes a prerelease, never latest.
           request="$RUNNER_TEMP/release-request.json"
-          .github/scripts/release-request.sh "$TAG" > "$request" || fail "no release request for $TAG"
+          .github/scripts/release-request.sh "$TAG" "$RUNNER_TEMP/release-notes.md" > "$request" || fail "no release request for $TAG"
           prerelease=$(jq -r '.prerelease // false' "$request")
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
           cd dist
@@ -170,6 +180,8 @@ jobs:
             || fail "the published release of $TAG is not the one this run made ($id)"
           [ "$(gh api "repos/$REPOSITORY/releases/$id" --jq .prerelease)" = "$prerelease" ] \
             || fail "the release $id of $TAG is not published with prerelease=$prerelease"
+          [ "$(gh api "repos/$REPOSITORY/releases/$id" --jq '.body // "" | test("\\S")')" = true ] \
+            || fail "the release $id of $TAG is published without its description"
           echo "published $TAG: release $id (prerelease=$prerelease)"
 
   pages:

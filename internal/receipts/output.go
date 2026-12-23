@@ -32,8 +32,14 @@ var notable = regexp.MustCompile(`(?:^|\s)error:|\bFAIL(?:ED|URE)?\b|\bfailed\b|
 // RunID is a run's id: the time it started in nanoseconds (hex), and the process.
 func RunID(now time.Time, pid int) string { return fmt.Sprintf("%x-%d", now.UnixNano(), pid) }
 
-// OutputsFolder is `<jackstay home>/<project>/outputs`.
-func OutputsFolder(project string) (string, error) { return homedir.ProjectPath(project, "outputs") }
+// OutputsFolder is `<jackstay home>/<project>/outputs`, and `<jackstay home>/.all/outputs` for
+// project "" (config.StateProject: a run outside any project makes no project's folder).
+func OutputsFolder(project string) (string, error) {
+	if project == "" {
+		return homedir.SharedPath("outputs")
+	}
+	return homedir.ProjectPath(project, "outputs")
+}
 
 // Kept is a run's output being kept.
 type Kept struct {

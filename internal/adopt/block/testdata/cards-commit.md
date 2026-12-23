@@ -25,11 +25,12 @@
   `jst guard let this command run, with a warning` line before going on.
 - **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a
   long one answers with a run id: read it with `runs.status` until it is not running.
+  Give a call that changes something a new `request_key`; if its answer is lost, repeat it with the same key.
 - **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`:
   `jst lint range origin/trunk..HEAD` judges each commit; `jst cards ID` shows what landed per card.
   A new card keeps `"commits": []`: its commits are the `Card:` lines, never written into the card.
 - **A branch's cards**: `jst start NAME --card ID` binds a new branch to cards,
-  `jst cards bind ID --branch NAME` an existing one, and `jst cards unbind` takes cards off it;
+  `jst cards assign ID --branch NAME` an existing one; `jst cards unassign` takes cards off it;
   `jst cards held` lists cards a
   checked-out branch is bound to.
 - **Cards as `trunk` has them**: `jst cards show ID` prints a card's fields, bound branches, holders

@@ -5,6 +5,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -68,6 +69,20 @@ func TestEveryCommandHelp(t *testing.T) {
 	}
 	if string(want) != golden.String() {
 		t.Errorf("the help differs from %s; run go test ./cmd/jst -run TestEveryCommandHelp -update and read the diff", path)
+	}
+}
+
+// TestNoCommandWordIsAShellBuiltinThatRunsCode: an agent's harness may refuse any call with one of
+// these words in it, as a string the shell would run where the harness cannot follow it, so a command
+// named by one could not be run there.
+func TestNoCommandWordIsAShellBuiltinThatRunsCode(t *testing.T) {
+	builtins := []string{"bind", "builtin", "command", "enable", "eval", "exec", "source", "trap"}
+	for _, name := range cli.Names() {
+		for _, word := range strings.Fields(name) {
+			if slices.Contains(builtins, word) {
+				t.Errorf("jst %s: %s is a shell builtin that takes code to run; give the command another name", name, word)
+			}
+		}
 	}
 }
 

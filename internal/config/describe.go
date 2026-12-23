@@ -31,7 +31,7 @@ var keyDescriptions = map[string]string{
 	"cards.binding_defaults":               "Says whether the cards a branch is bound to stand in for `--card` where a command writes `Card:` lines (schema 6; default true): `jst land` and `jst batch add` read it from the committed file on `cards.branch`, and `--binding-defaults` or `--no-binding-defaults` goes before it.",
 	"cards.branch":                         "Names the branch whose history `jst cards` reads and whose pushes the guard checks for `Card:` lines (default `main`).",
 	"cards.dir":                            "Names the folder of card files, written from the repository's root.",
-	"cards.exclusive":                      "Says whether a card held by a branch checked out in the clone is refused to another branch (exit 3) by `jst cards bind` and `jst start --card` (schema 6; default false: they bind it and name the holder). `--exclusive` or `--shared` of the call goes first. Read from the committed file on `cards.branch`.",
+	"cards.exclusive":                      "Says whether a card held by a branch checked out in the clone is refused to another branch (exit 3) by `jst cards assign` and `jst start --card` (schema 6; default false: they bind it and name the holder). `--exclusive` or `--shared` of the call goes first. Read from the committed file on `cards.branch`.",
 	"cards.exempt_branches":                "Lists head branches whose pull requests are judged by the tree's rules only, without `Card:` lines (a bot's branch).",
 	"cards.first_new":                      "Names the first card number under the new rules: cards numbered from it up keep `\"commits\": []`.",
 	"cards.id":                             "Matches a card ID (RE2, without inline flags).",

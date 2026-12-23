@@ -24,13 +24,13 @@ func TestUnderAHarnessSandbox(t *testing.T) {
 
 	t.Run("a worktree the harness made is bound and unbound", func(t *testing.T) {
 		session := newSession(t, binary)
-		session.jst("cards", "bind", "T-1", "--branch", "session")
+		session.jst("cards", "assign", "T-1", "--branch", "session")
 		if out := session.jst("cards", "held"); !strings.Contains(out, "T-1\tbranch session\t"+session.worktree+"\n") {
-			t.Fatalf("held after the bind: %s", out)
+			t.Fatalf("held after the assign: %s", out)
 		}
-		session.jst("cards", "unbind", "--branch", "session")
+		session.jst("cards", "unassign", "--branch", "session")
 		if out := session.jst("cards", "held"); strings.Contains(out, "branch session") {
-			t.Fatalf("held after the unbind: %s", out)
+			t.Fatalf("held after the unassign: %s", out)
 		}
 	})
 

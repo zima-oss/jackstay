@@ -22,12 +22,12 @@ import (
 )
 
 const (
-	bindUsage   = "usage: jst cards bind ID... [--branch NAME] [--exclusive | --shared] [--json]"
-	unbindUsage = "usage: jst cards unbind [ID...] [--branch NAME] [--json]"
+	assignUsage   = "usage: jst cards assign ID... [--branch NAME] [--exclusive | --shared] [--json]"
+	unassignUsage = "usage: jst cards unassign [ID...] [--branch NAME] [--json]"
 )
 
 // How long a command waits for its locks, all of them together. A start may wait for another whose
-// checkout or `post-checkout` hook takes long; a bind answers within an MCP call.
+// checkout or `post-checkout` hook takes long; an assign answers within an MCP call.
 const (
 	startLockTime = gitTimeout
 	bindLockTime  = 30 * time.Second
@@ -45,7 +45,7 @@ var errorCodes = map[int]string{1: "failed", 2: "invalid", exitHeld: "held", exi
 // errBothModes is a call that says both what a held card means.
 var errBothModes = errors.New("--exclusive or --shared, not both")
 
-// bindRequest is what `jst cards bind` or `jst cards unbind` was asked.
+// bindRequest is what `jst cards assign` or `jst cards unassign` was asked.
 type bindRequest struct {
 	ids []string
 	// branch is --branch's; "" for the checked-out one.
@@ -56,7 +56,7 @@ type bindRequest struct {
 // bindResult is how a binding stands after the command, or who holds the cards when it was refused.
 type bindResult struct {
 	branch string
-	// cards are all the branch is bound to now, and removed those an unbind took out.
+	// cards are all the branch is bound to now, and removed those unassign took out.
 	cards, removed []string
 	held           []cardbinding.Holding
 	// unreadable are the binding files that may hide a holder.
@@ -74,11 +74,11 @@ type bindError struct {
 	} `json:"error"`
 	Branch string                `json:"branch,omitempty"`
 	Held   []cardbinding.Holding `json:"held,omitempty"`
-	// Unreadable as in a bind that was done.
+	// Unreadable as in an assign that was done.
 	Unreadable []string `json:"unreadable,omitempty"`
 }
 
-// bindingCommand is what differs between `jst cards bind` and `jst cards unbind`.
+// bindingCommand is what differs between `jst cards assign` and `jst cards unassign`.
 type bindingCommand struct {
 	name, usage string
 	needsID     bool
@@ -88,8 +88,8 @@ type bindingCommand struct {
 	say    func(result bindResult, stdout io.Writer)
 }
 
-func runBind(args []string, _ io.Reader, stdout, stderr io.Writer) int {
-	return bindingCommand{name: "cards bind", usage: bindUsage, needsID: true, do: bind,
+func runAssign(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+	return bindingCommand{name: "cards assign", usage: assignUsage, needsID: true, do: assign,
 		report: func(result bindResult) any {
 			return struct {
 				Branch     string                `json:"branch"`
@@ -103,8 +103,8 @@ func runBind(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		}}.run(args, stdout, stderr)
 }
 
-func runUnbind(args []string, _ io.Reader, stdout, stderr io.Writer) int {
-	return bindingCommand{name: "cards unbind", usage: unbindUsage, do: unbind,
+func runUnassign(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+	return bindingCommand{name: "cards unassign", usage: unassignUsage, do: unassign,
 		report: func(result bindResult) any {
 			return struct {
 				Branch  string   `json:"branch"`
@@ -228,9 +228,9 @@ func unique(ids []string) []string {
 	return found
 }
 
-// bind adds the request's cards to the binding of its branch. A card another branch holds is told
+// assign adds the request's cards to the binding of its branch. A card another branch holds is told
 // or, when the binding is exclusive, refused (exit 3) with nothing written.
-func bind(request bindRequest, workDir string) (bindResult, error) {
+func assign(request bindRequest, workDir string) (bindResult, error) {
 	here, policy, branch, err := bindingOf(request, workDir)
 	if err != nil {
 		return bindResult{}, err
@@ -243,7 +243,7 @@ func bind(request bindRequest, workDir string) (bindResult, error) {
 		return result, err
 	}
 	exclusive := refusesHeld(policy, request.exclusive, request.shared)
-	var judged []string // the cards no other exclusive bind, and no start, may take meanwhile
+	var judged []string // the cards no other exclusive assign, and no start, may take meanwhile
 	if exclusive {
 		judged = request.ids
 	}
@@ -299,10 +299,10 @@ func bind(request bindRequest, workDir string) (bindResult, error) {
 	return result, nil
 }
 
-// unbind takes the request's cards, or all, out of the binding of its branch, which need not be
+// unassign takes the request's cards, or all, out of the binding of its branch, which need not be
 // there any more. Without cards it removes the binding's file whatever it holds; when it cannot look
 // for the file, it removes nothing.
-func unbind(request bindRequest, workDir string) (bindResult, error) {
+func unassign(request bindRequest, workDir string) (bindResult, error) {
 	here, _, branch, err := bindingOf(request, workDir)
 	if err != nil {
 		return bindResult{}, err
@@ -352,7 +352,7 @@ func unbind(request bindRequest, workDir string) (bindResult, error) {
 	return result, nil
 }
 
-// bindingOf is what bind and unbind judge first: the checkout around workDir, its project's card
+// bindingOf is what assign and unassign judge first: the checkout around workDir, its project's card
 // policy, card IDs a binding can hold, and the branch: --branch's, else the checked-out one.
 func bindingOf(request bindRequest, workDir string) (here repo, policy landed.Policy, branch string, err error) {
 	root, err := at(workDir).line("rev-parse", "--show-toplevel")
@@ -499,7 +499,7 @@ func refuseHeld(ids []string, holders []cardbinding.Holding, unread *cardbinding
 		said := make([]string, 0, len(holders))
 		for _, holding := range holders {
 			said = append(said, fmt.Sprintf("card %s is held by branch %s, checked out in %s (`%s` ends that)",
-				holding.Card, holding.Branch, holding.Worktree, cardbinding.UnbindCommand(holding.Branch, holding.Card)))
+				holding.Card, holding.Branch, holding.Worktree, cardbinding.UnassignCommand(holding.Branch, holding.Card)))
 		}
 		if unread != nil {
 			said = append(said, unreadHolders(ids, unread))

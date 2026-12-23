@@ -28,6 +28,7 @@
   `jst guard let this command run, with a warning` line before going on.
 - **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a
   long one answers with a run id: read it with `runs.status` until it is not running.
+  Give a call that changes something a new `request_key`; if its answer is lost, repeat it with the same key.
 - **After a surprising failure**, read `jst log --session ID` (or `--trace ID`) and
   `jst stats REPORT` before asking.
 - **What is going on here**: `jst status` shows worktrees, agent sessions, recent events, chat,

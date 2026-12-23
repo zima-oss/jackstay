@@ -74,6 +74,7 @@
           "docs/design/**",
           "docs/decisions/**",
           "docs/roadmap/**",
+          "docs/releases/**",
           "docs/adoption/**",
           "docs/STYLE.md",
           "docs/licences.md",

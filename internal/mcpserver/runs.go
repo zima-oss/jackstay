@@ -62,7 +62,15 @@ type runRecord struct {
 	// PID is the process the run lives in (its holder, or the server for land.confirm), for a person
 	// to look at; whether it runs is its lock's (holds).
 	PID int `json:"pid"`
+	// RequestKey is the key of the call that left the record, when it gave one, and Request the hash of
+	// what that call asked (requestSum).
+	RequestKey string `json:"request_key,omitempty"`
+	Request    string `json:"request,omitempty"`
 }
+
+// answered says that the record is no run: it is the claim of a call with a request key whose
+// operation answers in the call (its answer is `<id>.answer.json`, its lock `<id>.lock`).
+func (record runRecord) answered() bool { return record.RequestKey != "" && record.Key == "" }
 
 // runEnd is how a run ended, written once by what ran it.
 type runEnd struct {
@@ -83,10 +91,23 @@ func (store runStore) recordPath(id string) string { return filepath.Join(store.
 func (store runStore) endPath(id string) string    { return filepath.Join(store.folder, id+".end.json") }
 func (store runStore) logPath(id string) string    { return filepath.Join(store.folder, id+".log") }
 func (store runStore) bodyPath(id string) string   { return filepath.Join(store.folder, id+".body") }
+func (store runStore) answerPath(id string) string {
+	return filepath.Join(store.folder, id+".answer.json")
+}
+func (store runStore) claimPath(id string) string { return filepath.Join(store.folder, id+".lock") }
+
+// lockOf is the lock held while record's run, or its call, is under way.
+func (store runStore) lockOf(record runRecord) string {
+	if record.answered() {
+		return store.claimPath(record.ID)
+	}
+	return store.lockFile(record.Worktree, record.Key)
+}
 
 // remove deletes a run's files.
 func (store runStore) remove(id string) {
-	for _, path := range []string{store.recordPath(id), store.endPath(id), store.logPath(id), store.bodyPath(id)} {
+	for _, path := range []string{store.recordPath(id), store.endPath(id), store.logPath(id), store.bodyPath(id),
+		store.answerPath(id), store.claimPath(id)} {
 		_ = os.Remove(path)
 	}
 }
@@ -333,7 +354,7 @@ func (store runStore) running(record runRecord) bool {
 // another run holds it, a run with no end is lost. The kernel frees the lock however its last
 // holder ends, so nothing about processes is guessed at.
 func (store runStore) holds(record runRecord) bool {
-	path := store.lockFile(record.Worktree, record.Key)
+	path := store.lockOf(record)
 	data, err := durable.ReadLimited(path, 64)
 	held := store.held
 	if held == nil {
@@ -342,16 +363,17 @@ func (store runStore) holds(record runRecord) bool {
 	return err == nil && strings.TrimSpace(string(data)) == record.ID && held(path)
 }
 
-// prune removes the runs past runsKept or runsMaxAge, oldest first; a running one stays.
+// prune removes the records older than the newest runsKept or than runsMaxAge. A running one stays, and
+// takes no newer one's place.
 func (store runStore) prune() {
 	ids, err := store.ids()
 	if err != nil {
 		return
 	}
-	excess := len(ids) - runsKept
+	excess := len(ids) - runsKept // the first of ids, past the newest runsKept
 	cutoff := store.now().Add(-runsMaxAge).UTC().Format("20060102T150405")
-	for _, id := range ids {
-		if excess <= 0 && id >= cutoff {
+	for index, id := range ids {
+		if index >= excess && id >= cutoff {
 			return
 		}
 		record, found, err := store.read(id)
@@ -359,7 +381,6 @@ func (store runStore) prune() {
 			continue
 		}
 		store.remove(id)
-		excess--
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -451,6 +452,90 @@ func TestTheRemovedResumeKeyIsRefusedByName(t *testing.T) {
 		}
 		if strings.Contains(problems, "unknown key") {
 			t.Errorf("schema %s: %s", schema, problems)
+		}
+	}
+}
+
+// Schema 6 is frozen since v0.8.0-rc.1, whose keys testdata/schema-6-keys.txt lists: each key of
+// Table with its type and bounds, each value the editor schema allows a key (setSchemaHints), and
+// each built-in guard rule a schema-6 file may set. A project may pin any release since, which
+// refuses a file with a key or a value it does not know. The keys of a later schema are left out
+// here, by its own list of keys (as stage6Keys is schema 6's). The runtime judges values in code, one
+// check per key: what only such a check says (the values of `trash.keep` and of a step's `kind`, a
+// number's limits outside Table) is frozen too and is not seen here.
+func TestSchema6IsFrozen(t *testing.T) {
+	const list = "testdata/schema-6-keys.txt"
+	names := map[kind]string{tStr: "string", tText: "text", tBool: "boolean", tInt: "integer", tNumber: "number", tRegex: "regex",
+		tList: "list", tMap: "map", tObject: "object"}
+	var keys []string
+	var walk func(path string, node *schemaType)
+	walk = func(path string, node *schemaType) {
+		keys = append(keys, path+" "+names[node.class])
+		if node.maximum > 0 {
+			keys = append(keys, fmt.Sprintf("%s from %d to %d", path, node.minimum, node.maximum))
+		}
+		switch node.class {
+		case tList:
+			walk(path+"[]", node.of)
+		case tMap:
+			walk(path+".*", node.of)
+		case tObject:
+			for key, child := range node.keys {
+				walk(path+"."+key, child)
+			}
+		}
+	}
+	for key, node := range Table.keys {
+		walk(key, node)
+	}
+	content, err := JSONSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema map[string]any
+	if err := json.Unmarshal(content, &schema); err != nil {
+		t.Fatal(err)
+	}
+	var walkValues func(path string, node map[string]any)
+	walkValues = func(path string, node map[string]any) {
+		values, _ := node["enum"].([]any)
+		for _, value := range values {
+			keys = append(keys, fmt.Sprintf("%s value %v", path, value))
+		}
+		properties, _ := node["properties"].(map[string]any)
+		for key, child := range properties {
+			if name := strings.TrimPrefix(path+"."+key, "."); name != "jackstay_schema" { // its values are the schemas
+				walkValues(name, child.(map[string]any))
+			}
+		}
+		if entry, ok := node["additionalProperties"].(map[string]any); ok {
+			walkValues(path+".*", entry)
+		}
+		if item, ok := node["items"].(map[string]any); ok {
+			walkValues(path+"[]", item)
+		}
+	}
+	walkValues("", schema)
+	for id, rule := range GuardRules {
+		if rule.Configurable && !slices.Contains(RemovedGuardRules, id) {
+			keys = append(keys, "guard.rules."+id+" rule")
+		}
+	}
+	content, err = os.ReadFile(filepath.FromSlash(list))
+	if err != nil {
+		t.Fatal(err)
+	}
+	frozen := strings.Split(strings.TrimSpace(string(content)), "\n")
+	const rule = "schema 6 is frozen since v0.8.0-rc.1: a new key or value belongs to the next schema, and %s stays as it is"
+	slices.Sort(keys)
+	for _, line := range keys {
+		if !slices.Contains(frozen, line) {
+			t.Errorf("not in schema 6: %s ("+rule+")", line, list)
+		}
+	}
+	for _, line := range frozen {
+		if !slices.Contains(keys, line) {
+			t.Errorf("gone from schema 6: %s ("+rule+")", line, list)
 		}
 	}
 }

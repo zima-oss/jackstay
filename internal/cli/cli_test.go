@@ -24,11 +24,12 @@ func TestFind(t *testing.T) {
 	}
 }
 
-// child runs Main in a fresh process of this test binary and returns its exit, stdout and stderr.
+// child runs Main in a fresh process of this test binary, in a jackstay home of its own (or env's),
+// and returns its exit, stdout and stderr.
 func child(t *testing.T, env []string, args ...string) (int, string, string) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestChild$") // #nosec G204 -- this test's own binary
-	cmd.Env = append(append(os.Environ(), "JACKSTAY_CLI_CHILD="+strings.Join(args, "\x1f")), env...)
+	cmd.Env = append(append(os.Environ(), "JACKSTAY_HOME="+t.TempDir(), "JACKSTAY_CLI_CHILD="+strings.Join(args, "\x1f")), env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -70,6 +71,13 @@ func TestReadOnlyCommandDoesNotCreateAJournal(t *testing.T) {
 }
 
 func TestMain_(t *testing.T) {
+	inherited := t.TempDir()
+	t.Setenv("JACKSTAY_HOME", inherited)
+	defer func() {
+		if entries, err := os.ReadDir(inherited); err != nil || len(entries) != 0 {
+			t.Errorf("the tests wrote to the jackstay home they were run with: %v %v", entries, err)
+		}
+	}()
 	if code, _, stderr := child(t, nil, "no-such-command"); code != 2 || !strings.Contains(stderr, "no command") {
 		t.Fatalf("an unknown command: %d %q", code, stderr)
 	}

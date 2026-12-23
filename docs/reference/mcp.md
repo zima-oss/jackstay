@@ -6,13 +6,19 @@ to connect a client and run a long operation.
 
 Each operation runs the `jst` command named in its description, in the checkout `repo` names
 (default: the server's `--repo`, else its working folder). A command that runs and exits
-non-zero is a result, not an error: read its `exit_status` and `outcome`. An error is a
-refusal before anything ran, with `isError` true and a code below; `invalid_argument` is only a
-malformed call, never a command's own refusal.
+non-zero is a result, not an error: read its `exit_status` and `outcome`. An error has
+`isError` true and a code below; `invalid_argument` is only a malformed call, never a command's own
+refusal. With most codes nothing ran. Four differ: after `timeout` the command was stopped and may have
+done part of its work, and after `failed` it may have begun; `request_in_progress` and
+`outcome_unknown` start nothing themselves, and speak of the first call with the same
+`request_key`, which is running, or may have made its change.
 
 `busy` has two meanings. The error `busy` is the server refusing to start a run, because one of the
 same kind is running or it runs 8 already. The outcome `busy` is a command's exit 4: it ran, and the lock
 of a branch or a card was not free in time.
+
+Every operation that is not read-only takes a `request_key`, so that a call whose answer was lost can
+be repeated and runs once: [the rules](../guide/mcp-server.md#repeat-a-call-whose-answer-was-lost).
 
 | Operation | Answers | Read-only | Destructive | Idempotent | Open world |
 |---|---|---|---|---|---|
@@ -28,8 +34,8 @@ of a branch or a card was not free in time.
 | `branch.start` | a run id | no | no | no | yes |
 | `cards.new_from_review` | in the call | no | no | no | no |
 | `cards.held` | in the call | yes | no | yes | no |
-| `cards.bind` | in the call | no | no | yes | no |
-| `cards.unbind` | in the call | no | yes | yes | no |
+| `cards.assign` | in the call | no | no | yes | no |
+| `cards.unassign` | in the call | no | yes | yes | no |
 | `cards.show` | in the call | yes | no | yes | no |
 | `cards.next` | in the call | yes | no | yes | no |
 | `stage.show` | in the call | yes | no | yes | no |
@@ -97,6 +103,7 @@ Start `jst test SCOPE` (or `jst test changed [RANGE]`, `jst test uncovered`) as 
 | `commit` | string | no | run on a clean copy of this commit |
 | `range` | string | no | BASE..REV |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `request_key` | string | no | a new name of your own for this one call (a UUID, say; no secret): when its answer was lost, the same call with the same key runs nothing again and gives the first one's run or answer |
 | `scope` | string | yes | a scope test.list names, changed, or uncovered |
 
 Result: `run`, [a run](#a-run).
@@ -120,6 +127,7 @@ Start `jst checks wait` as a run: wait until a pull request's checks settle (def
 |---|---|---|---|
 | `change` | integer, 1 to 2147483647 | no | the change request's number (default: the one open from this branch) |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `request_key` | string | no | a new name of your own for this one call (a UUID, say; no secret): when its answer was lost, the same call with the same key runs nothing again and gives the first one's run or answer |
 | `timeout` | integer, 1 to 21600 | no | seconds to wait for the checks (default github.wait.timeout_seconds, else 1800) |
 
 Result: `run`, [a run](#a-run).
@@ -133,6 +141,7 @@ Start `jst review BASE..REV --task TASK` as a run: a cold review round by the pr
 | `focus` | string, at most 500 characters | no | where to look hardest (it never narrows the round) |
 | `range` | string | yes | BASE..REV |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `request_key` | string | no | a new name of your own for this one call (a UUID, say; no secret): when its answer was lost, the same call with the same key runs nothing again and gives the first one's run or answer |
 | `reviewers` | list of one of codex, claude-code, at most 2 | no | the reviewers (default: review.use) |
 | `task` | string | yes | the task the review rounds belong to (a card id, or a branch's name) |
 
@@ -161,6 +170,7 @@ Start `jst start NAME` as a run: a new branch from the default branch as fetched
 | `from` | string | no | the commit or branch to start from (default: the default branch as fetched) |
 | `name` | string | yes | the new branch's name |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `request_key` | string | no | a new name of your own for this one call (a UUID, say; no secret): when its answer was lost, the same call with the same key runs nothing again and gives the first one's run or answer |
 | `shared` | boolean | no | bind a held card and name its holders, whatever cards.exclusive says (not with exclusive) |
 
 Result: `run`, [a run](#a-run).
@@ -173,6 +183,7 @@ Result: `run`, [a run](#a-run).
 |---|---|---|---|
 | `finding` | string | yes | the finding's id in that round (r2-codex-F1) |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `request_key` | string | no | a new name of your own for this one call (a UUID, say; no secret): when its answer was lost, the same call with the same key runs nothing again and gives the first one's run or answer |
 | `round` | integer, 1 to 100000 | yes | the review's round |
 | `slug` | string | no | the file name's words after the number (default: from the finding's title) |
 | `task` | string | yes | the task the review rounds belong to (a card id, or a branch's name) |
@@ -181,7 +192,7 @@ Result: [a command's result](#a-commands-result), with the new card's `id` and `
 
 ## cards.held
 
-`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start and cards.bind of a held card bind it and name the holder, or refuse it when exclusive); held lists them as card, branch and worktree. Reads local git state only.
+`jst cards held --json`: the cards held in this clone, each bound to a branch checked out in a worktree of it (branch.start and cards.assign of a held card bind it and name the holder, or refuse it when exclusive); held lists them as card, branch and worktree. Reads local git state only.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
@@ -189,9 +200,9 @@ Result: [a command's result](#a-commands-result), with the new card's `id` and `
 
 Result: [a command's result](#a-commands-result), with `held`, the held cards (`card`, `branch`, `worktree`; empty: none), once listed.
 
-## cards.bind
+## cards.assign
 
-`jst cards bind ID... --json`: add cards to those a branch of this clone is bound to; land.plan, land.run and batch.add take the bound cards. Exit 0 (`bound`, bound already too): report gives `branch`, `cards` (all it is bound to now) and `held`, the other branches that hold a card asked for. With exclusive, or where the project sets `cards.exclusive` and shared is not given, a held card is refused: exit 3 (`held`), nothing is written, and report gives `error`, `branch` and `held`. `unreadable`, beside held, lists binding files that could not be read and may hide a holder. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: no such branch, a detached HEAD without branch, `cards.branch` or `release.base`, a card with no file, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only; nothing is fetched.
+`jst cards assign ID... --json`: bind a branch of this clone to cards, beside those it is bound to already; land.plan, land.run and batch.add take the bound cards. Exit 0 (`bound`, bound already too): report gives `branch`, `cards` (all it is bound to now) and `held`, the other branches that hold a card asked for. With exclusive, or where the project sets `cards.exclusive` and shared is not given, a held card is refused: exit 3 (`held`), nothing is written, and report gives `error`, `branch` and `held`. `unreadable`, beside held, lists binding files that could not be read and may hide a holder. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: no such branch, a detached HEAD without branch, `cards.branch` or `release.base`, a card with no file, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only; nothing is fetched.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
@@ -199,6 +210,7 @@ Result: [a command's result](#a-commands-result), with `held`, the held cards (`
 | `cards` | list of string, at most 16 | yes | the cards the branch is work for |
 | `exclusive` | boolean | no | refuse a card another branch holds (exit 3), whatever cards.exclusive says (not with shared) |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `request_key` | string | no | a new name of your own for this one call (a UUID, say; no secret): when its answer was lost, the same call with the same key runs nothing again and gives the first one's run or answer |
 | `shared` | boolean | no | bind a held card and name its holders, whatever cards.exclusive says (not with exclusive) |
 
 Result: [a command's result](#a-commands-result), whose `report` has:
@@ -211,15 +223,16 @@ Result: [a command's result](#a-commands-result), whose `report` has:
 | `held` | the other branches that hold a card asked for (empty: none) |
 | `unreadable` | binding files that could not be read and may hide a holder |
 
-## cards.unbind
+## cards.unassign
 
-`jst cards unbind [ID...] --json`: take cards, or without cards all, out of a branch's binding; the branch may be deleted already. Exit 0 (`unbound`, a card it was not bound to included): report gives `branch`, `cards` (those it is still bound to) and `removed`. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: a detached HEAD without branch, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only.
+`jst cards unassign [ID...] --json`: take cards, or without cards all, out of a branch's binding; the branch may be deleted already. Exit 0 (`unbound`, a card it was not bound to included): report gives `branch`, `cards` (those it is still bound to) and `removed`. At any other exit report gives `error`, and nothing was written: `failed` (1), `invalid` (2: a detached HEAD without branch, a project with no `cards` section), `busy` (4: a lock not free in 30 seconds), `unexpected` (5). Local git only.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
 | `branch` | string | no | the branch (default: the one checked out in repo; a detached HEAD needs it) |
 | `cards` | list of string, at most 16 | no | the cards to take out (default: all) |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `request_key` | string | no | a new name of your own for this one call (a UUID, say; no secret): when its answer was lost, the same call with the same key runs nothing again and gives the first one's run or answer |
 
 Result: [a command's result](#a-commands-result), whose `report` has:
 
@@ -274,6 +287,7 @@ Start `jst batch new NAME` as a run: `jst start NAME` whose branch begins with t
 | `name` | string | yes | the batch's branch name |
 | `no_fetch` | boolean | no | do not fetch the remote first |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `request_key` | string | no | a new name of your own for this one call (a UUID, say; no secret): when its answer was lost, the same call with the same key runs nothing again and gives the first one's run or answer |
 
 Result: `run`, [a run](#a-run).
 
@@ -286,6 +300,7 @@ Result: `run`, [a run](#a-run).
 | `binding_defaults` | boolean | no | whether the cards the slice is bound to are taken (default: the project's cards.binding_defaults) |
 | `closes_all` | boolean | no | write the cards the slice is bound to as (closes): the batch finishes them (`--closes`) |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `request_key` | string | no | a new name of your own for this one call (a UUID, say; no secret): when its answer was lost, the same call with the same key runs nothing again and gives the first one's run or answer |
 | `slice` | string | yes | the slice's branch |
 | `subject` | string, at most 200 characters | no | the first add's subject, one line; needed unless the slice has one commit of its own (never recorded in the journal) |
 
@@ -360,6 +375,7 @@ Start `jst land` as a run: push the branch, open the change request, wait for it
 | `prepare` | boolean | no | stop ready for a person, whatever land.autonomy says |
 | `reason` | string, at most 500 characters | no | why the change is no card's work (with cards [none]) |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `request_key` | string | no | a new name of your own for this one call (a UUID, say; no secret): when its answer was lost, the same call with the same key runs nothing again and gives the first one's run or answer |
 | `timeout` | integer, 1 to 21600 | no | seconds to wait for the checks (default github.wait.timeout_seconds, else 1800) |
 | `title` | string, at most 200 characters | no | the new change request's title |
 
@@ -367,13 +383,14 @@ Result: `run`, [a run](#a-run).
 
 ## land.confirm
 
-MERGES THE CHANGE REQUEST ON THE HOST. This is `jst land --confirm`: the merge a person makes for a change that stopped ready for a person (land.human_paths, land.autonomy). Call it only after a person approved merging this change at this head: show them the change number and the head commit that land.run's hand-over (`head SHA`) or land.status (`head    SHA`) reported. The client's approval stands for the number typed at a terminal. jackstay refuses unless the change is open at exactly that head and this branch is at it (it never pushes), judges the policy and checks again, merges at that head and deletes the remote branch. Answers with a run id at once; runs.status gives the `jst land: STATE` line. It runs inside this server: closing the connection stops it.
+MERGES THE CHANGE REQUEST ON THE HOST. This is `jst land --confirm`: the merge a person makes for a change that stopped ready for a person (land.human_paths, land.autonomy). Call it only after a person approved merging this change at this head: show them the change number and the head commit that land.run's hand-over (`head SHA`) or land.status (`head    SHA`) reported. The client's approval stands for the number typed at a terminal. jackstay refuses a server started under a test, a review, a landing or a batch (inside_run), and unless the change is open at exactly that head and this branch is at it (it never pushes), judges the policy and checks again, merges at that head and deletes the remote branch. Answers with a run id at once; runs.status gives the `jst land: STATE` line. It runs inside this server: closing the connection stops it.
 
 | Input | Type | Required | Meaning |
 |---|---|---|---|
 | `change` | integer, 1 to 2147483647 | yes | the number of the change request the person approved merging |
 | `head` | string | yes | the full commit id of the head the person approved |
 | `repo` | string, at most 4096 characters | no | the checkout's absolute path (default: the server's --repo, else its working folder) |
+| `request_key` | string | no | a new name of your own for this one call (a UUID, say; no secret): when its answer was lost, the same call with the same key runs nothing again and gives the first one's run or answer |
 | `timeout` | integer, 1 to 21600 | no | seconds to wait for the checks (default github.wait.timeout_seconds, else 1800) |
 
 Result: `run`, [a run](#a-run).
@@ -442,8 +459,13 @@ newest 50 of a project, for 7 days; a running one is never removed.
 | `invalid_argument` | an argument is not the operation's, is missing, has the wrong type, or would read as a flag |
 | `unknown_operation` | no operation of that name |
 | `not_a_checkout` | the repository is not an absolute path to a folder in a git checkout with a `jackstay.json` inside it |
+| `invalid_settings` | the checkout's `jackstay.json` cannot be used; the message says why, as `jst check` does. The file is read at each call: once it is repaired, the next call works |
 | `unknown_scope` | the scope is not one of the project's (`test.list`), nor `changed` (nor `uncovered`, for `test.run`) |
 | `run_not_found` | no run of that id in the project's runs (removed past the newest 50 or 7 days, or never made) |
-| `busy` | a run of the same kind runs in this worktree (the same scope, task, change, branch to start or batch to add to; any landing), or the server runs 8. Not the outcome `busy`, which is a command's exit 4: it ran, and a lock it needs was not free in time |
+| `busy` | a run of the same kind runs in this worktree (the same scope, task, change, branch to start or batch to add to; any landing), or the server runs 8, or other calls with a `request_key` took 10 seconds to start. Not the outcome `busy`, which is a command's exit 4: it ran, and a lock it needs was not free in time |
 | `timeout` | an operation that answers in the call did not end within 50 seconds; its command was stopped |
+| `inside_run` | `land.confirm` was called on a server started under `jst test`, `jst review`, `jst land` or `jst batch`, or where that cannot be told; nothing was merged |
 | `failed` | the command could not start, or the run store cannot be written or read |
+| `request_key_reused` | the `request_key` was used for a call that asked something else: another operation, other arguments or another checkout |
+| `request_in_progress` | the first call with this `request_key` is still under way; nothing was started now. The same call gives its answer once it ended |
+| `outcome_unknown` | the first call with this `request_key` began, and its server died before it recorded the answer: the change may have been made whole, in part or not at all. Nothing was started now |

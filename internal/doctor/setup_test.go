@@ -3,15 +3,19 @@ package doctor
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zima-oss/jackstay/internal/adopt"
 	"github.com/zima-oss/jackstay/internal/choices"
+	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/config"
+	"github.com/zima-oss/jackstay/internal/guard"
 )
 
 func TestPathFindingAndPlan(t *testing.T) {
@@ -463,5 +467,46 @@ func TestSetupKeepsThisMachinesReviewerBesideTheAutonomy(t *testing.T) {
 		if status := RunSetup(args, nil, &output, &diagnostics); status != 2 {
 			t.Errorf("%v: exit %d", args, status)
 		}
+	}
+}
+
+// One setup covers a project marked by a jackstay before 0.7.0 and one marked in a worktree removed
+// since: the guard's next call there, which writes the mark anew, brings no new sandbox problem (#269).
+func TestOneSandboxRepairOutlastsTheGuardsNextMark(t *testing.T) {
+	given := inputs(t, goPrefix(t, "0.5.0 (abc)"))
+	base := realPath(t.TempDir())
+	given.Settings = filepath.Join(base, "settings.json")
+	write(t, given.Settings, `{"sandbox": {"enabled": true}}`)
+	t.Setenv("JACKSTAY_HOME", given.Home)
+	checkouts := map[string]string{}
+	for _, name := range []string{"older", "moved"} {
+		checkouts[name] = filepath.Join(base, name)
+		write(t, filepath.Join(checkouts[name], "jackstay.json"), `{"jackstay_schema": 1, "project": "`+name+`"}`)
+	}
+	write(t, filepath.Join(given.Home, "older", "guard-seen"), "")
+	write(t, filepath.Join(given.Home, "older", "receipts", "key.json"), "{}")
+	write(t, filepath.Join(given.Home, "moved", "guard-seen"), filepath.Join(checkouts["moved"], "worktrees", "removed"))
+	write(t, clonestate.ListPath(given.Home, "moved"), commonDir(t, filepath.Join(checkouts["moved"], ".git"))+"\n")
+	var stdout, stderr bytes.Buffer
+	plan := planSetup(Diagnose(given), base, "/bin/zsh")
+	if code := executeSetup(plan, true, map[string]bool{"sandbox": true}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("setup: exit %d: %s", code, stderr.String())
+	}
+	if found := kinds(Diagnose(given).Problems); strings.Contains(found, "sandbox") {
+		t.Fatalf("problems after setup: %s", found)
+	}
+	for name, checkout := range checkouts {
+		call, err := json.Marshal(map[string]any{"session_id": "s", "cwd": checkout, "tool_name": "Bash",
+			"tool_input": map[string]any{"command": "git status"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		guard.HookWithin(2*time.Minute, bytes.NewReader(call), &stdout, &stderr) // decisions, not speed
+		if mark, err := os.ReadFile(filepath.Join(given.Home, name, "guard-seen")); err != nil || string(mark) != checkout {
+			t.Fatalf("the guard's mark of %s: %q %v", name, mark, err)
+		}
+	}
+	if report := Diagnose(given); strings.Contains(kinds(report.Problems), "sandbox") {
+		t.Fatalf("problems after the guard's next call: %+v", report.Problems)
 	}
 }

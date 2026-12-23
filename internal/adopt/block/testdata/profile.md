@@ -49,12 +49,13 @@
   lacks.
 - **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a
   long one answers with a run id: read it with `runs.status` until it is not running.
+  Give a call that changes something a new `request_key`; if its answer is lost, repeat it with the same key.
   `land.confirm` merges on the host: call it only after a person approved that change and its head.
 - **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`:
   `jst lint pr` judges a pull request's description; `jst cards ID` shows what landed per card.
   A new card keeps `"commits": []`: its commits are the `Card:` lines, never written into the card.
 - **A branch's cards**: `jst start NAME --card ID` binds a new branch to cards,
-  `jst cards bind ID --branch NAME` an existing one, and `jst cards unbind` takes cards off it;
+  `jst cards assign ID --branch NAME` an existing one; `jst cards unassign` takes cards off it;
   `jst land` names bound cards in the `Card:` line (off: `cards.binding_defaults`
   or `--no-binding-defaults`); `jst cards held` lists cards a
   checked-out branch is bound to.

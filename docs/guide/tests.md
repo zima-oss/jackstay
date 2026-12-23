@@ -31,7 +31,7 @@ status alone: a test command may itself end with 2 or 77.
 The exit status of each outcome: `jst test --help`.
 
 After a run, `jst test last` shows it again (outcome, what went wrong, where the output is) without
-running anything; a run that warns it was not logged names its output file instead. Every run's output is kept in `~/.jackstay/<project>/outputs/` (the newest 30 of the runs that ended; a run still going, or one that died, is kept up to a week and does not push the others out). A
+running anything; a run that warns it was not logged names its output file instead. Every run's output is kept in `~/.jackstay/<project>/outputs/` (`~/.jackstay/.all/outputs/` outside any project; the newest 30 of the runs that ended; a run still going, or one that died, is kept up to a week and does not push the others out). A
 run that did not pass prints up to 40 lines that say what went wrong.
 
 Each run records the machine's load: the 1-, 5- and 15-minute load averages at its start, at its

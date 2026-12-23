@@ -135,28 +135,28 @@ func holds(t *testing.T, branch, worktree string) string {
 	return asJSON(t, []any{map[string]any{"card": "T-1", "branch": branch, "worktree": worktree}})
 }
 
-// cards.bind of a held card binds and names the holder; exclusive refuses it as a result that names
-// the holder too, and writes nothing. cards.unbind says what it took out, of a deleted branch too.
+// cards.assign of a held card binds and names the holder; exclusive refuses it as a result that names
+// the holder too, and writes nothing. cards.unassign says what it took out, of a deleted branch too.
 func TestBindingOverMCP(t *testing.T) {
 	harness := newBuiltHarness(t, cardFiles(""))
 	one := harness.branch("one", "T-1")
 	harness.branch("two")
 	held := holds(t, "one", one)
 
-	refused := harness.result(opCardsBind, map[string]any{"cards": []string{"T-1"}, "branch": "two", "exclusive": true}, 3, "held")
+	refused := harness.result(opCardsAssign, map[string]any{"cards": []string{"T-1"}, "branch": "two", "exclusive": true}, 3, "held")
 	report := refused["report"].(map[string]any)
 	if asJSON(t, report["held"]) != held || report["branch"] != "two" || report["error"].(map[string]any)["code"] != "held" ||
-		!strings.Contains(refused["stderr"].(string), "jst cards unbind") {
+		!strings.Contains(refused["stderr"].(string), "jst cards unassign") {
 		t.Fatalf("exclusive: %v", refused)
 	}
 	if cards := harness.bound("two"); len(cards) != 0 {
-		t.Fatalf("a refused bind wrote %v", cards)
+		t.Fatalf("a refused assign wrote %v", cards)
 	}
-	report = harness.result(opCardsBind, map[string]any{"cards": []string{"T-1", "T-2"}, "branch": "two"}, 0, "bound")["report"].(map[string]any)
+	report = harness.result(opCardsAssign, map[string]any{"cards": []string{"T-1", "T-2"}, "branch": "two"}, 0, "bound")["report"].(map[string]any)
 	if got, want := asJSON(t, report), `{"branch":"two","cards":["T-1","T-2"],"held":`+held+`}`; got != want {
 		t.Fatalf("a held card bound: %s, want %s", got, want)
 	}
-	if invalid := harness.result(opCardsBind, map[string]any{"cards": []string{"T-404"}, "branch": "two"}, 2, "invalid"); invalid["report"].(map[string]any)["error"].(map[string]any)["code"] != "invalid" {
+	if invalid := harness.result(opCardsAssign, map[string]any{"cards": []string{"T-404"}, "branch": "two"}, 2, "invalid"); invalid["report"].(map[string]any)["error"].(map[string]any)["code"] != "invalid" {
 		t.Fatalf("a card with no file: %v", invalid)
 	}
 
@@ -182,27 +182,27 @@ func TestBindingOverMCP(t *testing.T) {
 		status  float64
 		outcome string
 	}{false: {0, "bound"}, true: {3, "held"}} {
-		report := harness.result(opCardsBind, map[string]any{"cards": []string{"T-1"}, "branch": "two", "exclusive": exclusive}, want.status, want.outcome)["report"].(map[string]any)
+		report := harness.result(opCardsAssign, map[string]any{"cards": []string{"T-1"}, "branch": "two", "exclusive": exclusive}, want.status, want.outcome)["report"].(map[string]any)
 		if list, _ := report["unreadable"].([]any); len(list) != 1 || filepath.Base(fmt.Sprint(list[0])) != filepath.Base(broken) || asJSON(t, report["held"]) != held {
 			t.Errorf("exclusive %v with a binding that cannot be read: %v", exclusive, report)
 		}
 	}
 
-	report = harness.result(opCardsUnbind, map[string]any{"cards": []string{"T-1"}, "branch": "two"}, 0, "unbound")["report"].(map[string]any)
+	report = harness.result(opCardsUnassign, map[string]any{"cards": []string{"T-1"}, "branch": "two"}, 0, "unbound")["report"].(map[string]any)
 	if got := asJSON(t, report); got != `{"branch":"two","cards":["T-2"],"removed":["T-1"]}` {
 		t.Fatalf("one card taken out: %s", got)
 	}
 	// The server's checkout is on main: null arguments must not clear the binding of its branch.
 	harness.bind("T-4")
-	if code := harness.client.errorCode(opCardsUnbind, nil); code != codeInvalidArgument {
-		t.Fatalf("cards.unbind with null arguments: %s", code)
+	if code := harness.client.errorCode(opCardsUnassign, nil); code != codeInvalidArgument {
+		t.Fatalf("cards.unassign with null arguments: %s", code)
 	}
 	if cards := harness.bound("main"); !slices.Equal(cards, []string{"T-4"}) {
 		t.Fatalf("null arguments left main bound to %v", cards)
 	}
 	harness.repo.Git("worktree", "remove", one)
 	harness.repo.Git("branch", "-D", "one")
-	report = harness.result(opCardsUnbind, map[string]any{"branch": "one"}, 0, "unbound")["report"].(map[string]any)
+	report = harness.result(opCardsUnassign, map[string]any{"branch": "one"}, 0, "unbound")["report"].(map[string]any)
 	if got := asJSON(t, report); got != `{"branch":"one","cards":[],"removed":["T-1"]}` {
 		t.Fatalf("a deleted branch unbound: %s", got)
 	}
@@ -386,8 +386,8 @@ func TestTheCardQuestionsOverMCP(t *testing.T) {
 			t.Errorf("%s %v: %v (%v), and jst prints %s", row.operation, row.arguments, answered["report"], err, printed)
 		}
 	}
-	harness.result(opCardsBind, map[string]any{"cards": []string{"T-3"}, "branch": "one"}, 0, "bound")
-	harness.result(opCardsUnbind, map[string]any{"cards": []string{"T-3"}, "branch": "one"}, 0, "unbound")
+	harness.result(opCardsAssign, map[string]any{"cards": []string{"T-3"}, "branch": "one"}, 0, "bound")
+	harness.result(opCardsUnassign, map[string]any{"cards": []string{"T-3"}, "branch": "one"}, 0, "unbound")
 
 	telemetry.Finish(0)
 	var said []string
@@ -401,7 +401,7 @@ func TestTheCardQuestionsOverMCP(t *testing.T) {
 		}
 	}
 	want := []string{"cards.show 0 [T-1]", "cards.next 0 <nil>", "cards.next 0 <nil>", "stage.show 0 <nil>", "stage.show 2 <nil>", "cards.show 2 [T-404]",
-		"cards.bind 0 [T-3]", "cards.unbind 0 [T-3]"}
+		"cards.assign 0 [T-3]", "cards.unassign 0 [T-3]"}
 	slices.Sort(said)
 	slices.Sort(want)
 	if !slices.Equal(said, want) {

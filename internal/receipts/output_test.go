@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -164,5 +165,40 @@ func TestRunIDAndTimes(t *testing.T) {
 	}
 	if roundTo(1.25, 1) != 1.3 || roundTo(-1.25, 1) != -1.3 || secondsBetween(moment, moment.Add(1549*time.Millisecond)) != 1.5 {
 		t.Fatal("rounding")
+	}
+}
+
+// A run outside any project keeps its output under what every project shares, and no folder of the
+// home is made for the directory's name (#183); a project named on the command line keeps its own.
+func TestARunOutsideAProjectMakesNoProjectFolder(t *testing.T) {
+	w := newWorld(t, configFile)
+	if err := os.Remove(filepath.Join(w.repo.Root, "jackstay.json")); err != nil {
+		t.Fatal(err)
+	}
+	folders := func() []string {
+		entries, err := os.ReadDir(w.repo.Home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		return names
+	}
+	w.fake = passing("7")
+	w.test("--", "make", "test")
+	if got := folders(); !slices.Equal(got, []string{".all"}) {
+		t.Fatalf("the home holds %v", got)
+	}
+	records := w.records()
+	kept := records[len(records)-1].Text("output")
+	if data, err := os.ReadFile(kept); err != nil || filepath.Dir(kept) != filepath.Join(w.repo.Home, ".all", "outputs") ||
+		!strings.Contains(string(data), "Executed 7 tests") {
+		t.Fatalf("the output kept at %q: %q %v", kept, data, err)
+	}
+	w.test("--project", "demo", "--", "make", "test")
+	if got := folders(); !slices.Equal(got, []string{".all", "demo"}) {
+		t.Fatalf("the home holds %v", got)
 	}
 }

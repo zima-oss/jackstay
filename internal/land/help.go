@@ -42,7 +42,7 @@ moved", never re-checked, and the refusal names what it looked for.
                    with the lines to paste (card-line-incomplete), unless the base has landed it
                    since that commit left it (a lower stacked branch, squash-merged)
                    Without --card, the cards the branch is bound to (jst start --card, jst cards
-                   bind) stand in for it, unless cards.binding_defaults is false: they join the
+                   assign) stand in for it, unless cards.binding_defaults is false: they join the
                    commits' lines in a new change request's description; an open one, or a
                    --body-file, is left as it is unless --closes is given. The base must have a
                    cards section; where its cards.unit is commit, none is taken
@@ -57,7 +57,8 @@ moved", never re-checked, and the refusal names what it looked for.
   --reason TEXT    why the change is no card's work (with --card none)
   --prepare        stop ready for a person, whatever land.autonomy says
   --confirm        a person at a terminal types the change's number to merge it; the policy and
-                   checks are judged again after the number is typed
+                   checks are judged again after the number is typed. Refused in a process
+                   started under jst test, jst review, jst land or jst batch
   --plan           print the plan and stop
   --timeout S      seconds to wait for the checks (github.wait.timeout_seconds, else 1800)
   --interval S     seconds between looks (github.wait.interval_seconds, else 20)
@@ -76,7 +77,7 @@ cards is refused, and any other goes on.
 The last line on standard error is "jst land: STATE".
 exit: 0 landed (merged; with --confirm on a base with a merge queue, merged by the host's queue
 within the wait), or planned (--plan); 1 refused (a required check failed or was cancelled, a draft,
-a conflict, an operation the host does not offer, no passing jst test changed for the head and base); 2 invalid (usage, configuration, no account, no
+a conflict, --confirm from inside a run, an operation the host does not offer, no passing jst test changed for the head and base); 2 invalid (usage, configuration, no account, no
 land section); 3 pending (checks or the queue still pending at the deadline); 4 moved (the head, the
 base, the test merge or the description moved: run it again); 5 unexpected (a host answer jackstay
 does not expect); 6 ready for a person (also every change on a base that requires the host's merge

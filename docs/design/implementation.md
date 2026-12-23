@@ -36,6 +36,7 @@ is history.
 go.mod             module github.com/zima-oss/jackstay (go 1.27.0; the toolchain line pins go1.27.5)
 cmd/jst/main.go    the binary `jst`; imports every command's package, which registers itself
 cmd/jst-licences   a release helper: goreleaser runs it with `go run` (section 6); not installed
+cmd/jst-release-notes  a release helper: release.yml runs it with `go run` (section 6); not installed
 cmd/jst-sitelinks  a docs helper: `just docs` runs it with `go run` on the built site (section 6); not installed
 internal/<package> one package per command or concern (below)
 bin/jst            runs the checkout's own build (.build/jst); projects use the installed copy
@@ -74,7 +75,7 @@ the installed folder (section 7.1).
 | `gitcli` | the one adapter that runs git: a deadline, a stated environment, typed errors | section 5.2 |
 | `telemetry`, `logs`, `stats` | the journal, `jst log`, `jst stats` | [observability.md](observability.md) |
 | `cli` | the command table, `jst help`, `--help`, `jst version` | section 2 |
-| `licences`, `sitelinks`, `installscript`, `docs`, `testrepo` | release licence files; the site's link check; tests of `install.sh` and of the documents; test repositories | sections 6, 10 |
+| `licences`, `releasenotes`, `sitelinks`, `installscript`, `docs`, `testrepo` | release licence files; a release's description on GitHub; the site's link check; tests of `install.sh` and of the documents; test repositories | sections 6, 10 |
 
 - **Every command** is a package under `internal/` that registers itself in the table (section 2);
   `cmd/jst/main.go` imports it for that alone. A new `jackstay.json` key goes into
@@ -88,9 +89,19 @@ the installed folder (section 7.1).
   ([W-040](../decisions/W-040-python-frozen-tests-by-change-readable-names.md)): no single-letter or
   cryptic identifier outside tests; golangci-lint's `varnamelen` enforces it.
 - Only `internal/supervise` and `internal/gitcli` start, wait for or signal a process.
+- **git itself, not Apple's stub.** On a Mac `/usr/bin/git` is xcrun, which looks the real git up at
+  every start. Where `git` on PATH is that stub, `gitcli` starts `usr/bin/git` of the active
+  developer folder: `DEVELOPER_DIR` when set (a folder or an `Xcode.app`), else what
+  `/var/select/developer_dir` or `/var/db/xcode_select_link` names, else Xcode's folder in
+  `/Applications`, else `/Library/Developer/CommandLineTools`. Any other git on PATH is run as it
+  is, and so is the stub when no git is found there. It is the same git with the same configuration;
+  its hooks and helpers only miss what xcrun sets for compilers and man (`SDKROOT`, `CPATH`,
+  `LIBRARY_PATH`, `MANPATH`), as with any git that is not Apple's. Apple's compilers in `/usr/bin`
+  are stubs too and set them again.
 - `CGO_ENABLED=0`: one static file per platform. macOS and Linux are supported
-  ([W-069](../decisions/W-069-jackstay-supports-linux.md)); `*_darwin.go` files in `procs`,
-  `receipts`, `supervise`, `telemetry` and `testing` have Linux variants beside them.
+  ([W-069](../decisions/W-069-jackstay-supports-linux.md)); `*_darwin.go` files in
+  `gitcli`, `procs`, `receipts`, `supervise`, `telemetry` and `testing` have Linux variants beside
+  them.
 
 ## 2. The command table
 
@@ -136,6 +147,7 @@ every other character is `%XX` of its UTF-8 bytes; an empty name is `unknown`.
                                             keeps its own in the repository's Git folder (`jackstay-changes.json`)
     .all/setup.json                         the answers `jst setup` keeps for adopt to offer first (adopt.md)
     .all/telemetry/                         the journal of calls with no project (observability.md)
+    .all/outputs/, .all/clean-copies/       a project's, of runs outside any project
     .trash/                                 `jst trash` (guard.md section 10)
     <project>/receipts/<key>.json           receipts (section 9)
     <project>/receipts/<key>.failed.<when>-<process>   a failure of that key, one file each
@@ -832,6 +844,47 @@ start; stopped by a signal, it ends by it. A holder killed outright frees the lo
 may run on; the note names the group. The lock is advisory, and not in a cache folder (a deleted
 lock file becomes a second lock).
 
+### 5.5 `jst mcp`
+
+How to use it is the [MCP server guide](../guide/mcp-server.md); its operations are the
+[MCP operations](../reference/mcp.md) reference.
+
+**Settings are read per call.** The server keeps nothing of `jackstay.json`: the tools list and the
+instructions are fixed, `--repo` is only a folder, and each call finds and judges the file anew
+(`Server.checkout`). An unusable file is therefore a refusal of the call (`invalid_settings`), never the end of
+the server: a client that lost the server would lose every operation and see the reason nowhere. An
+operation is let through when its command needs no settings (`status.doctor`, `cards.held`) or needs only
+the project's name (`runs.*`). A file that does not parse names no project, and the folder's name
+could be another project's, so the runs are then refused rather than looked for in the wrong store.
+
+**A request key makes a change safe to repeat** (`requests.go`). It follows the idempotency keys of
+[Stripe](https://docs.stripe.com/api/idempotent_requests) and the IETF's
+[Idempotency-Key draft](https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-idempotency-key-header):
+the client makes the key; it is kept with a hash of what was asked, and the same key with something
+else is refused; a repeat while the first call runs is a conflict; a call refused before it began is
+not kept; what began is kept with its answer, a failure included. The
+[guide](../guide/mcp-server.md#repeat-a-call-whose-answer-was-lost) has the rules a client needs.
+Three things differ:
+
+- A repeat of a long operation gives its run as it is now, not the bytes of the first answer: the run
+  is what the client lost.
+- A server can die between the change and the record of its answer, and nothing here can tell which
+  it was. A repeat then says so (`lost`, `outcome_unknown`) instead of running again.
+- A key lives as long as its record in the run store, by count (50) as well as age (7 days), where
+  Stripe keeps each for at least 24 hours. A key is for a connection lost moments ago, and a second
+  store with rules of its own would buy only the longer memory.
+
+The claim comes first. For a run it is the run's own record, written before its holder is launched,
+with the key and the hash in it. For an operation that answers in the call it is a record with no
+kind, `<id>.json`, written before the command starts; the server holds `<id>.lock` until
+`<id>.answer.json` is written, so a record with neither an answer nor a held lock is a call whose
+server is gone. `runs.status` and `runs.list` leave these records out. Keyed calls of a project start
+one at a time, under one lock held from the look for the key until the claim stands or the run has
+its holder (at most 10 seconds waited for, then `busy`), so two calls with one key never both find
+none. A record that cannot be read refuses keyed calls, since it may be the key's own. When a refusal
+follows the claim with nothing run (the kind is busy, the holder cannot be launched), the record is
+removed, and the key with it.
+
 ## 6. Builds and releases
 
 **The build.** `.goreleaser.yaml` builds `./cmd/jst` for darwin and linux, amd64 and arm64, with
@@ -865,21 +918,23 @@ Mac on the tagged commit ([W-083](../decisions/W-083-no-macos-job-in-ci.md)). In
    token (`actions: read`). None stops the release; the error names
    `gh workflow run gate.yml --ref TAG`, after which the release is rerun. The same test does not
    run twice on one commit.
-3. GoReleaser builds, signs and notarises with that tag (`GORELEASER_CURRENT_TAG`,
+3. Compose the release's description ("The description" below), before anything is built: a missing
+   or empty page, or a missing changelog section, stops the release and is named.
+4. GoReleaser builds, signs and notarises with that tag (`GORELEASER_CURRENT_TAG`,
    `--skip=publish,announce`).
-4. `actions/attest` signs build provenance for each archive, bound to the repository, workflow and
+5. `actions/attest` signs build provenance for each archive, bound to the repository, workflow and
    commit; a failure stops the release.
-5. Publish by release id: the tag must still name the commit built, and no published release of it
+6. Publish by release id: the tag must still name the commit built, and no published release of it
    may exist (a confirmed 404; W-020: never redone). A draft of the tag an earlier failed run left
    is deleted (its id is logged); it holds nothing the run does not rebuild. Create a draft with
    the request `.github/scripts/release-request.sh` prints for the tag (a candidate's makes a
    prerelease, below), upload
    the four archives and `checksums.txt`, check the draft holds exactly them by GitHub's sha256
    digests, check again that nothing was published meanwhile, publish the draft, and check the tag's
-   release is that id and is a prerelease exactly when the tag is a candidate's. A run that failed while publishing may have published, so its assets are
+   release is that id, is a prerelease exactly when the tag is a candidate's and has a description. A run that failed while publishing may have published, so its assets are
    checked against `checksums.txt` before anything is repeated.
 
-6. Publish the site: a last job, `pages`, calls `pages.yml` once the release is published, so the
+7. Publish the site: a last job, `pages`, calls `pages.yml` once the release is published, so the
    documentation site is published only with a release and always matches the latest one (below).
    It is skipped for a candidate's prerelease.
    It is a call, not a `release` event, because a release made with the repository's token starts
@@ -887,10 +942,29 @@ Mac on the tagged commit ([W-083](../decisions/W-083-no-macos-job-in-ci.md)). In
 
 Nothing is published from a maintainer's machine; `just release-snapshot` builds locally only.
 
+**The description** of a release or candidate on GitHub starts with a page a maintainer writes by
+hand, `docs/releases/vX.Y.Z[-rc.N].md`, in the pull request that sets `Version`; the tests of
+`internal/docs` (`x-repo`) refuse a version without one. The page has no title (GitHub shows the
+tag). It opens with a lead of one or two sentences saying what the version is, then has those of
+these headings that apply, in this order: `Since rc.N` (a candidate from rc.2 on: what changed since
+the one before), `Highlights` (three to seven), `Fixed`, `Security`, `Before you upgrade`, `Known
+problems`. It says what a user gains or must do; the detail stays in `CHANGELOG.md`.
+
+`cmd/jst-release-notes` (`internal/releasenotes`) adds the version's section of `CHANGELOG.md` folded
+under "All changes" (`## X.Y.Z — DATE`; `## Unreleased` for a candidate), then links to the install
+guide at the tag and to the comparison with the version published before: a candidate's with the
+candidate before it, else the last release; a release's with the release before it. Relative links
+lead to the files at the tag, and wrapped lines are joined, since GitHub shows each line end of a
+description as a break. A description over GitHub's 125,000 characters links to the changelog
+instead. See one before the tag with
+`git tag --list 'v*' | go run ./cmd/jst-release-notes vX.Y.Z`. The site does not carry these pages:
+they are read on the releases page.
+
 **Release candidates** ([W-152](../decisions/W-152-one-release-with-candidates.md)). Before a
 release, jackstay may publish candidates `vX.Y.Z-rc.N` through the same workflow; every tag, a
 candidate's too, is pushed on the owner's word. A pull request sets `Version = "X.Y.Z-rc.N"` (and
-regenerates `schemas/jackstay.schema.json`, whose `$id` names the tag) and lands; the annotated tag
+regenerates `schemas/jackstay.schema.json`, whose `$id` names the tag), brings the page of its
+description and lands; the annotated tag
 `vX.Y.Z-rc.N` on that commit runs `release.yml`, which checks the gate passed on it, builds, signs,
 notarises and attests as for a release, and publishes a GitHub prerelease with
 `make_latest: false`: `releases/latest`, and so `install.sh` without `JACKSTAY_VERSION`, stays on
@@ -1088,7 +1162,7 @@ the home itself, else narrowing the entry by hand.
 | on macOS: the signing setting, the identity, the live signature (section 7.4) | `codesign-setting-unreadable`, `codesign-identity-invalid`, `codesign-uninspected`, `binary-not-signed` |
 | the guard's spans of the last 7 days in every project's journal | `failed-open`, `config-error` per project; ignored tools as a fact |
 | each project's `guard-seen` mark and the expected list | note `guard-quiet` (quiet over 3 days); `expected-never-called`; `guard-never-called` (no mark, nothing expected); `expected-unreadable` |
-| `~/.claude/settings.json`'s sandbox enabled and a grant (for each adopted project's folder, whose `guard-seen` names a checkout with a jackstay.json, and each expected project) not writable by it | `sandbox-blocks-state` |
+| `~/.claude/settings.json`'s sandbox enabled and a grant (for each adopted project's folder, and each expected project; adopted: `guard-seen` names a checkout with a jackstay.json, or one that is gone while a known clone's main checkout has a jackstay.json, or is empty, as before 0.7.0, beside a `receipts` folder) not writable by it | `sandbox-blocks-state` |
 | the sandbox enabled and the clone folder (`<git common dir>/jackstay`) of a known clone of such a project (`<project>/clones`, internal/clonestate) not writable by it | `sandbox-blocks-clone-state` |
 | an `allowWrite` entry covering or reaching into an evidence path no `denyWrite` covers | `sandbox-writes-evidence` |
 | the lock and its queue, or else the lock's folder, can be written | `lock-unwritable` |
@@ -1246,7 +1320,28 @@ and what to change. Exit 0 nothing
 finished is left; 1 something finished stays or a removal failed; 2 a wrong request. Not seen:
 stashes, other hosts, a process holding a file from elsewhere.
 
-### 8.5 `jst sync`, `jst start` and `jst cards bind`
+**`jst tidy --projects`** looks at the jackstay home instead of a clone: which project folders no
+checkout uses (#183). It is a mode of `jst tidy` because it reports first and deletes with `--fix`;
+`jst cache prune` deletes at once. Outside it are the names jst itself uses there (a leading dot,
+the test cache's folder, by default `cache`) and links. A folder is deleted when all of these hold:
+
+- it holds no file in `receipts`, `reviews` or `ids`: what a project cannot make again is never
+  deleted here, since nothing in the folder proves the project gone. The report names it and `jst
+  trash PATH`;
+- no checkout it names is there: the one in its `guard-seen` mark and its known clones
+  (`clonestate.Known`);
+- the project is neither expected nor the working folder's; while that one's `jackstay.json` cannot
+  be used, every folder is kept;
+- it holds only what jst writes in a project's folder;
+- nothing in it has changed for `testcache.KeepDays` (30) days;
+- no `*.lock` in it is held, no process works in it, and the view of processes is complete.
+
+`--fix` judges each folder again and deletes it through `trash.Delete`, logged first. Written limits: a
+project moved elsewhere, on a disk that is not mounted or in a folder that cannot be read, and unused for that long looks gone and
+loses its old journal and outputs; what starts to use the folder between the last look and the deletion is
+not seen.
+
+### 8.5 `jst sync`, `jst start` and `jst cards assign`
 
 ([W-007](../decisions/W-007-tools-from-the-usage-study.md)).
 **`jst sync` merges only** ([W-019](../decisions/W-019-repeated-findings-mean-redesign.md)):
@@ -1289,18 +1384,18 @@ branch and of the remote come from the checkout's file, whose `cards` and `githu
 both be usable (else exit 2): a mistake in `github` never means another remote's copy. Nothing is fetched for it: `jst start` reads
 after its own fetch. A card's file is looked for at the commit the branch starts from, then on that
 branch (`Policy.CardFiles`). The branches the policy lets no card be bound to are `cards.branch` and
-`release.base` (exit 2). `jst start --card`, `jst cards bind` and `jst cards unbind` read the policy
+`release.base` (exit 2). `jst start --card`, `jst cards assign` and `jst cards unassign` read the policy
 as last fetched (a start after its own fetch) and refuse (exit 2) a project with no `cards` section
 there. `jst land` reads it after its fetch of the base, whose remote it asks first when the base is
 `cards.branch` (`ReadPolicyFetched`), and `jst batch add` as last fetched.
 
-**`jst cards bind ID...`** binds a branch that is there (`--branch`, else the checked-out one; a
+**`jst cards assign ID...`** binds a branch that is there (`--branch`, else the checked-out one; a
 detached HEAD without it is exit 2) to more cards, the union written whole and nothing written when
 it has them all. It judges the cards as a start does, at the branch's tip, read under the name's lock:
 what held the name before may have made the branch again elsewhere. Git failing to answer is exit 1,
 in the policy and the card files too; exit 2 is what the caller can correct. With `--json`,
 `unreadable` lists the binding files that may hide a holder, so `held` never passes for complete.
-**`jst cards unbind`** takes the given cards, or all, out of the binding. The
+**`jst cards unassign`** takes the given cards, or all, out of the binding. The
 branch need not exist, and without IDs the file goes whatever it holds, so the errors about a file
 that cannot be read name this command. With `--json` each prints one object, errors
 included (`{"error": {"code", "message"}}`), and says errors and notes on stderr too. Neither writes
@@ -1320,7 +1415,7 @@ lists (`cardbinding.Listed`), when there is one. `jst start` checks the new bran
 `<git common dir>/jackstay/locks/branch-<hash of the name>.lock` (`cardbinding.Lock`, the shared
 `internal/flock` file lock), which the kernel gives back when the process ends, however it ends.
 Only its holder makes or deletes the branch of that name, or writes or removes its binding, so
-none of `jst start`, `jst cards bind`, `jst cards unbind` and `jst tidy --fix` sees another half done.
+none of `jst start`, `jst cards assign`, `jst cards unassign` and `jst tidy --fix` sees another half done.
 `jst start`:
 
 1. takes the lock (waiting for a tidy or another start that holds it), then, with `--card`, each
@@ -1348,17 +1443,17 @@ out). Nothing is stored and nothing expires: the lease is derived each time from
 the worktree list (`cardbinding.Held`), so removing the worktree (`jst tidy --fix`) ends that hold,
 and a bound branch with no worktree holds nothing. Other clones have their own bindings and worktrees
 and are not seen: two clones can each start one card. `jst cards held [--json]` lists what is held.
-`cards.exclusive` (off by default) makes a held card a refusal: `jst start --card` and `jst cards bind`
+`cards.exclusive` (off by default) makes a held card a refusal: `jst start --card` and `jst cards assign`
 exit 3, print a `card held` line per holder (card, branch, worktree, tab-separated) and write
-nothing, and stderr names the `jst cards unbind` that ends each hold. `--exclusive` or `--shared` of
+nothing, and stderr names the `jst cards unassign` that ends each hold. `--exclusive` or `--shared` of
 the call goes before the key. When a checked-out branch's binding cannot be read, an exclusive
-command exits 1 and names the file. Only checked-out branches count, so two binds made before either
-branch is checked out both pass. A shared bind takes no card lock, so an exclusive one at the same
+command exits 1 and names the file. Only checked-out branches count, so two assigns made before either
+branch is checked out both pass. A shared assign takes no card lock, so an exclusive one at the same
 moment may miss it.
 A card has a clone-wide lock beside the names' (`card-<hash of the ID>.lock`,
 `cardbinding.LockCards`): `jst start --card` takes its cards' after the name's, in sorted order,
 and holds them from its look at the held cards to its worktree, so of two starts of one card under
-two names the second waits, then names the first as a holder. An exclusive `jst cards bind` holds them
+two names the second waits, then names the first as a holder. An exclusive `jst cards assign` holds them
 from that look to its write. Whatever takes more than one of
 these locks takes the name's first and the cards' in sorted order, so none waits while holding a
 lock its waiter holds; `jst tidy --fix` takes no card lock (removing a worktree only ends a hold).
@@ -1399,16 +1494,16 @@ cards for it unless a flag or `cards.binding_defaults` says no ([land.md](land.m
 
 **A branch that goes without jst.** Its binding stays: a branch deleted and made again under the name
 (a harness restoring a worktree) is bound as before, and `git branch -m` leaves the binding on the
-old name (`jst cards bind --branch NEW` binds the new one). `jst start` removes it when it takes the
-name, `jst cards unbind --branch NAME` when asked, and `jst tidy --fix` with neither `--branch`
+old name (`jst cards assign --branch NEW` binds the new one). `jst start` removes it when it takes the
+name, `jst cards unassign --branch NAME` when asked, and `jst tidy --fix` with neither `--branch`
 nor `--worktree` sweeps the bindings of all gone branches (a plain `jst tidy` notes them), looking for
 each branch again under its name's lock just before the removal. A known limit: a branch git makes
 between that look and the removal, without jst's lock, loses its binding.
 
 Exit for `jst sync` and `jst start`: 0 done or nothing to do; 1 a conflict or git refused; 2 the
-request; for a start also 3 a held card refused, 4 a lock not free in time. `jst cards bind` and
-`jst cards unbind`: 0 done; 1 git refused, or the clone folder or a binding cannot be used; 2 the
-request; 3 held (bind); 4 busy; 5 git answered in an unexpected shape.
+request; for a start also 3 a held card refused, 4 a lock not free in time. `jst cards assign` and
+`jst cards unassign`: 0 done; 1 git refused, or the clone folder or a binding cannot be used; 2 the
+request; 3 held (assign); 4 busy; 5 git answered in an unexpected shape.
 
 ### 8.6 `jst owner`
 
