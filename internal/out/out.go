@@ -67,7 +67,7 @@ func storeOf() (store, int, error) {
 	if limit == 0 {
 		limit = config.DefaultOutputLimitKB * 1024
 	}
-	outputs, err := receipts.OutputsFolder(config.ProjectName(root, loaded, working))
+	outputs, err := receipts.OutputsFolder(config.StateProject(root, loaded, working))
 	if err != nil {
 		return store{}, 0, err
 	}

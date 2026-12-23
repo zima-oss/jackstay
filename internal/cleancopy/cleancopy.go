@@ -114,11 +114,14 @@ func Make(request Request) (*Copy, string, error) {
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		relative = "."
 	}
-	project := request.Project
+	project, adopted := request.Project, true
 	if project == "" {
-		project = projectOnCommit(git, top, commit, relative)
+		project, adopted = projectOnCommit(git, top, commit, relative)
 	}
 	copies, err := homedir.ProjectPath(project, "clean-copies")
+	if !adopted { // neither the checkout nor the commit has a jackstay.json: no project's folder is made
+		copies, err = homedir.SharedPath("clean-copies")
+	}
 	if err != nil {
 		return nil, "", fmt.Errorf("jackstay's home: %w", err)
 	}
@@ -186,17 +189,18 @@ func Make(request Request) (*Copy, string, error) {
 	return made, filepath.Join(made.Tree, relative), nil
 }
 
-// projectOnCommit looks up only the project identity in the requested tree. The caller
+// projectOnCommit looks up only the project identity in the requested tree, and whether a
+// jackstay.json there gives it (else it is the checkout's folder name). The caller
 // validates the actual configuration in the copy before running anything.
-func projectOnCommit(git func(string, ...string) (string, error), top, commit, relative string) string {
+func projectOnCommit(git func(string, ...string) (string, error), top, commit, relative string) (name string, adopted bool) {
 	for folder := relative; ; folder = filepath.Dir(folder) {
-		name := filepath.ToSlash(filepath.Join(folder, config.Name))
-		if data, err := git(top, "cat-file", "blob", commit+":"+name); err == nil {
+		file := filepath.ToSlash(filepath.Join(folder, config.Name))
+		if data, err := git(top, "cat-file", "blob", commit+":"+file); err == nil {
 			loaded, _ := config.Parse([]byte(data))
-			return config.ProjectName(filepath.Join(top, folder), loaded, top)
+			return config.ProjectName(filepath.Join(top, folder), loaded, top), true
 		}
 		if folder == "." {
-			return config.ProjectName(top, nil, top)
+			return config.ProjectName(top, nil, top), false
 		}
 	}
 }

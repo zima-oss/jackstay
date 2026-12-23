@@ -252,6 +252,27 @@ kept.
 - Inside an agent sandbox `jst tidy` cannot see every process, so it keeps every worktree and says
   why: run `--fix` outside the sandbox.
 
+### Project folders no checkout uses: `jst tidy --projects`
+
+```sh
+jst tidy --projects
+jst tidy --projects --fix
+```
+
+`~/.jackstay` keeps a folder for each project. The first command lists them all, from any folder, with what
+each holds and why it goes or stays; the second deletes those marked `REMOVE`. Each deletion is
+logged (`jst trash list`) and cannot be undone.
+
+- A folder with receipts, reviews or number counters is never deleted here: nothing in it proves the
+  project gone. When nothing else keeps it, its line names `jst trash PATH`, which deletes it if you
+  know the project is gone.
+- Any other folder (journals, outputs, marks) goes when no checkout or clone it names is there and
+  nothing in it has changed for 30 days.
+- An expected project (`jst doctor --expect`), the project of the working folder, a held lock, a
+  process working in the folder, and files jst does not write there each keep it. While the working
+  folder's `jackstay.json` cannot be used, every folder is kept.
+- `--fix` runs outside the agent sandbox; inside it the folder is read-only and it exits 2.
+
 `jst tidy` exits 1 while something finished is listed and not removed. Every flag: `jst tidy --help`.
 
 ## `jst checks`

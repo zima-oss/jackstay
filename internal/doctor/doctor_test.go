@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zima-oss/jackstay/internal/clonestate"
 	"github.com/zima-oss/jackstay/internal/homedir"
 	"github.com/zima-oss/jackstay/internal/layout"
 	"github.com/zima-oss/jackstay/internal/supervise"
@@ -279,6 +280,53 @@ func TestSandbox(t *testing.T) {
 		if blocked, _ := SandboxBlocks(settings, folder, nil); blocked != "" {
 			t.Fatalf("/tmp/* did not cover %s: %s", folder, blocked)
 		}
+	}
+}
+
+// Whether a project folder is an adopted project's: by its guard-seen mark, then by the known clones
+// when the checkout it names is gone and by the receipts when it is empty (#183, #269).
+func TestSandboxProjectsAreTheAdoptedOnes(t *testing.T) {
+	const noMark = "-"
+	base := realPath(t.TempDir())
+	adopted, plain, gone := filepath.Join(base, "adopted"), filepath.Join(base, "plain"), filepath.Join(base, "gone")
+	write(t, filepath.Join(adopted, "jackstay.json"), "{}")
+	main, stray := commonDir(t, filepath.Join(adopted, ".git")), commonDir(t, filepath.Join(plain, ".git"))
+	// Neither names a main checkout, though a jackstay.json lies beside each.
+	bare, separate := commonDir(t, filepath.Join(adopted, "bare.git")), commonDir(t, filepath.Join(adopted, "gitdir"))
+	for _, tc := range []struct {
+		name, mark string
+		receipts   bool
+		clones     []string
+		want       bool
+	}{
+		{"names-a-project", adopted, false, nil, true},
+		{"names-no-project", plain, true, []string{main}, false},
+		{"empty-with-receipts", "", true, nil, true},
+		{"empty-without-receipts", "", false, []string{main}, false},
+		{"no-mark", noMark, true, []string{main}, false},
+		{"relative", "adopted", true, []string{main}, false},
+		{"gone-with-a-clone", gone, false, []string{stray, main}, true},
+		{"gone-with-a-clone-that-is-no-project", gone, true, []string{stray}, false},
+		{"gone-with-its-clone", gone, true, []string{filepath.Join(gone, ".git")}, false},
+		{"gone-with-a-bare-clone", gone, false, []string{bare, separate}, false},
+		{"gone-without-clones", gone, true, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := filepath.Join(base, "homes", tc.name)
+			write(t, filepath.Join(home, "app", "telemetry", "spans.jsonl"), "")
+			if tc.mark != noMark {
+				write(t, filepath.Join(home, "app", "guard-seen"), tc.mark)
+			}
+			if tc.receipts {
+				write(t, filepath.Join(home, "app", "receipts", "key.json"), "{}")
+			}
+			if tc.clones != nil {
+				write(t, clonestate.ListPath(home, "app"), strings.Join(tc.clones, "\n")+"\n")
+			}
+			if projects := SandboxProjects(home, nil); (len(projects) == 1) != tc.want {
+				t.Fatalf("projects %v, want the folder counted: %v", projects, tc.want)
+			}
+		})
 	}
 }
 

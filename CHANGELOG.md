@@ -9,6 +9,10 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Added
 
+- `jst tidy --projects` lists the project folders of `~/.jackstay` with what each holds, and `--fix`
+  deletes (logged, `jst trash list`) those with only journals, outputs and the like that no checkout uses:
+  no checkout or clone the folder names is there and nothing in it changed for 30 days. A folder with
+  receipts, reviews or number counters is never deleted, only named (#183).
 - A branch holds a card while it is bound to it (`jst start --card`, `jst cards assign`) and checked
   out in a worktree of the clone. `jst cards held` (`--json`) lists the holders, and `jst start --card`
   of a held card makes and binds the new branch and prints a line for each holder: `card held`, the
@@ -241,6 +245,14 @@ What changed in each jackstay release, newest first. The form follows
 - `jst land --confirm` and `jst mcp`'s `land.confirm` are refused in a process started under
   `jst test`, `jst review`, `jst land` or `jst batch`: exit 1, and the error code `inside_run`. The
   merge is a person's, and what those run is none.
+- One `jst setup` lets the sandbox write the folders of a project whose guard was last called by a
+  jackstay before 0.7.0, or in a worktree removed since. Setup passed over both without a word, and
+  `jst doctor` asked for another `jst setup` after the next guard call there. The first now counts
+  when it has receipts, the second when a known clone's main checkout has a `jackstay.json`;
+  folders of directories that are no project still get no grant (#269).
+- `jst test -- COMMAND` and `jst out` outside any project keep their output in
+  `~/.jackstay/.all/outputs`, and a clean copy of a commit with no `jackstay.json` goes to
+  `.all/clean-copies`: no folder is made for the directory's name (#183).
 - `card-line-incomplete` does not ask for a card, a `(closes)` or a `Batch-member:` line that the base
   has landed since the commit that gives it left the base: after a lower stacked branch is
   squash-merged, the upper description names only its own. It demanded the lower branch's lines, which

@@ -57,3 +57,24 @@ func TestCopyKeepsTheSourceObjectFormat(t *testing.T) {
 		t.Fatalf("the copy checked out %s, want %s", got, head)
 	}
 }
+
+// A copy of a repository that is no project, neither in the checkout nor at the commit, makes no
+// folder in the home named after the repository (#183).
+func TestACopyOutsideAProjectMakesNoProjectFolder(t *testing.T) {
+	repo := testrepo.New(t, map[string]string{"file": "x"})
+	made, _, err := Make(Request{Here: repo.Root, Commit: "HEAD", Now: time.Now(),
+		Git: func(ctx context.Context, dir string, args ...string) ([]byte, error) {
+			return gitcli.Git{Dir: dir}.Run(ctx, args...)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer made.Remove()
+	if want := filepath.Join(repo.Home, ".all", "clean-copies"); filepath.Dir(made.Folder) != want {
+		t.Fatalf("the copy is in %s, want %s", filepath.Dir(made.Folder), want)
+	}
+	if entries, err := os.ReadDir(repo.Home); err != nil || len(entries) != 1 {
+		t.Fatalf("the home holds %v %v", entries, err)
+	}
+}

@@ -2,7 +2,9 @@ package doctor
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -47,8 +49,10 @@ var (
 )
 
 // SandboxProjects are the projects whose folders the grants name: each adopted project's folder
-// in home and each expected project, by marker name, sorted. Any other folder there (one an older
-// jst made for a directory that is no project, the test cache's) widens nothing (#183).
+// in home (adoptedFolder) and each expected project, by marker name, sorted. Any other folder there
+// (one an older jst made for a directory that is no project, the test cache's) widens nothing
+// (#183). `jst doctor` and `jst setup` both read it, so one setup covers every project it counts,
+// and the guard's next call in one asks for no other setup (#269).
 func SandboxProjects(home string, expectedProjects []string) []string {
 	return projectFolders(home, expectedProjects, adoptedFolder)
 }
@@ -85,18 +89,40 @@ func projectFolders(home string, expectedProjects []string, keep func(folder str
 	return names
 }
 
-// adoptedFolder says whether a project folder of the jackstay home is an adopted project's: its
-// guard-seen mark names the checkout the guard was last called in, and that checkout still has a
-// jackstay.json.
+// adoptedFolder says whether a project folder of the jackstay home is an adopted project's, by its
+// guard-seen mark. A mark names the checkout the guard was last called in: that checkout still has
+// a jackstay.json or, when it is gone (a removed worktree), the main checkout of one of the
+// project's known clones has one. An empty mark is of a jackstay before 0.7.0, which left one for
+// any directory: the folder is a project's when it holds receipts, which only a run in a checkout
+// with a jackstay.json leaves (receipts.KeyOf). A folder with no mark is not counted:
+// `jst doctor --forget` retires a project by removing it.
 func adoptedFolder(folder string) bool {
 	data, err := durable.ReadLimited(filepath.Join(folder, "guard-seen"), 4096)
 	if err != nil {
 		return false
 	}
 	checkout := strings.TrimSpace(string(data))
+	if checkout == "" {
+		info, err := os.Stat(filepath.Join(folder, "receipts"))
+		return err == nil && info.IsDir()
+	}
 	if !filepath.IsAbs(checkout) {
 		return false
 	}
+	if _, err := os.Stat(checkout); errors.Is(err, fs.ErrNotExist) {
+		return slices.ContainsFunc(clonestate.Known(filepath.Dir(folder), filepath.Base(folder)), adoptedClone)
+	}
+	return hasProjectFile(checkout)
+}
+
+// adoptedClone says the main checkout of the clone whose git common dir is common has a
+// jackstay.json. A bare repository and a git dir kept apart name no main checkout: no.
+func adoptedClone(common string) bool {
+	return filepath.Base(common) == ".git" && hasProjectFile(filepath.Dir(common))
+}
+
+// hasProjectFile says checkout has a jackstay.json.
+func hasProjectFile(checkout string) bool {
 	info, err := os.Stat(filepath.Join(checkout, config.Name))
 	return err == nil && info.Mode().IsRegular()
 }

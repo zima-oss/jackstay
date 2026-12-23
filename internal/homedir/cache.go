@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 )
 
+// CacheName is the cache folder's default name in the jackstay home, beside the projects' folders.
+const CacheName = "cache"
+
 // CacheRoot is the machine's cache folder: JACKSTAY_CACHE (which must be absolute), else
 // `<jackstay home>/cache`, so `~/.jackstay/cache` by default. It is not set in jackstay.json.
 func CacheRoot() (string, error) {
@@ -19,5 +22,5 @@ func CacheRoot() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, "cache"), nil
+	return filepath.Join(home, CacheName), nil
 }

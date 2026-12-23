@@ -1562,6 +1562,16 @@ func guardRulesProblems(config Config) []string {
 	return found
 }
 
+// StateProject is the project whose folder of the jackstay home keeps the output of a command run
+// at start: ProjectName, or "" outside any project (no jackstay.json, so root is "", nor a clean
+// copy of a project's), whose output goes under what every project shares.
+func StateProject(root string, config Config, start string) string {
+	if root == "" && CopyProject(root, start) == "" {
+		return ""
+	}
+	return ProjectName(root, config, start)
+}
+
 // CopyMarker is the file in a clean copy's git folder that names the project it is a copy of
 // (W-052, docs/design/discard-and-clean-gate.md section 3): every jackstay command run inside the copy
 // takes that name, as in the checkout it was made from.

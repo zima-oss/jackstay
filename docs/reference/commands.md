@@ -610,7 +610,7 @@ example: jst out show 18f31b0d76c40310-24998 --lines 120-180
 | [`jst batch blame`](#jst-batch-blame) | the members of a batch whose own diff touches what a failing CI check judges |
 | [`jst batch new`](#jst-batch-new) | a batch: a branch that gathers slices as one commit each |
 | [`jst batch show`](#jst-batch-show) | a batch's members, cards, commits and pull request |
-| [`jst tidy`](#jst-tidy) | report, or remove, the branches and worktrees whose work is done |
+| [`jst tidy`](#jst-tidy) | report, or remove, the branches and worktrees whose work is done, or unused project folders |
 | [`jst discard`](#jst-discard) | put paths back to HEAD; what that drops is deleted and logged, or kept with trash.keep on |
 | [`jst trash`](#jst-trash) | delete files and folders with a log, or keep them to restore (trash.keep); list, restore, prune |
 | [`jst land`](#jst-land) | push and open a change request, wait for its required checks, merge when the policy allows |
@@ -782,10 +782,11 @@ example: jst batch show r2-int --json
 
 ### jst tidy
 
-Report, or remove, the branches and worktrees whose work is done.
+Report, or remove, the branches and worktrees whose work is done, or unused project folders.
 
 ```text
 usage: jst tidy [--fix] [--branch NAME]... [--worktree PATH]... [--no-fetch] [--no-github] [--json] [DIR]
+       jst tidy --projects [--fix] [--json]
 
   --fix          remove what is finished (default: only report); without --branch and --worktree
                  also the card bindings of branches this clone no longer has
@@ -793,6 +794,9 @@ usage: jst tidy [--fix] [--branch NAME]... [--worktree PATH]... [--no-fetch] [--
   --worktree P   only this worktree (and its branch); may repeat
   --no-fetch     do not fetch the remote first
   --no-github    do not ask GitHub about pull requests
+  --projects     instead, the project folders of the jackstay home that no checkout uses: what each
+                 holds and why it goes or stays; --fix deletes them (logged: `jst trash list`), never
+                 one with receipts, reviews or number counters
   --json         the report as JSON
   DIR            the checkout to look at (default the working folder)
 

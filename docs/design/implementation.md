@@ -147,6 +147,7 @@ every other character is `%XX` of its UTF-8 bytes; an empty name is `unknown`.
                                             keeps its own in the repository's Git folder (`jackstay-changes.json`)
     .all/setup.json                         the answers `jst setup` keeps for adopt to offer first (adopt.md)
     .all/telemetry/                         the journal of calls with no project (observability.md)
+    .all/outputs/, .all/clean-copies/       a project's, of runs outside any project
     .trash/                                 `jst trash` (guard.md section 10)
     <project>/receipts/<key>.json           receipts (section 9)
     <project>/receipts/<key>.failed.<when>-<process>   a failure of that key, one file each
@@ -1120,7 +1121,7 @@ the home itself, else narrowing the entry by hand.
 | on macOS: the signing setting, the identity, the live signature (section 7.4) | `codesign-setting-unreadable`, `codesign-identity-invalid`, `codesign-uninspected`, `binary-not-signed` |
 | the guard's spans of the last 7 days in every project's journal | `failed-open`, `config-error` per project; ignored tools as a fact |
 | each project's `guard-seen` mark and the expected list | note `guard-quiet` (quiet over 3 days); `expected-never-called`; `guard-never-called` (no mark, nothing expected); `expected-unreadable` |
-| `~/.claude/settings.json`'s sandbox enabled and a grant (for each adopted project's folder, whose `guard-seen` names a checkout with a jackstay.json, and each expected project) not writable by it | `sandbox-blocks-state` |
+| `~/.claude/settings.json`'s sandbox enabled and a grant (for each adopted project's folder, and each expected project; adopted: `guard-seen` names a checkout with a jackstay.json, or one that is gone while a known clone's main checkout has a jackstay.json, or is empty, as before 0.7.0, beside a `receipts` folder) not writable by it | `sandbox-blocks-state` |
 | the sandbox enabled and the clone folder (`<git common dir>/jackstay`) of a known clone of such a project (`<project>/clones`, internal/clonestate) not writable by it | `sandbox-blocks-clone-state` |
 | an `allowWrite` entry covering or reaching into an evidence path no `denyWrite` covers | `sandbox-writes-evidence` |
 | the lock and its queue, or else the lock's folder, can be written | `lock-unwritable` |
@@ -1277,6 +1278,27 @@ that keeps a worktree for its files names the entry, its origin (`jst check --ef
 and what to change. Exit 0 nothing
 finished is left; 1 something finished stays or a removal failed; 2 a wrong request. Not seen:
 stashes, other hosts, a process holding a file from elsewhere.
+
+**`jst tidy --projects`** looks at the jackstay home instead of a clone: which project folders no
+checkout uses (#183). It is a mode of `jst tidy` because it reports first and deletes with `--fix`;
+`jst cache prune` deletes at once. Outside it are the names jst itself uses there (a leading dot,
+the test cache's folder, by default `cache`) and links. A folder is deleted when all of these hold:
+
+- it holds no file in `receipts`, `reviews` or `ids`: what a project cannot make again is never
+  deleted here, since nothing in the folder proves the project gone. The report names it and `jst
+  trash PATH`;
+- no checkout it names is there: the one in its `guard-seen` mark and its known clones
+  (`clonestate.Known`);
+- the project is neither expected nor the working folder's; while that one's `jackstay.json` cannot
+  be used, every folder is kept;
+- it holds only what jst writes in a project's folder;
+- nothing in it has changed for `testcache.KeepDays` (30) days;
+- no `*.lock` in it is held, no process works in it, and the view of processes is complete.
+
+`--fix` judges each folder again and deletes it through `trash.Delete`, logged first. Written limits: a
+project moved elsewhere, on a disk that is not mounted or in a folder that cannot be read, and unused for that long looks gone and
+loses its old journal and outputs; what starts to use the folder between the last look and the deletion is
+not seen.
 
 ### 8.5 `jst sync`, `jst start` and `jst cards assign`
 

@@ -82,6 +82,9 @@ func TestOutShortAndMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if home := os.Getenv("JACKSTAY_HOME"); kept.folder != filepath.Join(home, ".all", "outputs", "out") {
+		t.Fatalf("outside a project the output is kept in %s", kept.folder)
+	}
 	before := kept.newestComplete()
 	logs, _ := filepath.Glob(filepath.Join(kept.folder, "*"))
 	stdout.Reset()
