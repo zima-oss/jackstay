@@ -296,10 +296,11 @@ and on, interleaved, with a fresh `JACKSTAY_HOME`, and reports median, p95 and p
 the calls were recorded; `JACKSTAY_LATENCY_BASELINE` names an earlier binary to run beside. The span
 is the guard's only record.
 
-Starting the recorder costs the hook about what writing the marks and the span did. Measured on a loaded
-10-core Mac (1-minute load 33–47), 300 runs each, the refused call: median 20.1 ms with the work in the
-hook and 20.0 ms with a recorder, p99 60.4 ms and 40.0 ms; the allowed call: 19.8 ms and 20.4 ms, p99
-56.4 ms and 43.8 ms. All 1,200 calls were recorded.
+Starting the recorder costs the hook about what writing the marks and the span did. Measured twice on a
+loaded 10-core Mac, 300 runs each, the work in the hook against a recorder: medians 19.8 and 20.4 ms, then
+19.1 and 18.6 ms, for the allowed call; 20.1 and 20.0 ms, then 19.2 and 18.7 ms, for the refused one.
+The p99 lay between 40 and 60 ms either way, with no difference that held in both runs. Every call was
+recorded.
 
 ## 9. jackstay's stores stay the source of truth
 
