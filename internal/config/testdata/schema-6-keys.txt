@@ -1,0 +1,447 @@
+$schema string
+adopt object
+adopt.exceptions map
+adopt.exceptions.* string
+adopt.pin string
+adopt.profile string
+adopt.profile_sha256 string
+baseline object
+baseline.branch string
+baseline.kinds list
+baseline.kinds[] object
+baseline.kinds[].gate boolean
+baseline.kinds[].name string
+baseline.kinds[].pattern regex
+baseline.merge_unit string
+baseline.merge_unit value commit
+baseline.merge_unit value pr
+baseline.transcripts list
+baseline.transcripts[] string
+brief object
+brief.max_age_hours from 1 to 720
+brief.max_age_hours integer
+cards object
+cards.binding_defaults boolean
+cards.branch string
+cards.dir string
+cards.exclusive boolean
+cards.exempt_branches list
+cards.exempt_branches[] string
+cards.first_new string
+cards.id regex
+cards.series string
+cards.since string
+cards.snapshots string
+cards.template string
+cards.unit string
+cards.unit value commit
+cards.unit value pr
+changes object
+changes.dir string
+changes.heading string
+changes.internal_into string
+changes.into string
+changes.newest string
+changes.newest value first
+changes.newest value last
+changes.template string
+chat object
+chat.claude_code object
+chat.claude_code.enabled boolean
+chat.codex_bridge object
+chat.codex_bridge.enabled boolean
+chat.enabled boolean
+extends list
+extends[] string
+github object
+github.account string
+github.remote string
+github.repository string
+github.wait object
+github.wait.interval_seconds number
+github.wait.log_lines integer
+github.wait.timeout_seconds number
+guard object
+guard.deny list
+guard.deny[] object
+guard.deny[].command regex
+guard.deny[].env map
+guard.deny[].env.* regex
+guard.deny[].id string
+guard.deny[].instead string
+guard.deny[].unless regex
+guard.deny[].why string
+guard.output object
+guard.output.limit_kb integer
+guard.output.mode string
+guard.regenerable list
+guard.regenerable[] string
+guard.rules map
+guard.rules.* object
+guard.rules.*.level string
+guard.rules.*.level value off
+guard.rules.*.level value refuse
+guard.rules.*.level value warn
+guard.rules.*.paths list
+guard.rules.*.paths[] string
+guard.rules.cards-push rule
+guard.rules.find-delete rule
+guard.rules.gh-pr-merge rule
+guard.rules.gh-watch rule
+guard.rules.git-branch-force-delete rule
+guard.rules.git-branch-reset rule
+guard.rules.git-checkout-force rule
+guard.rules.git-checkout-index-force rule
+guard.rules.git-checkout-path rule
+guard.rules.git-clean-force rule
+guard.rules.git-filter-branch rule
+guard.rules.git-filter-repo rule
+guard.rules.git-push-delete-protected rule
+guard.rules.git-push-force rule
+guard.rules.git-push-prune rule
+guard.rules.git-read-tree-reset rule
+guard.rules.git-reset-hard rule
+guard.rules.git-restore-worktree rule
+guard.rules.git-rm-force rule
+guard.rules.git-stash-clear rule
+guard.rules.git-stash-drop rule
+guard.rules.git-switch-discard rule
+guard.rules.git-update-ref-delete rule
+guard.rules.git-update-ref-move rule
+guard.rules.git-worktree-force rule
+guard.rules.glab-mr-merge rule
+guard.rules.large-output rule
+guard.rules.poll-loop rule
+guard.rules.rm-recursive rule
+guard.rules.sleep-wait rule
+guard.rules.test-runner rule
+guard.rules.zsh-glob rule
+ids map
+ids.* object
+ids.*.also_in list
+ids.*.also_in[] string
+ids.*.files string
+ids.*.width integer
+jackstay_schema integer
+land object
+land.alone list
+land.alone[] string
+land.autonomy string
+land.autonomy value merge-when-green
+land.autonomy value prepare
+land.changed_pass boolean
+land.checks list
+land.checks[] string
+land.host string
+land.host value github
+land.human_paths list
+land.human_paths[] string
+land.method string
+land.method value merge
+land.method value rebase
+land.method value squash
+lock object
+lock.also_hold list
+lock.also_hold[] object
+lock.also_hold[].held_env string
+lock.also_hold[].path string
+lock.enabled boolean
+lock.scope string
+lock.scope value machine
+lock.scope value repository
+paths object
+paths.classes map
+paths.classes.* string
+paths.classes.* value disposable
+paths.classes.* value keep
+paths.classes.* value salvage
+paths.salvage_limit_mb from 1 to 100000
+paths.salvage_limit_mb integer
+paths.sets map
+paths.sets.* list
+paths.sets.*[] string
+procs object
+procs.default_minutes number
+procs.max_minutes number
+project string
+receipts object
+receipts.commands list
+receipts.commands[] object
+receipts.commands[].argv list
+receipts.commands[].argv[] string
+receipts.commands[].argv_prefix list
+receipts.commands[].argv_prefix[] string
+receipts.commands[].empty_exit integer
+receipts.commands[].evidence regex
+receipts.commands[].judge string
+receipts.commands[].judge value go-json
+receipts.commands[].judge value jest-json
+receipts.commands[].judge value junit
+receipts.commands[].judge value trx
+receipts.commands[].judge value xcresult-json
+receipts.commands[].merge_bases list
+receipts.commands[].merge_bases[] string
+receipts.commands[].refs list
+receipts.commands[].refs[] string
+receipts.commands[].report string
+receipts.commands[].reports list
+receipts.commands[].reports[] string
+receipts.commands[].reuse boolean
+receipts.commands[].veto regex
+receipts.commands[].xcresult_bundles list
+receipts.commands[].xcresult_bundles[] string
+receipts.env list
+receipts.env[] string
+receipts.exclude list
+receipts.exclude[] string
+receipts.extra_files list
+receipts.extra_files[] string
+receipts.include_head boolean
+receipts.inputs list
+receipts.inputs[] string
+receipts.max_age_hours number
+receipts.merge_bases list
+receipts.merge_bases[] string
+receipts.no_reuse_branches list
+receipts.no_reuse_branches[] string
+receipts.refs list
+receipts.refs[] string
+receipts.toolchain list
+receipts.toolchain[] list
+receipts.toolchain[][] string
+records map
+records.* object
+records.*.before string
+records.*.columns list
+records.*.columns[] string
+records.*.dir string
+records.*.template string
+release object
+release.base string
+release.branch string
+release.build object
+release.build.match regex
+release.build.path string
+release.files list
+release.files[] object
+release.files[].match regex
+release.files[].path string
+release.first string
+release.merge string
+release.tag string
+review object
+review.blocking list
+review.blocking[] string
+review.brief text
+review.cite list
+review.cite[] string
+review.keep_days integer
+review.max_concurrent integer
+review.queue_minutes integer
+review.repeat_rounds integer
+review.repeat_severities list
+review.repeat_severities[] string
+review.reviewers map
+review.reviewers.* object
+review.reviewers.*.command string
+review.reviewers.*.effort text
+review.reviewers.*.isolation list
+review.reviewers.*.isolation[] string
+review.reviewers.*.mcp_servers map
+review.reviewers.*.mcp_servers.* object
+review.reviewers.*.mcp_servers.*.args list
+review.reviewers.*.mcp_servers.*.args[] string
+review.reviewers.*.mcp_servers.*.command string
+review.reviewers.*.model text
+review.reviewers.*.timeout_minutes integer
+review.round_limit integer
+review.severities list
+review.severities[] string
+review.store text
+review.template text
+review.triage boolean
+review.use list
+review.use[] string
+status object
+status.repos list
+status.repos[] string
+telemetry object
+telemetry.commands string
+telemetry.commands value masked
+telemetry.commands value skeleton
+telemetry.compress_after_days integer
+telemetry.keep_days integer
+test object
+test.checks map
+test.checks.* list
+test.checks.*[] string
+test.expect list
+test.expect[] string
+test.judge string
+test.judge value exit
+test.judge value go-json
+test.judge value jest-json
+test.judge value junit
+test.judge value steps
+test.judge value swift-test
+test.judge value trx
+test.judge value xcresult-json
+test.leftovers list
+test.leftovers[] object
+test.leftovers[].fail boolean
+test.leftovers[].glob string
+test.pre_pr object
+test.pre_pr.skip list
+test.pre_pr.skip[] string
+test.scopes map
+test.scopes.* object
+test.scopes.*.base string
+test.scopes.*.cache boolean
+test.scopes.*.ci list
+test.scopes.*.ci[] string
+test.scopes.*.ci[] value darwin
+test.scopes.*.ci[] value linux
+test.scopes.*.cwd string
+test.scopes.*.deps list
+test.scopes.*.deps[] string
+test.scopes.*.durations boolean
+test.scopes.*.empty_exit integer
+test.scopes.*.env map
+test.scopes.*.env.* text
+test.scopes.*.env_unset list
+test.scopes.*.env_unset[] string
+test.scopes.*.evidence regex
+test.scopes.*.exclude list
+test.scopes.*.exclude[] string
+test.scopes.*.expect list
+test.scopes.*.expect[] string
+test.scopes.*.focus list
+test.scopes.*.focus[] string
+test.scopes.*.inputs list
+test.scopes.*.inputs[] string
+test.scopes.*.judge string
+test.scopes.*.judge value exit
+test.scopes.*.judge value go-json
+test.scopes.*.judge value jest-json
+test.scopes.*.judge value junit
+test.scopes.*.judge value steps
+test.scopes.*.judge value swift-test
+test.scopes.*.judge value trx
+test.scopes.*.judge value xcresult-json
+test.scopes.*.kind string
+test.scopes.*.lock boolean
+test.scopes.*.lock_wait number
+test.scopes.*.merge_bases list
+test.scopes.*.merge_bases[] string
+test.scopes.*.refs list
+test.scopes.*.refs[] string
+test.scopes.*.report string
+test.scopes.*.reports list
+test.scopes.*.reports[] string
+test.scopes.*.requires list
+test.scopes.*.requires[] object
+test.scopes.*.requires[].run list
+test.scopes.*.requires[].run[] string
+test.scopes.*.requires[].timeout number
+test.scopes.*.requires[].why string
+test.scopes.*.run list
+test.scopes.*.run[] string
+test.scopes.*.run_tmpdir boolean
+test.scopes.*.selector string
+test.scopes.*.selector value go-test
+test.scopes.*.selector value jest-test
+test.scopes.*.slow object
+test.scopes.*.slow.case_seconds number
+test.scopes.*.slow.class_seconds number
+test.scopes.*.steps list
+test.scopes.*.steps[] string
+test.scopes.*.systems list
+test.scopes.*.systems[] string
+test.scopes.*.systems[] value darwin
+test.scopes.*.systems[] value linux
+test.scopes.*.timeout number
+test.scopes.*.toolchain list
+test.scopes.*.toolchain[] list
+test.scopes.*.toolchain[][] string
+test.scopes.*.umask string
+test.scopes.*.veto regex
+test.scopes.*.when string
+test.scopes.*.xcresult_bundles list
+test.scopes.*.xcresult_bundles[] string
+test.selection object
+test.selection.order list
+test.selection.order[] string
+test.selection.rules list
+test.selection.rules[] object
+test.selection.rules[].glob string
+test.selection.rules[].scope string
+test.selection.rules[].set string
+test.steps map
+test.steps.* object
+test.steps.*.base string
+test.steps.*.cache boolean
+test.steps.*.cwd string
+test.steps.*.deps list
+test.steps.*.deps[] string
+test.steps.*.durations boolean
+test.steps.*.empty_exit integer
+test.steps.*.env map
+test.steps.*.env.* text
+test.steps.*.env_unset list
+test.steps.*.env_unset[] string
+test.steps.*.evidence regex
+test.steps.*.exclude list
+test.steps.*.exclude[] string
+test.steps.*.expect list
+test.steps.*.expect[] string
+test.steps.*.inputs list
+test.steps.*.inputs[] string
+test.steps.*.judge string
+test.steps.*.judge value exit
+test.steps.*.judge value go-json
+test.steps.*.judge value jest-json
+test.steps.*.judge value junit
+test.steps.*.judge value steps
+test.steps.*.judge value swift-test
+test.steps.*.judge value trx
+test.steps.*.judge value xcresult-json
+test.steps.*.kind string
+test.steps.*.lock boolean
+test.steps.*.lock_wait number
+test.steps.*.merge_bases list
+test.steps.*.merge_bases[] string
+test.steps.*.refs list
+test.steps.*.refs[] string
+test.steps.*.report string
+test.steps.*.reports list
+test.steps.*.reports[] string
+test.steps.*.requires list
+test.steps.*.requires[] object
+test.steps.*.requires[].run list
+test.steps.*.requires[].run[] string
+test.steps.*.requires[].timeout number
+test.steps.*.requires[].why string
+test.steps.*.run list
+test.steps.*.run[] string
+test.steps.*.run_tmpdir boolean
+test.steps.*.selector string
+test.steps.*.slow object
+test.steps.*.slow.case_seconds number
+test.steps.*.slow.class_seconds number
+test.steps.*.steps list
+test.steps.*.steps[] string
+test.steps.*.timeout number
+test.steps.*.toolchain list
+test.steps.*.toolchain[] list
+test.steps.*.toolchain[][] string
+test.steps.*.umask string
+test.steps.*.veto regex
+test.steps.*.when string
+test.steps.*.xcresult_bundles list
+test.steps.*.xcresult_bundles[] string
+test.timeout number
+trash object
+trash.keep string
+trash.keep_days integer
+worktrees object
+worktrees.dir string

@@ -79,7 +79,9 @@ const Schema6Release = "0.8.0"
 type sectionKey struct{ section, key string }
 
 // stage6Keys are the keys inside a section that need "jackstay_schema": 6. Schema 6 is frozen from
-// 0.8.0-rc.1: projects may pin a candidate, so a key that comes later needs the next schema.
+// 0.8.0-rc.1: projects may pin a candidate, so a key, an allowed value or a wider bound that
+// comes later needs the next schema (TestSchema6IsFrozen holds the keys and most of the values, and
+// says which it does not see).
 var stage6Keys = []sectionKey{
 	// named path sets: paths.sets
 	{"paths", "sets"},
