@@ -67,7 +67,7 @@ esac
 // client drives one in-process connection of the server.
 type client struct {
 	t       *testing.T
-	input   *io.PipeWriter
+	input   io.WriteCloser
 	answers *bufio.Scanner
 	next    int
 	ended   chan int
@@ -94,6 +94,13 @@ func connect(t *testing.T, server *Server) *client {
 
 func (connection *client) request(method string, params any) map[string]any {
 	connection.t.Helper()
+	connection.send(method, params)
+	return connection.receive(method)
+}
+
+// send asks without waiting for the answer, which receive reads.
+func (connection *client) send(method string, params any) {
+	connection.t.Helper()
 	connection.next++
 	data, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": connection.next, "method": method, "params": params})
 	if err != nil {
@@ -102,6 +109,10 @@ func (connection *client) request(method string, params any) map[string]any {
 	if _, err := connection.input.Write(append(data, '\n')); err != nil {
 		connection.t.Fatal(err)
 	}
+}
+
+func (connection *client) receive(method string) map[string]any {
+	connection.t.Helper()
 	if !connection.answers.Scan() {
 		connection.t.Fatalf("%s: no answer", method)
 	}

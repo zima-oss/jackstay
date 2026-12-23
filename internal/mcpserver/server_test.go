@@ -171,8 +171,8 @@ func TestTheStoreKeepsTheNewestRunsAndTheRunningOnes(t *testing.T) {
 	if !slices.Contains(ids, "20261101T000000-aaaaaa") || slices.Contains(ids, "20261102T000000-bbbbbb") {
 		t.Fatalf("the running run went or the old ended one stayed: %v", ids[:3])
 	}
-	if len(ids) != runsKept {
-		t.Fatalf("%d runs kept, want %d", len(ids), runsKept)
+	if want := runsKept + 1; len(ids) != want { // the newest, and the old one that still runs
+		t.Fatalf("%d runs kept, want %d", len(ids), want)
 	}
 	if _, err := os.Stat(filepath.Join(folder, "20261102T000000-bbbbbb.end.json")); !os.IsNotExist(err) {
 		t.Fatalf("a removed run's end stayed: %v", err)

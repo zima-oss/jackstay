@@ -187,6 +187,15 @@ What changed in each jackstay release, newest first. The form follows
   that needs that approval (W-153). `jst land`'s hand-over to a person and `jst land status` now
   print the change's head. `jst land --confirm` in a
   terminal is unchanged. `jst chat serve` now shares its MCP transport with it.
+- `jst mcp` starts and serves while `jackstay.json` cannot be used. Each call reads the file as it is
+  then: one that needs the settings is refused with `invalid_settings` and the problems `jst check`
+  names, the others work, and once the file is repaired the next call works without a restart.
+- `jst mcp`: every operation that is not read-only takes a `request_key`, so a call whose answer was
+  lost with the connection can be made again and runs once. The repeat gives the run the first call
+  started, or its answer. The same key with other arguments is refused (`request_key_reused`), as is a
+  repeat while the first call is under way (`request_in_progress`); after a server that died before it
+  recorded the end, the repeat says the outcome is unknown (a `lost` run, `outcome_unknown`). A key is
+  remembered as long as a run: the newest 50 of the project, for 7 days.
 
 ### Changed
 

@@ -844,6 +844,47 @@ start; stopped by a signal, it ends by it. A holder killed outright frees the lo
 may run on; the note names the group. The lock is advisory, and not in a cache folder (a deleted
 lock file becomes a second lock).
 
+### 5.5 `jst mcp`
+
+How to use it is the [MCP server guide](../guide/mcp-server.md); its operations are the
+[MCP operations](../reference/mcp.md) reference.
+
+**Settings are read per call.** The server keeps nothing of `jackstay.json`: the tools list and the
+instructions are fixed, `--repo` is only a folder, and each call finds and judges the file anew
+(`Server.checkout`). An unusable file is therefore a refusal of the call (`invalid_settings`), never the end of
+the server: a client that lost the server would lose every operation and see the reason nowhere. An
+operation is let through when its command needs no settings (`status.doctor`, `cards.held`) or needs only
+the project's name (`runs.*`). A file that does not parse names no project, and the folder's name
+could be another project's, so the runs are then refused rather than looked for in the wrong store.
+
+**A request key makes a change safe to repeat** (`requests.go`). It follows the idempotency keys of
+[Stripe](https://docs.stripe.com/api/idempotent_requests) and the IETF's
+[Idempotency-Key draft](https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-idempotency-key-header):
+the client makes the key; it is kept with a hash of what was asked, and the same key with something
+else is refused; a repeat while the first call runs is a conflict; a call refused before it began is
+not kept; what began is kept with its answer, a failure included. The
+[guide](../guide/mcp-server.md#repeat-a-call-whose-answer-was-lost) has the rules a client needs.
+Three things differ:
+
+- A repeat of a long operation gives its run as it is now, not the bytes of the first answer: the run
+  is what the client lost.
+- A server can die between the change and the record of its answer, and nothing here can tell which
+  it was. A repeat then says so (`lost`, `outcome_unknown`) instead of running again.
+- A key lives as long as its record in the run store, by count (50) as well as age (7 days), where
+  Stripe keeps each for at least 24 hours. A key is for a connection lost moments ago, and a second
+  store with rules of its own would buy only the longer memory.
+
+The claim comes first. For a run it is the run's own record, written before its holder is launched,
+with the key and the hash in it. For an operation that answers in the call it is a record with no
+kind, `<id>.json`, written before the command starts; the server holds `<id>.lock` until
+`<id>.answer.json` is written, so a record with neither an answer nor a held lock is a call whose
+server is gone. `runs.status` and `runs.list` leave these records out. Keyed calls of a project start
+one at a time, under one lock held from the look for the key until the claim stands or the run has
+its holder (at most 10 seconds waited for, then `busy`), so two calls with one key never both find
+none. A record that cannot be read refuses keyed calls, since it may be the key's own. When a refusal
+follows the claim with nothing run (the kind is busy, the holder cannot be launched), the record is
+removed, and the key with it.
+
 ## 6. Builds and releases
 
 **The build.** `.goreleaser.yaml` builds `./cmd/jst` for darwin and linux, amd64 and arm64, with

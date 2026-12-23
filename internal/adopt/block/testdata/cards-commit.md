@@ -25,6 +25,7 @@
   `jst guard let this command run, with a warning` line before going on.
 - **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a
   long one answers with a run id: read it with `runs.status` until it is not running.
+  Give a call that changes something a new `request_key`; if its answer is lost, repeat it with the same key.
 - **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`:
   `jst lint range origin/trunk..HEAD` judges each commit; `jst cards ID` shows what landed per card.
   A new card keeps `"commits": []`: its commits are the `Card:` lines, never written into the card.

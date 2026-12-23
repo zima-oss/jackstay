@@ -46,7 +46,8 @@ status, doctor, starting a branch, batches, what is known of cards and stages, b
 cards, cards from review findings and landing, each run as the CLI runs it in the checkout. A command's
 own refusal is a result with its exit status and an outcome word. A long operation returns a run id at
 once and runs.status reads it. land.confirm merges on the host: the client must have a
-person approve each call.
+person approve each call. Each call reads the checkout's jackstay.json as it is then: while the file
+cannot be used, a call that needs it is refused with what is wrong in it.
   --repo PATH   the checkout a call uses when it names none (default: the working folder)
 
 exit: 0 end of input; 2 invalid arguments, a --repo that is not a checkout, or a broken transport.
@@ -123,6 +124,7 @@ func Run(args []string, input io.Reader, output, diagnostics io.Writer) int {
 			fmt.Fprintf(diagnostics, "jst mcp: %v\n", err)
 			return 2
 		}
+		// A jackstay.json that cannot be used stops the calls that need it, not the server.
 		if _, problem := server.checkout(absolute); problem != nil {
 			fmt.Fprintf(diagnostics, "jst mcp: --repo: %s\n", problem.Message)
 			return 2
@@ -151,6 +153,7 @@ func (server *Server) Serve(input io.Reader, output, diagnostics io.Writer) int 
 const instructions = "jackstay's commands for this checkout, run as the jst CLI runs them. " +
 	"test.run, checks.wait, review.run, branch.start, batch.new, batch.add, land.run and land.confirm start a run and answer with its id at once: " +
 	"call runs.status with that id until its state is not running; its outcome_line is the line the CLI ends with. " +
+	"An operation that changes something takes a request_key: with it, a call whose answer was lost can be repeated and runs once. " +
 	"land.confirm merges the change on the host: call it only after a person approved that merge."
 
 // opError is an operation's refusal: a stable code and what went wrong.
@@ -164,16 +167,21 @@ const (
 	codeInvalidArgument  = "invalid_argument"
 	codeUnknownOperation = "unknown_operation"
 	codeNotACheckout     = "not_a_checkout"
+	codeInvalidSettings  = "invalid_settings"
 	codeUnknownScope     = "unknown_scope"
 	codeRunNotFound      = "run_not_found"
 	codeBusy             = "busy"
 	codeTimeout          = "timeout"
 	codeInsideRun        = "inside_run"
 	codeFailed           = "failed"
+	// The refusals of a call with a request key (requests.go).
+	codeRequestKeyReused  = "request_key_reused"
+	codeRequestInProgress = "request_in_progress"
+	codeOutcomeUnknown    = "outcome_unknown"
 )
 
-var errorCodes = []string{codeInvalidArgument, codeUnknownOperation, codeNotACheckout, codeUnknownScope, codeRunNotFound,
-	codeBusy, codeTimeout, codeInsideRun, codeFailed}
+var errorCodes = []string{codeInvalidArgument, codeUnknownOperation, codeNotACheckout, codeInvalidSettings, codeUnknownScope, codeRunNotFound,
+	codeBusy, codeTimeout, codeInsideRun, codeFailed, codeRequestKeyReused, codeRequestInProgress, codeOutcomeUnknown}
 
 func refuse(code, format string, values ...any) *opError {
 	return &opError{Code: code, Message: fmt.Sprintf(format, values...)}
@@ -220,7 +228,13 @@ func (server *Server) call(params json.RawMessage) any {
 	}
 	recordCall(span, operation.name, input)
 	input.span = span
-	result, text, problem := operation.handle(server, input)
+	var result any
+	var text string
+	if input.RequestKey != "" {
+		result, text, problem = server.once(operation, input, asked.Arguments)
+	} else {
+		result, text, problem = operation.handle(server, input)
+	}
 	if problem != nil {
 		return refusal(problem)
 	}
@@ -321,8 +335,23 @@ func firstSeen(values []string) []string {
 	return kept
 }
 
-// place is the checkout input names, carrying the call's span.
+// place is the checkout input names, its settings usable, carrying the call's span.
 func (server *Server) place(input arguments) (checkout, *opError) {
+	place, problem := server.anyPlace(input)
+	if problem == nil {
+		problem = place.unusable
+	}
+	return place, problem
+}
+
+// anyPlace is place for an operation that needs no settings: its jackstay.json may be unusable. A call
+// with a request key was given its checkout already (once).
+func (server *Server) anyPlace(input arguments) (checkout, *opError) {
+	if input.request != nil {
+		place := input.request.place
+		place.request = input.request
+		return place, nil
+	}
 	place, problem := server.checkout(input.Repo)
 	if problem == nil && input.span != nil {
 		input.span.Set(attribute.String(telemetry.AttrMCPRepo, place.dir))
@@ -335,14 +364,20 @@ func (server *Server) place(input arguments) (checkout, *opError) {
 type checkout struct {
 	// span is the call's (nil outside one): the commands it runs go under it.
 	span *telemetry.Span
+	// request is the call's when it gave a request key, else nil: what it runs is recorded under it.
+	request *request
 	// dir is the folder commands run in; top is its git checkout's top.
 	dir, top string
-	name     string
-	config   config.Config
+	// name is the project's; "" when an unusable jackstay.json does not say it.
+	name   string
+	config config.Config
+	// unusable is the refusal of a call that needs the settings while jackstay.json cannot be used,
+	// else nil; config is then empty.
+	unusable *opError
 }
 
 // checkout is the checkout repo names (the server's own when ""): a git checkout or worktree with a
-// jackstay.json inside it.
+// jackstay.json inside it, read as it is now, usable or not.
 func (server *Server) checkout(repo string) (checkout, *opError) {
 	path := repo
 	if path == "" {
@@ -363,14 +398,35 @@ func (server *Server) checkout(repo string) (checkout, *opError) {
 	if err != nil || top == "" {
 		return checkout{}, refuse(codeNotACheckout, "%s is not in a git checkout", path)
 	}
-	found, err := project.Open(path, nil)
-	if err != nil {
-		return checkout{}, refuse(codeNotACheckout, "%s is not a project jackstay knows: %v", path, err)
-	}
-	if !inside(top, found.Root) {
+	root, file := config.Find(path)
+	if file == "" || !inside(top, root) {
 		return checkout{}, refuse(codeNotACheckout, "%s has no %s inside its checkout %s", path, config.Name, top)
 	}
+	found, err := project.Open(path, nil)
+	if err != nil {
+		return checkout{dir: path, top: top, name: nameIn(root, file, path),
+			unusable: refuse(codeInvalidSettings, "%v (`jst check` judges the file)", err)}, nil
+	}
 	return checkout{dir: path, top: top, name: found.Name, config: found.Config}, nil
+}
+
+// nameIn is the project's name as a jackstay.json that cannot be used still says it; "" when the
+// file is not JSON, or its `project` is no name: the folder's name may then be another project's.
+func nameIn(root, file, start string) string {
+	data, err := os.ReadFile(file) // #nosec G304 -- the checkout's own jackstay.json
+	if err != nil {
+		return ""
+	}
+	parsed, err := config.Parse(data)
+	if err != nil {
+		return ""
+	}
+	if name, given := parsed["project"]; given {
+		if text, _ := name.(string); strings.TrimSpace(text) == "" {
+			return ""
+		}
+	}
+	return config.ProjectName(root, parsed, start)
 }
 
 // inside says whether path is folder or below it, links resolved.
@@ -385,7 +441,12 @@ func inside(folder, path string) bool {
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
+// store is the project's run store. It needs the project's name alone, so runs are read while
+// jackstay.json cannot be used, unless the file does not even say that.
 func (server *Server) store(place checkout) (runStore, *opError) {
+	if place.name == "" {
+		return runStore{}, place.unusable
+	}
 	folder, err := homedir.ProjectPath(place.name, "mcp-runs")
 	if err == nil {
 		err = durable.MakeFolder(folder, 0o700)
@@ -426,6 +487,11 @@ func (server *Server) command(place checkout, operation string, words []string, 
 	parent := context.Background()
 	if place.span != nil {
 		parent = place.span.Context() // the command's exec span goes under the call's
+	}
+	if place.request != nil {
+		if problem := place.request.claim(place, operation, words); problem != nil {
+			return commandResult{}, "", problem
+		}
 	}
 	ctx, cancel := context.WithTimeout(parent, server.bound)
 	defer cancel()
@@ -563,6 +629,9 @@ func (server *Server) record(place checkout, operation, key string,
 	}
 	record := runRecord{ID: id, Operation: operation, Key: key, Worktree: place.top, Command: words,
 		Started: server.now().UTC().Format(time.RFC3339), PID: os.Getpid()}
+	if place.request != nil {
+		record.RequestKey, record.Request = place.request.key, place.request.sum
+	}
 	if err := store.write(record); err != nil {
 		store.remove(id)
 		return runStore{}, runRecord{}, refuse(codeFailed, "the run cannot be recorded: %v", err)

@@ -154,7 +154,8 @@ var items = []item{
 // merge (W-153).
 func mcpText(config map[string]any) string {
 	text := "- **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a\n" +
-		"  long one answers with a run id: read it with `runs.status` until it is not running."
+		"  long one answers with a run id: read it with `runs.status` until it is not running.\n" +
+		"  Give a call that changes something a new `request_key`; if its answer is lost, repeat it with the same key."
 	if section(config, "land") != nil {
 		text += "\n  `land.confirm` merges on the host: call it only after a person approved that change and its head."
 	}

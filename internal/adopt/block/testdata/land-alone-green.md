@@ -39,6 +39,7 @@
   lacks.
 - **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a
   long one answers with a run id: read it with `runs.status` until it is not running.
+  Give a call that changes something a new `request_key`; if its answer is lost, repeat it with the same key.
   `land.confirm` merges on the host: call it only after a person approved that change and its head.
 - **After a surprising failure**, read `jst log --session ID` (or `--trace ID`) and
   `jst stats REPORT` before asking.

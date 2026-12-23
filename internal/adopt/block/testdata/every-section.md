@@ -54,6 +54,7 @@
   Before calling a finding a blocker, check its rating: an unusual one blocks only with an ordinary-work path.
 - **The `jst mcp` tools**, when this session has them, run these commands as MCP operations; a
   long one answers with a run id: read it with `runs.status` until it is not running.
+  Give a call that changes something a new `request_key`; if its answer is lost, repeat it with the same key.
   `land.confirm` merges on the host: call it only after a person approved that change and its head.
 - **Commits to the default branch** carry `Card: <ID>` or `Card: none (why)`:
   `jst lint pr` judges a pull request's description; `jst cards ID` shows what landed per card.

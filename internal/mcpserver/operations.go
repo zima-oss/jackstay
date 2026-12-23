@@ -93,8 +93,12 @@ type arguments struct {
 	Shared    bool     `json:"shared"`
 	// BindingDefaults is nil when not given: the project's cards.binding_defaults decides.
 	BindingDefaults *bool `json:"binding_defaults"`
+	// RequestKey is a key of the client's own that lets the call be repeated and run once (requests.go).
+	RequestKey string `json:"request_key"`
 	// span is the call's (mcp.call): what the call runs goes under it.
 	span *telemetry.Span
+	// request is the call's once its request key was found unused, else nil.
+	request *request
 }
 
 // operation is one tool.
@@ -256,7 +260,11 @@ var operations = []operation{
 		properties:  map[string]field{"repo": repoField},
 		output:      commandOutput, readOnly: true, idempotent: true, openWorld: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			return server.run(input, opStatusDoctor, []string{"doctor", "--json"}, true)
+			place, problem := server.anyPlace(input)
+			if problem != nil {
+				return nil, "", problem
+			}
+			return server.command(place, opStatusDoctor, []string{"doctor", "--json"}, true)
 		}},
 	{name: opTestList, title: "Test scopes",
 		description: "`jst test list`: the project's test scopes, what each runs and when it is due; scopes holds their names.",
@@ -459,7 +467,7 @@ var operations = []operation{
 			"items": holdingSchema}}),
 		readOnly: true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			place, problem := server.place(input)
+			place, problem := server.anyPlace(input)
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -675,7 +683,7 @@ var operations = []operation{
 		properties:  map[string]field{"repo": repoField, "id": stringField("the run's id", 64), "lines": integerField("how many of its last lines (default 40)", 0, 200)},
 		required:    []string{"id"}, output: runOutput, readOnly: true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			place, problem := server.place(input)
+			place, problem := server.anyPlace(input)
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -687,7 +695,7 @@ var operations = []operation{
 			if err != nil {
 				return nil, "", refuse(codeFailed, "%v", err)
 			}
-			if !found {
+			if !found || record.answered() {
 				return nil, "", refuse(codeRunNotFound, "no run %q in %s's runs (kept: the newest %d, for %d days)", input.ID, place.name, runsKept, int(runsMaxAge.Hours()/24))
 			}
 			lines := input.Lines
@@ -711,7 +719,7 @@ var operations = []operation{
 		properties:  map[string]field{"repo": repoField, "limit": integerField("how many (default 20)", 1, runsKept)},
 		output:      map[string]any{"runs": map[string]any{"type": "array", "items": runSchema}}, readOnly: true, idempotent: true,
 		handle: func(server *Server, input arguments) (any, string, *opError) {
-			place, problem := server.place(input)
+			place, problem := server.anyPlace(input)
 			if problem != nil {
 				return nil, "", problem
 			}
@@ -730,7 +738,7 @@ var operations = []operation{
 			views := []runView{}
 			var text []string
 			for index := len(ids) - 1; index >= 0 && len(views) < limit; index-- {
-				if record, found, err := store.read(ids[index]); err == nil && found {
+				if record, found, err := store.read(ids[index]); err == nil && found && !record.answered() {
 					view := store.view(record, 0)
 					views = append(views, view)
 					text = append(text, fmt.Sprintf("%s %s %s %s", view.ID, view.State, view.Outcome, view.Command))
