@@ -463,8 +463,9 @@ func (did *ran) finish(outcome string, status int, more map[string]any, words st
 		fields["partial"], fields["focus"] = partialFocused, did.options.filters
 		words = focusedWords(words, did.leaf.name, did.options.filters)
 	}
-	written := did.log(receipts.EventRun, did.words.argv, did.keyValue(), fields)
+	// Before the record says the run ended: a stop between the two leaves its output closed.
 	whole := did.kept.Close()
+	written := did.log(receipts.EventRun, did.words.argv, did.keyValue(), fields)
 	if did.kept != nil {
 		if notAPass {
 			lines, extra := receipts.NotableLines(did.kept.Path, did.veto)

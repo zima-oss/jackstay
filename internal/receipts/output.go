@@ -77,11 +77,18 @@ func KeepOutput(project, runID string, now time.Time) (*Kept, error) {
 		return nil, err
 	}
 	// A run that closed its output counts, in the order of its id (its start).
-	PruneKept(folder, KeepOutputs, func(runID string) (time.Time, bool) {
-		_, err := os.Lstat(filepath.Join(folder, runID+unfinishedSuffix))
-		return time.Time{}, errors.Is(err, os.ErrNotExist)
-	}, now)
+	PruneKept(folder, KeepOutputs, func(runID string) (time.Time, bool) { return time.Time{}, closed(folder, runID) }, now)
 	return &Kept{Path: place, file: file, unfinished: unfinished}, nil
+}
+
+// closed says a run closed its output. The output is looked for after the mark: another command that
+// removes both (removeRun) takes the output first.
+func closed(folder, runID string) bool {
+	if _, err := os.Lstat(filepath.Join(folder, runID+unfinishedSuffix)); !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(folder, runID+".log"))
+	return err == nil
 }
 
 // PruneKept applies the kept outputs' retention rule to the outputs (RUN_ID.log) in folder; the

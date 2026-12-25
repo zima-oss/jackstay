@@ -152,6 +152,20 @@ func TestKeptOutputsDoNotDependOnTheRunRecord(t *testing.T) {
 	}
 }
 
+// An output another command removed meanwhile is not a closed one, though its mark is gone too.
+func TestARemovedOutputIsNotAClosedOne(t *testing.T) {
+	folder := t.TempDir()
+	if closed(folder, "1-1") {
+		t.Fatal("an output that is not there counts")
+	}
+	if err := os.WriteFile(filepath.Join(folder, "1-1.log"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !closed(folder, "1-1") {
+		t.Fatal("a closed output does not count")
+	}
+}
+
 // Outputs whose run has no end are not counted: 30 ended outputs, an interrupted run's and a new
 // one's leave the 30 ended in place.
 func TestUnfinishedOutputsDoNotPushEndedOnesOut(t *testing.T) {

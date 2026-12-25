@@ -826,6 +826,7 @@ func (run *session) line(did *ran, outcome string, more map[string]any) bool {
 	for name, value := range more {
 		fields[name] = value
 	}
+	did.kept.Close() // before the record says the run ended: a stop between the two leaves it closed
 	return run.runLog.Write(EventRun, did.keyValue(), fields)
 }
 
