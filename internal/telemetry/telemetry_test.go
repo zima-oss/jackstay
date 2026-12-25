@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -189,5 +190,51 @@ func TestUnwritableHomeChangesNothing(t *testing.T) {
 	telemetry.Finish(0)
 	if found, _ := filepath.Glob(filepath.Join(home, "*")); len(found) != 0 {
 		t.Fatalf("written: %v", found)
+	}
+}
+
+// The command that ends first after a try left the journal's upkeep undone does it, though the day's
+// file is there already; one that ends right after a finished upkeep leaves the folder alone (#279).
+func TestFinishDoesAnUpkeepLeftUndone(t *testing.T) {
+	home := telemetrytest.Begin(t, "wait", nil, nil)
+	folder := filepath.Join(home, "jackstay", telemetry.FolderName)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	write := func(name, text string) string {
+		place := filepath.Join(folder, name)
+		if err := os.WriteFile(place, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return place
+	}
+	write(journal.FileName(now.Format(time.DateOnly)), "{}\n")
+	old := write(journal.FileName(now.AddDate(0, 0, -20).Format(time.DateOnly)), "{}\n")
+	tried := write(".upkeep.lock", "")
+	if err := os.Chtimes(tried, now, now.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	telemetry.Finish(0)
+	if _, err := os.Stat(old + ".gz"); err != nil {
+		t.Fatalf("the old day was not compressed: %v", err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("the plain file is still there: %v", err)
+	}
+	if journal.Due(folder, now) {
+		t.Fatal("the upkeep is still due after it finished")
+	}
+}
+
+// A process with no jackstay home to write in leaves nothing in the folder it runs in.
+func TestFinishWithoutAHomeLeavesNothingBehind(t *testing.T) {
+	telemetrytest.Begin(t, "wait", nil, nil)
+	here := t.TempDir()
+	t.Chdir(here)
+	t.Setenv("JACKSTAY_HOME", "relative")
+	telemetry.Finish(0)
+	if entries, err := os.ReadDir(here); err != nil || len(entries) != 0 {
+		t.Fatalf("left behind: %v %v", entries, err)
 	}
 }

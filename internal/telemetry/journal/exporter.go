@@ -47,8 +47,6 @@ type Exporter struct {
 	Reduce Reducer
 	// ReduceText is applied to a status message.
 	ReduceText func(string) string
-	// Upkeep runs when a write created the day's file (nil: none).
-	Upkeep func(folder string)
 	// Now is the clock that names the day file (nil: time.Now).
 	Now func() time.Time
 	// Dropped counts lines not written (the lock not had, the folder not writable).
@@ -63,13 +61,8 @@ func (exporter *Exporter) ExportSpans(_ context.Context, spans []sdktrace.ReadOn
 			exporter.Dropped++
 			continue
 		}
-		created, err := AppendLine(exporter.Folder, exporter.day(), line)
-		if err != nil {
+		if _, err := AppendLine(exporter.Folder, exporter.day(), line); err != nil {
 			exporter.Dropped++
-			continue
-		}
-		if created && exporter.Upkeep != nil {
-			exporter.Upkeep(exporter.Folder)
 		}
 	}
 	return nil

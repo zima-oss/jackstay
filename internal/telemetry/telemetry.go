@@ -98,6 +98,8 @@ type process struct {
 	open     []*Span
 	finished bool
 	exporter *journal.Exporter
+	// retention is how the journal's folder keeps its day files
+	retention journal.Retention
 	// set by Fail: the command span's error, whatever its exit status
 	failure, failureMessage string
 	// outcomeGiven: the command said its outcome (Finish does not write "ok" over it)
@@ -238,10 +240,8 @@ func (state *process) materialize() bool {
 		Folder:     settings.folder,
 		Reduce:     reducer(modeOfCommands),
 		ReduceText: mask.Text,
-		Upkeep: func(folder string) {
-			journal.Upkeep(folder, settings.Retention, time.Now())
-		},
 	}
+	state.retention = settings.Retention
 	attributes := []attribute.KeyValue{
 		attribute.String(AttrServiceName, "jackstay"),
 		attribute.String(AttrServiceVersion, version.Version),
@@ -449,10 +449,40 @@ func NoteGit(took time.Duration) {
 
 // Finish ends every open span, innermost first, and the command span with the exit status; it is
 // idempotent. cli.Main calls it when the command returns; supervise.EndBy before it re-raises a
-// signal (FinishBySignal).
-func Finish(exitCode int) { current.finish(exitCode, "", "", finishBound()) }
+// signal (FinishBySignal). When the journal's upkeep is due it does it after the write, waiting for
+// it up to journal.UpkeepBound; what it leaves undone is tried again later.
+func Finish(exitCode int) {
+	if !current.finish(exitCode, "", "", finishBound()) {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() { _ = recover() }() // telemetry is never worth failing an exit for
+		Upkeep()
+	}()
+	select {
+	case <-done:
+	case <-time.After(max(journal.UpkeepBound, finishBound())):
+	}
+}
 
-// FinishWithin is Finish that waits up to bound for the write, for a process nobody waits for.
+// Upkeep does the upkeep of the journal this process wrote to, when it is due.
+func Upkeep() {
+	state := current
+	state.lock.Lock()
+	exporter, retention := state.exporter, state.retention
+	state.lock.Unlock()
+	if exporter == nil || exporter.Folder == "" {
+		return // nothing was written, or there is no journal to keep
+	}
+	if now := time.Now(); journal.Due(exporter.Folder, now) {
+		journal.Upkeep(exporter.Folder, retention, now)
+	}
+}
+
+// FinishWithin is Finish that waits up to bound for the write and leaves the upkeep to the caller,
+// for a process nobody waits for.
 func FinishWithin(exitCode int, bound time.Duration) { current.finish(exitCode, "", "", bound) }
 
 // FinishBySignal ends the process's spans as stopped by a signal, before jackstay dies by it.
@@ -475,7 +505,8 @@ func Panicked(fault any, stack []byte) {
 	state.finish(2, "panic", "crashed", finishBound())
 }
 
-func (state *process) finish(exitCode int, errorType, outcome string, bound time.Duration) {
+// finish is false when the write did not end within bound.
+func (state *process) finish(exitCode int, errorType, outcome string, bound time.Duration) bool {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -520,7 +551,9 @@ func (state *process) finish(exitCode int, errorType, outcome string, bound time
 	}()
 	select {
 	case <-done:
+		return true
 	case <-time.After(bound):
+		return false
 	}
 }
 

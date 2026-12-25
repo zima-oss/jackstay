@@ -49,7 +49,7 @@ var homeGrants = []string{".trash"}
 
 // sharedEvidence and projectEvidence are paths the sandbox must not write; doctor checks them.
 var (
-	sharedEvidence  = []string{"runs.jsonl", "reviews", "review-pool", "delivery", "expected-projects"}
+	sharedEvidence  = []string{"runs.jsonl", "runs.1.jsonl", "reviews", "review-pool", "delivery", "expected-projects"}
 	projectEvidence = []string{"receipts", "reviews"}
 )
 

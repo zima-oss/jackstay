@@ -253,8 +253,10 @@ func sortedNames(members map[string]any) []string {
 // of a project.
 func stepMedians(project string) map[string]float64 {
 	var files []string
-	if shared, err := homedir.SharedPath("runs.jsonl"); err == nil {
-		files = append(files, shared)
+	for _, name := range []string{"runs.1.jsonl", "runs.jsonl"} {
+		if shared, err := homedir.SharedPath(name); err == nil {
+			files = append(files, shared)
+		}
 	}
 	seen := map[string][]float64{}
 	for _, file := range files {

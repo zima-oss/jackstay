@@ -275,6 +275,13 @@ What changed in each jackstay release, newest first. The form follows
 
 ### Fixed
 
+- The journal's upkeep no longer leaves old day files uncompressed: a command gave it 0.2 seconds and
+  then ended in the middle of a large file, which was begun again the next day and held up the others. It is now
+  tried again an hour after a try that did not finish, takes the smallest files first, and the command
+  that does it waits up to 2 seconds (#279).
+- The run record, `~/.jackstay/.all/runs.jsonl`, no longer grows without end: at 16 MiB it becomes
+  `runs.1.jsonl`, in place of the one before. Reports read both, so runs older than the newest
+  16 to 32 MiB of the record leave `jst receipts stats`, `jst stats` and `jst baseline` (#279).
 - The guard hook ends as soon as its answer is written; its marks and its journal entry are written by a
   separate process that Claude Code does not wait for. On a loaded machine that work could stall after
   the answer, Claude Code gave up on the hook at 10 s, and the command ran unchecked, a refused one

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -140,5 +141,85 @@ func TestAWouldHitIsCountedFromTheLog(t *testing.T) {
 	}
 	if _, found := EarlierPass(records[:6], "beta", "k1", 72*time.Hour, now); found {
 		t.Fatal("another project")
+	}
+}
+
+// At its limit the run log becomes the one before, and every reader still finds its lines, the
+// oldest first; at the next, the one before that goes (#279).
+func TestTheRunLogTurnsOver(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	path, _ := RunLogPath()
+	log := RunLog{Path: path, Project: "demo", Where: Where{Worktree: "/w"}, Clock: newClock()}
+	ids := func() (found []string) {
+		for _, record := range ReadRecords(RunLogPaths()) {
+			found = append(found, record.Text("run_id"))
+		}
+		return found
+	}
+	write := func(runID string) {
+		t.Helper()
+		if !log.Write(EventRun, "k", map[string]any{"run_id": runID, "outcome": OutcomePassed, "stored": true}) {
+			t.Fatal("not written")
+		}
+	}
+	write("one")
+	write("two")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotate(path, info.Size()+1)
+	if _, err := os.Stat(olderRunLog(path)); !os.IsNotExist(err) {
+		t.Fatalf("turned over below its limit: %v", err)
+	}
+	rotate(path, info.Size())
+	if _, pass, err := LatestRuns("demo", "/w"); err != nil || pass.Text("run_id") != "two" {
+		t.Fatalf("the newest pass is in the log before: %v %v", pass, err)
+	}
+	write("three")
+	if got := ids(); !slices.Equal(got, []string{"one", "two", "three"}) {
+		t.Fatalf("read %v", got)
+	}
+	if _, pass, err := LatestRuns("demo", "/w"); err != nil || pass.Text("run_id") != "three" {
+		t.Fatalf("the newest pass: %v %v", pass, err)
+	}
+	rotate(path, 1)
+	write("four")
+	if got := ids(); !slices.Equal(got, []string{"three", "four"}) {
+		t.Fatalf("read %v", got)
+	}
+}
+
+// Writers that reach the limit together turn the log over once: no line of theirs is lost.
+func TestWritersTurnTheRunLogOverOnce(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	path, _ := RunLogPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	padding := `{"event":"start","run_id":"padding","text":"` + strings.Repeat("x", 1<<20) + "\"}\n"
+	if err := os.WriteFile(path, []byte(strings.Repeat(padding, 16)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const writers = 16
+	var group sync.WaitGroup
+	for range writers {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			log := RunLog{Path: path, Project: "demo", Clock: newClock()}
+			log.Write(EventStart, "", map[string]any{"run_id": "mine"})
+		}()
+	}
+	group.Wait()
+	counted := map[string]int{}
+	for _, record := range ReadRecords(RunLogPaths()) {
+		counted[record.Text("run_id")]++
+	}
+	if counted["padding"] != 16 || counted["mine"] != writers {
+		t.Fatalf("read %v", counted)
+	}
+	if info, err := os.Stat(path); err != nil || info.Size() >= 1<<20 {
+		t.Fatalf("the log did not turn over: %v %v", info, err)
 	}
 }
