@@ -515,7 +515,7 @@ func (run *session) command(evidenceJudge *Evidence, key Key, keyErr error, held
 	if keeper == "" {
 		keeper = config.StateProject(run.root, run.loaded, run.here)
 	}
-	kept, err := KeepOutput(keeper, did.runID, run.logPaths, run.clock.Now())
+	kept, err := KeepOutput(keeper, did.runID, run.clock.Now())
 	if err != nil {
 		run.say("the output of this run is not kept (%v); `jst test last` will not have it.", err)
 	}

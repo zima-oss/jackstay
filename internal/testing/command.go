@@ -142,7 +142,7 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 		scopeFacts["quick"] = run.words.quick
 		run.say("quick=%s", run.words.quick)
 	}
-	did.kept, err = receipts.KeepOutput(run.name, did.runID, run.logPaths(), run.clock.Now())
+	did.kept, err = receipts.KeepOutput(run.name, did.runID, run.clock.Now())
 	if err != nil {
 		run.say("the output of this run is not kept (%v); `jst test last` will not have it.", err)
 	}

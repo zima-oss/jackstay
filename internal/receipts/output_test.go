@@ -1,7 +1,6 @@
 package receipts
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,11 +51,6 @@ func TestOnlyTheNewestOutputsAreKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
-	logPath, _ := RunLogPath()
-	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	var ended []string
 	for index := range 35 {
 		id := fmt.Sprintf("%02d-1", index)
 		place := filepath.Join(folder, id+".log")
@@ -64,18 +58,16 @@ func TestOnlyTheNewestOutputsAreKept(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = os.Chtimes(place, now, now)
-		if index != 1 && index != 2 {
-			line, _ := json.Marshal(map[string]any{"event": EventRun, "run_id": id})
-			ended = append(ended, string(line))
+		if index == 1 || index == 2 {
+			if err := os.WriteFile(filepath.Join(folder, id+unfinishedSuffix), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	// 02's run has no end but is a week old: it goes; 01's has no end and is recent: it stays.
 	old := now.Add(-8 * 24 * time.Hour)
 	_ = os.Chtimes(filepath.Join(folder, "02-1.log"), old, old)
-	if err := os.WriteFile(logPath, []byte(strings.Join(ended, "\n")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	kept, err := KeepOutput("demo", "99-1", []string{logPath}, now)
+	kept, err := KeepOutput("demo", "99-1", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,47 +97,58 @@ func TestOnlyTheNewestOutputsAreKept(t *testing.T) {
 	}
 }
 
-// A run whose end has left the record is no unfinished one: a project idle while others filled the
-// shared run log keeps its newest outputs, however old (#279).
-func TestOutputsOutliveTheirRunsInTheRecord(t *testing.T) {
+// What ended is told without the run record: a project idle while others filled the shared run log
+// keeps its newest outputs, however old, and a run that died among them takes no place (#279).
+func TestKeptOutputsDoNotDependOnTheRunRecord(t *testing.T) {
 	t.Setenv("JACKSTAY_HOME", t.TempDir())
-	folder, _ := OutputsFolder("idle")
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		t.Fatal(err)
-	}
 	now := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
-	output := func(started time.Time) string {
-		place := filepath.Join(folder, RunID(started, 1)+".log")
-		if err := os.WriteFile(place, []byte("x\n"), 0o600); err != nil {
+	begin := func(started time.Time) *Kept {
+		t.Helper()
+		kept, err := KeepOutput("idle", RunID(started, 1), started)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chtimes(place, started, started); err != nil {
+		return kept
+	}
+	age := func(kept *Kept, started time.Time) string {
+		if err := os.Chtimes(kept.Path, started, started); err != nil {
 			t.Fatal(err)
 		}
-		return place
+		return kept.Path
 	}
-	var outputs []string
-	for index := range KeepOutputs + 2 {
-		outputs = append(outputs, output(now.Add(time.Duration(index-24*60)*time.Hour)))
+	start := now.Add(-60 * 24 * time.Hour)
+	var ended []string
+	for index := range KeepOutputs {
+		started := start.Add(time.Duration(index) * time.Hour)
+		kept := begin(started)
+		if !kept.Close() {
+			t.Fatal("not whole")
+		}
+		ended = append(ended, age(kept, started))
 	}
-	unfinished := output(now.Add(-9 * 24 * time.Hour))
-	logPath, _ := RunLogPath()
-	log := RunLog{Path: logPath, Project: "other", Clock: &fakeClock{now: now.Add(-10 * 24 * time.Hour)}}
-	if !log.Write(EventRun, "k", map[string]any{"run_id": "another"}) {
-		t.Fatal("not written")
-	}
-	kept, err := KeepOutput("idle", RunID(now, 1), RunLogPaths(), now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	kept.Close()
-	for index, place := range outputs {
-		if _, err := os.Stat(place); (err == nil) != (index >= 2) {
-			t.Errorf("output %d of a run no longer in the record: %v", index, err)
+	died := start.Add(100 * time.Hour)
+	interrupted := age(begin(died), died)
+	going := begin(now.Add(-time.Hour))
+	age(going, now.Add(-time.Hour))
+
+	begin(now).Close()
+	for index, place := range ended {
+		if _, err := os.Stat(place); err != nil {
+			t.Errorf("ended output %d: %v", index, err)
 		}
 	}
-	if _, err := os.Stat(unfinished); !os.IsNotExist(err) {
-		t.Errorf("a week-old run with no end in the record that covers it was kept: %v", err)
+	if left, _ := filepath.Glob(strings.TrimSuffix(interrupted, ".log") + ".*"); len(left) != 0 {
+		t.Errorf("a run that died two months ago left %v", left)
+	}
+	if _, err := os.Stat(going.Path); err != nil {
+		t.Errorf("a run still going lost its output: %v", err)
+	}
+	begin(now.Add(time.Second)).Close()
+	if _, err := os.Stat(ended[0]); !os.IsNotExist(err) {
+		t.Errorf("the oldest of 31 ended outputs was kept: %v", err)
+	}
+	if _, err := os.Stat(ended[1]); err != nil {
+		t.Errorf("the second oldest: %v", err)
 	}
 }
 

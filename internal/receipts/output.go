@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,7 +20,7 @@ import (
 const (
 	// KeepOutputs is how many outputs each project keeps, the newest by run id.
 	KeepOutputs = 30
-	// KeepUnfinished is how long the output of a run with no end in the record is kept.
+	// KeepUnfinished is how long the output of a run that never closed it is kept.
 	KeepUnfinished = 7 * 24 * time.Hour
 	// NotableMax is how many lines of what went wrong are shown.
 	NotableMax = 40
@@ -47,13 +46,19 @@ type Kept struct {
 	Path   string
 	file   *os.File
 	broken bool
+	// unfinished is the mark Close removes.
+	unfinished string
 }
 
+// unfinishedSuffix is of the empty file (RUN_ID.unfinished) beside an output whose run has not
+// closed it: one still going, or one that died. The run record cannot say it, since it turns over.
+const unfinishedSuffix = ".unfinished"
+
 // KeepOutput opens the file a run's output is kept in and removes the project's older outputs
-// beyond KeepOutputs — by run id, and only those whose run has an end in the record (one still
-// going is kept, unless it has had no end for a week). An error when it cannot be made: the run
-// goes on without.
-func KeepOutput(project, runID string, logPaths []string, now time.Time) (*Kept, error) {
+// beyond KeepOutputs — by run id, and only those whose run closed them (one still going is kept,
+// unless its output has not changed for a week). An error when it cannot be made: the run goes on
+// without.
+func KeepOutput(project, runID string, now time.Time) (*Kept, error) {
 	folder, err := OutputsFolder(project)
 	if err != nil {
 		return nil, err
@@ -61,40 +66,22 @@ func KeepOutput(project, runID string, logPaths []string, now time.Time) (*Kept,
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return nil, err
 	}
-	own := runID + ".log"
-	place := filepath.Join(folder, own)
-	file, err := os.OpenFile(place, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
+	unfinished := filepath.Join(folder, runID+unfinishedSuffix)
+	if err := os.WriteFile(unfinished, nil, 0o600); err != nil {
 		return nil, err
 	}
-	pruneOutputs(folder, logPaths, now)
-	return &Kept{Path: place, file: file}, nil
-}
-
-func pruneOutputs(folder string, logPaths []string, now time.Time) {
-	ended := map[string]bool{}
-	var begins time.Time // when the oldest line left in the record was written
-	for _, record := range ReadRecords(logPaths) {
-		if epoch, ok := record.Number("epoch"); ok && begins.IsZero() {
-			begins = fromEpoch(epoch)
-		}
-		if record.Text("event") == EventRun {
-			ended[record.Text("run_id")] = true
-		}
+	place := filepath.Join(folder, runID+".log")
+	file, err := os.OpenFile(place, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		_ = os.Remove(unfinished)
+		return nil, err
 	}
-	// A run that ended counts, in the order of its id (its start). So does one that began before the
-	// record does: its end has left the record with the older lines (rotate).
+	// A run that closed its output counts, in the order of its id (its start).
 	PruneKept(folder, KeepOutputs, func(runID string) (time.Time, bool) {
-		started, known := startOf(runID)
-		return time.Time{}, ended[runID] || known && started.Before(begins)
+		_, err := os.Lstat(filepath.Join(folder, runID+unfinishedSuffix))
+		return time.Time{}, errors.Is(err, os.ErrNotExist)
 	}, now)
-}
-
-// startOf is when a run began, as its id says.
-func startOf(runID string) (time.Time, bool) {
-	nanoseconds, _, _ := strings.Cut(runID, "-")
-	started, err := strconv.ParseInt(nanoseconds, 16, 64)
-	return time.Unix(0, started), err == nil
+	return &Kept{Path: place, file: file, unfinished: unfinished}, nil
 }
 
 // PruneKept applies the kept outputs' retention rule to the outputs (RUN_ID.log) in folder; the
@@ -165,6 +152,7 @@ func (kept *Kept) Close() bool {
 			kept.broken = true
 		}
 		kept.file = nil
+		_ = os.Remove(kept.unfinished)
 	}
 	return !kept.broken
 }
