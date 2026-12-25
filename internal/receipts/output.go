@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,13 +73,28 @@ func KeepOutput(project, runID string, logPaths []string, now time.Time) (*Kept,
 
 func pruneOutputs(folder string, logPaths []string, now time.Time) {
 	ended := map[string]bool{}
+	var begins time.Time // when the oldest line left in the record was written
 	for _, record := range ReadRecords(logPaths) {
+		if epoch, ok := record.Number("epoch"); ok && begins.IsZero() {
+			begins = fromEpoch(epoch)
+		}
 		if record.Text("event") == EventRun {
 			ended[record.Text("run_id")] = true
 		}
 	}
-	// A run that ended counts, in the order of its id (its start).
-	PruneKept(folder, KeepOutputs, func(runID string) (time.Time, bool) { return time.Time{}, ended[runID] }, now)
+	// A run that ended counts, in the order of its id (its start). So does one that began before the
+	// record does: its end has left the record with the older lines (rotate).
+	PruneKept(folder, KeepOutputs, func(runID string) (time.Time, bool) {
+		started, known := startOf(runID)
+		return time.Time{}, ended[runID] || known && started.Before(begins)
+	}, now)
+}
+
+// startOf is when a run began, as its id says.
+func startOf(runID string) (time.Time, bool) {
+	nanoseconds, _, _ := strings.Cut(runID, "-")
+	started, err := strconv.ParseInt(nanoseconds, 16, 64)
+	return time.Unix(0, started), err == nil
 }
 
 // PruneKept applies the kept outputs' retention rule to the outputs (RUN_ID.log) in folder; the

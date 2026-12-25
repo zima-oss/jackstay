@@ -105,6 +105,50 @@ func TestOnlyTheNewestOutputsAreKept(t *testing.T) {
 	}
 }
 
+// A run whose end has left the record is no unfinished one: a project idle while others filled the
+// shared run log keeps its newest outputs, however old (#279).
+func TestOutputsOutliveTheirRunsInTheRecord(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	folder, _ := OutputsFolder("idle")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
+	output := func(started time.Time) string {
+		place := filepath.Join(folder, RunID(started, 1)+".log")
+		if err := os.WriteFile(place, []byte("x\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(place, started, started); err != nil {
+			t.Fatal(err)
+		}
+		return place
+	}
+	var outputs []string
+	for index := range KeepOutputs + 2 {
+		outputs = append(outputs, output(now.Add(time.Duration(index-24*60)*time.Hour)))
+	}
+	unfinished := output(now.Add(-9 * 24 * time.Hour))
+	logPath, _ := RunLogPath()
+	log := RunLog{Path: logPath, Project: "other", Clock: &fakeClock{now: now.Add(-10 * 24 * time.Hour)}}
+	if !log.Write(EventRun, "k", map[string]any{"run_id": "another"}) {
+		t.Fatal("not written")
+	}
+	kept, err := KeepOutput("idle", RunID(now, 1), RunLogPaths(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept.Close()
+	for index, place := range outputs {
+		if _, err := os.Stat(place); (err == nil) != (index >= 2) {
+			t.Errorf("output %d of a run no longer in the record: %v", index, err)
+		}
+	}
+	if _, err := os.Stat(unfinished); !os.IsNotExist(err) {
+		t.Errorf("a week-old run with no end in the record that covers it was kept: %v", err)
+	}
+}
+
 // Outputs whose run has no end are not counted: 30 ended outputs, an interrupted run's and a new
 // one's leave the 30 ended in place.
 func TestUnfinishedOutputsDoNotPushEndedOnesOut(t *testing.T) {

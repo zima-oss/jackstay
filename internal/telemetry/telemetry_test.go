@@ -222,8 +222,8 @@ func TestFinishDoesAnUpkeepLeftUndone(t *testing.T) {
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
 		t.Fatalf("the plain file is still there: %v", err)
 	}
-	if journal.Due(folder, now) {
-		t.Fatal("the upkeep is still due after it finished")
+	if finished, err := os.ReadFile(tried); err != nil || len(finished) == 0 {
+		t.Fatalf("the finished upkeep is not recorded: %q %v", finished, err)
 	}
 }
 

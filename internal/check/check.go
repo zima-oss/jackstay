@@ -4,13 +4,11 @@
 package check
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -21,7 +19,7 @@ import (
 	"github.com/zima-oss/jackstay/internal/cli"
 	"github.com/zima-oss/jackstay/internal/config"
 	"github.com/zima-oss/jackstay/internal/gitcli"
-	"github.com/zima-oss/jackstay/internal/homedir"
+	"github.com/zima-oss/jackstay/internal/receipts"
 	"github.com/zima-oss/jackstay/internal/remote"
 	"github.com/zima-oss/jackstay/internal/review"
 	scopes "github.com/zima-oss/jackstay/internal/testing"
@@ -252,28 +250,19 @@ func sortedNames(members map[string]any) []string {
 // stepMedians are the median seconds of each step or scope from the run record's finished runs
 // of a project.
 func stepMedians(project string) map[string]float64 {
-	var files []string
-	for _, name := range []string{"runs.1.jsonl", "runs.jsonl"} {
-		if shared, err := homedir.SharedPath(name); err == nil {
-			files = append(files, shared)
-		}
-	}
 	seen := map[string][]float64{}
-	for _, file := range files {
-		for _, record := range readLines(file) {
-			outcome, _ := record["outcome"].(string)
-			if record["event"] != "run" || record["project"] != project ||
-				(outcome != "passed" && outcome != "exited-0" && outcome != "failed") {
-				continue
-			}
-			name, _ := record["step"].(string)
-			if name == "" {
-				name, _ = record["scope"].(string)
-			}
-			seconds, isNumber := record["seconds"].(float64)
-			if name != "" && isNumber {
-				seen[name] = append(seen[name], seconds)
-			}
+	for _, record := range receipts.ReadRecords(receipts.RunLogPaths()) {
+		outcome := record.Text("outcome")
+		if record.Text("event") != receipts.EventRun || record.Text("project") != project ||
+			(outcome != receipts.OutcomePassed && outcome != "exited-0" && outcome != receipts.OutcomeFailed) {
+			continue
+		}
+		name := record.Text("step")
+		if name == "" {
+			name = record.Text("scope")
+		}
+		if seconds, isNumber := record.Number("seconds"); name != "" && isNumber {
+			seen[name] = append(seen[name], seconds)
 		}
 	}
 	medians := map[string]float64{}
@@ -287,25 +276,6 @@ func stepMedians(project string) map[string]float64 {
 		}
 	}
 	return medians
-}
-
-// readLines are a log's records; a line that is not a JSON object is skipped.
-func readLines(file string) []map[string]any {
-	handle, err := os.Open(file) // #nosec G304 -- jackstay's own log
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = handle.Close() }()
-	var found []map[string]any
-	scanner := bufio.NewScanner(handle)
-	scanner.Buffer(make([]byte, 0, 64*1024), 16<<20)
-	for scanner.Scan() {
-		var record map[string]any
-		if json.Unmarshal([]byte(strings.ToValidUTF8(scanner.Text(), "�")), &record) == nil && record != nil {
-			found = append(found, record)
-		}
-	}
-	return found
 }
 
 // releaseRules runs changes.Check for the project around start: 0 when nothing is wrong, 2 with
