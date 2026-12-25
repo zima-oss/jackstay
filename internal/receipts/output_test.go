@@ -2,6 +2,7 @@ package receipts
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -261,5 +262,34 @@ func TestARunOutsideAProjectMakesNoProjectFolder(t *testing.T) {
 	w.test("--project", "demo", "--", "make", "test")
 	if got := folders(); !slices.Equal(got, []string{".all", "demo"}) {
 		t.Fatalf("the home holds %v", got)
+	}
+}
+
+// A stop between the two leaves an output that is closed, not one that is deleted within a week (#279).
+func TestTheOutputIsClosedBeforeTheRunIsRecordedAsEnded(t *testing.T) {
+	w := newWorld(t, configFile)
+	w.fake = passing("3")
+	folder, err := OutputsFolder("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks := map[int64]int{} // by the time a line of the record may carry, in milliseconds
+	w.clock.read = func(at time.Time) {
+		unfinished, _ := filepath.Glob(filepath.Join(folder, "*.unfinished"))
+		marks[at.UnixMilli()] = len(unfinished)
+	}
+	if status := w.test("--", "make", "test"); status != 0 {
+		t.Fatalf("status %d: %s", status, w.stderr.String())
+	}
+	at := func(event string) int {
+		epoch, _ := w.lastRecord(event).Number("epoch")
+		found, known := marks[int64(math.Round(epoch*1000))]
+		if !known {
+			t.Fatalf("no time of the clock is the %s line's, %v", event, epoch)
+		}
+		return found
+	}
+	if started, ended := at(EventStart), at(EventRun); started != 1 || ended != 0 {
+		t.Fatalf("unfinished outputs when the start was recorded %d, and when the end was %d", started, ended)
 	}
 }

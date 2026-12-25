@@ -2,6 +2,7 @@ package scopes
 
 import (
 	"bytes"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -648,5 +649,31 @@ func TestAUmaskScopeWhoseProgramIsMissingLaunchesNothing(t *testing.T) {
 	w.expectStatus(w.jst("x-mask"), 127)
 	if len(w.launches) != 0 {
 		t.Fatalf("launched: %+v", w.launches[0].spec.Argv)
+	}
+}
+
+// A stop between the two leaves an output that is closed, not one that is deleted within a week (#279).
+func TestTheOutputIsClosedBeforeTheRunIsRecordedAsEnded(t *testing.T) {
+	w := newWorld(t, scopesSection(), nil)
+	folder, err := receipts.OutputsFolder("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks := map[int64]int{} // by the time a line of the record may carry, in milliseconds
+	w.clock.read = func(at time.Time) {
+		unfinished, _ := filepath.Glob(filepath.Join(folder, "*.unfinished"))
+		marks[at.UnixMilli()] = len(unfinished)
+	}
+	w.expectStatus(w.jst("full"), 0)
+	at := func(event string) int {
+		epoch, _ := w.lastRecord(event).Number("epoch")
+		found, known := marks[int64(math.Round(epoch*1000))]
+		if !known {
+			t.Fatalf("no time of the clock is the %s line's, %v", event, epoch)
+		}
+		return found
+	}
+	if started, ended := at(receipts.EventStart), at(receipts.EventRun); started != 1 || ended != 0 {
+		t.Fatalf("unfinished outputs when the start was recorded %d, and when the end was %d", started, ended)
 	}
 }
