@@ -1,8 +1,8 @@
 package receipts
 
 import (
-	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -52,11 +52,6 @@ func TestOnlyTheNewestOutputsAreKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
-	logPath, _ := RunLogPath()
-	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	var ended []string
 	for index := range 35 {
 		id := fmt.Sprintf("%02d-1", index)
 		place := filepath.Join(folder, id+".log")
@@ -64,18 +59,16 @@ func TestOnlyTheNewestOutputsAreKept(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = os.Chtimes(place, now, now)
-		if index != 1 && index != 2 {
-			line, _ := json.Marshal(map[string]any{"event": EventRun, "run_id": id})
-			ended = append(ended, string(line))
+		if index == 1 || index == 2 {
+			if err := os.WriteFile(filepath.Join(folder, id+unfinishedSuffix), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	// 02's run has no end but is a week old: it goes; 01's has no end and is recent: it stays.
 	old := now.Add(-8 * 24 * time.Hour)
 	_ = os.Chtimes(filepath.Join(folder, "02-1.log"), old, old)
-	if err := os.WriteFile(logPath, []byte(strings.Join(ended, "\n")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	kept, err := KeepOutput("demo", "99-1", []string{logPath}, now)
+	kept, err := KeepOutput("demo", "99-1", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +95,75 @@ func TestOnlyTheNewestOutputsAreKept(t *testing.T) {
 	data, _ := os.ReadFile(kept.Path)
 	if string(data) != "hello\n" {
 		t.Fatalf("kept %q", data)
+	}
+}
+
+// What ended is told without the run record: a project idle while others filled the shared run log
+// keeps its newest outputs, however old, and a run that died among them takes no place (#279).
+func TestKeptOutputsDoNotDependOnTheRunRecord(t *testing.T) {
+	t.Setenv("JACKSTAY_HOME", t.TempDir())
+	now := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
+	begin := func(started time.Time) *Kept {
+		t.Helper()
+		kept, err := KeepOutput("idle", RunID(started, 1), started)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return kept
+	}
+	age := func(kept *Kept, started time.Time) string {
+		if err := os.Chtimes(kept.Path, started, started); err != nil {
+			t.Fatal(err)
+		}
+		return kept.Path
+	}
+	start := now.Add(-60 * 24 * time.Hour)
+	var ended []string
+	for index := range KeepOutputs {
+		started := start.Add(time.Duration(index) * time.Hour)
+		kept := begin(started)
+		if !kept.Close() {
+			t.Fatal("not whole")
+		}
+		ended = append(ended, age(kept, started))
+	}
+	died := start.Add(100 * time.Hour)
+	interrupted := age(begin(died), died)
+	going := begin(now.Add(-time.Hour))
+	age(going, now.Add(-time.Hour))
+
+	begin(now).Close()
+	for index, place := range ended {
+		if _, err := os.Stat(place); err != nil {
+			t.Errorf("ended output %d: %v", index, err)
+		}
+	}
+	if left, _ := filepath.Glob(strings.TrimSuffix(interrupted, ".log") + ".*"); len(left) != 0 {
+		t.Errorf("a run that died two months ago left %v", left)
+	}
+	if _, err := os.Stat(going.Path); err != nil {
+		t.Errorf("a run still going lost its output: %v", err)
+	}
+	begin(now.Add(time.Second)).Close()
+	if _, err := os.Stat(ended[0]); !os.IsNotExist(err) {
+		t.Errorf("the oldest of 31 ended outputs was kept: %v", err)
+	}
+	if _, err := os.Stat(ended[1]); err != nil {
+		t.Errorf("the second oldest: %v", err)
+	}
+}
+
+// An output another command removed meanwhile is not a closed one, though its mark is gone too.
+func TestARemovedOutputIsNotAClosedOne(t *testing.T) {
+	folder := t.TempDir()
+	if closed(folder, "1-1") {
+		t.Fatal("an output that is not there counts")
+	}
+	if err := os.WriteFile(filepath.Join(folder, "1-1.log"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !closed(folder, "1-1") {
+		t.Fatal("a closed output does not count")
 	}
 }
 
@@ -200,5 +262,34 @@ func TestARunOutsideAProjectMakesNoProjectFolder(t *testing.T) {
 	w.test("--project", "demo", "--", "make", "test")
 	if got := folders(); !slices.Equal(got, []string{".all", "demo"}) {
 		t.Fatalf("the home holds %v", got)
+	}
+}
+
+// A stop between the two leaves an output that is closed, not one that is deleted within a week (#279).
+func TestTheOutputIsClosedBeforeTheRunIsRecordedAsEnded(t *testing.T) {
+	w := newWorld(t, configFile)
+	w.fake = passing("3")
+	folder, err := OutputsFolder("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks := map[int64]int{} // by the time a line of the record may carry, in milliseconds
+	w.clock.read = func(at time.Time) {
+		unfinished, _ := filepath.Glob(filepath.Join(folder, "*.unfinished"))
+		marks[at.UnixMilli()] = len(unfinished)
+	}
+	if status := w.test("--", "make", "test"); status != 0 {
+		t.Fatalf("status %d: %s", status, w.stderr.String())
+	}
+	at := func(event string) int {
+		epoch, _ := w.lastRecord(event).Number("epoch")
+		found, known := marks[int64(math.Round(epoch*1000))]
+		if !known {
+			t.Fatalf("no time of the clock is the %s line's, %v", event, epoch)
+		}
+		return found
+	}
+	if started, ended := at(EventStart), at(EventRun); started != 1 || ended != 0 {
+		t.Fatalf("unfinished outputs when the start was recorded %d, and when the end was %d", started, ended)
 	}
 }

@@ -135,6 +135,7 @@ a capital is `^` and the small letter (`WebApp` is `^web^app`, since macOS's dis
 every other character is `%XX` of its UTF-8 bytes; an empty name is `unknown`.
 
     .all/runs.jsonl                         the run record: every start and end of a `jst test` run, reuses, would-be reuses (section 9)
+    .all/runs.1.jsonl                       the run record before it (section 9.5)
     .all/heavy-suite.lock                   the machine-wide lock (section 5.4)
     .all/heavy-suite.lock.holder            who holds it
     .all/heavy-suite.lock.queue/            who waits, one ticket each
@@ -1745,7 +1746,8 @@ whatever the status, with or without evidence. Escape sequences are removed firs
 stopped so the last line is read; not read within 10 s is `unjudged`.
 
 **Output.** Each run's output is kept in `~/.jackstay/<project>/outputs/<run_id>.log` (the newest 30 of
-the runs that ended; one with no end is not counted and is kept up to a week) and named in its record. A run that did not pass prints up to 40
+the runs that ended; one with no end, told by the empty `<run_id>.unfinished` its run removes when it closes
+the output, is not counted and is kept up to a week) and named in its record. A run that did not pass prints up to 40
 failure lines and the output's path before its outcome line ([testing.md](testing.md) section 7).
 A reuse prints the receipt on standard error, nothing on standard output.
 
@@ -1801,6 +1803,11 @@ by `run_id` (`<nanoseconds hex>-<pid>`):
   `evidence_count`, `stored` or `not_stored` and `not_stored_kind` (`passed`, `exited-0`); `status`
   and `veto_line` (`failed`); `why` (`unjudged`); `signal` (`stopped`). A scope adds its fields
   ([testing.md](testing.md) section 7).
+
+At 16 MiB the file becomes `runs.1.jsonl`, in place of the one before, and a new one begins, under a
+lock of the file itself; every reader takes both, the older first, and reads again when the file was
+turned over meanwhile. So the record holds its newest 16 to 32 MiB, and older runs leave
+`jst receipts stats`, `jst stats` and `jst baseline`.
 
 A `start` with no `run` is a run that died silently or still goes; reports call it `unfinished`.
 `gave-up` and `stopped-waiting` are `run` lines with `waited_seconds` and no `run_id`. Beside them:

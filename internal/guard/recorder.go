@@ -109,7 +109,7 @@ func startRecorder(program string, after aftermath, within time.Duration) error 
 
 // recordCall is the recorder: it writes what a hook left on standard input. What it cannot read
 // whole, or not write within recordBound, is not recorded. The span comes first: a mark or a note
-// that is held up does not cost it.
+// that is held up does not cost it. The journal's upkeep comes last: it holds up neither.
 func recordCall(stdin io.Reader) int {
 	_ = telemetry.HandOver() // the recorder has no span of its own
 	done := make(chan struct{})
@@ -124,6 +124,7 @@ func recordCall(stdin io.Reader) int {
 		after.annotate()
 		telemetry.FinishWithin(0, recordBound)
 		after.mark(after.Span.ParentPID, after.Span.Started)
+		telemetry.Upkeep()
 	}()
 	select {
 	case <-done:

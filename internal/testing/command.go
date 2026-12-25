@@ -142,7 +142,7 @@ func (run *leafRun) command(asked time.Time, held *flock.Held) result {
 		scopeFacts["quick"] = run.words.quick
 		run.say("quick=%s", run.words.quick)
 	}
-	did.kept, err = receipts.KeepOutput(run.name, did.runID, run.logPaths(), run.clock.Now())
+	did.kept, err = receipts.KeepOutput(run.name, did.runID, run.clock.Now())
 	if err != nil {
 		run.say("the output of this run is not kept (%v); `jst test last` will not have it.", err)
 	}
@@ -463,8 +463,9 @@ func (did *ran) finish(outcome string, status int, more map[string]any, words st
 		fields["partial"], fields["focus"] = partialFocused, did.options.filters
 		words = focusedWords(words, did.leaf.name, did.options.filters)
 	}
-	written := did.log(receipts.EventRun, did.words.argv, did.keyValue(), fields)
+	// Before the record says the run ended: a stop between the two leaves its output closed.
 	whole := did.kept.Close()
+	written := did.log(receipts.EventRun, did.words.argv, did.keyValue(), fields)
 	if did.kept != nil {
 		if notAPass {
 			lines, extra := receipts.NotableLines(did.kept.Path, did.veto)

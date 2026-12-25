@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/zima-oss/jackstay/internal/gitcli"
 	"github.com/zima-oss/jackstay/internal/homedir"
 	"github.com/zima-oss/jackstay/internal/supervise"
@@ -39,16 +41,66 @@ const (
 	NotStoredPartial = "partial"
 )
 
+// runLogLimit is the size at which the run log becomes the one before, which replaces the one before
+// that: the record keeps its newest 16 to 32 MiB, weeks of a busy machine.
+const runLogLimit = 16 << 20
+
 // RunLogPath is `<jackstay home>/.all/runs.jsonl`.
 func RunLogPath() (string, error) { return homedir.SharedPath("runs.jsonl") }
 
-// RunLogPaths are every file holding the run record: the run log.
+// RunLogPaths are every file holding the run record, oldest first: the run log before (there once
+// the log has reached runLogLimit) and the run log.
 func RunLogPaths() []string {
-	var paths []string
-	if current, err := RunLogPath(); err == nil {
-		paths = append(paths, current)
+	current, err := RunLogPath()
+	if err != nil {
+		return nil
 	}
-	return paths
+	return []string{olderRunLog(current), current}
+}
+
+// olderRunLog is the run log before the one at path.
+func olderRunLog(path string) string { return strings.TrimSuffix(path, ".jsonl") + ".1.jsonl" }
+
+// rotate makes the run log at path the one before once it holds limit bytes. The log's own lock and
+// the second look at its size and name keep two writers from doing it twice, which would drop a log. A failure
+// leaves the log growing: a line is worth more than the bound.
+func rotate(path string, limit int64) {
+	if info, err := os.Stat(path); err != nil || info.Size() < limit {
+		return
+	}
+	file, err := os.Open(path) // #nosec G304 -- jackstay's own run log
+	if err != nil {
+		return
+	}
+	defer func() { _ = file.Close() }()                               // which gives the lock back
+	if unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB) != nil { // #nosec G115 -- a descriptor
+		return
+	}
+	held, err := file.Stat()
+	if err != nil || held.Size() < limit { // another writer turned it over before this one opened it
+		return
+	}
+	if named, err := os.Stat(path); err != nil || !os.SameFile(held, named) {
+		return
+	}
+	_ = os.Rename(path, olderRunLog(path))
+}
+
+// readUnrotated calls read, again when the last of paths became another file meanwhile: a log that
+// was rotated between two reads would be in neither.
+func readUnrotated(paths []string, read func()) {
+	if len(paths) == 0 {
+		return
+	}
+	last := paths[len(paths)-1]
+	for range 3 {
+		before, _ := os.Stat(last)
+		read()
+		after, _ := os.Stat(last)
+		if before == nil || after != nil && os.SameFile(before, after) {
+			return
+		}
+	}
 }
 
 // Record is one line of the run log.
@@ -74,6 +126,12 @@ func (record Record) Inside() bool {
 // ReadRecords are the records of the logs in order (a missing file has none; a line that is not a
 // JSON object is skipped).
 func ReadRecords(paths []string) []Record {
+	var found []Record
+	readUnrotated(paths, func() { found = readRecords(paths) })
+	return found
+}
+
+func readRecords(paths []string) []Record {
 	var found []Record
 	for _, place := range paths {
 		data, err := os.ReadFile(place)
@@ -193,6 +251,7 @@ func (log RunLog) Write(event, key string, fields map[string]any) bool {
 	if log.RunState != "" {
 		record["run_state"] = log.RunState
 	}
+	rotate(log.Path, runLogLimit)
 	written := homedir.AppendLine(log.Path, record)
 	observe(log, event, key, fields)
 	return written

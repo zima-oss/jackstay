@@ -268,7 +268,7 @@ func TestEvidenceTheSandboxMayWrite(t *testing.T) {
 				t.Errorf("the whole home: %q %q", exposed, fix)
 			}
 			var denied []string
-			for _, name := range []string{"app/receipts", "app/reviews", "older/receipts", "older/reviews", ".all/runs.jsonl", ".all/reviews", ".all/review-pool",
+			for _, name := range []string{"app/receipts", "app/reviews", "older/receipts", "older/reviews", ".all/runs.jsonl", ".all/runs.1.jsonl", ".all/reviews", ".all/review-pool",
 				".all/delivery", ".all/expected-projects"} {
 				denied = append(denied, filepath.Join(made.home, name))
 			}

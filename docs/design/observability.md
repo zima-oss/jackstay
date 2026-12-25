@@ -130,7 +130,6 @@ it ends):
    stays its own damaged line.
 5. Cuts a line over 256 KiB by cutting its largest attribute values to 4 KiB, with
    `jackstay.truncated` = true; a span is never split.
-6. Runs the folder's upkeep (section 10) after the write that created a day's file.
 
 The exporter never fails a command. `JACKSTAY_TELEMETRY=off` makes the provider a no-op.
 
@@ -320,11 +319,14 @@ command is tested with the folder unwritable). The guard and `jst bg` keep no ot
 
 A project without the section, and `.all`, get the defaults.
 
-**Upkeep** runs in the process that creates a day file, after its write, under a non-blocking
-`telemetry/.upkeep.lock` (held: skip). It gzips each plain file older than `compress_after_days`
-(`.gz.partial`, fsync, rename, then remove the plain file only once the `.gz` decodes whole),
-deletes files older than `keep_days`, and stops after 2 s of work. For the guard it runs in the
-recorder. Size, *inferred*: a few MB a day before gzip.
+**Upkeep** is due once a day: until one has finished that day, and an hour after a try that did not
+finish. A command does it as it ends, after its span is written, and waits for it at most 2 s; the
+guard's recorder does it last, and nobody waits for that. It works under a non-blocking
+`telemetry/.upkeep.lock` (held: skip), whose time is when the last try began and which holds the date
+of the last one that finished. It deletes files older than `keep_days`, then gzips each plain file
+older than `compress_after_days`, the smallest first, so a large one holds up no other
+(`.gz.partial`, fsync, rename, then remove the plain file only once the `.gz` decodes whole), and
+starts no further file after 2 s of work. Size, *inferred*: a few MB a day before gzip.
 
 ## 11. The questions the system must answer (acceptance tests)
 

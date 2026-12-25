@@ -1,11 +1,13 @@
 package journal
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -159,6 +161,65 @@ func TestUpkeepStopsAtItsBound(t *testing.T) {
 	UpkeepWithin(folder, DefaultRetention, now, -time.Nanosecond)
 	if _, err := os.Stat(place); err != nil {
 		t.Fatalf("an upkeep past its bound removed a file: %v", err)
+	}
+}
+
+// A file that cannot be compressed holds up no other, and the upkeep it leaves undone is due again
+// an hour later, not the next day (#279).
+func TestAnUnfinishedUpkeepIsDueAgainTheSameDay(t *testing.T) {
+	folder := t.TempDir()
+	now := time.Date(2026, 11, 17, 0, 1, 0, 0, time.Local)
+	place := func(daysAgo int) string {
+		return filepath.Join(folder, FileName(now.AddDate(0, 0, -daysAgo).Format(time.DateOnly)))
+	}
+	for _, daysAgo := range []int{30, 20} {
+		if err := os.WriteFile(place(daysAgo), line("dd", now, now), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	blocked := place(30) + ".gz.partial"
+	if err := os.Mkdir(blocked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if !Due(folder, now) {
+		t.Fatal("the upkeep of a new folder is not due")
+	}
+	UpkeepWithin(folder, DefaultRetention, now, time.Hour)
+	if _, err := os.Stat(place(20)); !os.IsNotExist(err) {
+		t.Fatalf("the file after the blocked one was not compressed: %v", err)
+	}
+	if _, err := os.Stat(place(30)); err != nil {
+		t.Fatalf("the blocked file is gone: %v", err)
+	}
+	if Due(folder, now.Add(59*time.Minute)) || !Due(folder, now.Add(time.Hour)) {
+		t.Fatal("an unfinished upkeep is not due again after an hour, and only then")
+	}
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+	UpkeepWithin(folder, DefaultRetention, now.Add(time.Hour), time.Hour)
+	if _, err := os.Stat(place(30)); !os.IsNotExist(err) || !decodesWhole(place(30)+".gz") {
+		t.Fatalf("the second try did not compress it: %v", err)
+	}
+	if Due(folder, now.Add(20*time.Hour)) || !Due(folder, now.Add(24*time.Hour)) {
+		t.Fatal("a finished upkeep is not due again the next day, and only then")
+	}
+}
+
+// The smallest files are compressed first, so a large old one is not in the way of the rest.
+func TestUpkeepTakesTheSmallestFirst(t *testing.T) {
+	folder := t.TempDir()
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.Local)
+	var want []string
+	for _, given := range []struct{ daysAgo, lines int }{{20, 1}, {18, 2}, {40, 3}} {
+		place := filepath.Join(folder, FileName(now.AddDate(0, 0, -given.daysAgo).Format(time.DateOnly)))
+		if err := os.WriteFile(place, bytes.Repeat(line("dd", now, now), given.lines), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, place)
+	}
+	if expired, old := overdue(folder, DefaultRetention, now); len(expired) != 0 || !slices.Equal(old, want) {
+		t.Fatalf("expired %v, old %v, want %v", expired, old, want)
 	}
 }
 

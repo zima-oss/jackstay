@@ -515,7 +515,7 @@ func (run *session) command(evidenceJudge *Evidence, key Key, keyErr error, held
 	if keeper == "" {
 		keeper = config.StateProject(run.root, run.loaded, run.here)
 	}
-	kept, err := KeepOutput(keeper, did.runID, run.logPaths, run.clock.Now())
+	kept, err := KeepOutput(keeper, did.runID, run.clock.Now())
 	if err != nil {
 		run.say("the output of this run is not kept (%v); `jst test last` will not have it.", err)
 	}
@@ -826,6 +826,7 @@ func (run *session) line(did *ran, outcome string, more map[string]any) bool {
 	for name, value := range more {
 		fields[name] = value
 	}
+	did.kept.Close() // before the record says the run ended: a stop between the two leaves it closed
 	return run.runLog.Write(EventRun, did.keyValue(), fields)
 }
 

@@ -26,6 +26,8 @@ import (
 type fakeClock struct {
 	mutex sync.Mutex
 	now   time.Time
+	// read, when set, is told each time given out.
+	read func(time.Time)
 }
 
 func newClock() *fakeClock { return &fakeClock{now: time.Date(2026, 1, 2, 10, 0, 0, 0, time.UTC)} }
@@ -34,6 +36,9 @@ func (c *fakeClock) Now() time.Time {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 	c.now = c.now.Add(time.Millisecond)
+	if c.read != nil {
+		c.read(c.now)
+	}
 	return c.now
 }
 
